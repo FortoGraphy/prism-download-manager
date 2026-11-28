@@ -1157,5 +1157,7 @@
   "What's inside a ZIP": "Xem nội dung bên trong tệp ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Cửa sổ “Tải tệp” hiển thị danh sách tệp bên trong tệp ZIP trước khi tải và cho phép tải riêng từng tệp.",
   "Finished means finished": "Xong là xong",
+  "Use server timestamp": "Sử dụng dấu thời gian của máy chủ",
+  "Set downloaded file dates from the server when available": "Thiết lập ngày tháng cho tệp đã tải xuống dựa trên thông tin từ máy chủ (nếu có)",
   "A download that finished while the window was open sometimes still looked like it was downloading.": "Khắc phục lỗi mục tải đã hoàn tất trong lúc cửa sổ đang mở nhưng đôi khi vẫn hiển thị như đang tải."
 }

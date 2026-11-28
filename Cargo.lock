@@ -4799,6 +4799,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cbc",
+ "chrono",
  "dash-mpd-core",
  "fastrand",
  "fs4",

@@ -182,6 +182,8 @@ pub struct Downloads {
     pub verify_checksums: bool,
     /// Start downloads added from the browser immediately when no dialog is shown.
     pub auto_start: bool,
+    // Decides whether downloads respect and use the server's dates/modified dates.
+    pub use_server_timestamp: bool,
 }
 
 impl Default for Downloads {
@@ -197,6 +199,7 @@ impl Default for Downloads {
             speed_limiter_enabled: false,
             verify_checksums: true,
             auto_start: true,
+            use_server_timestamp: false,
         }
     }
 }

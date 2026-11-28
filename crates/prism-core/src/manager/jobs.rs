@@ -587,6 +587,7 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     req.proxy = Some(proxy_config(settings));
     req.http = http_preference(settings);
     req.max_retries = Some(settings.downloads.max_retries);
+    req.use_server_timestamp = settings.downloads.use_server_timestamp;
     if let Some(c) = item.checksum.as_deref().and_then(parse_checksum) {
         req.checksum = Some(c);
     }

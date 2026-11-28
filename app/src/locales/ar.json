@@ -1272,5 +1272,7 @@
   "What's inside a ZIP": "ما بداخل ملف ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "تعرض نافذة «تنزيل ملف» الملفات الموجودة في ZIP قبل تنزيله، ويمكنها تنزيل ملف واحد منها فقط.",
   "Finished means finished": "المكتمل مكتمل",
+  "Use server timestamp": "استخدم الطابع الزمني للخادم",
+  "Set downloaded file dates from the server when available": "اضبط تواريخ الملفات المُحمَّلة بناءً على بيانات الخادم، متى توفرت",
   "A download that finished while the window was open sometimes still looked like it was downloading.": "التنزيل الذي اكتمل والنافذة مفتوحة كان يبدو أحياناً كأنه ما زال قيد التنزيل."
 }

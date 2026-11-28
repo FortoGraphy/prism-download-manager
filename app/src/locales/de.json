@@ -537,6 +537,8 @@
   "Retries": "Wiederholungen",
   "Start downloads automatically": "Downloads automatisch starten",
   "Verify checksums when known": "Bekannte Prüfsummen überprüfen",
+  "Use server timestamp": "Server-Zeitstempel verwenden",
+  "Set downloaded file dates from the server when available": "Dateidaten heruntergeladener Dateien vom Server übernehmen, falls verfügbar",
   "HTTP version": "HTTP-Version",
   "HTTP/1.1 opens one TCP connection per segment — fastest for bulk transfers": "HTTP/1.1 öffnet eine TCP-Verbindung pro Segment — am schnellsten bei großen Übertragungen",
   "Automatic (HTTP/2)": "Automatisch (HTTP/2)",

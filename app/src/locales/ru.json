@@ -1226,5 +1226,7 @@
   "What's inside a ZIP": "Что внутри ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Окно «Скачать файл» показывает файлы в ZIP до скачивания и может скачать только один из них.",
   "Finished means finished": "Завершённое значит завершённое",
+  "Use server timestamp": "Использовать временную метку сервера",
+  "Set downloaded file dates from the server when available": "Устанавливать для загруженных файлов даты, полученные с сервера (если они доступны)",
   "A download that finished while the window was open sometimes still looked like it was downloading.": "Скачивание, завершённое при открытом окне, иногда всё ещё выглядело как идущее."
 }

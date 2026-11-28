@@ -1203,5 +1203,7 @@
   "What's inside a ZIP": "O que há dentro de um ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "A janela “Baixar arquivo” mostra os arquivos de um ZIP antes de você baixá-lo e pode baixar apenas um deles.",
   "Finished means finished": "Concluído é concluído",
+  "Use server timestamp": "Utilizar a marca de tempo do servidor",
+  "Set downloaded file dates from the server when available": "Definir as datas dos ficheiros transferidos a partir do servidor, quando disponíveis",
   "A download that finished while the window was open sometimes still looked like it was downloading.": "Um download concluído enquanto a janela estava aberta às vezes ainda parecia estar baixando."
 }
