@@ -248,10 +248,10 @@ pub(crate) async fn finalize(
     }
     if use_server_timestamp {
         let last_modified = job.meta().last_modified.clone();
-        if let Some(lm) = last_modified {
-            if let Err(e) = apply_server_timestamp(&path, &lm) {
-                tracing::warn!("could not apply server timestamp ({lm}): {e}");
-            }
+        if let Some(lm) = last_modified
+            && let Err(e) = apply_server_timestamp(&path, &lm)
+        {
+            tracing::warn!("could not apply server timestamp ({lm}): {e}");
         }
     }
     Ok(Completed {
