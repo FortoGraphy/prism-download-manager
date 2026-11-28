@@ -54,6 +54,9 @@ pub struct General {
     pub hide_tray_icon: bool,
     /// Show the "Download File" dialog for downloads captured from the browser.
     pub show_capture_dialog: bool,
+    /// With the dialog on: a file from the browser that has a category (not Other) starts at once
+    /// into that category's folder, without the dialog (#183).
+    pub skip_dialog_for_categorized: bool,
     /// Show the per-download progress window when a download starts.
     pub show_progress_window: bool,
     pub show_completion_dialog: bool,
@@ -81,6 +84,7 @@ impl Default for General {
             close_to_tray: true,
             hide_tray_icon: false,
             show_capture_dialog: true,
+            skip_dialog_for_categorized: false,
             show_progress_window: false,
             show_completion_dialog: true,
             notifications: true,
@@ -134,6 +138,9 @@ pub struct Appearance {
     pub visible_columns: Vec<String>,
     /// Just the download list: no sidebar, details pane or tips (like a classic download manager).
     pub compact_view: bool,
+    /// The sidebar's Categories section (#146). Hidden, downloads still get a category; with
+    /// "Sort into category folders" off too, everything goes into the main folder (#180).
+    pub show_categories: bool,
 }
 
 impl Default for Appearance {
@@ -152,6 +159,7 @@ impl Default for Appearance {
             .map(String::from)
             .collect(),
             compact_view: false,
+            show_categories: true,
         }
     }
 }
@@ -176,12 +184,18 @@ pub struct Downloads {
     pub max_connections: u8,
     pub conflict: ConflictAction,
     pub max_retries: u32,
+    /// Most downloads running at once, queues included (0 = no limit). The rest wait as
+    /// queued and start as others finish (#112).
+    pub max_simultaneous: u32,
     /// Global speed limit in bytes/s used when the limiter is switched on.
     pub speed_limit: u64,
     pub speed_limiter_enabled: bool,
     pub verify_checksums: bool,
     /// Start downloads added from the browser immediately when no dialog is shown.
     pub auto_start: bool,
+    /// Give a finished file the server's date (HTTP Last-Modified, FTP MDTM) instead of the time of
+    /// the download (#116).
+    pub use_server_timestamp: bool,
 }
 
 impl Default for Downloads {
@@ -193,10 +207,12 @@ impl Default for Downloads {
             max_connections: 32,
             conflict: ConflictAction::Ask,
             max_retries: 20,
+            max_simultaneous: 0,
             speed_limit: 5 * 1024 * 1024,
             speed_limiter_enabled: false,
             verify_checksums: true,
             auto_start: true,
+            use_server_timestamp: false,
         }
     }
 }
@@ -358,8 +374,44 @@ pub struct Sounds {
     pub on_failed: bool,
     pub on_queue_done: bool,
     pub volume: f32,
-    /// The "download complete" sound: "classic" or one of the app's `complete-<id>.wav`.
+    /// The "download complete" sound: "classic", one of the app's `complete-<id>.wav`, or
+    /// "custom" for `custom_complete`.
     pub complete_sound: String,
+    /// Sound files of the user's own (#67), "" for Prism's: the complete one plays when
+    /// `complete_sound` is "custom" (so it can be kept while trying the others).
+    pub custom_complete: String,
+    pub custom_failed: String,
+    pub custom_queue: String,
+}
+
+/// Audio files a sound of one's own can be.
+pub const SOUND_FILE_EXTENSIONS: &[&str] =
+    &["wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus"];
+
+impl Sounds {
+    /// The user's own file for `kind` ("complete", "failed", "queue"), if one is set; for
+    /// "complete", `complete_sound` (the setting, or another one being previewed) picks it.
+    pub fn custom_file(&self, kind: &str, complete_sound: &str) -> Option<&str> {
+        let f = match kind {
+            "failed" => &self.custom_failed,
+            "queue" => &self.custom_queue,
+            _ if complete_sound == "custom" => &self.custom_complete,
+            _ => return None,
+        };
+        (!f.trim().is_empty()).then_some(f.as_str())
+    }
+
+    /// Whether `path` is one of the user's own sound files (the only files Prism reads to play).
+    pub fn is_custom_file(&self, path: &str) -> bool {
+        !path.trim().is_empty()
+            && [
+                &self.custom_complete,
+                &self.custom_failed,
+                &self.custom_queue,
+            ]
+            .iter()
+            .any(|f| f.as_str() == path)
+    }
 }
 
 impl Default for Sounds {
@@ -371,6 +423,9 @@ impl Default for Sounds {
             on_queue_done: true,
             volume: 0.6,
             complete_sound: "classic".into(),
+            custom_complete: String::new(),
+            custom_failed: String::new(),
+            custom_queue: String::new(),
         }
     }
 }
@@ -564,5 +619,26 @@ mod tests {
                 "wss://tracker.example/ws",
             ]
         );
+    }
+
+    #[test]
+    fn own_sound_files_play_only_where_chosen() {
+        // #67: and the app reads no file but those.
+        let s = Sounds {
+            complete_sound: "custom".into(),
+            custom_complete: "/s/done.mp3".into(),
+            custom_queue: "/s/q.ogg".into(),
+            ..Default::default()
+        };
+        assert_eq!(s.custom_file("complete", "custom"), Some("/s/done.mp3"));
+        assert_eq!(s.custom_file("complete", "kalimba"), None);
+        assert_eq!(s.custom_file("failed", "custom"), None);
+        assert_eq!(s.custom_file("queue", "classic"), Some("/s/q.ogg"));
+        assert!(s.is_custom_file("/s/q.ogg"));
+        assert!(!s.is_custom_file("/etc/passwd"));
+        assert!(!s.is_custom_file(""));
+        // Settings saved by an older version keep Prism's sounds.
+        let old: Sounds = serde_json::from_str(r#"{"completeSound":"kalimba"}"#).unwrap();
+        assert_eq!(old.custom_file("complete", &old.complete_sound), None);
     }
 }

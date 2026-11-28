@@ -195,7 +195,7 @@ export const api = {
   batchFromPattern: (pattern: string) => invoke<BatchInfo>("batch_from_pattern", { pattern }),
   batchFromText: (text: string) => invoke<BatchInfo>("batch_from_text", { text }),
   getBatch: (id: string) => invoke<BatchInfo | null>("get_batch", { id }),
-  confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode }) =>
+  confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode; names?: Record<string, string> }) =>
     invoke<number>("confirm_batch", { decision }),
   cancelBatch: (id: string) => invoke<void>("cancel_batch", { id }),
 
@@ -269,8 +269,12 @@ export const api = {
   openExtensionStore: (browser: string) => invoke<void>("open_extension_store", { browser }),
   /** Linux: a sound through the system's player (see NATIVE_SOUNDS). */
   playSound: (kind: string, completeSound?: string) => invoke<void>("play_sound", { kind, completeSound: completeSound ?? null }),
+  /** The bytes of a sound file chosen in Settings › Sounds (#67). */
+  readSoundFile: (path: string) => invoke<ArrayBuffer>("read_sound_file", { path }),
 
   assignToQueue: (ids: string[], queueId: string | null) => invoke<void>("assign_to_queue", { ids, queueId }),
+  /** Returns how many downloads moved and how many stayed. */
+  moveToFolder: (ids: string[], dir: string) => invoke<[number, number]>("move_to_folder", { ids, dir }),
   moveInQueue: (ids: string[], delta: number) => invoke<void>("move_in_queue", { ids, delta }),
   upsertQueue: (queue: Queue) => invoke<Queue[]>("upsert_queue", { queue }),
   deleteQueue: (id: string) => invoke<Queue[]>("delete_queue", { id }),

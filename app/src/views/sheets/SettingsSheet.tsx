@@ -11,7 +11,7 @@ import { LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
-import { COMPLETE_SOUNDS } from "../../lib/sounds";
+import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
 import type { Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
@@ -179,6 +179,41 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
+/**
+ * A sound to play: Prism's (the built-in ones, or just "Prism's sound"), the user's own file
+ * (shown by its name), or "Choose a file…" (#67). Picking one plays it; `onPick` gets the new
+ * value and, for a newly chosen file, its path.
+ */
+function SoundSelect({ label, kind, file, value, builtIn, onPick }: { label: string; kind: string; file: string; value: string; builtIn?: { value: string; label: string }[]; onPick: (v: string, file?: string) => void }) {
+  const fileName = file.split(/[\/]/).pop();
+  const options = [
+    ...(builtIn ?? [{ value: "default", label: t("Prism's sound") }]),
+    ...(file ? [{ value: "custom", label: fileName ?? file }] : []),
+    { value: "choose", label: t("Choose a file…") },
+  ];
+  // The setting arrives a moment after saving; play what was picked meanwhile.
+  const preview = (v: string) => setTimeout(() => playSound(kind, kind === "complete" ? v : undefined), 150);
+  return (
+    <Select
+      label={label}
+      value={value}
+      onChange={(v) => {
+        if (v !== "choose") {
+          onPick(v);
+          preview(v);
+          return;
+        }
+        void pickFile([{ name: t("Audio files"), extensions: SOUND_FILE_EXTENSIONS }]).then((p) => {
+          if (!p) return;
+          onPick("custom", p);
+          preview("custom");
+        });
+      }}
+      options={options}
+    />
+  );
+}
+
 const Toggle = ({ title, hint, value, onChange }: { title: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) => (
   <Row title={title} hint={hint}>
     <Switch checked={value} label={title} onChange={onChange} />
@@ -234,6 +269,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Group>
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
+            {s.general.showCaptureDialog && (
+              <Toggle title={t("Skip it for files with a category")} hint={t("Videos, music, documents… start right away in their category's folder; other files still ask")} value={s.general.skipDialogForCategorized} onChange={(v) => save({ general: { skipDialogForCategorized: v } })} />
+            )}
             <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
           </Group>
@@ -295,8 +333,12 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Retries before failing")} hint={t("Exponential back-off up to 30 s between attempts")}>
               <NumberField value={s.downloads.maxRetries} min={0} max={999} label={t("Retries")} onCommit={(v) => save({ downloads: { maxRetries: v } })} width={90} />
             </Row>
+            <Row title={t("Downloads at once")} hint={t("0 = no limit. The others wait and start as downloads finish, queues included")}>
+              <NumberField value={s.downloads.maxSimultaneous} min={0} max={50} label={t("Downloads at once")} onCommit={(v) => save({ downloads: { maxSimultaneous: v } })} width={90} />
+            </Row>
             <Toggle title={t("Start downloads automatically")} value={s.downloads.autoStart} onChange={(v) => save({ downloads: { autoStart: v } })} />
             <Toggle title={t("Verify checksums when known")} value={s.downloads.verifyChecksums} onChange={(v) => save({ downloads: { verifyChecksums: v } })} />
+            <Toggle title={t("Use server timestamp")} hint={t("Set downloaded file dates from the server when available")} value={s.downloads.useServerTimestamp} onChange={(v) => save({ downloads: { useServerTimestamp: v } })} />
           </Group>
         </>
       );
@@ -436,18 +478,23 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Toggle title={t("Play sounds")} value={s.sounds.enabled} onChange={(v) => save({ sounds: { enabled: v } })} />
             <Toggle title={t("Download complete")} value={s.sounds.onComplete} onChange={(v) => save({ sounds: { onComplete: v } })} />
             <Row title={t("Download complete sound")} hint={t("Plays when you pick one")}>
-              <Select
+              <SoundSelect
                 label={t("Download complete sound")}
-                value={COMPLETE_SOUNDS.some((c) => c.id === s.sounds.completeSound) ? s.sounds.completeSound : "classic"}
-                onChange={(v) => {
-                  save({ sounds: { completeSound: v } });
-                  playSound("complete", v);
-                }}
-                options={COMPLETE_SOUNDS.map((c) => ({ value: c.id, label: t(c.name) }))}
+                kind="complete"
+                file={s.sounds.customComplete}
+                value={s.sounds.completeSound === "custom" && s.sounds.customComplete ? "custom" : COMPLETE_SOUNDS.some((c) => c.id === s.sounds.completeSound) ? s.sounds.completeSound : "classic"}
+                builtIn={COMPLETE_SOUNDS.map((c) => ({ value: c.id, label: t(c.name) }))}
+                onPick={(v, file) => save({ sounds: { completeSound: v, ...(file !== undefined ? { customComplete: file } : {}) } })}
               />
             </Row>
             <Toggle title={t("Download failed")} value={s.sounds.onFailed} onChange={(v) => save({ sounds: { onFailed: v } })} />
+            <Row title={t("Download failed sound")}>
+              <SoundSelect label={t("Download failed sound")} kind="failed" file={s.sounds.customFailed} value={s.sounds.customFailed ? "custom" : "default"} onPick={(v, file) => save({ sounds: { customFailed: v === "custom" ? (file ?? s.sounds.customFailed) : "" } })} />
+            </Row>
             <Toggle title={t("Queue finished")} value={s.sounds.onQueueDone} onChange={(v) => save({ sounds: { onQueueDone: v } })} />
+            <Row title={t("Queue finished sound")}>
+              <SoundSelect label={t("Queue finished sound")} kind="queue" file={s.sounds.customQueue} value={s.sounds.customQueue ? "custom" : "default"} onPick={(v, file) => save({ sounds: { customQueue: v === "custom" ? (file ?? s.sounds.customQueue) : "" } })} />
+            </Row>
             <Row title={t("Volume")}>
               <div className="inline">
                 <Slider value={s.sounds.volume} label={t("Volume")} onChange={(v) => save({ sounds: { volume: v } })} />
@@ -585,6 +632,7 @@ function Appearance({ s }: { s: Settings }) {
         </Group>
         <Group title={t("Layout")}>
           <Toggle title={t("Compact view")} hint={t("Just the download list, without the sidebar, details pane and tips")} value={s.appearance.compactView} onChange={(v) => save({ appearance: { compactView: v } })} />
+          <Toggle title={t("Categories in the sidebar")} hint={t("To save everything into one folder, turn off Sort into category folders in Downloads")} value={s.appearance.showCategories} onChange={(v) => save({ appearance: { showCategories: v } })} />
           <Row title={t("Row density")} hint={t("Compact fits ~45% more rows")}>
             <Segmented
               size="sm"

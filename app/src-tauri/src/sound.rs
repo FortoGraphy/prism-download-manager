@@ -114,7 +114,8 @@ fn sound_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Plays `kind`'s sound on a thread of its own: the first player that is installed and plays it.
-pub fn play(kind: &str, complete_sound: &str, volume: f32) {
+/// A file of the user's own (#67) plays first; if no player can play it, Prism's sound does.
+pub fn play(kind: &str, complete_sound: &str, volume: f32, custom: Option<PathBuf>) {
     let name = sound_file(kind, complete_sound);
     let volume = if volume.is_finite() {
         volume.clamp(0.0, 1.0)
@@ -122,41 +123,53 @@ pub fn play(kind: &str, complete_sound: &str, volume: f32) {
         1.0
     };
     std::thread::spawn(move || {
+        if let Some(custom) = custom.filter(|p| p.is_file())
+            && play_file(&custom, volume)
+        {
+            return;
+        }
         let Some(path) = sound_path(name) else {
             tracing::warn!("could not write the sound {name}");
             return;
         };
-        for (exe, args) in players(&path, volume) {
-            let child = Command::new(exe)
-                .args(&args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-            let Ok(mut child) = child else {
-                continue; // not installed
-            };
-            let started = Instant::now();
-            let done = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break status.success(),
-                    Ok(None) if started.elapsed() < PLAY_TIMEOUT => {
-                        std::thread::sleep(Duration::from_millis(50))
-                    }
-                    _ => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break false;
-                    }
-                }
-            };
-            if done {
-                return;
-            }
-            // Installed but no sound server for it (pw-play without PipeWire…): the next one.
+        if !play_file(&path, volume) {
+            tracing::info!("no audio player could play the {name} sound");
         }
-        tracing::info!("no audio player could play the {name} sound");
     });
+}
+
+/// Plays `path` with the first installed player that manages to; false if none did.
+fn play_file(path: &Path, volume: f32) -> bool {
+    for (exe, args) in players(path, volume) {
+        let child = Command::new(exe)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let Ok(mut child) = child else {
+            continue; // not installed
+        };
+        let started = Instant::now();
+        let done = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None) if started.elapsed() < PLAY_TIMEOUT => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break false;
+                }
+            }
+        };
+        if done {
+            return true;
+        }
+        // Installed but no sound server for it (pw-play without PipeWire…): the next one.
+    }
+    false
 }
 
 #[cfg(test)]

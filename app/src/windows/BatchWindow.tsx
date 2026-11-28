@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, TextField } from "../components/Controls";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile } from "../components/Visuals";
@@ -16,6 +16,39 @@ import { pickFolder, win } from "../lib/win";
 /** The title the backend gives a batch of links from the clipboard; other titles (page titles) are shown as is. */
 const CLIPBOARD_TITLE = tk("Links from clipboard");
 
+/** Inline name editor: Enter or leaving the field keeps the name, Esc drops it. */
+function RenameField({ initial, onDone }: { initial: string; onDone: (v?: string) => void }) {
+  const [v, setV] = useState(initial);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Focus with the name selected without its extension, as a file manager does.
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    const ext = /(\.tar)?\.[^.]+$/i.exec(el.value);
+    el.setSelectionRange(0, ext && ext.index > 0 ? ext.index : el.value.length);
+  }, []);
+  return (
+    <input
+      ref={ref}
+      className="input batch__name"
+      value={v}
+      spellCheck={false}
+      aria-label={t("File name")}
+      onClick={(ev) => ev.stopPropagation()}
+      onChange={(ev) => setV(ev.target.value)}
+      onKeyDown={(ev) => {
+        if (ev.key === "Enter") onDone(v);
+        if (ev.key === "Escape") {
+          ev.stopPropagation();
+          onDone(undefined);
+        }
+      }}
+      onBlur={() => onDone(v)}
+    />
+  );
+}
+
 export default function BatchWindow({ id }: { id: string }) {
   const [batch, setBatch] = useState<BatchInfo | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -23,6 +56,9 @@ export default function BatchWindow({ id }: { id: string }) {
   const [ext, setExt] = useState("");
   const [dir, setDir] = useState("");
   const [busy, setBusy] = useState(false);
+  // Names typed for single links (#144), by address; `editing` is the row being renamed.
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<string | null>(null);
   const categories = useApp((s) => s.categories);
   const queues = useApp((s) => s.queues);
 
@@ -53,7 +89,7 @@ export default function BatchWindow({ id }: { id: string }) {
   };
   const confirm = async (mode: StartMode) => {
     setBusy(true);
-    const n = await attempt(api.confirmBatch({ id, urls: sel.map((e) => e.url), saveDir: dir || undefined, mode }), t("Could not add the downloads"));
+    const n = await attempt(api.confirmBatch({ id, urls: sel.map((e) => e.url), saveDir: dir || undefined, mode, names }), t("Could not add the downloads"));
     setBusy(false);
     if (n !== undefined) void win.close();
   };
@@ -101,9 +137,26 @@ export default function BatchWindow({ id }: { id: string }) {
                 <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.fileName })} onChange={toggle} />
                 <FileTile item={{ fileName: e.fileName || e.url, kind: "http", category: e.category, media: null }} size={26} />
                 <span className="nm">
-                  <b>{e.fileName || e.url.split("/").pop()}</b>
+                  {editing === e.url ? (
+                    <RenameField
+                      initial={names[e.url] ?? e.fileName ?? ""}
+                      onDone={(v) => {
+                        if (v !== undefined) setNames({ ...names, [e.url]: v.trim() || (e.fileName ?? "") });
+                        setEditing(null);
+                      }}
+                    />
+                  ) : (
+                    <b onDoubleClick={(ev) => { ev.stopPropagation(); setEditing(e.url); }}>{names[e.url] || e.fileName || e.url.split("/").pop()}</b>
+                  )}
                   <small>{e.text ? `${e.text} · ` : ""}{hostOf(e.url)}</small>
                 </span>
+                {editing === e.url ? (
+                  <span />
+                ) : (
+                  <button type="button" className="tb-btn batch__rename" aria-label={t("Rename {name}", { name: names[e.url] || e.fileName })} data-tip={t("Rename")} onClick={(ev) => { ev.stopPropagation(); setEditing(e.url); }}>
+                    <Icon name="rename" size={14} />
+                  </button>
+                )}
                 <span className="dim">{categories.find((c) => c.id === e.category)?.name ?? "—"}</span>
                 <span className="r tnum">{formatBytes(e.size)}</span>
               </div>

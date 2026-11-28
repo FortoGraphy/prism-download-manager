@@ -574,6 +574,19 @@ pub async fn assign_to_queue(
     Ok(())
 }
 
+/// Returns `[moved, kept]`.
+#[tauri::command]
+pub async fn move_to_folder(
+    core: State<'_, Core>,
+    ids: Vec<String>,
+    dir: String,
+) -> CmdResult<(usize, usize)> {
+    let core = core.inner().clone();
+    tokio::task::spawn_blocking(move || core.move_to_folder(&ids, std::path::Path::new(&dir)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn move_in_queue(core: State<'_, Core>, ids: Vec<String>, delta: i64) -> CmdResult<()> {
     core.move_in_queue(&ids, delta);
@@ -778,6 +791,33 @@ pub async fn open_browser(browser: String) -> CmdResult<()> {
 /// can't be started.
 /// Linux: plays a sound through the system's player (Settings › Sounds' preview); elsewhere the
 /// window plays it itself.
+/// A sound file of the user's own, for the window to play (#67). Only the files chosen in
+/// Settings › Sounds are read, and only audio files of a sound's size.
+#[tauri::command]
+pub async fn read_sound_file(
+    core: State<'_, Core>,
+    path: String,
+) -> CmdResult<tauri::ipc::Response> {
+    const MAX: u64 = 8 * 1024 * 1024;
+    if !core.settings().sounds.is_custom_file(&path) {
+        return Err("not a chosen sound file".into());
+    }
+    let p = std::path::PathBuf::from(&path);
+    let ext = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if !prism_core::settings::SOUND_FILE_EXTENSIONS.contains(&ext.as_str()) {
+        return Err("not an audio file".into());
+    }
+    let len = std::fs::metadata(&p).map_err(|e| e.to_string())?.len();
+    if len > MAX {
+        return Err("the sound file is too large".into());
+    }
+    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub async fn play_sound(
     core: State<'_, Core>,
@@ -787,8 +827,11 @@ pub async fn play_sound(
     #[cfg(target_os = "linux")]
     {
         let s = core.settings().sounds;
-        let complete = complete_sound.unwrap_or(s.complete_sound);
-        crate::sound::play(&kind, &complete, s.volume);
+        let complete = complete_sound.unwrap_or(s.complete_sound.clone());
+        let custom = s
+            .custom_file(&kind, &complete)
+            .map(std::path::PathBuf::from);
+        crate::sound::play(&kind, &complete, s.volume, custom);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (core, kind, complete_sound);

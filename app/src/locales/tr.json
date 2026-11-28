@@ -1180,5 +1180,29 @@
   "What's inside a ZIP": "Bir ZIP'in içinde ne var",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "«Dosya indir» penceresi bir ZIP'teki dosyaları indirmeden önce gösterir ve yalnızca birini indirebilir.",
   "Finished means finished": "Bitti demek bitti",
-  "A download that finished while the window was open sometimes still looked like it was downloading.": "Pencere açıkken biten bir indirme bazen hâlâ iniyormuş gibi görünüyordu."
+  "Use server timestamp": "Sunucu zaman damgasını kullan",
+  "Set downloaded file dates from the server when available": "Mümkün olduğunda, indirilen dosyaların tarihlerini sunucudaki tarihlerine göre ayarla",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Pencere açıkken biten bir indirme bazen hâlâ iniyormuş gibi görünüyordu.",
+  "Could not move the downloads": "İndirmeler taşınamadı",
+  "{moved} moved, {kept} stayed": "{moved} taşındı, {kept} kaldı",
+  "Running and partly downloaded downloads, and torrents, stay in their folder.": "Süren veya kısmen inmiş indirmeler ve torrentler kendi klasörlerinde kalır.",
+  "{count} downloads moved": {
+    "one": "{count} indirme taşındı",
+    "other": "{count} indirme taşındı"
+  },
+  "Download moved": "İndirme taşındı",
+  "Move to folder…": "Klasöre taşı…",
+  "Prism's sound": "Prism sesi",
+  "Choose a file…": "Dosya seç…",
+  "Audio files": "Ses dosyaları",
+  "Skip it for files with a category": "Kategorisi olan dosyalarda atla",
+  "Videos, music, documents… start right away in their category's folder; other files still ask": "Videolar, müzik, belgeler… hemen kendi kategori klasörlerinde başlar; diğer dosyalar yine sorar",
+  "Downloads at once": "Aynı anda indirme",
+  "0 = no limit. The others wait and start as downloads finish, queues included": "0 = sınırsız. Diğerleri bekler ve indirmeler bittikçe başlar, kuyruklar dahil",
+  "Download failed sound": "İndirme başarısız sesi",
+  "Queue finished sound": "Kuyruk tamamlandı sesi",
+  "Categories in the sidebar": "Kenar çubuğunda kategoriler",
+  "To save everything into one folder, turn off Sort into category folders in Downloads": "Her şeyi tek klasöre kaydetmek için İndirmeler bölümünde Kategori klasörlerine ayır seçeneğini kapatın",
+  "Rename {name}": "{name} adını değiştir",
+  "Rename": "Yeniden adlandır"
 }

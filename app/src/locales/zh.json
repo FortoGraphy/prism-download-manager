@@ -1157,5 +1157,28 @@
   "What's inside a ZIP": "查看 ZIP 内容",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "“下载文件”窗口会在下载前显示 ZIP 中的文件，并且可以只下载其中一个。",
   "Finished means finished": "完成就是完成",
-  "A download that finished while the window was open sometimes still looked like it was downloading.": "修复了窗口打开时已完成的下载有时仍显示为正在下载的问题。"
+  "Use server timestamp": "使用服务器时间戳r",
+  "Set downloaded file dates from the server when available": "若服务器提供相关信息，则根据服务器数据设置所下载文件的日期",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "修复了窗口打开时已完成的下载有时仍显示为正在下载的问题。",
+  "Could not move the downloads": "无法移动下载",
+  "{moved} moved, {kept} stayed": "已移动 {moved} 个，{kept} 个未移动",
+  "Running and partly downloaded downloads, and torrents, stay in their folder.": "正在进行或已部分下载的任务以及种子会留在原文件夹。",
+  "{count} downloads moved": {
+    "other": "已移动 {count} 个下载"
+  },
+  "Download moved": "下载已移动",
+  "Move to folder…": "移至文件夹…",
+  "Prism's sound": "Prism 提示音",
+  "Choose a file…": "选择文件…",
+  "Audio files": "音频文件",
+  "Skip it for files with a category": "有分类的文件不再询问",
+  "Videos, music, documents… start right away in their category's folder; other files still ask": "视频、音乐、文档等会立即开始下载到所属分类的文件夹；其他文件仍会询问",
+  "Downloads at once": "同时下载数",
+  "0 = no limit. The others wait and start as downloads finish, queues included": "0 = 不限制。其余任务会等待，并在有下载完成后开始，队列也一样",
+  "Download failed sound": "下载失败提示音",
+  "Queue finished sound": "队列完成提示音",
+  "Categories in the sidebar": "侧边栏中的分类",
+  "To save everything into one folder, turn off Sort into category folders in Downloads": "如需全部保存到一个文件夹，请在“下载”中关闭“按分类存入文件夹”",
+  "Rename {name}": "重命名 {name}",
+  "Rename": "重命名"
 }

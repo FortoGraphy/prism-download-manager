@@ -345,6 +345,23 @@ impl Core {
                 waiting.sort_by_key(|i| i.position);
                 out.extend(waiting.into_iter().take(free).map(|i| i.id.clone()));
             }
+            // Downloads waiting for the limit of downloads at once (outside a running queue):
+            // oldest first, as slots free up. `start_items` keeps the limit for both kinds.
+            let mut held: Vec<&DownloadItem> = st
+                .items
+                .values()
+                .filter(|i| {
+                    i.status == Status::Queued
+                        && !i.trashed
+                        && !st.jobs.contains_key(&i.id)
+                        && !i
+                            .queue_id
+                            .as_deref()
+                            .is_some_and(|q| st.queues.iter().any(|x| x.id == q && x.running))
+                })
+                .collect();
+            held.sort_by_key(|i| i.added_at);
+            out.extend(held.into_iter().map(|i| i.id.clone()));
             out
         };
         if !to_start.is_empty() {

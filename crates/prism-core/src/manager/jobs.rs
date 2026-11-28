@@ -587,6 +587,7 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     req.proxy = Some(proxy_config(settings));
     req.http = http_preference(settings);
     req.max_retries = Some(settings.downloads.max_retries);
+    req.use_server_timestamp = settings.downloads.use_server_timestamp;
     if let Some(c) = item.checksum.as_deref().and_then(parse_checksum) {
         req.checksum = Some(c);
     }
@@ -1707,6 +1708,33 @@ impl TorrentJob {
 /// How long a page's probe answers new requests (the in-page menu opening again, the video
 /// window); the download itself still probes fresh.
 pub(crate) const PROBE_REUSE: Duration = Duration::from_secs(600);
+/// How long a probe stays for a format picked later in the in-page menu.
+pub(crate) const PROBE_KEEP: Duration = Duration::from_secs(1800);
+/// Most probes kept at once. One YouTube probe holds every format and caption track (up to a
+/// few MB), and resting the pointer on a video probes it, so browsing a feed kept adding them
+/// (#186).
+const PROBE_CACHE_MAX: usize = 16;
+
+/// Keeps a page's probe for reuse, dropping expired ones and, past [`PROBE_CACHE_MAX`], the
+/// oldest.
+pub(crate) fn remember_probe(
+    probes: &mut HashMap<String, (std::time::Instant, serde_json::Value)>,
+    page_url: &str,
+    probe: serde_json::Value,
+) {
+    probes.retain(|_, (at, _)| at.elapsed() < PROBE_KEEP);
+    while probes.len() >= PROBE_CACHE_MAX && !probes.contains_key(page_url) {
+        let Some(oldest) = probes
+            .iter()
+            .min_by_key(|(_, (at, _))| *at)
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
+        probes.remove(&oldest);
+    }
+    probes.insert(page_url.to_string(), (std::time::Instant::now(), probe));
+}
 
 fn recent_probe(core: &Core, page_url: &str) -> Option<serde_json::Value> {
     let st = core.0.state.lock();
@@ -1766,11 +1794,7 @@ async fn probe_video_cached(
             None => {
                 let res = run_probe_video(core, page_url, ctx).await;
                 if let Ok(p) = &res {
-                    core.0
-                        .state
-                        .lock()
-                        .video_probes
-                        .insert(page_url.to_string(), (std::time::Instant::now(), p.clone()));
+                    remember_probe(&mut core.0.state.lock().video_probes, page_url, p.clone());
                 }
                 res
             }
@@ -1972,6 +1996,35 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_probe_cache_stays_small() {
+        // #186: every probed page was kept for good.
+        let mut probes = HashMap::new();
+        for i in 0..100 {
+            remember_probe(
+                &mut probes,
+                &format!("https://v/{i}"),
+                serde_json::json!({ "i": i }),
+            );
+        }
+        assert_eq!(probes.len(), PROBE_CACHE_MAX);
+        assert!(probes.contains_key("https://v/99"), "the newest stays");
+        assert!(!probes.contains_key("https://v/0"), "the oldest goes");
+        // Probing a kept page again replaces it without evicting another.
+        remember_probe(
+            &mut probes,
+            "https://v/99",
+            serde_json::json!({ "i": "again" }),
+        );
+        assert_eq!(probes.len(), PROBE_CACHE_MAX);
+        assert_eq!(probes["https://v/99"].1["i"], "again");
+        // Expired ones go first.
+        let old = std::time::Instant::now() - PROBE_KEEP - Duration::from_secs(1);
+        probes.insert("https://old".into(), (old, serde_json::Value::Null));
+        remember_probe(&mut probes, "https://new", serde_json::Value::Null);
+        assert!(!probes.contains_key("https://old"));
+    }
 
     #[test]
     fn a_playlist_quality_picks_that_height_or_the_closest_below() {

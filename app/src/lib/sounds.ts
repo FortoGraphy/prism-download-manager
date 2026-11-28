@@ -17,6 +17,20 @@ export const COMPLETE_SOUNDS: { id: string; name: string }[] = [
   { id: "sparkle", name: tk("Sparkle") },
 ];
 
+/** Audio files a sound of one's own can be (as SOUND_FILE_EXTENSIONS in settings.rs). */
+export const SOUND_FILE_EXTENSIONS = ["wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus"];
+
+/** The user's own file for `kind`, if one is set (#67); for "complete" only when the complete
+ *  sound is "custom" (the setting, or the one being previewed). */
+export function customSoundFile(
+  s: { customComplete?: string; customFailed?: string; customQueue?: string },
+  kind: string,
+  completeSound?: string,
+): string | null {
+  const f = kind === "failed" ? s.customFailed : kind === "queue" ? s.customQueue : completeSound === "custom" ? s.customComplete : "";
+  return f?.trim() ? f : null;
+}
+
 /** Linux plays sounds through the system's player, from the app (#41): WebKitGTK's audio could
  *  stop the windows from updating. Elsewhere the window plays them. */
 export const NATIVE_SOUNDS = typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);

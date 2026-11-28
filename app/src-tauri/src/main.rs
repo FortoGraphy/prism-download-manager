@@ -230,6 +230,7 @@ fn main() {
             commands::start_file_drag,
             commands::open_path,
             commands::assign_to_queue,
+            commands::move_to_folder,
             commands::move_in_queue,
             commands::upsert_queue,
             commands::delete_queue,
@@ -259,6 +260,7 @@ fn main() {
             commands::open_browser,
             commands::open_extension_store,
             commands::play_sound,
+            commands::read_sound_file,
             commands::open_details,
             commands::open_window,
             commands::toggle_mini,
@@ -763,6 +765,10 @@ fn side_effects(
                     kind,
                     &settings.sounds.complete_sound,
                     settings.sounds.volume,
+                    settings
+                        .sounds
+                        .custom_file(kind, &settings.sounds.complete_sound)
+                        .map(std::path::PathBuf::from),
                 )
             }
         }

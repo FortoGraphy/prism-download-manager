@@ -88,6 +88,8 @@ pub struct BatchDecision {
     pub urls: Vec<String>,
     pub save_dir: Option<PathBuf>,
     pub mode: StartMode,
+    /// Names typed in the window, by link address (#144).
+    pub names: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -613,6 +615,25 @@ impl Core {
         tokio::spawn(async move { core.probe_capture(&id).await });
     }
 
+    /// Whether a captured file falls into a category other than Other, by its name: the one the
+    /// browser gave, else the server's (the link was just tried), else the address's (#183).
+    fn has_category(
+        &self,
+        n: &NewItem,
+        probed: Option<&std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>>,
+    ) -> bool {
+        let name = n
+            .file_name
+            .clone()
+            .or_else(|| match probed {
+                Some(Ok(p)) if !p.file_name.is_empty() => Some(p.file_name.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| name_from_url(&n.url));
+        let st = self.0.state.lock();
+        categories::classify(&st.categories, &name) != categories::OTHER
+    }
+
     pub fn pending_capture(&self, id: &str) -> Option<CaptureInfo> {
         self.0.state.lock().captures.get(id).map(|p| p.info.clone())
     }
@@ -747,15 +768,29 @@ impl Core {
             .remove(&d.id)
             .ok_or_else(|| anyhow!("batch expired"))?;
         let wanted: std::collections::HashSet<&String> = d.urls.iter().collect();
+        let categories = self.0.state.lock().categories.clone();
         let entries: Vec<NewItem> = batch
             .entries
             .iter()
             .filter(|e| wanted.contains(&e.url))
-            .map(|e| NewItem {
+            .map(|e| {
+                let typed = d
+                    .names
+                    .get(&e.url)
+                    .map(|n| super::sanitize_name(n.trim()))
+                    .filter(|n| !n.is_empty() && *n != e.file_name);
+                // A new name with another extension can belong to another category.
+                let category = match &typed {
+                    Some(n) => categories::classify(&categories, n),
+                    None => e.category.clone(),
+                };
+                (e, typed.unwrap_or_else(|| e.file_name.clone()), category)
+            })
+            .map(|(e, file_name, category)| NewItem {
                 url: e.url.clone(),
-                file_name: Some(e.file_name.clone()),
+                file_name: Some(file_name),
                 save_dir: d.save_dir.clone(),
-                category: Some(e.category.clone()),
+                category: Some(category),
                 referer: e.referer.clone().or(batch.page_url.clone()),
                 size: e.size,
                 conflict: Some(ConflictAction::Rename),
@@ -1416,7 +1451,10 @@ impl Core {
                     self.open_torrent_link(n, CaptureSource::Browser, mode);
                     return serde_json::json!({"ok": true, "accepted": true});
                 }
-                if settings.general.show_capture_dialog {
+                if settings.general.show_capture_dialog
+                    && !(settings.general.skip_dialog_for_categorized
+                        && self.has_category(&n, probed.as_ref()))
+                {
                     let info = self.capture_probed(n, CaptureSource::Browser, probed, None);
                     serde_json::json!({"ok": true, "accepted": true, "downloadId": info.id})
                 } else {
@@ -1552,7 +1590,7 @@ impl Core {
                     let cached = {
                         let mut st = self.0.state.lock();
                         st.video_probes
-                            .retain(|_, (t, _)| t.elapsed() < std::time::Duration::from_secs(1800));
+                            .retain(|_, (t, _)| t.elapsed() < jobs::PROBE_KEEP);
                         st.video_probes.get(&page_url).map(|(_, p)| p.clone())
                     }
                     .map(|p| jobs::current_choices(self, p));
@@ -2388,6 +2426,89 @@ mod file_name_tests {
             "entries": [{"url": "https://www.youtube.com/watch?v=aaaaaaaaaaa", "title": "First", "index": 1}],
         }));
         assert_eq!(list[0].file_name, "First [aaaaaaaaaaa].mp4");
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn names_typed_in_the_batch_window_are_kept() {
+        // #144: a link renamed before downloading keeps its new name (and its category follows
+        // the new extension); the others keep theirs.
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let b = core.open_batch(
+            "Links".into(),
+            None,
+            ["https://example.com/a.zip", "https://example.com/b.zip"]
+                .into_iter()
+                .map(|u| BatchEntry {
+                    url: u.into(),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+        let items = core
+            .confirm_batch(BatchDecision {
+                id: b.id,
+                urls: vec![
+                    "https://example.com/a.zip".into(),
+                    "https://example.com/b.zip".into(),
+                ],
+                mode: StartMode::Later,
+                names: [(
+                    "https://example.com/a.zip".to_string(),
+                    " clip.mp4 ".to_string(),
+                )]
+                .into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(items[0].file_name, "clip.mp4");
+        assert_eq!(items[0].category, "video");
+        assert_eq!(items[1].file_name, "b.zip");
+        assert_eq!(items[1].category, "compressed");
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn files_with_a_category_can_skip_the_dialog() {
+        // #183: a video or a ZIP starts at once; a file of no category still asks.
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&json!({
+            "general": {"showCaptureDialog": true, "skipDialogForCategorized": true},
+            "downloads": {"autoStart": false, "defaultDir": tmp.path().join("dl")},
+        }))
+        .unwrap();
+        let zip = core
+            .handle_message(json!({"type": "download", "url": server.url("/file/a.zip?size=1000")}))
+            .await;
+        assert_eq!(zip["accepted"], true, "{zip}");
+        assert!(
+            core.0.state.lock().captures.is_empty(),
+            "no dialog for a ZIP"
+        );
+        let item = core.item(zip["downloadId"].as_str().unwrap()).unwrap();
+        assert_eq!(item.category, "compressed");
+        let other = core
+            .handle_message(json!({"type": "download", "url": server.url("/file/a.xyz?size=1000")}))
+            .await;
+        assert_eq!(other["accepted"], true, "{other}");
+        assert_eq!(
+            core.0.state.lock().captures.len(),
+            1,
+            "a dialog for the rest"
+        );
+        // Off: every file asks, as before.
+        core.update_settings(&json!({"general": {"skipDialogForCategorized": false}}))
+            .unwrap();
+        core.handle_message(
+            json!({"type": "download", "url": server.url("/file/b.zip?size=1000")}),
+        )
+        .await;
+        assert_eq!(core.0.state.lock().captures.len(), 2);
         core.shutdown().await;
     }
 

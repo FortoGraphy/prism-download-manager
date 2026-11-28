@@ -1,7 +1,39 @@
-# Prism 1.2.9 — One beam. Many rays.
+# Prism 1.2.10 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.10
+
+* **Prism no longer grows in memory while you browse videos**
+  ([#186](https://github.com/FortoGraphy/prism-download-manager/issues/186)). Resting the pointer on a video makes Prism read its qualities, and Prism
+  kept every answer it got: up to a few MB a video, for as long as it ran. It now keeps only
+  the last few.
+* **The window buttons stay in reach**
+  ([#182](https://github.com/FortoGraphy/prism-download-manager/issues/182)). In a narrow window, or with longer labels such as in French, the toolbar
+  pushed Close, Maximize and Minimize off the window. Now the buttons that don't fit step aside,
+  and so do the texts of the status bar.
+* **How many downloads run at once**
+  ([#112](https://github.com/FortoGraphy/prism-download-manager/issues/112)): Settings → Downloads → Downloads at once. The others wait and start as
+  downloads finish, queues included. 0 keeps it unlimited, as before.
+* **Your own sounds**
+  ([#67](https://github.com/FortoGraphy/prism-download-manager/issues/67)): Settings → Notifications & sounds → Choose a file… for a download complete,
+  failed or a queue finished. MP3, WAV, OGG, FLAC and M4A work. Thanks to stdarkpha for the
+  first take on it (PR #114)!
+* **No dialog for files that have a category**
+  ([#183](https://github.com/FortoGraphy/prism-download-manager/issues/183)): Settings → General → Skip it for files with a category. Videos, music,
+  documents and the like start right away in their category's folder; other files still ask.
+* **Hide the categories** ([#146](https://github.com/FortoGraphy/prism-download-manager/issues/146), [#180](https://github.com/FortoGraphy/prism-download-manager/issues/180)): Settings → Appearance →
+  Categories in the sidebar. To save everything into one folder, turn off Sort into category
+  folders in Settings → Downloads.
+* **Rename links before downloading them** ([#144](https://github.com/FortoGraphy/prism-download-manager/issues/144)): in the Download links window,
+  the pencil next to a name, or a double-click on it.
+* **Move to folder…** ([#163](https://github.com/FortoGraphy/prism-download-manager/issues/163)): moves the selected downloads to another folder at once,
+  finished files included.
+* **The server's date on a file** ([#116](https://github.com/FortoGraphy/prism-download-manager/issues/116)): Settings → Downloads → Use server
+  timestamp gives a downloaded file the date the server reports, instead of the time of the
+  download. Thanks to Dragonchan12 (PR #187)!
+* Fuzz targets for the video index and file names, in `fuzz/`. Thanks to Illumye (PR #184)!
 
 ## What's new in 1.2.9
 

@@ -1203,5 +1203,30 @@
   "What's inside a ZIP": "O que há dentro de um ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "A janela “Baixar arquivo” mostra os arquivos de um ZIP antes de você baixá-lo e pode baixar apenas um deles.",
   "Finished means finished": "Concluído é concluído",
-  "A download that finished while the window was open sometimes still looked like it was downloading.": "Um download concluído enquanto a janela estava aberta às vezes ainda parecia estar baixando."
+  "Use server timestamp": "Utilizar a marca de tempo do servidor",
+  "Set downloaded file dates from the server when available": "Definir as datas dos ficheiros transferidos a partir do servidor, quando disponíveis",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Um download concluído enquanto a janela estava aberta às vezes ainda parecia estar baixando.",
+  "Could not move the downloads": "Não foi possível mover os downloads",
+  "{moved} moved, {kept} stayed": "{moved} movidos, {kept} ficaram",
+  "Running and partly downloaded downloads, and torrents, stay in their folder.": "Downloads em andamento ou parciais e torrents ficam na sua pasta.",
+  "{count} downloads moved": {
+    "one": "{count} download movido",
+    "many": "{count} downloads movidos",
+    "other": "{count} downloads movidos"
+  },
+  "Download moved": "Download movido",
+  "Move to folder…": "Mover para pasta…",
+  "Prism's sound": "Som do Prism",
+  "Choose a file…": "Escolher um arquivo…",
+  "Audio files": "Arquivos de áudio",
+  "Skip it for files with a category": "Pular para arquivos com categoria",
+  "Videos, music, documents… start right away in their category's folder; other files still ask": "Vídeos, músicas, documentos… começam na hora na pasta da sua categoria; os outros arquivos continuam perguntando",
+  "Downloads at once": "Downloads simultâneos",
+  "0 = no limit. The others wait and start as downloads finish, queues included": "0 = sem limite. Os demais aguardam e começam conforme outros terminam, filas incluídas",
+  "Download failed sound": "Som de download com falha",
+  "Queue finished sound": "Som de fila concluída",
+  "Categories in the sidebar": "Categorias na barra lateral",
+  "To save everything into one folder, turn off Sort into category folders in Downloads": "Para salvar tudo em uma pasta, desative Separar em pastas por categoria em Downloads",
+  "Rename {name}": "Renomear {name}",
+  "Rename": "Renomear"
 }

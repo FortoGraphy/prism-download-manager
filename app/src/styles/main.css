@@ -79,14 +79,30 @@
   border-bottom: 1px solid var(--divider);
   min-width: 0;
 }
-.toolbar .btn--primary { margin-inline-end: 8px; padding: 0 12px 0 10px; flex: none; }
+/* One row of buttons: what doesn't fit wraps onto a second row, out of sight, so the search
+   and the window buttons are never pushed off the window (#182). */
+.toolbar__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 20px 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 52px;
+  padding: 9px 3px;
+  margin-inline-start: -3px;
+  overflow: hidden;
+}
+.toolbar .btn--primary { margin-inline-end: 8px; padding: 0 12px 0 10px; flex: none; white-space: nowrap; }
 .toolbar .spacer { flex: 1; align-self: stretch; }
 .toolbar .tb-btn { flex: none; }
-.search { width: 248px; margin-inline-end: 6px; flex: 0 1 248px; min-width: 140px; }
+/* The search gives way first, then the buttons drop out. */
+.search { width: 248px; margin-inline-end: 6px; flex: 0 1000 248px; min-width: 140px; }
 .search .kbd { margin-inline-start: auto; }
 .search__clear { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text-tertiary); }
 .search__clear:hover { color: var(--text-primary); background: var(--state-hover); }
-.toolbar .caption { height: 52px; margin-inline-start: 6px; }
+.toolbar .caption { height: 52px; margin-inline-start: 6px; flex: none; }
 .toolbar .caption__btn { width: 44px; }
 @media (max-width: 1180px) {
   .toolbar .toolbar-wide-only { display: none; }
@@ -265,6 +281,10 @@
   border-radius: 0 0 12px 12px;
 }
 .sb { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* In a narrow window (or with long labels) the queue texts give way, never the buttons on the
+   right (#182). */
+.statusbar > .sb:not(.down):not(.sb--btn) { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.statusbar > .sb--btn, .statusbar > .sb.down { flex: none; }
 .sb b { color: var(--text-secondary); font-weight: 500; font-variant-numeric: tabular-nums; }
 .sb.down b { color: var(--accent); }
 .sb--btn { height: 22px; padding: 0 6px; margin: 0 -6px; border-radius: 6px; color: inherit; font: inherit; }

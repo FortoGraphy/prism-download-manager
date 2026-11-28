@@ -537,6 +537,8 @@
   "Retries": "Wiederholungen",
   "Start downloads automatically": "Downloads automatisch starten",
   "Verify checksums when known": "Bekannte Prüfsummen überprüfen",
+  "Use server timestamp": "Server-Zeitstempel verwenden",
+  "Set downloaded file dates from the server when available": "Dateidaten heruntergeladener Dateien vom Server übernehmen, falls verfügbar",
   "HTTP version": "HTTP-Version",
   "HTTP/1.1 opens one TCP connection per segment — fastest for bulk transfers": "HTTP/1.1 öffnet eine TCP-Verbindung pro Segment — am schnellsten bei großen Übertragungen",
   "Automatic (HTTP/2)": "Automatisch (HTTP/2)",
@@ -1180,5 +1182,27 @@
   "What's inside a ZIP": "Was in einem ZIP steckt",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Das Fenster „Datei herunterladen“ zeigt die Dateien eines ZIP schon vor dem Download und kann auch nur eine davon herunterladen.",
   "Finished means finished": "Fertig heißt fertig",
-  "A download that finished while the window was open sometimes still looked like it was downloading.": "Ein Download, der bei geöffnetem Fenster fertig wurde, sah manchmal noch so aus, als würde er laufen."
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Ein Download, der bei geöffnetem Fenster fertig wurde, sah manchmal noch so aus, als würde er laufen.",
+  "Could not move the downloads": "Die Downloads konnten nicht verschoben werden",
+  "{moved} moved, {kept} stayed": "{moved} verschoben, {kept} geblieben",
+  "Running and partly downloaded downloads, and torrents, stay in their folder.": "Laufende und teilweise geladene Downloads sowie Torrents bleiben in ihrem Ordner.",
+  "{count} downloads moved": {
+    "one": "{count} Download verschoben",
+    "other": "{count} Downloads verschoben"
+  },
+  "Download moved": "Download verschoben",
+  "Move to folder…": "In Ordner verschieben…",
+  "Prism's sound": "Prism-Sound",
+  "Choose a file…": "Datei auswählen…",
+  "Audio files": "Audiodateien",
+  "Skip it for files with a category": "Nicht für Dateien mit Kategorie",
+  "Videos, music, documents… start right away in their category's folder; other files still ask": "Videos, Musik, Dokumente … starten sofort im Ordner ihrer Kategorie; bei anderen Dateien wird weiter gefragt",
+  "Downloads at once": "Gleichzeitige Downloads",
+  "0 = no limit. The others wait and start as downloads finish, queues included": "0 = unbegrenzt. Die übrigen warten und starten, sobald Downloads fertig sind, auch in Warteschlangen",
+  "Download failed sound": "Sound bei Fehlschlag",
+  "Queue finished sound": "Sound bei fertiger Warteschlange",
+  "Categories in the sidebar": "Kategorien in der Seitenleiste",
+  "To save everything into one folder, turn off Sort into category folders in Downloads": "Um alles in einem Ordner zu speichern, schalten Sie unter Downloads „In Kategorieordner sortieren“ aus",
+  "Rename {name}": "{name} umbenennen",
+  "Rename": "Umbenennen"
 }

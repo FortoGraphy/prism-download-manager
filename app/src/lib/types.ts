@@ -205,6 +205,7 @@ export interface Settings {
     /** No icon in the notification area; starting Prism again brings the window back. */
     hideTrayIcon: boolean;
     showCaptureDialog: boolean;
+    skipDialogForCategorized: boolean;
     showProgressWindow: boolean;
     showCompletionDialog: boolean;
     notifications: boolean;
@@ -228,6 +229,7 @@ export interface Settings {
     visibleColumns: string[];
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;
+    showCategories: boolean;
   };
   downloads: {
     defaultDir: string;
@@ -236,10 +238,12 @@ export interface Settings {
     maxConnections: number;
     conflict: ConflictAction;
     maxRetries: number;
+    maxSimultaneous: number;
     speedLimit: number;
     speedLimiterEnabled: boolean;
     verifyChecksums: boolean;
     autoStart: boolean;
+    useServerTimestamp: boolean;
   };
   connection: {
     userAgent: string;
@@ -267,7 +271,19 @@ export interface Settings {
     videoButton: boolean;
     videoMinDurationSecs: number;
   };
-  sounds: { enabled: boolean; onComplete: boolean; onFailed: boolean; onQueueDone: boolean; volume: number; completeSound: string };
+  sounds: {
+    enabled: boolean;
+    onComplete: boolean;
+    onFailed: boolean;
+    onQueueDone: boolean;
+    volume: number;
+    /** "classic", a built-in complete-<id>, or "custom" for customComplete. */
+    completeSound: string;
+    /** Sound files of one's own ("" = Prism's sound). */
+    customComplete: string;
+    customFailed: string;
+    customQueue: string;
+  };
   clipboard: { monitor: boolean; ask: boolean };
   grabber: { defaultDepth: number; maxPages: number; concurrentRequests: number; respectRobots: boolean };
   antivirus: {

@@ -1203,5 +1203,30 @@
   "What's inside a ZIP": "Ce que contient un ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "La fenêtre « Télécharger un fichier » montre les fichiers d’un ZIP avant le téléchargement et peut n’en télécharger qu’un seul.",
   "Finished means finished": "Terminé, c’est terminé",
-  "A download that finished while the window was open sometimes still looked like it was downloading.": "Un téléchargement terminé pendant que la fenêtre était ouverte avait parfois encore l’air en cours."
+  "Use server timestamp": "Utiliser l’horodatage du serveur",
+  "Set downloaded file dates from the server when available": "Définir les dates des fichiers téléchargés en se basant sur celles du serveur, lorsque celles-ci sont disponibles",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Un téléchargement terminé pendant que la fenêtre était ouverte avait parfois encore l’air en cours.",
+  "Could not move the downloads": "Impossible de déplacer les téléchargements",
+  "{moved} moved, {kept} stayed": "{moved} déplacés, {kept} restés",
+  "Running and partly downloaded downloads, and torrents, stay in their folder.": "Les téléchargements en cours ou partiels et les torrents restent dans leur dossier.",
+  "{count} downloads moved": {
+    "one": "{count} téléchargement déplacé",
+    "many": "{count} téléchargements déplacés",
+    "other": "{count} téléchargements déplacés"
+  },
+  "Download moved": "Téléchargement déplacé",
+  "Move to folder…": "Déplacer vers un dossier…",
+  "Prism's sound": "Son de Prism",
+  "Choose a file…": "Choisir un fichier…",
+  "Audio files": "Fichiers audio",
+  "Skip it for files with a category": "Pas pour les fichiers avec une catégorie",
+  "Videos, music, documents… start right away in their category's folder; other files still ask": "Vidéos, musique, documents… démarrent aussitôt dans le dossier de leur catégorie ; les autres fichiers demandent toujours",
+  "Downloads at once": "Téléchargements simultanés",
+  "0 = no limit. The others wait and start as downloads finish, queues included": "0 = sans limite. Les autres attendent et démarrent à mesure que des téléchargements se terminent, files comprises",
+  "Download failed sound": "Son d’échec de téléchargement",
+  "Queue finished sound": "Son de fin de file",
+  "Categories in the sidebar": "Catégories dans la barre latérale",
+  "To save everything into one folder, turn off Sort into category folders in Downloads": "Pour tout enregistrer dans un seul dossier, désactivez Classer dans des dossiers par catégorie dans Téléchargements",
+  "Rename {name}": "Renommer {name}",
+  "Rename": "Renommer"
 }

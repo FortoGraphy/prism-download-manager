@@ -3,7 +3,7 @@
 
 import { create } from "zustand";
 import { api, onCoreEvent } from "./api";
-import { NATIVE_SOUNDS, soundFile } from "./sounds";
+import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
 import type {
   Bootstrap,
   Category,
@@ -215,6 +215,8 @@ if (typeof window !== "undefined") {
 }
 
 const soundCache: Record<string, HTMLAudioElement> = {};
+/** Sound files of the user's own, read once each (by path; the address of their bytes). */
+const customCache: Record<string, Promise<string>> = {};
 
 /** Plays `kind`'s sound; `completeSound` previews a complete sound other than the chosen one. */
 export function playSound(kind: string, completeSound?: string) {
@@ -224,11 +226,32 @@ export function playSound(kind: string, completeSound?: string) {
     void api.playSound(kind, completeSound).catch(() => undefined);
     return;
   }
-  const file = soundFile(kind, completeSound ?? s.sounds.completeSound);
-  const audio = (soundCache[file] ??= new Audio(`/sounds/${file}.wav`));
-  audio.volume = Math.max(0, Math.min(1, s.sounds.volume));
-  audio.currentTime = 0;
-  void audio.play().catch(() => undefined);
+  const complete = completeSound ?? s.sounds.completeSound;
+  const volume = Math.max(0, Math.min(1, s.sounds.volume));
+  const builtIn = () => {
+    const file = soundFile(kind, complete);
+    const audio = (soundCache[file] ??= new Audio(`/sounds/${file}.wav`));
+    audio.volume = volume;
+    audio.currentTime = 0;
+    void audio.play().catch(() => undefined);
+  };
+  const custom = customSoundFile(s.sounds, kind, complete);
+  if (!custom) return builtIn();
+  // A file of one's own (#67): read through the app (the window can't open local files), and
+  // Prism's sound when it can't be read or played.
+  const src = (customCache[custom] ??= api.readSoundFile(custom).then((b) => URL.createObjectURL(new Blob([b]))));
+  src.then(
+    (url) => {
+      const audio = (soundCache[`custom:${custom}`] ??= new Audio(url));
+      audio.volume = volume;
+      audio.currentTime = 0;
+      return audio.play();
+    },
+  ).catch(() => {
+    delete customCache[custom];
+    delete soundCache[`custom:${custom}`];
+    builtIn();
+  });
 }
 
 /** Items visible in the current view, filtered by search and sorted. */

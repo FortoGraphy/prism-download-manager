@@ -282,6 +282,92 @@ async fn queue_respects_concurrency_and_finishes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_move_to_another_folder_together() {
+    // #163: a finished file moves on disk, a download not started yet gets the folder.
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let done = core
+        .add_items(
+            vec![NewItem {
+                url: server.url("/file/m1.bin?size=20000&seed=1"),
+                save_dir: Some(tmp.path().join("a")),
+                ..Default::default()
+            }],
+            StartMode::Now,
+        )
+        .unwrap();
+    let first = wait_completed(&mut rx, &done[0].id).await;
+    let later = core
+        .add_items(
+            vec![NewItem {
+                url: server.url("/file/m2.bin?size=20000&seed=2"),
+                save_dir: Some(tmp.path().join("a")),
+                ..Default::default()
+            }],
+            StartMode::Later,
+        )
+        .unwrap();
+    let to = tmp.path().join("b");
+    let ids = vec![done[0].id.clone(), later[0].id.clone()];
+    assert_eq!(core.move_to_folder(&ids, &to), (2, 0));
+    assert!(!first.exists());
+    let moved = core.item(&done[0].id).unwrap();
+    assert_eq!(moved.save_dir, to);
+    assert!(moved.path().exists());
+    assert_eq!(core.item(&later[0].id).unwrap().save_dir, to);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_limit_of_downloads_at_once_holds_the_rest() {
+    // #112: with 1 at once, three downloads started together run one after another.
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"downloads": {"maxSimultaneous": 1}}))
+        .unwrap();
+    let entries: Vec<NewItem> = (0..3)
+        .map(|i| NewItem {
+            url: server.url(&format!(
+                "/file/l{i}.bin?size=600000&seed={i}&throttle=1048576"
+            )),
+            ..Default::default()
+        })
+        .collect();
+    let mut rx = core.subscribe();
+    let items = core.add_items(entries, StartMode::Now).unwrap();
+    let statuses = || -> Vec<Status> {
+        items
+            .iter()
+            .map(|i| core.item(&i.id).unwrap().status)
+            .collect()
+    };
+    assert_eq!(
+        statuses().iter().filter(|s| **s == Status::Queued).count(),
+        2,
+        "{:?}",
+        statuses()
+    );
+    let mut max_active = 0;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            match rx.recv().await {
+                Ok(CoreEvent::Progress(list)) => max_active = max_active.max(list.len()),
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+            if statuses().iter().all(|s| *s == Status::Completed) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the held downloads did not start");
+    assert!(max_active <= 1, "ran {max_active} downloads at once");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_empty_queue_run_does_not_run_its_finish_action() {
     // #41: "Run now" on a queue with nothing to download put the computer to sleep at once.
     // (The finish action here is the queue sound, so a failure only plays a sound.)

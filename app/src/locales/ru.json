@@ -1226,5 +1226,31 @@
   "What's inside a ZIP": "Что внутри ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Окно «Скачать файл» показывает файлы в ZIP до скачивания и может скачать только один из них.",
   "Finished means finished": "Завершённое значит завершённое",
-  "A download that finished while the window was open sometimes still looked like it was downloading.": "Скачивание, завершённое при открытом окне, иногда всё ещё выглядело как идущее."
+  "Use server timestamp": "Использовать временную метку сервера",
+  "Set downloaded file dates from the server when available": "Устанавливать для загруженных файлов даты, полученные с сервера (если они доступны)",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Скачивание, завершённое при открытом окне, иногда всё ещё выглядело как идущее.",
+  "Could not move the downloads": "Не удалось переместить скачивания",
+  "{moved} moved, {kept} stayed": "Перемещено: {moved}, осталось: {kept}",
+  "Running and partly downloaded downloads, and torrents, stay in their folder.": "Идущие и частично скачанные скачивания, а также торренты остаются в своей папке.",
+  "{count} downloads moved": {
+    "one": "Перемещено {count} скачивание",
+    "few": "Перемещено {count} скачивания",
+    "many": "Перемещено {count} скачиваний",
+    "other": "Перемещено {count} скачивания"
+  },
+  "Download moved": "Скачивание перемещено",
+  "Move to folder…": "Переместить в папку…",
+  "Prism's sound": "Звук Prism",
+  "Choose a file…": "Выбрать файл…",
+  "Audio files": "Аудиофайлы",
+  "Skip it for files with a category": "Не для файлов с категорией",
+  "Videos, music, documents… start right away in their category's folder; other files still ask": "Видео, музыка, документы… сразу начинают скачиваться в папку своей категории; для остальных файлов окно по-прежнему открывается",
+  "Downloads at once": "Скачиваний одновременно",
+  "0 = no limit. The others wait and start as downloads finish, queues included": "0 = без ограничения. Остальные ждут и начинаются по мере завершения скачиваний, включая очереди",
+  "Download failed sound": "Звук ошибки скачивания",
+  "Queue finished sound": "Звук завершения очереди",
+  "Categories in the sidebar": "Категории на боковой панели",
+  "To save everything into one folder, turn off Sort into category folders in Downloads": "Чтобы сохранять всё в одну папку, выключите «Сортировать по папкам категорий» в разделе «Скачивания»",
+  "Rename {name}": "Переименовать {name}",
+  "Rename": "Переименовать"
 }

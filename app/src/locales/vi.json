@@ -1157,5 +1157,28 @@
   "What's inside a ZIP": "Xem nội dung bên trong tệp ZIP",
   "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Cửa sổ “Tải tệp” hiển thị danh sách tệp bên trong tệp ZIP trước khi tải và cho phép tải riêng từng tệp.",
   "Finished means finished": "Xong là xong",
-  "A download that finished while the window was open sometimes still looked like it was downloading.": "Khắc phục lỗi mục tải đã hoàn tất trong lúc cửa sổ đang mở nhưng đôi khi vẫn hiển thị như đang tải."
+  "Use server timestamp": "Sử dụng dấu thời gian của máy chủ",
+  "Set downloaded file dates from the server when available": "Thiết lập ngày tháng cho tệp đã tải xuống dựa trên thông tin từ máy chủ (nếu có)",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Khắc phục lỗi mục tải đã hoàn tất trong lúc cửa sổ đang mở nhưng đôi khi vẫn hiển thị như đang tải.",
+  "Could not move the downloads": "Không thể chuyển các mục tải xuống",
+  "{moved} moved, {kept} stayed": "Đã chuyển {moved}, giữ nguyên {kept}",
+  "Running and partly downloaded downloads, and torrents, stay in their folder.": "Các mục đang tải hoặc mới tải một phần, và torrent, vẫn ở thư mục của chúng.",
+  "{count} downloads moved": {
+    "other": "Đã chuyển {count} mục tải xuống"
+  },
+  "Download moved": "Đã chuyển mục tải xuống",
+  "Move to folder…": "Chuyển vào thư mục…",
+  "Prism's sound": "Âm thanh của Prism",
+  "Choose a file…": "Chọn tệp…",
+  "Audio files": "Tệp âm thanh",
+  "Skip it for files with a category": "Bỏ qua với tệp có danh mục",
+  "Videos, music, documents… start right away in their category's folder; other files still ask": "Video, nhạc, tài liệu… bắt đầu ngay trong thư mục danh mục của chúng; các tệp khác vẫn hỏi",
+  "Downloads at once": "Số mục tải cùng lúc",
+  "0 = no limit. The others wait and start as downloads finish, queues included": "0 = không giới hạn. Các mục khác chờ và bắt đầu khi có mục tải xong, kể cả trong hàng đợi",
+  "Download failed sound": "Âm báo tải xuống thất bại",
+  "Queue finished sound": "Âm báo hàng đợi hoàn tất",
+  "Categories in the sidebar": "Danh mục ở thanh bên",
+  "To save everything into one folder, turn off Sort into category folders in Downloads": "Để lưu mọi thứ vào một thư mục, hãy tắt Phân loại vào thư mục theo danh mục trong Tải xuống",
+  "Rename {name}": "Đổi tên {name}",
+  "Rename": "Đổi tên"
 }

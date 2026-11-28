@@ -55,6 +55,11 @@ export function Sidebar() {
   const items = useApp((s) => s.items);
   const c = useMemo(() => counts({ items } as AppState), [items]);
   const categories = useApp((s) => s.categories);
+  const showCategories = useApp((s) => s.settings?.appearance.showCategories ?? true);
+  // A category hidden from the sidebar can't stay the view nobody can leave by its own entry.
+  useEffect(() => {
+    if (!showCategories && useApp.getState().view.kind === "category") useApp.getState().setView({ kind: "all" });
+  }, [showCategories]);
   const queues = useApp((s) => s.queues);
   const projects = useApp((s) => s.grabberProjects);
   const ui = useUi.getState;
@@ -117,8 +122,8 @@ export function Sidebar() {
         <NavItem view={{ kind: "status", id: "unfinished" }} icon="unfinished" label={t("Unfinished")} extra={<Count n={c.unfinished} />} />
         <NavItem view={{ kind: "status", id: "finished" }} icon="finished" label={t("Finished")} extra={<Count n={c.finished} />} />
 
-        <Section title={t("Categories")} onAdd={() => ui().openDialog({ kind: "category" })} addLabel={t("New category")} />
-        {categories.map((cat) => (
+        {showCategories && <Section title={t("Categories")} onAdd={() => ui().openDialog({ kind: "category" })} addLabel={t("New category")} />}
+        {showCategories && categories.map((cat) => (
           <NavItem
             key={cat.id}
             view={{ kind: "category", id: cat.id }}

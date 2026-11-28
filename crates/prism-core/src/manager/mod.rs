@@ -459,6 +459,43 @@ impl Core {
             + 1
     }
 
+    /// "Move to folder…" for several downloads at once (#163): finished files move on disk, and
+    /// downloads not started yet just get the new folder. Running, partly downloaded and torrent
+    /// downloads stay where they are (their partial files and seeding are tied to the folder).
+    /// Returns how many moved and how many stayed.
+    pub fn move_to_folder(&self, ids: &[String], dir: &Path) -> (usize, usize) {
+        let (mut moved, mut kept) = (0, 0);
+        for id in ids {
+            let Some(item) = self.item(id) else { continue };
+            if item.save_dir == dir {
+                moved += 1;
+                continue;
+            }
+            let running = self.0.state.lock().jobs.contains_key(id);
+            let untouched = item.downloaded == 0 && item.resume.is_none();
+            let movable = !running
+                && item.kind != ItemKind::Torrent
+                && !item.trashed
+                && (item.status == Status::Completed || (untouched && !item.status.is_active()));
+            if !movable {
+                kept += 1;
+                continue;
+            }
+            let patch = ItemPatch {
+                save_dir: Some(dir.to_path_buf()),
+                ..Default::default()
+            };
+            match self.update_item(id, patch) {
+                Ok(_) => moved += 1,
+                Err(e) => {
+                    tracing::warn!("move {id} to {}: {e:#}", dir.display());
+                    kept += 1;
+                }
+            }
+        }
+        (moved, kept)
+    }
+
     pub fn update_item(&self, id: &str, patch: ItemPatch) -> Result<DownloadItem> {
         let _rt = crate::rt::enter();
         let running = self.0.state.lock().jobs.contains_key(id);
@@ -545,10 +582,27 @@ impl Core {
 
     // ----- start / pause / delete --------------------------------------------------------------
 
-    /// Start items immediately (bypassing queue limits), like IDM's "Resume".
+    /// Start items immediately (bypassing queue limits), like IDM's "Resume". With a limit of
+    /// downloads at once (Settings › Downloads) those past it wait as queued, and `admit`
+    /// starts them as slots free up (#112).
     pub fn start_items(&self, ids: &[String]) {
         let _rt = crate::rt::enter();
+        let limit = self.settings().downloads.max_simultaneous as usize;
         for id in ids {
+            if limit > 0 && self.running_count() >= limit {
+                let wait = self.item(id).is_some_and(|i| {
+                    !i.trashed
+                        && !i.status.is_active()
+                        && !matches!(i.status, Status::Completed | Status::Queued)
+                });
+                if wait {
+                    self.with_item(id, |i| {
+                        i.status = Status::Queued;
+                        i.error = None;
+                    });
+                }
+                continue;
+            }
             if let Err(e) = self.start_item(id) {
                 tracing::warn!("start {id}: {e:#}");
                 self.with_item(id, |i| {
@@ -557,6 +611,15 @@ impl Core {
                 });
             }
         }
+    }
+
+    /// Downloads running now (each holds a slot of the limit of downloads at once).
+    pub(crate) fn running_count(&self) -> usize {
+        let st = self.0.state.lock();
+        st.items
+            .values()
+            .filter(|i| i.status.is_active() || st.jobs.contains_key(&i.id))
+            .count()
     }
 
     pub(crate) fn start_item(&self, id: &str) -> Result<()> {
