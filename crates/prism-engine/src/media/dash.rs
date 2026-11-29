@@ -8,6 +8,7 @@ use dash_mpd_core::{AdaptationSet, BaseURL, MPD, Period, Representation, Segment
 use reqwest::header::HeaderMap;
 use url::Url;
 
+use super::limits::{MAX_SEGMENTS, UrlBudget, too_many_segments};
 use super::{MediaPlan, MediaSegment, Track, name_from_manifest};
 use crate::error::EngineError;
 use crate::request::{MediaKind, VariantSelection};
@@ -20,8 +21,9 @@ fn unsupported(m: impl Into<String>) -> EngineError {
     EngineError::Unsupported { message: m.into() }
 }
 
-/// Upper bound of segments per representation (protects against absurd manifests).
-const MAX_SEGMENTS: u64 = 200_000;
+/// Widest `%0Nd` field accepted: a `u64` has at most 20 digits, so a wider field is only
+/// padding, and one from a hostile manifest would make every segment URL that long.
+const MAX_FORMAT_WIDTH: usize = 32;
 
 /// Expands a `SegmentTemplate` string (`$RepresentationID$`, `$Number%05d$`, `$Time$`,
 /// `$Bandwidth$`, `$$`).
@@ -74,6 +76,9 @@ pub(crate) fn fill_template(
                         }
                     })
                     .ok_or_else(|| dash_err(format!("bad format {f:?} in template")))?;
+                if width > MAX_FORMAT_WIDTH {
+                    return Err(dash_err(format!("format {f:?} in template is too wide")));
+                }
                 out.push_str(&format!("{value:0width$}"));
             }
         }
@@ -135,11 +140,16 @@ fn representation_segments(
     period_secs: Option<f64>,
 ) -> Result<Vec<MediaSegment>, EngineError> {
     let base = join(&join(base, adapt.BaseURL.first())?, rep.BaseURL.first())?;
-    let seg = |u: &str, range: Option<(u64, u64)>| -> Result<MediaSegment, EngineError> {
+    // Every segment URL repeats the base URL and the template's expansion: the budget, not the
+    // segment count, is what bounds the memory of a long BaseURL times many segments.
+    let mut budget = UrlBudget::default();
+    let mut seg = |u: &str, range: Option<(u64, u64)>| -> Result<MediaSegment, EngineError> {
+        let url = base
+            .join(u)
+            .map_err(|e| dash_err(format!("bad segment URL {u:?}: {e}")))?;
+        budget.charge(&url)?;
         Ok(MediaSegment {
-            url: base
-                .join(u)
-                .map_err(|e| dash_err(format!("bad segment URL {u:?}: {e}")))?,
+            url,
             range,
             key: None,
         })
@@ -195,7 +205,7 @@ fn representation_segments(
                     time += s.d;
                     number += 1;
                     if out.len() as u64 > MAX_SEGMENTS {
-                        return Err(unsupported("more than 200000 segments"));
+                        return Err(too_many_segments());
                     }
                 }
             }
@@ -210,7 +220,7 @@ fn representation_segments(
                 }
             };
             if count > MAX_SEGMENTS {
-                return Err(unsupported("more than 200000 segments"));
+                return Err(too_many_segments());
             }
             for n in 0..count {
                 let time = (n as f64 * d) as u64;
@@ -236,6 +246,11 @@ fn representation_segments(
         if let Some(init) = &list.Initialization {
             let url = init.sourceURL.as_deref().unwrap_or("");
             out.push(seg(url, init.range.as_deref().and_then(parse_byte_range))?);
+        }
+        // A SegmentList spells out every segment, so the manifest's own size bounds it; the
+        // cap keeps it in step with the template cases (GHSA-vp7c-pw62-pcrw).
+        if list.segment_urls.len() as u64 > MAX_SEGMENTS {
+            return Err(too_many_segments());
         }
         for su in &list.segment_urls {
             out.push(seg(
@@ -535,5 +550,61 @@ mod tests {
             ),
             Err(EngineError::Unsupported { .. })
         ));
+    }
+
+    #[test]
+    fn template_width_is_bounded() {
+        assert_eq!(
+            fill_template("$Number%032d$", "x", 7, 0, 0).unwrap().len(),
+            32
+        );
+        // 65,535 made every URL 64 KiB; 65,536 made the formatter panic.
+        for tpl in [
+            "$Number%033d$",
+            "$Time%65535d$",
+            "$Number%65536d$",
+            "$Bandwidth%99999999999999999999d$",
+        ] {
+            assert!(fill_template(tpl, "x", 7, 0, 0).is_err(), "{tpl}");
+        }
+    }
+
+    fn one_representation(base: &str, media: &str, count: u64) -> String {
+        format!(
+            r#"<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT{count}S">
+ <BaseURL>{base}</BaseURL>
+ <Period duration="PT{count}S">
+  <AdaptationSet contentType="video" mimeType="video/mp4">
+   <Representation id="v" bandwidth="100000" height="360">
+    <SegmentTemplate media="{media}" timescale="1" duration="1" startNumber="1" endNumber="{count}"/>
+   </Representation>
+  </AdaptationSet>
+ </Period>
+</MPD>"#
+        )
+    }
+
+    #[test]
+    fn segment_urls_past_the_budget_are_refused() {
+        let url = Url::parse("http://h/x/manifest.mpd").unwrap();
+        let plan = |text: &str| {
+            plan_from_mpd(
+                &dash_mpd_core::parse(text).unwrap(),
+                &url,
+                VariantSelection::Best,
+            )
+        };
+        // A 100 KiB BaseURL over 2,000 segments: 200 MB of URLs.
+        let long = format!("https://cdn/{}/", "b".repeat(100 << 10));
+        let r = plan(&one_representation(&long, "$Number$.m4s", 2000));
+        assert!(matches!(r, Err(EngineError::Unsupported { .. })), "{r:?}");
+        // The widest field allowed, at the segment cap, stays within the budget.
+        let r = plan(&one_representation(
+            "media/",
+            "$Number%032d$.m4s",
+            MAX_SEGMENTS,
+        ));
+        assert_eq!(r.unwrap().tracks[0].segments.len(), MAX_SEGMENTS as usize);
     }
 }

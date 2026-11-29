@@ -525,13 +525,23 @@ pub fn tag_from_location(location: &str) -> Option<String> {
 // HTTP
 // ---------------------------------------------------------------------------
 
+/// A client for what a video needs besides its streams (subtitles, thumbnails): any address.
 pub(crate) fn http_client(opts: &VideoOptions, follow_redirects: bool) -> Result<reqwest::Client> {
+    build_http_client(opts, follow_redirects, false)
+}
+
+fn build_http_client(
+    opts: &VideoOptions,
+    follow_redirects: bool,
+    https_only: bool,
+) -> Result<reqwest::Client> {
     let mut b = reqwest::Client::builder()
         .user_agent(concat!(
             "Prism/",
             env!("CARGO_PKG_VERSION"),
             " (prism-video)"
         ))
+        .https_only(https_only)
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60));
     if !follow_redirects {
@@ -543,6 +553,32 @@ pub(crate) fn http_client(opts: &VideoOptions, follow_redirects: bool) -> Result
     Ok(b.build()?)
 }
 
+/// A redirect followed by hand on the way to a tool (a release's tag, a build's address), as an
+/// absolute address. Like every request for a tool, it stays on https (GHSA-p4jr-mgjh-7vfr):
+/// the checksum comes from the same place as the program, so a plain http hop would let anyone
+/// on the way hand over both. It also stays on the site it was asked on (GitHub's tag pages are
+/// on github.com, ffmpeg.martin-riedl.de sends to its own /download/). The site, not the host,
+/// so a source that moves its files to another of its own hosts keeps working.
+pub(crate) fn checked_redirect(from: &str, location: &str) -> Result<url::Url> {
+    let base = url::Url::parse(from).map_err(|e| VideoError::Other(e.to_string()))?;
+    let to = base
+        .join(location)
+        .map_err(|e| VideoError::Other(e.to_string()))?;
+    if to.scheme() != "https" {
+        return Err(VideoError::Other(format!(
+            "{from}: refusing to follow a redirect to {to} (not https)"
+        )));
+    }
+    if !crate::site::same_site(base.as_str(), to.as_str()) {
+        return Err(VideoError::Other(format!(
+            "{from}: refusing to follow a redirect to another site ({to})"
+        )));
+    }
+    Ok(to)
+}
+
+/// The client for Prism's own tools (yt-dlp, deno, ffmpeg): https only, redirects included
+/// (GitHub's to its asset host are https).
 pub(crate) struct Http {
     pub client: reqwest::Client,
     pub no_redirect: reqwest::Client,
@@ -551,8 +587,8 @@ pub(crate) struct Http {
 impl Http {
     pub fn new(opts: &VideoOptions) -> Result<Http> {
         Ok(Http {
-            client: http_client(opts, true)?,
-            no_redirect: http_client(opts, false)?,
+            client: build_http_client(opts, true, true)?,
+            no_redirect: build_http_client(opts, false, true)?,
         })
     }
 
@@ -572,7 +608,8 @@ impl Http {
                     resp.status()
                 ))
             })?;
-        tag_from_location(&loc)
+        let to = checked_redirect(&url, &loc)?;
+        tag_from_location(to.as_str())
             .ok_or_else(|| VideoError::Other(format!("cannot parse release tag from {loc}")))
     }
 
@@ -588,11 +625,7 @@ impl Http {
                 status: status.as_u16(),
                 url: url.to_string(),
             })?;
-        let base = url::Url::parse(url).map_err(|e| VideoError::Other(e.to_string()))?;
-        Ok(base
-            .join(loc)
-            .map_err(|e| VideoError::Other(e.to_string()))?
-            .to_string())
+        Ok(checked_redirect(url, loc)?.to_string())
     }
 
     pub async fn text(&self, url: &str) -> Result<String> {
@@ -1687,6 +1720,110 @@ mod tests {
         assert_eq!(o.channel, UpdateChannel::Stable);
         assert_eq!(o.concurrent_fragments, 8);
         assert!(o.prefer_system_ffmpeg);
+    }
+
+    #[test]
+    fn tool_redirects_stay_on_https_and_the_site() {
+        let ok = |from: &str, loc: &str| checked_redirect(from, loc).map(|u| u.to_string());
+        // What the real sources answer (2026-11): ffmpeg.martin-riedl.de to its own /download/,
+        // GitHub's releases/latest to the tag page, BtbN's renamed repository on github.com.
+        let mr = "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip";
+        assert_eq!(
+            ok(
+                mr,
+                "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip"
+            )
+            .unwrap(),
+            "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip"
+        );
+        assert_eq!(
+            ok(mr, "/download/macos/arm64/1_9.1/ffmpeg.zip").unwrap(),
+            "https://ffmpeg.martin-riedl.de/download/macos/arm64/1_9.1/ffmpeg.zip"
+        );
+        let gh = "https://github.com/yt-dlp/yt-dlp/releases/latest";
+        assert!(
+            ok(
+                gh,
+                "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23"
+            )
+            .is_ok()
+        );
+        assert!(
+            ok(
+                "https://github.com/BtbN/FFmpeg-Builds/releases/latest",
+                "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/latest"
+            )
+            .is_ok()
+        );
+        // Another host of the same site is fine.
+        assert!(ok(mr, "https://cdn.martin-riedl.de/ffmpeg.zip").is_ok());
+        // Down to http, or to another site: refused.
+        assert!(ok(mr, "http://ffmpeg.martin-riedl.de/download/x/ffmpeg.zip").is_err());
+        assert!(ok(mr, "https://evil.example/ffmpeg.zip").is_err());
+        assert!(ok(gh, "https://github.com.evil.example/x/releases/tag/1").is_err());
+        assert!(ok(gh, "http://github.com/yt-dlp/yt-dlp/releases/tag/1").is_err());
+    }
+
+    #[tokio::test]
+    async fn the_tools_client_refuses_plain_http() {
+        let http = Http::new(&VideoOptions::default()).unwrap();
+        for c in [&http.client, &http.no_redirect] {
+            let e = c.get("http://127.0.0.1:9/tool").send().await.unwrap_err();
+            // Refused before connecting, not a failed connection.
+            assert!(e.is_builder(), "{e:?}");
+        }
+        // The other client (subtitles, thumbnails) still takes any address.
+        let any = http_client(&VideoOptions::default(), true).unwrap();
+        let e = any
+            .get("http://127.0.0.1:9/sub.vtt")
+            .send()
+            .await
+            .unwrap_err();
+        assert!(!e.is_builder(), "{e:?}");
+    }
+
+    /// Real sources: every redirect Prism follows by hand passes [`checked_redirect`], and the
+    /// checksums behind them come over the https-only client (small requests, no tool download).
+    #[tokio::test]
+    #[ignore]
+    async fn real_tool_sources_pass_the_redirect_rules() {
+        let http = Http::new(&VideoOptions::default()).unwrap();
+        for repo in [
+            "yt-dlp/yt-dlp",
+            "yt-dlp/yt-dlp-nightly-builds",
+            "denoland/deno",
+        ] {
+            let tag = http.latest_tag(repo).await.unwrap();
+            eprintln!("{repo}: {tag}");
+        }
+        let tag = http.latest_tag("yt-dlp/yt-dlp").await.unwrap();
+        let sums = http
+            .text(&release_url("yt-dlp/yt-dlp", &tag, "SHA2-256SUMS"))
+            .await
+            .unwrap();
+        assert!(!parse_checksums(&sums).is_empty());
+        // BtbN's repository moved: no tag, so the install asks for "latest" (as before).
+        let sums = http
+            .text(&release_url(
+                "BtbN/FFmpeg-Builds",
+                "latest",
+                "checksums.sha256",
+            ))
+            .await
+            .unwrap();
+        assert!(parse_checksums(&sums).contains_key("ffmpeg-master-latest-win64-gpl.zip"));
+        for arch in ["arm64", "amd64"] {
+            for tool in ["ffmpeg", "ffprobe"] {
+                let url = http
+                    .redirect_target(&format!(
+                        "{MARTIN_RIEDL}/redirect/latest/macos/{arch}/release/{tool}.zip"
+                    ))
+                    .await
+                    .unwrap();
+                let sum = http.text(&format!("{url}.sha256")).await.unwrap();
+                assert!(parse_single_checksum(&sum).is_some(), "{url}");
+            }
+        }
     }
 
     /// Real macOS source (any host OS): redirect + per-build checksum + zip extraction (~28 MB).

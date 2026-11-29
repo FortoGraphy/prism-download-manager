@@ -17,6 +17,9 @@ export function StatusBar() {
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
   const dir = useApp((s) => s.settings?.downloads.defaultDir ?? "");
   const bottomOpen = useUi((s) => s.bottomOpen);
+  // The sidebar shows the total speed and the browser's state; only the compact view, which has
+  // no sidebar, shows them here (two readouts of the same thing disagreed now and then).
+  const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const [free, setFree] = useState<number | null>(null);
   const [next, setNext] = useState<[string, string | null][]>([]);
   const [integrationOk, setIntegrationOk] = useState<boolean | null>(null);
@@ -37,12 +40,12 @@ export function StatusBar() {
     const load = () => {
       void api.freeSpace(dir).then(setFree, () => setFree(null));
       void api.nextScheduleRuns().then(setNext, () => setNext([]));
-      void api.integrationStatus().then((s) => setIntegrationOk(!!s.extensionConnected || s.browsers.some((b) => b.registered)), () => setIntegrationOk(null));
+      if (compact) void api.integrationStatus().then((s) => setIntegrationOk(!!s.extensionConnected || s.browsers.some((b) => b.registered)), () => setIntegrationOk(null));
     };
     load();
     const timer = window.setInterval(load, 60_000);
     return () => window.clearInterval(timer);
-  }, [dir, queues]);
+  }, [dir, queues, compact]);
 
   const running = queues.filter((q) => q.running);
   const upcoming = next.find(([, at]) => at);
@@ -50,10 +53,12 @@ export function StatusBar() {
 
   return (
     <footer className="statusbar glass blur-md edge-top">
-      <span className="sb down" data-tip={t("Total download speed")}>
-        <Icon name="arrow-down" size={12} strokeWidth={2.2} />
-        <b>{speed ? formatSpeed(speed) : "0 B/s"}</b>
-      </span>
+      {compact && (
+        <span className="sb down" data-tip={t("Total download speed")}>
+          <Icon name="arrow-down" size={12} strokeWidth={2.2} />
+          <b>{speed ? formatSpeed(speed) : "0 B/s"}</b>
+        </span>
+      )}
       <span className="sb">{tr("{active} active · {queued} queued", { active: <b>{c.active}</b>, queued: <b>{c.queued}</b> })}</span>
       {running.length > 0 && (
         <span className="sb">
@@ -78,10 +83,12 @@ export function StatusBar() {
           {tr("{size} free", { size: <b>{formatBytes(free)}</b> })}
         </span>
       )}
-      <button type="button" className={`sb sb--btn ${integrationOk ? "ok" : "warn"}`} onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}>
-        <Icon name={integrationOk ? "shield" : "warning"} size={12} strokeWidth={2} />
-        {integrationOk ? t("Integration OK") : t("Integration !")}
-      </button>
+      {compact && (
+        <button type="button" className={`sb sb--btn ${integrationOk ? "ok" : "warn"}`} onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}>
+          <Icon name={integrationOk ? "shield" : "warning"} size={12} strokeWidth={2} />
+          {integrationOk ? t("Integration OK") : t("Integration !")}
+        </button>
+      )}
       <button
         type="button"
         className="sb sb--btn"

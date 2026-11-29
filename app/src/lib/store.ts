@@ -3,6 +3,7 @@
 
 import { create } from "zustand";
 import { api, onCoreEvent } from "./api";
+import { parseHex, setCustomAccent } from "./color";
 import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
 import type {
   Bootstrap,
@@ -198,7 +199,10 @@ export function applyAppearance(s: Settings) {
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
   const theme = a.theme === "system" ? (systemDark ? "dark" : "light") : a.theme;
   root.dataset.theme = theme;
-  root.dataset.accent = a.accent || "prism";
+  // A custom accent sets the same tokens a preset does, on the root itself.
+  const custom = a.accent === "custom" ? parseHex(a.customAccent) : null;
+  root.dataset.accent = custom ? "custom" : a.accent || "prism";
+  setCustomAccent(root, custom, theme === "light" ? "light" : "dark");
   root.dataset.density = a.density;
   root.classList.toggle("no-blur", a.reduceTransparency);
   const reduced =

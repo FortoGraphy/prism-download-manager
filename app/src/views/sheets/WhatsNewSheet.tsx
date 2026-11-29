@@ -20,35 +20,35 @@ type Change = { icon: IconName; title: string; body: string; credit?: string; ac
  */
 const CHANGES: Change[] = [
   {
-    icon: "sound",
-    title: tk("Sounds of your own"),
-    body: tk("Pick a sound file for a finished or failed download and a finished queue. It plays up to 5 seconds."),
-    action: "sounds",
+    icon: "pipette",
+    title: tk("Your own accent colour"),
+    body: tk("Settings › Appearance › Custom: pick any colour, and keep the ones you like next to the others."),
+    action: "appearance",
   },
   {
-    icon: "queue",
-    title: tk("How many at once"),
-    body: tk("Settings › Downloads › Downloads at once: the other downloads wait their turn."),
+    icon: "sidebar",
+    title: tk("A tidier window"),
+    body: tk("The speed, the browser’s state and Settings each show once, and the list fits the window instead of sliding sideways."),
   },
   {
-    icon: "file-archive",
-    title: tk("Unzip in one click"),
-    body: tk("The “Download complete” window extracts a ZIP into a folder next to it."),
+    icon: "magnet",
+    title: tk("Magnet links open in Prism"),
+    body: tk("Windows now lists Prism for magnet links: pick it once and choose Always."),
   },
   {
-    icon: "tag",
-    title: tk("Icons for categories"),
-    body: tk("Pick an icon when you add or edit a category."),
+    icon: "subtitle",
+    title: tk("Subtitles as files"),
+    body: tk("Settings › Video & streams › Save subtitles as files keeps them next to the video."),
   },
   {
-    icon: "folder-open",
-    title: tk("Move to folder"),
-    body: tk("Right-click downloads to move them to another folder together."),
+    icon: "link",
+    title: tk("Links that last a minute"),
+    body: tk("Downloads from sites like itch.io no longer stop partway."),
   },
   {
-    icon: "activity",
-    title: tk("Lighter while you watch videos"),
-    body: tk("Prism no longer grows in memory when you rest the pointer on videos in the browser."),
+    icon: "shield",
+    title: tk("Safer accounts"),
+    body: tk("The video button no longer sends your Instagram or Facebook session before you click, plus security fixes reported by researchers."),
   },
 ];
 
@@ -69,7 +69,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Your own sounds, a limit of downloads at once, and one-click unzip.")}</p>
+          <p className="text-secondary">{t("Your own accent colour, a tidier window and security fixes.")}</p>
         </div>
       </header>
 

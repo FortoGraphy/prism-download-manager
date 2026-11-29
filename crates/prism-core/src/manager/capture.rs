@@ -61,7 +61,14 @@ pub(crate) struct PendingCapture {
     pub peek: super::peek::PeekSlot,
     /// The name unless the server names the file (a stream named after its page, #59).
     pub fallback_name: Option<String>,
+    /// When its dialog opened (the same download handed over twice opens it once, #196).
+    pub opened: std::time::Instant,
 }
+
+/// How long the same link handed over by the browser again brings its open dialog forward
+/// instead of opening a second one (#196: two copies of the extension, or a site that starts
+/// the same download twice).
+const SAME_CAPTURE_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The user's answer in the "Download File" dialog.
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -495,15 +502,36 @@ impl Core {
             probe_error: None,
             needs_auth: false,
         };
-        self.0.state.lock().captures.insert(
-            info.id.clone(),
-            PendingCapture {
-                info: info.clone(),
-                item: n,
-                peek: Default::default(),
-                fallback_name,
-            },
-        );
+        {
+            let mut st = self.0.state.lock();
+            let same = (source == CaptureSource::Browser)
+                .then(|| {
+                    st.captures.values().find(|c| {
+                        c.info.source == CaptureSource::Browser
+                            && c.item.url == n.url
+                            && c.item.file_name == n.file_name
+                            && c.opened.elapsed() < SAME_CAPTURE_WINDOW
+                    })
+                })
+                .flatten()
+                .map(|c| c.info.clone());
+            if let Some(open) = same {
+                drop(st);
+                tracing::info!("the same download came again; its dialog is brought forward");
+                self.emit(CoreEvent::CaptureRequested(open.clone()));
+                return open;
+            }
+            st.captures.insert(
+                info.id.clone(),
+                PendingCapture {
+                    info: info.clone(),
+                    item: n,
+                    peek: Default::default(),
+                    fallback_name,
+                    opened: std::time::Instant::now(),
+                },
+            );
+        }
         self.emit(CoreEvent::CaptureRequested(info.clone()));
         if info.probing {
             match probed {
@@ -1320,6 +1348,14 @@ impl Core {
 
     /// Answer one browser message (protocol v1, see `extension/README.md`). Replies are
     /// immediate: dialogs open asynchronously so a captured browser download never waits.
+    /// Whether one of these addresses is on "Never capture on these sites".
+    fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
+        let patterns = self.settings().capture.excluded_sites;
+        urls.iter()
+            .flatten()
+            .any(|u| patterns.iter().any(|p| site_matches(u, p)))
+    }
+
     async fn handle_message(&self, msg: serde_json::Value) -> serde_json::Value {
         let now = now_ms();
         let before = self
@@ -1519,11 +1555,19 @@ impl Core {
                 if let Some(why) = not_a_single_video(&page_url) {
                     return fail("not_a_video_page", why.into());
                 }
+                // "Never capture on these sites" covers the video button too (GHSA-45cq).
+                if self.excluded_site(&[Some(&page_url)]) {
+                    return fail(
+                        "excluded_site",
+                        "Prism is set to leave this site alone".into(),
+                    );
+                }
                 // The extension sends the page's cookies + User-Agent: pass them on to the
                 // probe (the native YouTube resolver needs the session; yt-dlp gets better
-                // cookie coverage on the very first click).
+                // cookie coverage on the very first click). Not to sites that lock accounts:
+                // this probe runs before any click.
                 let ctx = prism_video::RequestContext {
-                    cookies: s("cookies"),
+                    cookies: s("cookies").filter(|_| !on_sites(&page_url, ACCOUNT_LOCK_SITES)),
                     user_agent: s("userAgent"),
                     referer: Some(page_url.clone()),
                     ..Default::default()
@@ -1558,14 +1602,32 @@ impl Core {
                     .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
                     .map(|(_, v)| v.clone())
                     .or_else(|| s("pageUrl"));
+                // Like `probeVideo`: an excluded site is left alone, and a site that locks
+                // accounts gets no cookies from a probe made before any click (GHSA-45cq).
+                let page = s("pageUrl");
+                if self.excluded_site(&[Some(&url), page.as_deref(), referer.as_deref()]) {
+                    return fail(
+                        "excluded_site",
+                        "Prism is set to leave this site alone".into(),
+                    );
+                }
+                let locks = [Some(url.as_str()), page.as_deref(), referer.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|u| on_sites(u, ACCOUNT_LOCK_SITES));
                 let probe = prism_engine::VariantProbeRequest {
                     url: parsed,
                     kind,
                     headers: headers
                         .into_iter()
                         .filter(|(k, _)| !k.eq_ignore_ascii_case("referer"))
+                        .filter(|(k, _)| {
+                            !(locks
+                                && (k.eq_ignore_ascii_case("cookie")
+                                    || k.eq_ignore_ascii_case("authorization")))
+                        })
                         .collect(),
-                    cookies: s("cookies"),
+                    cookies: s("cookies").filter(|_| !locks),
                     referer,
                     user_agent: s("userAgent"),
                     proxy: None,
@@ -1920,6 +1982,95 @@ pub(crate) fn version_older(a: &str, b: &str) -> bool {
     a.resize(3, 0);
     b.resize(3, 0);
     a < b
+}
+
+/// Sites that lock an account when its session shows up from another program at the same
+/// moment (GHSA-45cq: Instagram and JioHotstar locked a user's accounts after Prism's probes).
+/// The video button reads a page's qualities as soon as the pointer rests on a video, before any
+/// click; those probes reach these sites without the browser's cookies. A download the user
+/// starts still brings the session, as before.
+const ACCOUNT_LOCK_SITES: &[&str] = &[
+    "instagram.com",
+    "threads.com",
+    "threads.net",
+    "facebook.com",
+    "fb.watch",
+    "linkedin.com",
+    "hotstar.com",
+    "jiocinema.com",
+    "netflix.com",
+    "primevideo.com",
+];
+
+/// Whether the URL's host is one of `sites` or a subdomain of one.
+fn on_sites(url: &str, sites: &[&str]) -> bool {
+    let Some(host) = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+    else {
+        return false;
+    };
+    sites
+        .iter()
+        .any(|s| host == *s || host.ends_with(&format!(".{s}")))
+}
+
+/// A `*` / `?` wildcard match, ignoring case (the extension's `globToRegExp`).
+fn wildcard(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut pi, mut ti) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some((pi, ti));
+            pi += 1;
+        } else if let Some((sp, st)) = star {
+            pi = sp + 1;
+            ti = st + 1;
+            star = Some((sp, st + 1));
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|c| *c == '*')
+}
+
+/// One entry of "Never capture on these sites", matched like the extension's `siteMatches`:
+/// `example.com` is that host and its subdomains, `*.example.com` the same, and anything with
+/// `/` or `://` a pattern for the whole address.
+pub(crate) fn site_matches(url: &str, pattern: &str) -> bool {
+    let p = pattern.trim().to_lowercase();
+    if p.is_empty() {
+        return false;
+    }
+    if p.contains("://") || p.contains('/') {
+        let glob = if p.contains("://") {
+            p
+        } else {
+            format!("*://{p}")
+        };
+        let glob = if glob.ends_with('*') {
+            glob
+        } else {
+            format!("{glob}*")
+        };
+        return wildcard(&glob, url);
+    }
+    let Some(host) = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+    else {
+        return false;
+    };
+    let bare = p.trim_start_matches("*.");
+    if bare.contains(['*', '?']) {
+        return wildcard(bare, &host);
+    }
+    host == bare || host.ends_with(&format!(".{bare}"))
 }
 
 /// Is this a page on a known video site (as opposed to a direct media file)?
@@ -2509,6 +2660,84 @@ mod file_name_tests {
         )
         .await;
         assert_eq!(core.0.state.lock().captures.len(), 2);
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_same_download_handed_over_twice_opens_one_dialog() {
+        // #196: the dialog came up twice for the same file (two copies of the extension, or a
+        // site that starts the download twice).
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&json!({"general": {"showCaptureDialog": true}}))
+            .unwrap();
+        let url = server.url("/file/twice.zip?size=1000");
+        let first = core
+            .handle_message(json!({"type": "download", "url": url}))
+            .await;
+        let second = core
+            .handle_message(json!({"type": "download", "url": url}))
+            .await;
+        assert_eq!(first["accepted"], true, "{first}");
+        assert_eq!(second["accepted"], true, "{second}");
+        assert_eq!(first["downloadId"], second["downloadId"]);
+        assert_eq!(core.0.state.lock().captures.len(), 1);
+        // Another file still gets its own dialog.
+        core.handle_message(
+            json!({"type": "download", "url": server.url("/file/other.zip?size=1000")}),
+        )
+        .await;
+        assert_eq!(core.0.state.lock().captures.len(), 2);
+        core.shutdown().await;
+    }
+
+    #[test]
+    fn excluded_sites_match_like_the_extension() {
+        let m = site_matches;
+        assert!(m("https://www.instagram.com/p/1", "instagram.com"));
+        assert!(m("https://instagram.com/p/1", "*.instagram.com"));
+        assert!(!m("https://notinstagram.com/p/1", "instagram.com"));
+        assert!(m("https://example.org/a", "example.*"));
+        assert!(!m("https://cdn.example.com/a", "example.*"));
+        assert!(m("https://example.com/files/a.zip", "example.com/files/"));
+        assert!(m(
+            "https://example.com/files/a.zip",
+            "https://example.com/files/*"
+        ));
+        assert!(!m("https://example.com/other/a.zip", "example.com/files/"));
+        assert!(!m("https://example.com/", "  "));
+        assert!(on_sites(
+            "https://www.instagram.com/reel/1",
+            ACCOUNT_LOCK_SITES
+        ));
+        assert!(on_sites(
+            "https://HSPROD.hotstar.com/x.mpd",
+            ACCOUNT_LOCK_SITES
+        ));
+        assert!(!on_sites(
+            "https://www.youtube.com/watch?v=1",
+            ACCOUNT_LOCK_SITES
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_video_button_leaves_excluded_sites_alone() {
+        // GHSA-45cq: "Never capture on these sites" didn't cover the video button's probes.
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&json!({"capture": {"excludedSites": ["example.com"]}}))
+            .unwrap();
+        let video = core
+            .handle_message(json!({"type": "probeVideo", "pageUrl": "https://www.example.com/watch?v=1", "cookies": "sid=1"}))
+            .await;
+        assert_eq!(video["error"]["code"], "excluded_site", "{video}");
+        let stream = core
+            .handle_message(json!({"type": "probeStream", "url": "https://cdn.other.net/a.m3u8", "pageUrl": "https://example.com/live", "cookies": "sid=1"}))
+            .await;
+        assert_eq!(stream["error"]["code"], "excluded_site", "{stream}");
         core.shutdown().await;
     }
 

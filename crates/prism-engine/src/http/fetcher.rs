@@ -331,17 +331,18 @@ impl HttpFetcher {
             .map_err(map_send_error)
     }
 
-    /// First request of a fresh download: `GET Range: bytes=0-<first_chunk-1>` (or no range
-    /// for POST). The body becomes the first worker's stream.
+    /// First request of a fresh download: `GET Range: bytes=0-<first_chunk-1>`, `bytes=0-` for
+    /// the whole file when `first_chunk` is `None` (or no range for POST). The body becomes the
+    /// first worker's stream.
     pub(crate) async fn probe(
         &mut self,
-        first_chunk: u64,
+        first_chunk: Option<u64>,
         use_ranges: bool,
     ) -> Result<Probe, FetchError> {
         let url = self.ctx.sources.original();
         let mut use_ranges = use_ranges;
         loop {
-            let range = use_ranges.then_some((0, Some(first_chunk)));
+            let range = use_ranges.then_some((0, first_chunk));
             let resp = self.send(&url, range, None).await?;
             self.ctx
                 .sources

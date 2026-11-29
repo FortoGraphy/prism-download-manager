@@ -9,6 +9,7 @@
 
 pub(crate) mod dash;
 pub(crate) mod hls;
+mod limits;
 mod remux;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -46,7 +47,8 @@ const MAX_MANIFEST: usize = 16 << 20;
 /// AES-128 key reference of a segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyRef {
-    pub uri: Url,
+    /// Shared by every segment the key covers: a long key URI is held once, not per segment.
+    pub uri: Arc<Url>,
     pub iv: [u8; 16],
 }
 
@@ -181,13 +183,45 @@ pub async fn list_variants(
         .collect())
 }
 
+/// A stream's request headers, and the address the cookies and credentials among them were
+/// given for (the stream's own link). A manifest can send the requests anywhere: to another CDN,
+/// to a key server of its choosing. Each request takes only what a browser would send there
+/// (GHSA-p4jr-mgjh-7vfr): an `Authorization` header only to the link's own origin, as the fetcher
+/// of a normal download does; the cookies to the link's whole site (a sibling subdomain such as
+/// `media.example.com` for `www.example.com` keeps them, as a site-wide cookie in a browser
+/// does: streams often keep their segments there), never from https down to http. A server the
+/// link redirects to is not the link's site.
+#[derive(Debug, Clone)]
+pub(crate) struct StreamHeaders {
+    headers: HeaderMap,
+    own: Url,
+}
+
+impl StreamHeaders {
+    pub(crate) fn new(headers: HeaderMap, own: Url) -> Self {
+        Self { headers, own }
+    }
+
+    /// The headers for a request to `url`.
+    pub(crate) fn for_url(&self, url: &Url) -> HeaderMap {
+        let mut h = self.headers.clone();
+        if url.origin() != self.own.origin() {
+            h.remove(header::AUTHORIZATION);
+        }
+        if !crate::site::cookies_may_go(&self.own, url) {
+            h.remove(header::COOKIE);
+        }
+        h
+    }
+}
+
 /// Fetches a small text resource (manifest).
 pub(crate) async fn fetch_text(
     client: &reqwest::Client,
     headers: &HeaderMap,
     url: &Url,
 ) -> Result<(String, Url), EngineError> {
-    let resp = client
+    let mut resp = client
         .get(url.clone())
         .headers(headers.clone())
         .send()
@@ -200,19 +234,29 @@ pub(crate) async fn fetch_text(
             s => EngineError::Http { status: s },
         });
     }
+    let too_large = || EngineError::Unsupported {
+        message: "manifest too large".into(),
+    };
     if resp
         .content_length()
         .is_some_and(|l| l as usize > MAX_MANIFEST)
     {
-        return Err(EngineError::Unsupported {
-            message: "manifest too large".into(),
-        });
+        return Err(too_large());
     }
     let final_url = resp.url().clone();
-    let bytes = resp
-        .bytes()
+    // A chunked reply has no length to check up front: count while reading, so the limit
+    // holds for it too (GHSA-vp7c-pw62-pcrw).
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| EngineError::network(error_chain(&e)))?;
+        .map_err(|e| EngineError::network(error_chain(&e)))?
+    {
+        if bytes.len() + chunk.len() > MAX_MANIFEST {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
     Ok((String::from_utf8_lossy(&bytes).into_owned(), final_url))
 }
 
@@ -357,7 +401,7 @@ fn seg_file(work_dir: &Path, global: usize) -> PathBuf {
 /// Shared state of the segment workers.
 struct Fetch {
     client: reqwest::Client,
-    headers: HeaderMap,
+    headers: StreamHeaders,
     plan: MediaPlan,
     progress: Arc<MediaProgress>,
     queue: Mutex<VecDeque<usize>>,
@@ -378,7 +422,7 @@ impl Fetch {
         let resp = self
             .client
             .get(uri.clone())
-            .headers(self.headers.clone())
+            .headers(self.headers.for_url(uri))
             .send()
             .await
             .map_err(|e| EngineError::network(error_chain(&e)))?;
@@ -403,7 +447,7 @@ impl Fetch {
         let mut rb = self
             .client
             .get(seg.url.clone())
-            .headers(self.headers.clone());
+            .headers(self.headers.for_url(&seg.url));
         if let Some((a, b)) = seg.range {
             rb = rb.header(header::RANGE, format!("bytes={a}-{}", b - 1));
         }
@@ -672,19 +716,22 @@ async fn run_inner(
         pool_max_idle: connections,
     };
     let client = build_client(&spec).map_err(fail)?;
-    let headers =
-        base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref()).map_err(fail)?;
+    let headers = StreamHeaders::new(
+        base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref()).map_err(fail)?,
+        req.url.clone(),
+    );
 
     // Resolve the manifest.
+    let own_headers = headers.for_url(&req.url);
     let (text, manifest_url) = tokio::select! {
-        r = fetch_text(&client, &headers, &req.url) => r.map_err(fail)?,
+        r = fetch_text(&client, &own_headers, &req.url) => r.map_err(fail)?,
         _ = job.stop.cancelled() => return Err(Box::new((stopped(job), None))),
     };
     let kind = detect_kind(req.kind, &manifest_url, &text).map_err(fail)?;
     let plan = tokio::select! {
         r = async {
             match kind {
-                MediaKind::Dash => dash::plan(&client, &headers, &manifest_url, &text, req.variant).await,
+                MediaKind::Dash => dash::plan(&client, &own_headers, &manifest_url, &text, req.variant).await,
                 _ => hls::plan(&client, &headers, &manifest_url, &text, req.variant).await,
             }
         } => r.map_err(fail)?,
@@ -1031,6 +1078,34 @@ mod tests {
             name_from_manifest(&Url::parse("http://h/").unwrap()),
             "video"
         );
+    }
+
+    #[test]
+    fn credentials_stay_with_the_streams_site() {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, "sid=secret".parse().unwrap());
+        h.insert(header::AUTHORIZATION, "Bearer tok".parse().unwrap());
+        h.insert(header::REFERER, "https://www.example.com/".parse().unwrap());
+        let own = Url::parse("https://www.example.com/video/master.m3u8").unwrap();
+        let headers = StreamHeaders::new(h, own);
+        let sent = |url: &str| {
+            let h = headers.for_url(&Url::parse(url).unwrap());
+            assert!(h.contains_key(header::REFERER), "{url}");
+            (
+                h.contains_key(header::COOKIE),
+                h.contains_key(header::AUTHORIZATION),
+            )
+        };
+        // The link's own origin: everything.
+        assert_eq!(sent("https://www.example.com/video/seg0.ts"), (true, true));
+        // A sibling subdomain or the parent domain: the cookies, not the Authorization header.
+        assert_eq!(sent("https://media.example.com/seg0.ts"), (true, false));
+        assert_eq!(sent("https://example.com/key.bin"), (true, false));
+        // Another site, a shared host's other tenant, or plain http: neither.
+        assert_eq!(sent("https://cdn.other.net/seg0.ts"), (false, false));
+        assert_eq!(sent("https://example.com.evil.net/key.bin"), (false, false));
+        assert_eq!(sent("http://www.example.com/video/seg0.ts"), (false, false));
+        assert_eq!(sent("http://media.example.com/seg0.ts"), (false, false));
     }
 
     #[test]

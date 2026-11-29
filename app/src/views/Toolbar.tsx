@@ -20,6 +20,7 @@ export function Toolbar() {
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
   const noTray = useApp((s) => s.settings?.general.hideTrayIcon ?? false);
+  const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const hasFinished = useApp((s) => Object.values(s.items).some((i) => i.status === "completed" && !i.trashed));
   const ui = useUi.getState;
 
@@ -30,7 +31,7 @@ export function Toolbar() {
   return (
     <header className="toolbar" data-tauri-drag-region role="toolbar" aria-label={t("Download actions")}>
       {/* The buttons that don't fit a narrow window (or long labels) drop out of sight; the
-          search, Settings and the window buttons always stay (#182). */}
+          search and the window buttons always stay (#182), and Settings in the compact view. */}
       <div className="toolbar__tools" data-tauri-drag-region>
       <button type="button" className="btn btn--primary" onClick={actions.openAddUrl} data-tip={t("Add a download address")} data-kbd="Ctrl N">
         <Icon name="plus" size={16} strokeWidth={2} />
@@ -64,7 +65,8 @@ export function Toolbar() {
       <SearchBox />
       {/* Without a tray icon its Quit is gone, so the window has one (#60). */}
       {noTray && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
-      <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />
+      {/* Settings is the gear at the bottom of the sidebar; without the sidebar it's here. */}
+      {compact && <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />}
       <Caption />
     </header>
   );

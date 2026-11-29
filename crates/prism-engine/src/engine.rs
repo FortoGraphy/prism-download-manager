@@ -172,7 +172,10 @@ impl Engine {
                 let mut f = http::fetcher::HttpFetcher::new(ctx, 0);
                 let (min_request, _) = self.inner.request_sizes(req.max_request_size);
                 let probe = f
-                    .probe(min_request, req.method == crate::request::HttpMethod::Get)
+                    .probe(
+                        Some(min_request),
+                        req.method == crate::request::HttpMethod::Get,
+                    )
                     .await
                     .map_err(|e| e.error)?;
                 let mut info = probe.info;

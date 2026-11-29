@@ -298,6 +298,15 @@ impl TorrentEngine {
         paused: bool,
     ) -> Result<String> {
         let meta = self.layout(source).await?;
+        // The session writes every file of the torrent (picked or not) at the folder joined
+        // with its path. librqbit refuses `..` and separators in a path, but on Windows a part
+        // such as `C:x` is a drive and the joined path leaves the folder (GHSA-p4jr-mgjh-7vfr).
+        if let Some(f) = meta.files.iter().find(|f| !stays_inside(&f.path)) {
+            anyhow::bail!(
+                "the torrent names a file outside its folder ({}); it was not added",
+                f.path
+            );
+        }
         let folder = if meta.files.len() >= 2 {
             content_path(output_folder, &meta)
         } else {
@@ -505,9 +514,22 @@ fn forget_saved(state_dir: &Path, keep: &dyn Fn(&str) -> bool) {
 /// torrent) when it has several files, else the single file.
 pub fn content_path(output_folder: &Path, meta: &TorrentMeta) -> PathBuf {
     match meta.files.as_slice() {
-        [single] => output_folder.join(&single.path),
+        // The file's name as the session writes it (a `:` is fine on Linux and macOS). A name
+        // that would leave the folder (a drive on Windows, a root, `..`) is never used as is:
+        // Prism deletes this path when the download is deleted with its files.
+        [single] if stays_inside(&single.path) => output_folder.join(&single.path),
+        [single] => output_folder.join(folder_name(&single.path)),
         _ => output_folder.join(folder_name(&meta.name)),
     }
+}
+
+/// Whether `path`, joined to a folder, names something inside it: no root, drive or `..` (on
+/// this system's terms: `C:x` is a drive on Windows only), and a name, not just `.`.
+fn stays_inside(path: &str) -> bool {
+    use std::path::Component;
+    let parts = || Path::new(path).components();
+    parts().any(|c| matches!(c, Component::Normal(_)))
+        && parts().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// The torrent's name as a single folder name that works on every system: no path
@@ -679,5 +701,46 @@ mod tests {
             let json = serde_json::to_string(&src).unwrap();
             assert_eq!(serde_json::from_str::<TorrentSource>(&json).unwrap(), src);
         }
+    }
+
+    fn single(path: &str) -> TorrentMeta {
+        TorrentMeta {
+            info_hash: "0".repeat(40),
+            name: "pack".into(),
+            total_size: 1,
+            files: vec![TorrentFile {
+                index: 0,
+                path: path.into(),
+                size: 1,
+            }],
+        }
+    }
+
+    #[test]
+    fn content_path_neutralizes_traversal_in_single_file_meta() {
+        let base = Path::new("downloads");
+        let mut hostile = vec!["../../evil.txt", "/etc/passwd", "..", ".", ""];
+        if cfg!(windows) {
+            hostile.extend([r"..\..\Windows\System32\x", "C:evil.exe", r"C:\evil.exe"]);
+        }
+        for raw in hostile {
+            assert!(!stays_inside(raw), "{raw:?}");
+            let resolved = content_path(base, &single(raw));
+            assert!(resolved.starts_with(base), "{raw:?} -> {resolved:?}");
+            assert_eq!(resolved.parent(), Some(base), "{raw:?} -> {resolved:?}");
+        }
+        // A name the session writes as it is keeps it, characters Windows refuses included
+        // (they are fine on Linux and macOS, where such a torrent downloads under that name).
+        for name in [
+            "movie.mkv",
+            "Movie: The Sequel.mkv",
+            "a?b.txt",
+            "CON.txt",
+            "trailing.",
+        ] {
+            assert!(stays_inside(name), "{name:?}");
+            assert_eq!(content_path(base, &single(name)), base.join(name));
+        }
+        assert!(stays_inside("sub/dir/file.bin"));
     }
 }

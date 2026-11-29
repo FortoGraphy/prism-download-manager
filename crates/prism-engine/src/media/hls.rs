@@ -2,15 +2,19 @@
 //! `EXT-X-MAP`, byte ranges) and AES-128-CBC segment decryption.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use m3u8_rs::{
     AlternativeMedia, AlternativeMediaType, KeyMethod, MediaPlaylist, Playlist, VariantStream,
 };
-use reqwest::header::HeaderMap;
 use url::Url;
 
-use super::{KeyRef, MediaPlan, MediaSegment, Track, TrackKind, fetch_text, name_from_manifest};
+use super::limits::{MAX_SEGMENTS, UrlBudget, too_many_segments};
+use super::{
+    KeyRef, MediaPlan, MediaSegment, StreamHeaders, Track, TrackKind, fetch_text,
+    name_from_manifest,
+};
 use crate::error::EngineError;
 use crate::request::{MediaKind, VariantSelection};
 
@@ -217,6 +221,9 @@ pub(crate) fn build_track(
             message: "live HLS streams (no EXT-X-ENDLIST)".into(),
         });
     }
+    if media.segments.len() as u64 > MAX_SEGMENTS {
+        return Err(too_many_segments());
+    }
     let join = |u: &str| {
         base.join(u)
             .map_err(|e| hls_err(format!("bad URI {u:?}: {e}")))
@@ -225,10 +232,13 @@ pub(crate) fn build_track(
     // Without a one-to-one match the scan can't be trusted; init sections are then taken as
     // unencrypted.
     let map_keys_usable = map_keys.len() == media.segments.len();
-    let mut key: Option<(Url, Option<[u8; 16]>)> = None;
+    let mut key: Option<(Arc<Url>, Option<[u8; 16]>)> = None;
     let mut map: Option<(Url, Option<(u64, u64)>)> = None;
     let mut last_end: HashMap<Url, u64> = HashMap::new();
     let mut segments = Vec::with_capacity(media.segments.len() + 1);
+    // Segment URLs repeat the playlist's base URL: a long base times many short lines would
+    // otherwise expand a playlist of a few megabytes into gigabytes.
+    let mut budget = UrlBudget::default();
     for (i, s) in media.segments.iter().enumerate() {
         // m3u8-rs rejects `METHOD=NONE` without an IV (inverted check) and keeps such a tag as
         // an unknown tag; honour it here so encryption switches off as the playlist says.
@@ -248,7 +258,9 @@ pub(crate) fn build_track(
                         .uri
                         .as_deref()
                         .ok_or_else(|| hls_err("AES-128 key without URI"))?;
-                    Some((join(uri)?, resolve_iv(k.iv.as_deref())?))
+                    let url = join(uri)?;
+                    budget.charge(&url)?;
+                    Some((Arc::new(url), resolve_iv(k.iv.as_deref())?))
                 }
                 KeyMethod::SampleAES => {
                     return Err(EngineError::Unsupported {
@@ -285,14 +297,17 @@ pub(crate) fn build_track(
                             .uri
                             .as_deref()
                             .ok_or_else(|| hls_err("AES-128 key without URI"))?;
+                        let url = join(uri)?;
+                        budget.charge(&url)?;
                         Some(KeyRef {
-                            uri: join(uri)?,
+                            uri: Arc::new(url),
                             iv: resolve_iv(k.iv.as_deref())?
                                 .unwrap_or_else(|| sequence_iv(media.media_sequence + i as u64)),
                         })
                     }
                     None => None,
                 };
+                budget.charge(&url)?;
                 segments.push(MediaSegment { url, range, key });
             }
         }
@@ -307,9 +322,10 @@ pub(crate) fn build_track(
             last_end.insert(url.clone(), end);
         }
         let key = key.as_ref().map(|(uri, iv)| KeyRef {
-            uri: uri.clone(),
+            uri: Arc::clone(uri),
             iv: iv.unwrap_or_else(|| sequence_iv(media.media_sequence + i as u64)),
         });
+        budget.charge(&url)?;
         segments.push(MediaSegment { url, range, key });
     }
     let first = segments
@@ -334,10 +350,11 @@ fn media_of(text: &str) -> Result<MediaPlaylist, EngineError> {
     }
 }
 
-/// Resolves an HLS URL (master or media playlist) into a plan.
+/// Resolves an HLS URL (master or media playlist) into a plan. The media playlists are fetched
+/// with what `headers` allows for their own addresses.
 pub(crate) async fn plan(
     client: &reqwest::Client,
-    headers: &HeaderMap,
+    headers: &StreamHeaders,
     url: &Url,
     text: &str,
     sel: VariantSelection,
@@ -359,7 +376,7 @@ pub(crate) async fn plan(
             let vurl = url
                 .join(&v.uri)
                 .map_err(|e| hls_err(format!("bad variant URI: {e}")))?;
-            let (vtext, vfinal) = fetch_text(client, headers, &vurl).await?;
+            let (vtext, vfinal) = fetch_text(client, &headers.for_url(&vurl), &vurl).await?;
             let mut tracks = vec![build_track(
                 vurl.to_string(),
                 TrackKind::Main,
@@ -375,7 +392,7 @@ pub(crate) async fn plan(
                 let aurl = url
                     .join(alt.uri.as_deref().expect("filtered"))
                     .map_err(|e| hls_err(format!("bad audio URI: {e}")))?;
-                let (atext, afinal) = fetch_text(client, headers, &aurl).await?;
+                let (atext, afinal) = fetch_text(client, &headers.for_url(&aurl), &aurl).await?;
                 tracks.push(build_track(
                     aurl.to_string(),
                     TrackKind::Audio,
@@ -658,5 +675,54 @@ mod tests {
         assert_eq!(variants.len(), 1);
         assert_eq!(variants[0].url, base);
         assert_eq!(variants[0].bandwidth, None);
+    }
+
+    fn vod(key: &str, segments: usize, uri: &str) -> String {
+        let mut text = format!("{HEAD}#EXT-X-PLAYLIST-TYPE:VOD\n{key}");
+        for _ in 0..segments {
+            text.push_str(&format!("#EXTINF:1,\n{uri}\n"));
+        }
+        text.push_str("#EXT-X-ENDLIST\n");
+        text
+    }
+
+    #[test]
+    fn a_long_key_uri_is_held_once() {
+        // 200 KiB of key URI over 2,000 segments: 400 MB when each segment copied it.
+        let key = format!(
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"https://k/{}\"\n",
+            "k".repeat(200 << 10)
+        );
+        let t = track(&vod(&key, 2000, "a.ts")).unwrap();
+        assert_eq!(t.segments.len(), 2000);
+        let first = &t.segments[0].key.as_ref().unwrap().uri;
+        assert!(
+            t.segments
+                .iter()
+                .all(|s| Arc::ptr_eq(&s.key.as_ref().unwrap().uri, first))
+        );
+    }
+
+    #[test]
+    fn segment_urls_past_the_budget_are_refused() {
+        // Short lines resolved against a 100 KiB base URL: 100 MB of URLs for 1,000 segments.
+        let base = Url::parse(&format!("https://h/{}/index.m3u8", "b".repeat(100 << 10))).unwrap();
+        let text = vod("", 1000, "a.ts");
+        let r = build_track(
+            "id".into(),
+            TrackKind::Main,
+            &text,
+            &media_of(&text).unwrap(),
+            &base,
+        );
+        assert!(matches!(r, Err(EngineError::Unsupported { .. })), "{r:?}");
+        // The same playlist on a normal URL is fine.
+        assert_eq!(track(&text).unwrap().segments.len(), 1000);
+    }
+
+    #[test]
+    fn more_segments_than_the_cap_are_refused() {
+        let text = vod("", MAX_SEGMENTS as usize + 1, "a.ts");
+        assert!(matches!(track(&text), Err(EngineError::Unsupported { .. })));
     }
 }

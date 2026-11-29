@@ -297,6 +297,32 @@ async fn expired_signed_redirect_target_falls_back_to_original_url() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_that_expires_in_minutes_is_read_in_one_request() {
+    // #199: itch.io's signed links expire a minute after the click. The extra connections (and
+    // the next requests of the first one) were refused, and the download stopped at 15%. Here
+    // the link refuses every request after 400 ms; the file takes a few seconds.
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 4 * MIB;
+    let path = "/expiring/itch.zip";
+    let mut req = request(
+        &srv.url(&format!(
+            "{path}?size={size}&seed=21&throttle=1M&ttl_ms=400&X-Amz-Expires=60&X-Amz-Signature=ab"
+        )),
+        dir.path(),
+        8,
+    );
+    req.max_request_size = Some(512 * 1024);
+    let done = wait(&engine().start(req, None, vec![]), 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(21, size));
+    assert_eq!(
+        srv.stats().requests_to(path),
+        1,
+        "one request, like a browser"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn basic_and_digest_auth() {
     let srv = default_server().await;
     let size = 3 * MIB;

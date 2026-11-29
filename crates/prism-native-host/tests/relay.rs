@@ -19,7 +19,9 @@ struct MockApp {
     received: Received,
 }
 
-fn handle_conn(mut s: TcpStream, received: Received) {
+/// The mock answers like the app; an impostor (a program that took the app's port) answers the
+/// same, but can't prove it holds the token.
+fn handle_conn(mut s: TcpStream, received: Received, honest: bool) {
     let mut reader = BufReader::new(s.try_clone().unwrap());
     let mut line = String::new();
     if reader.read_line(&mut line).unwrap_or(0) == 0 {
@@ -28,6 +30,7 @@ fn handle_conn(mut s: TcpStream, received: Received) {
     let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
     let mut len = 0usize;
     let mut auth = None;
+    let mut challenge = None;
     loop {
         let mut h = String::new();
         reader.read_line(&mut h).unwrap();
@@ -39,18 +42,34 @@ fn handle_conn(mut s: TcpStream, received: Received) {
         match k.to_ascii_lowercase().as_str() {
             "content-length" => len = v.trim().parse().unwrap(),
             "authorization" => auth = Some(v.trim().to_string()),
+            "x-prism-challenge" => challenge = Some(v.trim().to_string()),
             _ => {}
         }
     }
     let mut body = vec![0; len];
     reader.read_exact(&mut body).unwrap();
-    let (status, reply) = if auth.as_deref() != Some(&format!("Bearer {TOKEN}")) {
+    let authed = auth.as_deref() == Some(&format!("Bearer {TOKEN}"));
+    if !honest || path == "/v1/health" {
+        received
+            .lock()
+            .unwrap()
+            .push((path.clone(), auth.clone(), Value::Null));
+    }
+    let (status, reply) = if path == "/v1/health" {
+        // Like the app: open to anyone, the version only with the token, a proof when asked.
+        let mut r = json!({"ok": true, "app": "prism"});
+        if authed {
+            r["version"] = json!("9.9.9");
+        }
+        if let Some(c) = challenge.filter(|_| honest) {
+            r["proof"] = json!(prism_native_host::ipc::health_proof(TOKEN, &c));
+        }
+        (200, r)
+    } else if !authed {
         (
             401,
             json!({"ok": false, "error": {"code": "unauthorized", "message": "bad token"}}),
         )
-    } else if path == "/v1/health" {
-        (200, json!({"ok": true, "version": "9.9.9"}))
     } else {
         let msg: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         received
@@ -84,6 +103,10 @@ fn handle_conn(mut s: TcpStream, received: Received) {
 }
 
 fn start_mock() -> MockApp {
+    start_server(true)
+}
+
+fn start_server(honest: bool) -> MockApp {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let received = Arc::new(Mutex::new(Vec::new()));
@@ -91,14 +114,20 @@ fn start_mock() -> MockApp {
     thread::spawn(move || {
         for s in l.incoming().flatten() {
             let r = r.clone();
-            thread::spawn(move || handle_conn(s, r));
+            thread::spawn(move || handle_conn(s, r, honest));
         }
     });
     MockApp { port, received }
 }
 
+/// ipc.json of an app before 1.2.12 (no health challenge).
 fn ipc_json(port: u16) -> String {
     json!({"port": port, "token": TOKEN, "pid": std::process::id(), "version": "9.9.9"}).to_string()
+}
+
+/// ipc.json of an app that proves itself on `/v1/health`.
+fn ipc_json_challenge(port: u16) -> String {
+    json!({"port": port, "token": TOKEN, "pid": std::process::id(), "version": "9.9.9", "challenge": true}).to_string()
 }
 
 fn spawn_host(data_dir: &Path, app_path: &Path) -> Child {
@@ -172,6 +201,8 @@ fn relays_messages_long_lived_port() {
             Some(format!("Bearer {TOKEN}").as_str())
         );
         assert_eq!(rec[0].2["cookies"], "a=b");
+        // An older app's ipc.json: no health check before the message, as before.
+        assert!(rec.iter().all(|r| r.0 != "/v1/health"));
     }
 
     // 2. second message on the same port (warm)
@@ -414,6 +445,111 @@ fn launches_app_when_missing() {
             .unwrap()
             .contains("--background")
     );
+    drop(stdin);
+    child.wait().unwrap();
+}
+
+/// GHSA-p4jr-mgjh-7vfr: the app quit without removing ipc.json and another program took its
+/// port. It answers like the app, but can't prove it holds the token: it gets neither the token
+/// nor the message, and the host reports the app as not running.
+#[test]
+fn a_program_on_a_stale_port_gets_nothing() {
+    let impostor = start_server(false);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("ipc.json"),
+        ipc_json_challenge(impostor.port),
+    )
+    .unwrap();
+    let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    send(
+        &mut stdin,
+        &json!({"id": 1, "type": "download", "url": "https://x/y.zip", "cookies": "sid=secret", "noLaunch": true}),
+    );
+    assert_eq!(
+        recv(&mut stdout).unwrap()["error"]["code"],
+        "app_not_running"
+    );
+    drop(stdin);
+    child.wait().unwrap();
+    let rec = impostor.received.lock().unwrap();
+    assert!(!rec.is_empty(), "the host asked it to prove itself");
+    for (path, auth, _) in rec.iter() {
+        assert_eq!(path, "/v1/health");
+        assert_eq!(auth, &None);
+    }
+}
+
+/// The app proves itself before each message; the messages go through as usual.
+#[test]
+fn an_app_that_proves_itself_gets_the_messages() {
+    let mock = start_mock();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("ipc.json"), ipc_json_challenge(mock.port)).unwrap();
+    let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    for id in 1..=3 {
+        send(
+            &mut stdin,
+            &json!({"id": id, "type": "hello", "noLaunch": true}),
+        );
+        let r = recv(&mut stdout).unwrap();
+        assert_eq!(r["id"], id, "{r}");
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    drop(stdin);
+    child.wait().unwrap();
+    let rec = mock.received.lock().unwrap();
+    let health: Vec<_> = rec.iter().filter(|r| r.0 == "/v1/health").collect();
+    assert_eq!(health.len(), 3, "{rec:?}");
+    assert!(
+        health.iter().all(|h| h.1.is_none()),
+        "no token with the health check"
+    );
+    assert_eq!(rec.iter().filter(|r| r.0 == "/v1/message").count(), 3);
+}
+
+/// Right after a launch the new app's ipc.json (with the challenge) is taken at once.
+#[test]
+fn a_launched_app_that_proves_itself_is_used() {
+    let mock = start_mock();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("ipc.ready"), ipc_json_challenge(mock.port)).unwrap();
+    #[cfg(windows)]
+    let app = {
+        let p = dir.path().join("fake-prism.cmd");
+        std::fs::write(
+            &p,
+            "@echo off\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0ipc.json\" >nul\r\n",
+        )
+        .unwrap();
+        p
+    };
+    #[cfg(unix)]
+    let app = {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.path().join("fake-prism.sh");
+        std::fs::write(
+            &p,
+            "#!/bin/sh\nd=$(dirname \"$0\")\ncp \"$d/ipc.ready\" \"$d/ipc.json\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+    let mut child = spawn_host(dir.path(), &app);
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    send(
+        &mut stdin,
+        &json!({"id": "L", "type": "download", "url": "https://x/l.zip"}),
+    );
+    let r = recv(&mut stdout).unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["echo"]["url"], "https://x/l.zip");
     drop(stdin);
     child.wait().unwrap();
 }

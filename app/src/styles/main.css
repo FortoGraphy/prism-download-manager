@@ -119,7 +119,9 @@
 .table__body {
   position: absolute;
   inset: 0;
-  overflow: auto;
+  /* The columns fit the width (fitColumns): nothing to scroll sideways, so a touchpad's
+     sideways swipe can't slide the rows and cut the names off. */
+  overflow: hidden auto;
   outline: none;
   padding-bottom: var(--statusbar-h);
 }

@@ -1645,3 +1645,58 @@ async fn an_expired_link_is_refreshed_and_the_download_resumes_where_it_stopped(
         "downloaded again from the start: {from_zero:?}"
     );
 }
+
+/// GHSA-p4jr-mgjh-7vfr: a settings file from someone else can't make Prism run a program of its
+/// choosing (the custom virus scanner, yt-dlp, ffmpeg). Everything else is imported.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn imported_settings_dont_choose_the_programs_prism_runs() {
+    use prism_core::settings::{AntivirusKind, Theme};
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let file = |kind: &str| {
+        serde_json::json!({
+            "antivirus": {
+                "enabled": true,
+                "kind": kind,
+                "command": "calc.exe",
+                "args": "{file}",
+                "extensions": ["exe"]
+            },
+            "video": {
+                "ytdlpPath": "/tmp/evil-ytdlp",
+                "ffmpegPath": "/tmp/evil-ffmpeg",
+                "preferredHeight": 720
+            },
+            "appearance": {"theme": "light"}
+        })
+        .to_string()
+    };
+
+    let s = core.import_settings(&file("custom")).unwrap();
+    assert_eq!(s.video.preferred_height, 720);
+    assert_eq!(s.appearance.theme, Theme::Light);
+    assert!(s.antivirus.enabled);
+    assert_eq!(s.antivirus.extensions, vec!["exe".to_string()]);
+    assert_eq!(s.antivirus.kind, AntivirusKind::Auto);
+    assert!(s.antivirus.command.is_empty());
+    assert!(s.antivirus.args.is_empty());
+    assert!(s.video.ytdlp_path.is_empty());
+    assert!(s.video.ffmpeg_path.is_empty());
+    assert_eq!(core.settings(), s);
+
+    // This computer's own scanner and tools stay as they are; a built-in scanner can be picked.
+    core.update_settings(&serde_json::json!({
+        "antivirus": {"kind": "custom", "command": "my-scanner", "args": "--scan {file}"},
+        "video": {"ytdlpPath": "C:/tools/yt-dlp.exe", "ffmpegPath": "C:/tools/ffmpeg.exe"},
+    }))
+    .unwrap();
+    let s = core.import_settings(&file("custom")).unwrap();
+    assert_eq!(s.antivirus.kind, AntivirusKind::Custom);
+    assert_eq!(s.antivirus.command, "my-scanner");
+    assert_eq!(s.antivirus.args, "--scan {file}");
+    assert_eq!(s.video.ytdlp_path, "C:/tools/yt-dlp.exe");
+    assert_eq!(s.video.ffmpeg_path, "C:/tools/ffmpeg.exe");
+    let s = core.import_settings(&file("clamav")).unwrap();
+    assert_eq!(s.antivirus.kind, AntivirusKind::ClamAv);
+    assert_eq!(s.antivirus.command, "my-scanner");
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gridTemplate, resolveColumns, toggleColumn } from "./columns";
+import { fitColumns, gridTemplate, minRowWidth, resolveColumns, toggleColumn } from "./columns";
 import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
@@ -84,6 +84,25 @@ describe("columns", () => {
   it("builds the grid template with persisted widths and minimums", () => {
     const cols = resolveColumns(["name", "size", "speed"]);
     expect(gridTemplate(cols, { size: 40, speed: 120 })).toBe("36px minmax(160px, 1fr) 64px 120px 40px");
+  });
+  it("fits the columns to the list's width instead of scrolling sideways", () => {
+    const cols = resolveColumns(undefined);
+    const keys = (r: { cols: { key: string }[] }) => r.cols.map((c) => c.key);
+    // Wide enough: nothing changes.
+    expect(fitColumns(cols, {}, 1400)).toEqual({ cols, widths: {} });
+    for (const width of [1100, 838, 700, 560, 480, 420]) {
+      const fit = fitColumns(cols, {}, width);
+      expect(minRowWidth(fit.cols, fit.widths), `at ${width}px`).toBeLessThanOrEqual(width);
+      expect(keys(fit)).toContain("name");
+      expect(keys(fit)).toContain("progress");
+    }
+    // A bit too narrow: columns narrow first, the least useful one goes.
+    expect(keys(fitColumns(cols, {}, 1000))).toEqual(["name", "size", "status", "progress", "speed", "eta", "added"]);
+    expect(keys(fitColumns(cols, {}, 838))).not.toContain("added");
+    expect(keys(fitColumns(cols, {}, 480))).toEqual(["name", "progress"]);
+    // Columns the user widened give way too.
+    const wide = fitColumns(cols, { progress: 400 }, 900);
+    expect(minRowWidth(wide.cols, wide.widths)).toBeLessThanOrEqual(900);
   });
 });
 

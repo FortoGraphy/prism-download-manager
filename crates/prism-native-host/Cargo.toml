@@ -20,13 +20,16 @@ required-features = ["host"]
 # the registration/paths/framing modules and can depend on this crate with
 # `default-features = false`.
 default = ["host"]
-host = ["dep:ureq"]
+host = ["dep:ureq", "dep:sha2", "dep:getrandom"]
 
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 ureq = { version = "3", default-features = false, optional = true }
+# The app's proof that it is the app on the port in ipc.json (GHSA-p4jr-mgjh-7vfr).
+sha2 = { workspace = true, optional = true }
+getrandom = { version = "0.4", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

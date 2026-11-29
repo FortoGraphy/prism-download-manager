@@ -59,10 +59,6 @@
     "one": "{count} download imported",
     "other": "{count} downloads imported"
   },
-  "{count} active": {
-    "one": "{count} active",
-    "other": "{count} active"
-  },
   "{count} items": {
     "one": "{count} item",
     "other": "{count} items"

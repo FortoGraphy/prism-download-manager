@@ -1,7 +1,44 @@
-# Prism 1.2.11 — One beam. Many rays.
+# Prism 1.2.12 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.12
+
+* **Your own accent colour.** Settings → Appearance → Custom opens a colour picker (and an
+  eyedropper on Windows). Save the colours you like: they sit next to the presets, and a small
+  × removes one.
+* **A tidier window.** The total speed, the browser's state and Settings each show once, in the
+  sidebar (the compact view keeps them in the status bar and toolbar). When the browser is
+  closed, the sidebar says so instead of warning. Check for updates moved to its own group. The
+  download list fits the window: narrow columns give way instead of the list sliding sideways
+  under a touchpad.
+* **Downloads from itch.io no longer stop partway** ([#199](https://github.com/FortoGraphy/prism-download-manager/issues/199)). Its links expire a minute
+  after the click, and every connection Prism opened later was refused. A link like that is
+  now downloaded in one request, the way a browser does it.
+* **Magnet links open in Prism** ([#197](https://github.com/FortoGraphy/prism-download-manager/issues/197)): Windows lists Prism in "Select an app to open
+  this 'magnet' link" and in Default apps.
+* **A broken yt-dlp from the system is replaced** ([#193](https://github.com/FortoGraphy/prism-download-manager/issues/193)). When the system's yt-dlp
+  doesn't run (Arch's package after a Python update), Prism installs its own copy instead of
+  failing on every video.
+* **Subtitles as files** ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)): Settings → Video & streams → Save subtitles as files
+  keeps them next to the video as `.srt` or `.vtt`.
+* **One dialog per download** ([#196](https://github.com/FortoGraphy/prism-download-manager/issues/196)): when the same download is handed over twice,
+  the dialog that's open comes forward instead of a second one.
+* **Security.** The video button reads a video's qualities when the pointer rests on it; those
+  reads no longer carry your session to sites that lock accounts for it (Instagram, Facebook,
+  LinkedIn, Threads, Hotstar, Netflix, Prime Video), and *Never capture on these sites* now
+  covers the video button too. Thanks to BiparJoy for the report.
+* **More security fixes**, from reports by Illumye and Vemast:
+  * a small HLS or DASH playlist could make Prism take gigabytes of memory;
+  * a stream's cookies and credentials no longer go to other sites its playlist points to, and
+    a video page's cookies stay with that page's site;
+  * an imported settings file can't change the programs Prism runs (the virus scanner, yt-dlp,
+    ffmpeg);
+  * the browser helper makes sure it is talking to Prism before it passes anything on;
+  * a torrent can't write or delete files outside its folder;
+  * yt-dlp, ffmpeg and Deno are downloaded over HTTPS only;
+  * the site grabber keeps to its limits after a redirect.
 
 ## What's new in 1.2.11
 

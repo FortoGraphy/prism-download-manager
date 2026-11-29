@@ -287,6 +287,8 @@ export const groups = {
     playlist: [p("M4 6h11M4 11h11M4 16h6"), p("M17.5 17.25V9.5l3 1"), c(15.5, 17.25, 2)],
     thumbnail: [r(3, 5, 18, 14, 2.5), r(6, 8, 7, 5.5, 1), p("M15.5 9h2.5M15.5 12h2.5M6 16h12")],
     "picture-in-picture": [r(3, 5, 18, 14, 2.5), r(11.5, 11, 6.5, 5, 1)],
+    // Eyedropper: pick a colour from the screen (the custom accent).
+    pipette: [p("M14.5 6.5 17.5 9.5"), p("M16 5a2.1 2.1 0 0 1 3 3l-1.5 1.5-3-3z"), p("M14.5 9.5 7 17l-3 1 1-3 7.5-7.5")],
   },
 };
 

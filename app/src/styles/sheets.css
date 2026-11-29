@@ -68,7 +68,67 @@
 .sw b { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 0 0 1px rgb(0 0 0 / 0.15); }
 .sw.on { color: var(--text-primary); font-weight: 500; }
 .sw.on b { box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 4px var(--c); }
-[data-theme="dark"] .sw:last-of-type b { color: #111318; }
+[data-theme="dark"] .sw[data-accent-id="graphite"] b { color: #111318; }
+/* Custom: a colour wheel; picked, a wheel ring around the colour. */
+.sw--custom b {
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.95) 0 14%, rgb(255 255 255 / 0) 62%),
+    conic-gradient(from 90deg, #ff5f6d, #ffc371, #f9f871, #5be7a9, #4fd3ee, #6461f2, #c86dd7, #ff5f6d);
+}
+.sw--custom b i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; transition: transform var(--dur-fast, 120ms) ease; }
+.sw--custom.on b i { box-shadow: 0 0 0 2px var(--surface-raised); }
+.sw--custom:not(.on):hover b i { transform: scale(1.12); }
+
+/* Saved custom colours sit among the presets; a small x on hover removes one. */
+.sw-saved { position: relative; display: inline-grid; }
+.sw__code { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.02em; }
+.sw-saved__remove {
+  position: absolute; top: -5px; inset-inline-end: -4px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface-raised); color: var(--text-secondary);
+  box-shadow: 0 0 0 1px var(--border-default, rgb(127 127 127 / 0.3)), 0 1px 4px rgb(0 0 0 / 0.3);
+  opacity: 0; transform: scale(0.7); pointer-events: none;
+  transition: opacity var(--dur-fast) ease, transform var(--dur-fast) ease;
+}
+.sw-saved:hover .sw-saved__remove,
+.sw-saved:focus-within .sw-saved__remove { opacity: 1; transform: none; pointer-events: auto; }
+.sw-saved__remove:hover { color: var(--danger, #ff6b6b); }
+
+/* The colour picker: a small popover under "Custom". */
+.sw-anchor { position: relative; display: inline-grid; }
+.cpick-pop { position: absolute; top: calc(100% + 10px); left: 0; z-index: 30; }
+.cpick {
+  /* One column exactly as wide as the popover: the colour code's input would otherwise widen
+     it, and the square, the hue bar and the row stuck out on the right. */
+  width: 248px; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border-radius: 14px;
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--border-default, rgb(127 127 127 / 0.22)), 0 18px 44px -12px rgb(0 0 0 / 0.55);
+  animation: cpick-in var(--dur-fast) var(--ease-out, ease-out) both;
+}
+@keyframes cpick-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.cpick__sv {
+  position: relative; height: 128px; border-radius: 9px; cursor: crosshair; touch-action: none; outline: none;
+  background: linear-gradient(to top, #000, rgb(0 0 0 / 0)), linear-gradient(to right, #fff, var(--hue));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+.cpick__hue {
+  position: relative; height: 12px; border-radius: 999px; cursor: pointer; touch-action: none; outline: none;
+  background: linear-gradient(to right, #f00 0%, #ff0 16.6%, #0f0 33.3%, #0ff 50%, #00f 66.6%, #f0f 83.3%, #f00 100%);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+.cpick__sv:focus-visible, .cpick__hue:focus-visible { box-shadow: var(--focus-ring); }
+.cpick__thumb {
+  position: absolute; width: 16px; height: 16px; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none;
+  box-shadow: 0 0 0 2.5px #fff, 0 0 0 3.5px rgb(0 0 0 / 0.22), 0 2px 6px rgb(0 0 0 / 0.35);
+}
+.cpick__row { display: flex; gap: 6px; align-items: center; }
+.cpick__code {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: var(--control-h-sm, 28px); padding: 0 9px; border-radius: var(--radius-sm, 8px);
+  background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+.cpick__code:focus-within { box-shadow: var(--focus-ring); }
+.cpick__dot { width: 14px; height: 14px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18); }
+.cpick__code input { flex: 1; width: 0; min-width: 0; border: 0; background: none; color: var(--text-primary); font: inherit; font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; outline: none; }
+.cpick__save { justify-content: center; }
 .accents__note { margin-inline-start: auto; max-width: 250px; font-size: 12px; color: var(--text-tertiary); line-height: 1.45; }
 .howto { padding: 12px 16px 14px 34px; display: grid; gap: 10px; font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
 .howto__path { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: var(--control-bg); font-size: 11.5px; }

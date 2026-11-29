@@ -352,9 +352,16 @@ fn context_args_and_cookies() {
     )
     .unwrap();
     assert!(txt.starts_with("# Netscape HTTP Cookie File"));
-    assert!(txt.contains(".example.com\tTRUE\t/\tFALSE\t1800000000\ta\t1\n"));
-    assert!(txt.contains(".example.com\tTRUE\t/\tFALSE\t1800000000\tb\ttwo\n"));
+    // Read on an https page: yt-dlp keeps them on https (the fourth field).
+    assert!(txt.contains(".example.com\tTRUE\t/\tTRUE\t1800000000\ta\t1\n"));
+    assert!(txt.contains(".example.com\tTRUE\t/\tTRUE\t1800000000\tb\ttwo\n"));
     assert!(!txt.contains("junk"));
+    let plain = netscape_cookies("http://www.example.com/x", "a=1", 1_800_000_000).unwrap();
+    assert!(plain.contains(".example.com\tTRUE\t/\tFALSE\t1800000000\ta\t1\n"));
+    // A carriage return would end the line for a reader that takes it as one.
+    let cr = netscape_cookies("https://example.com/x", "a=1; b=x\r.evil.com\tTRUE", 0).unwrap();
+    assert!(cr.contains("\ta\t1\n"));
+    assert!(!cr.contains("evil"));
     assert!(netscape_cookies("https://example.com", "", 0).is_none());
 }
 
@@ -532,4 +539,70 @@ fn a_part_is_cut_to_the_video() {
     live.is_live = true;
     assert!(prism_video::plan::part(&live, &part(10.0, 20.0)).is_none());
     assert!(!ytdlp_args(&live, c, &part(10.0, 20.0)).contains("--download-sections"));
+}
+
+/// GHSA-p4jr-mgjh-7vfr: the cookies of the page Prism was given (`referer`) go with the video
+/// only while it is on that page's site. When yt-dlp went on from the page to another site's
+/// (an embedded player), they'd be written out as that site's cookies.
+#[test]
+fn page_cookies_stay_on_the_pages_site() {
+    // The page and the file are both on test-videos.co.uk.
+    let v = video("generic_direct.json");
+    let c = &v.choices[0];
+    let ctx = |referer: Option<&str>| RequestContext {
+        cookies: Some("sid=1".into()),
+        referer: referer.map(String::from),
+        ..Default::default()
+    };
+    let stream_cookie = |ctx: &RequestContext| match plan(&v, c, &opts(), ctx, None, true, 8) {
+        Plan::Accelerated(p) => p.streams[0]
+            .headers
+            .iter()
+            .find(|(k, _)| k == "Cookie")
+            .map(|(_, v)| v.clone()),
+        Plan::YtDlp(_) => panic!("expected accelerated"),
+    };
+    let job_cookie = |ctx: &RequestContext| {
+        plan_ytdlp(&v, c, &opts(), ctx, 8, "x".into())
+            .context
+            .cookies
+    };
+    // No page given, the video's own page, or another page of its site: as before.
+    for referer in [
+        None,
+        Some("https://test-videos.co.uk/bigbuckbunny"),
+        Some("https://www.test-videos.co.uk/"),
+    ] {
+        assert_eq!(
+            stream_cookie(&ctx(referer)).as_deref(),
+            Some("sid=1"),
+            "{referer:?}"
+        );
+        assert_eq!(
+            job_cookie(&ctx(referer)).as_deref(),
+            Some("sid=1"),
+            "{referer:?}"
+        );
+    }
+    // Another site's page: neither the stream nor yt-dlp gets them. (`other.co.uk` shares only
+    // the country's `co.uk` with the video.)
+    for referer in [
+        "https://news.example.com/article",
+        "https://other.co.uk/embed",
+    ] {
+        assert_eq!(stream_cookie(&ctx(Some(referer))), None, "{referer}");
+        assert_eq!(job_cookie(&ctx(Some(referer))), None, "{referer}");
+    }
+    // An https page's cookies don't go to a plain http address of its site either.
+    let mut plain = v.clone();
+    plain.webpage_url = plain.webpage_url.replace("https://", "http://");
+    let job = plan_ytdlp(
+        &plain,
+        c,
+        &opts(),
+        &ctx(Some("https://test-videos.co.uk/")),
+        8,
+        "x".into(),
+    );
+    assert_eq!(job.context.cookies, None);
 }

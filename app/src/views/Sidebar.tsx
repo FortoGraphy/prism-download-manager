@@ -219,7 +219,6 @@ function SpeedCard() {
   const [samples, setSamples] = useState<number[]>([]);
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
-  const active = useApp((s) => Object.values(s.progress).filter((p) => p.speed > 0).length);
   const [peak, setPeak] = useState(0);
 
   useEffect(() => {
@@ -246,7 +245,6 @@ function SpeedCard() {
     <section className="speedcard" aria-label={t("Total speed")}>
       <div className="speedcard__top">
         <span className="t-overline">{t("Total speed")}</span>
-        {active > 0 && <span className="badge badge--accent">{t("{count} active", { count: active })}</span>}
       </div>
       <div className="speedcard__val tnum">
         {num}
@@ -273,6 +271,9 @@ function SideFooter() {
     return () => window.clearInterval(timer);
   }, []);
   const ok = !!status?.extensionConnected;
+  // Set up before but quiet now: the browser is closed (the extension says hello on browser
+  // start and every few minutes while it runs). Not a warning: it connects when the browser opens.
+  const closed = !ok && !!status?.lastSeen;
   const resolved = document.documentElement.dataset.theme;
   return (
     <div className="side-foot">
@@ -280,11 +281,13 @@ function SideFooter() {
         type="button"
         className="side-foot__status"
         onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}
-        data-tip={ok ? t("The browser extension is connected") : t("Set up browser integration")}
+        data-tip={ok ? t("The browser extension is connected") : closed ? t("Prism connects when your browser is open") : t("Set up browser integration")}
       >
         <Icon name="browser" size={15} />
         <span className="ellipsis">
-          {tr("Browser {status}", { status: <span className={ok ? "text-success" : "text-warning"}>{status ? (ok ? t("connected") : t("not connected")) : "…"}</span> })}
+          {tr("Browser {status}", {
+            status: <span className={ok ? "text-success" : closed ? "text-tertiary" : "text-warning"}>{status ? (ok ? t("connected") : closed ? t("closed") : t("not connected")) : "…"}</span>,
+          })}
         </span>
       </button>
       <button

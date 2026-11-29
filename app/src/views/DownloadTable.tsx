@@ -1,12 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Checkbox } from "../components/Controls";
 import { IconButton } from "../components/IconButton";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile, ProgressBar } from "../components/Visuals";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
-import { type ColumnDef, gridTemplate, minRowWidth, resolveColumns } from "../lib/columns";
+import { type ColumnDef, fitColumns, gridTemplate, minRowWidth, resolveColumns } from "../lib/columns";
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { bytesLine, canPause, formatPct, metaLine, progressOf, statusView } from "../lib/present";
@@ -26,9 +26,21 @@ export function DownloadTable() {
   const density = useApp((s) => s.settings?.appearance.density ?? "comfortable");
   const widths = useUi((s) => s.widths);
   const selection = useApp((s) => s.selection);
-  const cols = useMemo(() => resolveColumns(visible), [visible]);
-  const selected = useMemo(() => new Set(selection), [selection]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // The list's width: the columns fit it, so it never scrolls sideways.
+  const [avail, setAvail] = useState(0);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setAvail(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = useMemo(() => fitColumns(resolveColumns(visible), widths, avail), [visible, widths, avail]);
+  const cols = fit.cols;
+  const selected = useMemo(() => new Set(selection), [selection]);
   const rowH = ROW[density];
 
   const virt = useVirtualizer({
@@ -48,8 +60,8 @@ export function DownloadTable() {
     ids.forEach((id) => known.current!.add(id));
   }, [ids]);
 
-  const template = gridTemplate(cols, widths);
-  const minWidth = minRowWidth(cols, widths);
+  const template = gridTemplate(cols, fit.widths);
+  const minWidth = minRowWidth(cols, fit.widths);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const st = useApp.getState();

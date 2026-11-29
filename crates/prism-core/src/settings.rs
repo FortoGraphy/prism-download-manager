@@ -132,7 +132,12 @@ pub enum MotionPref {
 #[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
     pub theme: Theme,
+    /// A preset's name, or "custom" for [`Self::custom_accent`].
     pub accent: String,
+    /// The colour picked for the custom accent (`#rrggbb`).
+    pub custom_accent: String,
+    /// Colours kept in the accent picker ("Save colour"), newest first.
+    pub saved_colors: Vec<String>,
     pub density: Density,
     pub motion: MotionPref,
     /// Replace backdrop blur by solid tinted surfaces (slow GPUs / preference).
@@ -152,6 +157,8 @@ impl Default for Appearance {
         Self {
             theme: Theme::System,
             accent: "prism".into(),
+            custom_accent: String::new(),
+            saved_colors: Vec::new(),
             density: Density::Comfortable,
             motion: MotionPref::System,
             reduce_transparency: false,
@@ -517,6 +524,8 @@ pub struct Video {
     pub container: String,
     pub audio_format: String,
     pub embed_subtitles: bool,
+    /// Also keep the subtitles as files next to the video (`.srt`/`.vtt`, #108).
+    pub write_subtitles: bool,
     pub subtitle_langs: String,
     pub embed_thumbnail: bool,
     pub embed_metadata: bool,
@@ -542,6 +551,7 @@ impl Default for Video {
             container: "mp4".into(),
             audio_format: "m4a".into(),
             embed_subtitles: false,
+            write_subtitles: false,
             subtitle_langs: "en.*".into(),
             embed_thumbnail: true,
             embed_metadata: true,

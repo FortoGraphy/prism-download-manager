@@ -3,7 +3,7 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -223,7 +223,14 @@ pub(crate) async fn run(
     limiters.extend(extra_limiters);
     limiters.push(engine.global.clone());
     let ranged = setup.ctx.validators().ranged;
-    let requested = if ranged {
+    // A link that expires within minutes refuses every connection opened later, so it gets the
+    // one a browser uses, reading to the end in one request (#199: itch.io's links last a minute;
+    // the extra connections were refused one by one and the download stopped at 15%).
+    let short_lived = super::expires_soon(&req.url);
+    if short_lived {
+        tracing::info!("short-lived signed link: one connection, one request");
+    }
+    let requested = if ranged && !short_lived {
         engine.connections(req.connections)
     } else {
         1
@@ -246,8 +253,8 @@ pub(crate) async fn run(
         max_request,
         read_timeout: cfg.read_timeout,
         max_retries: req.max_retries.unwrap_or(cfg.max_retries),
-        race: ranged,
-        few_requests: Default::default(),
+        race: ranged && !short_lived,
+        few_requests: AtomicBool::new(short_lived),
     });
     if ranged {
         spawn_mirror_validation(setup.ctx.clone(), job.clone());
@@ -357,7 +364,17 @@ async fn setup(
         }
         None => {
             let use_ranges = req.method == HttpMethod::Get;
-            let probe = with_retries!(job, max_retries, fetcher.probe(min_request, use_ranges))?;
+            // A link that expires within minutes is read in one request from the start (#199).
+            let short_lived = super::expires_soon(&req.url);
+            let first_chunk = (!short_lived).then_some(min_request);
+            let probe = with_retries!(job, max_retries, fetcher.probe(first_chunk, use_ranges))
+                .map_err(|e| match e {
+                    // Refused at once: it ran out before the download started.
+                    EngineError::Http { status: 403 | 410 } if short_lived => {
+                        EngineError::LinkExpired
+                    }
+                    e => e,
+                })?;
             let (total, ranged) = match probe.mode {
                 ProbeMode::Ranged { total } => (Some(total), true),
                 ProbeMode::Single { size } => (size, false),

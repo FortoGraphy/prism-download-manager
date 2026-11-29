@@ -179,6 +179,37 @@ fn folder_names_are_safe_everywhere() {
     }
 }
 
+/// GHSA-p4jr-mgjh-7vfr: on Windows `C:x` in a torrent's file path is a drive, and the session
+/// would create that file outside the download folder. Such a torrent is not added; elsewhere
+/// it is an ordinary name.
+#[tokio::test]
+async fn a_file_outside_the_torrents_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("Downloads");
+    let a = contents(4, PIECE);
+    let b = contents(5, PIECE / 3);
+    let bytes = torrent(
+        "pack",
+        &[(&["a.bin"], a), (&["C:prism-escape-test.bin"], b)],
+    );
+    let engine = TorrentEngine::start_offline(dir.path().join("default"))
+        .await
+        .unwrap();
+    let source = TorrentSource::File(bytes);
+    let added = engine.add(&source, &out, None, true).await;
+    if cfg!(windows) {
+        let e = added.unwrap_err().to_string();
+        assert!(e.contains("outside its folder"), "{e}");
+        let escaped = Path::new("C:prism-escape-test.bin");
+        let leaked = escaped.exists();
+        let _ = std::fs::remove_file(escaped);
+        assert!(!leaked, "a file was created outside the download folder");
+    } else {
+        added.unwrap();
+    }
+    engine.shutdown().await;
+}
+
 /// Waits up to 10 s for the session to know (or not know) a torrent.
 async fn managed(engine: &TorrentEngine, hash: &str, want: bool) -> bool {
     let start = Instant::now();

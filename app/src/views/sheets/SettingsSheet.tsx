@@ -1,11 +1,13 @@
 import { checkForUpdates } from "../UpdateBanner";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
+import { ColorPicker } from "../../components/ColorPicker";
 import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
+import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatDate } from "../../lib/format";
 import { LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
@@ -267,6 +269,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Toggle title={t("Hide the Dock icon")} hint={t("While Prism waits in the menu bar. The icon is back while its window is open")} value={s.general.hideDockIcon} onChange={(v) => save({ general: { hideDockIcon: v } })} />
             )}
           </Group>
+          <Group title={t("Updates")}>
+            <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />
+          </Group>
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
             {s.general.showCaptureDialog && (
@@ -291,7 +296,6 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 if (v) void api.removeDeletedFiles().catch(() => {});
               }}
             />
-            <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />
           </Group>
           <Group title={t("Clipboard")}>
             <Toggle title={t("Watch the clipboard for links")} value={s.clipboard.monitor} onChange={(v) => save({ clipboard: { monitor: v } })} />
@@ -569,8 +573,96 @@ const ACCENTS = [
   ["graphite", tk("Graphite"), "#e6e8ee", "#1f2229"],
 ] as const;
 
+/** "Custom", always the last swatch: it opens a small colour picker beside it. */
+function CustomAccent({
+  value,
+  on,
+  light,
+  onPick,
+  onChange,
+  isSaved,
+  onSave,
+}: {
+  value: string;
+  on: boolean;
+  light: boolean;
+  onPick: () => void;
+  onChange: (hex: string) => void;
+  isSaved: (hex: string) => boolean;
+  onSave: (hex: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  // Kept inside the settings page: centred under the swatch, moved in from an edge.
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    const p = pop.current;
+    const box = a?.closest(".accents");
+    if (!open || !a || !p || !box) return;
+    const ar = a.getBoundingClientRect();
+    const br = box.getBoundingClientRect();
+    const x = Math.min(Math.max(ar.left + ar.width / 2 - p.offsetWidth / 2, br.left + 8), br.right - 8 - p.offsetWidth);
+    p.style.left = `${x - ar.left}px`;
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!anchor.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", esc, true);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", esc, true);
+    };
+  }, [open]);
+  return (
+    <span className="sw-anchor" ref={anchor}>
+      <button
+        type="button"
+        className={`sw sw--custom${on ? " on" : ""}`}
+        aria-pressed={on}
+        aria-expanded={open}
+        style={{ ["--c" as string]: value }}
+        onClick={() => {
+          onPick();
+          setOpen((o) => !o);
+        }}
+      >
+        <b>
+          <i style={on ? { background: value, color: inkOn(value) } : undefined}>{on && <Icon name="check" size={14} strokeWidth={2.75} />}</i>
+        </b>
+        {t("Custom")}
+      </button>
+      {open && (
+        <div className="cpick-pop" ref={pop}>
+          <ColorPicker
+            value={value}
+            onPreview={(hex) => setCustomAccent(document.documentElement, hex, light ? "light" : "dark")}
+            onChange={onChange}
+            isSaved={isSaved}
+            onSave={onSave}
+          />
+        </div>
+      )}
+    </span>
+  );
+}
+
 function Appearance({ s }: { s: Settings }) {
   const light = document.documentElement.dataset.theme === "light";
+  // The custom accent starts from the preset in use, so picking "Custom" changes nothing yet.
+  const preset = ACCENTS.find(([id]) => id === (s.appearance.accent || "prism")) ?? ACCENTS[0];
+  const custom = parseHex(s.appearance.customAccent) ?? (light ? preset[3] : preset[2]);
+  const customOn = s.appearance.accent === "custom";
+  const saved = s.appearance.savedColors ?? [];
   const themes = [
     ["light", t("Light"), "pv-light"],
     ["dark", t("Dark"), "pv-dark"],
@@ -606,12 +698,37 @@ function Appearance({ s }: { s: Settings }) {
           {ACCENTS.map(([id, label, dark, lightC]) => {
             const on = (s.appearance.accent || "prism") === id;
             return (
-              <button key={id} type="button" className={`sw${on ? " on" : ""}`} aria-pressed={on} style={{ ["--c" as string]: light ? lightC : dark }} onClick={() => save({ appearance: { accent: id } })}>
+              <button key={id} type="button" className={`sw${on ? " on" : ""}`} data-accent-id={id} aria-pressed={on} style={{ ["--c" as string]: light ? lightC : dark }} onClick={() => save({ appearance: { accent: id } })}>
                 <b>{on && <Icon name="check" size={16} strokeWidth={2.5} />}</b>
                 {t(label)}
               </button>
             );
           })}
+          {saved.map((c) => {
+            const on = customOn && custom === c;
+            return (
+              <span key={c} className="sw-saved">
+                <button type="button" className={`sw${on ? " on" : ""}`} aria-pressed={on} style={{ ["--c" as string]: c }} title={c.toUpperCase()} onClick={() => save({ appearance: { accent: "custom", customAccent: c } })}>
+                  <b style={{ color: inkOn(c) }}>{on && <Icon name="check" size={16} strokeWidth={2.5} />}</b>
+                  <span className="sw__code">{c.slice(1).toUpperCase()}</span>
+                </button>
+                <button type="button" className="sw-saved__remove" title={t("Remove colour")} aria-label={t("Remove colour")} onClick={() => save({ appearance: { savedColors: saved.filter((x) => x !== c) } })}>
+                  <Icon name="close" size={9} strokeWidth={3} />
+                </button>
+              </span>
+            );
+          })}
+          <CustomAccent
+            value={custom}
+            on={customOn && !saved.includes(custom)}
+            light={light}
+            onPick={() => {
+              if (!customOn) save({ appearance: { accent: "custom", customAccent: custom } });
+            }}
+            onChange={(hex) => save({ appearance: { accent: "custom", customAccent: hex } })}
+            isSaved={(hex) => saved.includes(hex)}
+            onSave={(hex) => save({ appearance: { savedColors: [...saved.filter((c) => c !== hex), hex].slice(-8) } })}
+          />
           <p className="accents__note">{t("Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.")}</p>
         </div>
       </Group>
@@ -948,6 +1065,7 @@ function Video({ s }: { s: Settings }) {
           <Segmented size="sm" label={t("Audio format")} value={s.video.audioFormat} onChange={(v) => save({ video: { audioFormat: v } })} options={["mp3", "m4a", "opus", "flac"].map((c) => ({ value: c, label: c.toUpperCase() }))} />
         </Row>
         <Toggle title={t("Embed subtitles")} value={s.video.embedSubtitles} onChange={(v) => save({ video: { embedSubtitles: v } })} />
+        <Toggle title={t("Save subtitles as files")} hint={t("Next to the video, as .srt or .vtt")} value={s.video.writeSubtitles ?? false} onChange={(v) => save({ video: { writeSubtitles: v } })} />
         <Row title={t("Subtitle languages")} hint={t("e.g. en.*, cs, all")}>
           <TextField value={s.video.subtitleLangs} onCommit={(v) => save({ video: { subtitleLangs: v } })} label={t("Subtitle languages")} mono />
         </Row>

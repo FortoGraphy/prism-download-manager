@@ -95,6 +95,7 @@ export const ICONS: Readonly<Record<IconName, readonly IconNode[]>> = {
   "pause": [["rect", {"x": 6.25, "y": 5, "width": 4, "height": 14, "rx": 1.25}], ["rect", {"x": 13.75, "y": 5, "width": 4, "height": 14, "rx": 1.25}]],
   "picture-in-picture": [["rect", {"x": 3, "y": 5, "width": 18, "height": 14, "rx": 2.5}], ["rect", {"x": 11.5, "y": 11, "width": 6.5, "height": 5, "rx": 1}]],
   "pin": [["path", {"d": "M9 3.5h6M10 3.5v6L7 13h10l-3-3.5v-6M12 13v7.5"}]],
+  "pipette": [["path", {"d": "M14.5 6.5 17.5 9.5"}], ["path", {"d": "M16 5a2.1 2.1 0 0 1 3 3l-1.5 1.5-3-3z"}], ["path", {"d": "M14.5 9.5 7 17l-3 1 1-3 7.5-7.5"}]],
   "play": [["circle", {"cx": 12, "cy": 12, "r": 9}], ["path", {"d": "M10.4 10.11A0.9 0.9 0 0 1 11.77 9.34L14.85 11.23A0.9 0.9 0 0 1 14.85 12.77L11.77 14.66A0.9 0.9 0 0 1 10.4 13.89Z"}]],
   "playlist": [["path", {"d": "M4 6h11M4 11h11M4 16h6"}], ["path", {"d": "M17.5 17.25V9.5l3 1"}], ["circle", {"cx": 15.5, "cy": 17.25, "r": 2}]],
   "plus": [["path", {"d": "M12 5v14M5 12h14"}]],

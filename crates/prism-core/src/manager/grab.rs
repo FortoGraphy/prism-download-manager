@@ -153,8 +153,9 @@ impl Core {
                     }
                     let mut d = base.clone();
                     if let Ok(u) = url::Url::parse(&f.url) {
+                        // A host is a folder name like the path's parts: `[::1]` has a `:`.
                         if let Some(host) = u.host_str() {
-                            d.push(host);
+                            d.push(super::sanitize_name(host));
                         }
                         let segments: Vec<&str> =
                             u.path_segments().map(|s| s.collect()).unwrap_or_default();

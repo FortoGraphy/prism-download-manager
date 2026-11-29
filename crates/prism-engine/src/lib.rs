@@ -39,6 +39,7 @@ mod progress;
 mod request;
 mod resume;
 mod segmented;
+pub mod site;
 mod small;
 mod speed;
 mod storage;

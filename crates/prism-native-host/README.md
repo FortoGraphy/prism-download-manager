@@ -42,7 +42,7 @@ Files in the data dir:
 
 | File | Written by | Content |
 |---|---|---|
-| `ipc.json` | app | `{"port": u16, "token": "<hex, 64 chars recommended>", "pid": u32, "version": "x.y.z"}`. Write it atomically (temp file + rename) **after** the IPC server listens; delete it on clean exit. The host `stat`s it on every request and re-reads it when it changes, so a removed file is detected instantly (a stale file pointing at a dead port costs one 600 ms connect timeout). |
+| `ipc.json` | app | `{"port": u16, "token": "<hex, 64 chars recommended>", "pid": u32, "version": "x.y.z", "challenge": true}`. `challenge` (since 1.2.12): `GET /v1/health` with `X-Prism-Challenge: <hex>` answers `"proof"`, HMAC-SHA256 of `prism-ipc-health-v1:<challenge>` keyed with the token, and the host sends nothing until it checked one (a program that took the port of an app that quit without deleting the file can't make it). Without it the host goes on as before. Write it atomically (temp file + rename) **after** the IPC server listens; delete it on clean exit. The host `stat`s it on every request and re-reads it when it changes, so a removed file is detected instantly (a stale file pointing at a dead port costs one 600 ms connect timeout). |
 | `app-path` | app (optional) | One line: absolute path of the app launcher. Needed for AppImage (mount path changes every run): the app copies the host to `<data dir>/bin/prism-native-host` (stable path for the manifests) and writes `$APPIMAGE` here. Harmless on other OSes. |
 | `logs/native-host.log` (+ `.log.1`) | host | Rotated at 1 MiB. Debug lines only with `PRISM_HOST_DEBUG=1`. stdout is never used for anything but protocol frames. |
 | `native-messaging/dev.prism.host.chromium.json`, `…firefox.json` | `register` (Windows) | Host manifests the registry keys point to. |
@@ -52,7 +52,8 @@ Files in the data dir:
 1. Read a frame from stdin (`u32` native-endian length + UTF-8 JSON, ≤ 64 MiB).
 2. Validate `{ "id": string|number, "type": string, ... }` (else reply `bad_json` / `bad_request`).
 3. `type == "hostPing"` is answered locally: `{"id","ok":true,"host":{"version","dataDir"}}`.
-4. Otherwise `POST http://127.0.0.1:<port>/v1/message` with `Authorization: Bearer <token>`,
+4. Otherwise, when `ipc.json` has `challenge`, check the app's proof (`GET /v1/health`, no
+   token sent, 5 s), then `POST http://127.0.0.1:<port>/v1/message` with `Authorization: Bearer <token>`,
    `Content-Type: application/json`, body = the **unchanged** message bytes. Timeout 20 s
    (`probeVideo` 90 s). Proxies are never used.
 5. Reply to the browser = the app's JSON object with `"id"` set to the request id
@@ -68,7 +69,8 @@ message does not carry `"noLaunch": true`), the host launches the app with `--ba
 — detached, stdio to null, Windows `CREATE_NO_WINDOW | DETACHED_PROCESS |
 CREATE_NEW_PROCESS_GROUP` (+ `CREATE_BREAKAWAY_FROM_JOB` when the browser's job allows it,
 so the app survives the browser closing the port), own process group on Unix — then polls
-for `ipc.json` + a successful `GET /v1/health` for up to **8 s**. Only one launch happens at a
+for `ipc.json` + a successful `GET /v1/health` (with the proof when `challenge` is set; never
+with the token) for up to **8 s**. Only one launch happens at a
 time. App executable resolution order: env **`PRISM_APP_PATH`** → the path in
 **`<data dir>/app-path`** (if the file and its target exist) → **`prism(.exe)` next to the
 host binary** (on macOS the host sits in `Prism.app/Contents/MacOS/` next to `prism`).

@@ -1406,6 +1406,7 @@ fn output_options(
             _ => AudioFormat::M4a,
         },
         embed_subtitles: v.embed_subtitles,
+        write_subtitles: v.write_subtitles,
         sub_langs: v
             .subtitle_langs
             .split(',')
@@ -1664,7 +1665,9 @@ impl TorrentJob {
         let started = Instant::now();
         loop {
             if let Some(p) = engine.progress(&hash) {
-                if let Some(name) = p.name.clone()
+                // The torrent's name is the sender's: as the item's file name it must be one
+                // name, not a path (GHSA-p4jr-mgjh-7vfr).
+                if let Some(name) = p.name.as_deref().map(super::sanitize_name)
                     && (item.file_name.starts_with("magnet") || item.file_name.is_empty())
                 {
                     core.with_item(&item.id, |i| i.file_name = name.clone());
@@ -1672,9 +1675,9 @@ impl TorrentJob {
                 if p.finished {
                     let path = match engine.meta(&hash) {
                         Some(meta) => prism_torrent::content_path(&item.save_dir, &meta),
-                        None => item
-                            .save_dir
-                            .join(p.name.clone().unwrap_or_else(|| item.file_name.clone())),
+                        None => item.save_dir.join(super::sanitize_name(
+                            p.name.as_deref().unwrap_or(&item.file_name),
+                        )),
                     };
                     // Personal use: stop seeding once complete. The torrent leaves the session
                     // (its files stay): only pausing it kept the files open, and the session

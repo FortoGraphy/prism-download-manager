@@ -1299,8 +1299,21 @@ impl Core {
         Ok(serde_json::to_string_pretty(&self.settings())?)
     }
 
+    /// Settings from an exported file. A file can come from anyone, so it doesn't choose which
+    /// programs Prism runs (GHSA-p4jr-mgjh-7vfr): the custom virus scanner's command and its
+    /// arguments, and the yt-dlp and ffmpeg paths stay this computer's. A file that asks for the
+    /// custom scanner keeps the scanner set here; the built-in ones (Auto, Defender, ClamAV) and
+    /// everything else come from the file.
     pub fn import_settings(&self, text: &str) -> Result<Settings> {
-        let s: Settings = serde_json::from_str(text).context("not a Prism settings file")?;
+        let mut s: Settings = serde_json::from_str(text).context("not a Prism settings file")?;
+        let current = self.settings();
+        s.antivirus.command = current.antivirus.command;
+        s.antivirus.args = current.antivirus.args;
+        if s.antivirus.kind == crate::settings::AntivirusKind::Custom {
+            s.antivirus.kind = current.antivirus.kind;
+        }
+        s.video.ytdlp_path = current.video.ytdlp_path;
+        s.video.ffmpeg_path = current.video.ffmpeg_path;
         self.replace_settings(s)
     }
 
@@ -1386,8 +1399,21 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn remove_item_files(item: &DownloadItem) {
-    let _ = std::fs::remove_file(item.path());
+    if file_name_stays_inside(item) {
+        let _ = std::fs::remove_file(item.path());
+    }
     remove_partial_files(item);
+}
+
+/// Whether the item's file name, joined to its folder, stays in that folder. A name can come
+/// from outside (a torrent's, an imported list's): `..`, a root or a drive in it would make a
+/// delete with files remove something else (GHSA-p4jr-mgjh-7vfr).
+fn file_name_stays_inside(item: &DownloadItem) -> bool {
+    use std::path::Component;
+    !item.file_name.is_empty()
+        && Path::new(&item.file_name)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
 }
 
 /// What was running before a restart for an update (see [`Core::shutdown_for_restart`]).
@@ -1449,14 +1475,55 @@ fn remove_partial_files(item: &DownloadItem) {
             let _ = std::fs::remove_file(&part);
         }
     }
-    let mut part = item.path().into_os_string();
-    part.push(".prismpart");
-    let part = PathBuf::from(part);
-    let _ = std::fs::remove_file(&part);
-    let mut side = part.into_os_string();
-    side.push(".d");
-    let _ = std::fs::remove_dir_all(PathBuf::from(side));
+    if file_name_stays_inside(item) {
+        let mut part = item.path().into_os_string();
+        part.push(".prismpart");
+        let part = PathBuf::from(part);
+        let _ = std::fs::remove_file(&part);
+        let mut side = part.into_os_string();
+        side.push(".d");
+        let _ = std::fs::remove_dir_all(PathBuf::from(side));
+    }
     if item.kind == ItemKind::Video {
         let _ = std::fs::remove_dir_all(jobs::video_temp_dir(item));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GHSA-p4jr-mgjh-7vfr: deleting a download with its files removes only what is in its
+    /// folder, whatever its name says.
+    #[test]
+    fn deleting_with_files_stays_in_the_items_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let save_dir = dir.path().join("dl");
+        std::fs::create_dir_all(&save_dir).unwrap();
+        let outside = dir.path().join("precious.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        let item = |name: &str| DownloadItem {
+            file_name: name.into(),
+            save_dir: save_dir.clone(),
+            ..Default::default()
+        };
+        let mut hostile = vec!["../precious.txt".to_string()];
+        hostile.push(outside.to_string_lossy().into_owned());
+        for name in &hostile {
+            assert!(!file_name_stays_inside(&item(name)), "{name}");
+            remove_item_files(&item(name));
+            assert!(outside.exists(), "{name} removed a file outside the folder");
+        }
+        // The item's own file still goes.
+        let own = save_dir.join("file.zip");
+        std::fs::write(&own, "x").unwrap();
+        assert!(file_name_stays_inside(&item("file.zip")));
+        remove_item_files(&item("file.zip"));
+        assert!(!own.exists());
+        // So does its partial file.
+        let part = save_dir.join("next.zip.prismpart");
+        std::fs::write(&part, "x").unwrap();
+        remove_item_files(&item("next.zip"));
+        assert!(!part.exists());
     }
 }

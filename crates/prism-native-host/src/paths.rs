@@ -15,7 +15,8 @@
 //!
 //! Files inside the data dir:
 //!
-//! * `ipc.json` — written by the app: `{"port": u16, "token": "hex", "pid": u32, "version": "x.y.z"}`
+//! * `ipc.json` — written by the app: `{"port": u16, "token": "hex", "pid": u32, "version": "x.y.z",
+//!   "challenge": bool}` (see `ipc::IpcInfo`)
 //! * `logs/native-host.log` (+ `.1`) — host log (rotated at 1 MiB)
 //! * `native-messaging/` — host manifests written by [`crate::registration`] (Windows)
 //! * `app-path` — optional, written by the app: one absolute path of the app launcher

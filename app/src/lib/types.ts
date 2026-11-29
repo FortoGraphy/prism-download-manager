@@ -222,7 +222,12 @@ export interface Settings {
   };
   appearance: {
     theme: Theme;
+    /** A preset's name, or "custom" for `customAccent`. */
     accent: string;
+    /** The colour picked for the custom accent (`#rrggbb`). */
+    customAccent?: string;
+    /** Colours kept in the accent picker, newest first. */
+    savedColors?: string[];
     density: "comfortable" | "compact";
     motion: "system" | "full" | "reduced";
     reduceTransparency: boolean;
@@ -304,6 +309,8 @@ export interface Settings {
     container: string;
     audioFormat: string;
     embedSubtitles: boolean;
+    /** Also keep the subtitles as files next to the video (#108). */
+    writeSubtitles?: boolean;
     subtitleLangs: string;
     embedThumbnail: boolean;
     embedMetadata: boolean;

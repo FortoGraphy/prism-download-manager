@@ -167,22 +167,6 @@ pub fn cookie_header_from_ytdlp(s: &str) -> Option<String> {
     (!pairs.is_empty()).then(|| pairs.join("; "))
 }
 
-fn host(u: &str) -> Option<String> {
-    url::Url::parse(u)
-        .ok()?
-        .host_str()
-        .map(|h| h.to_ascii_lowercase())
-}
-
-/// Same "site" (last two labels) — decides whether page cookies may be sent to a stream URL.
-pub(crate) fn same_site(a: &str, b: &str) -> bool {
-    let tail = |h: &str| h.rsplit('.').take(2).collect::<Vec<_>>().join(".");
-    match (host(a), host(b)) {
-        (Some(x), Some(y)) => tail(&x) == tail(&y),
-        _ => false,
-    }
-}
-
 fn has_header(h: &[(String, String)], name: &str) -> bool {
     h.iter().any(|(k, _)| k.eq_ignore_ascii_case(name))
 }
@@ -200,13 +184,10 @@ pub(crate) fn stream_headers(
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     if !has_header(&h, "Cookie") {
+        // yt-dlp's own cookies for the format, else the page's when the stream is on its site.
         let cookie = format_cookies
             .and_then(cookie_header_from_ytdlp)
-            .or_else(|| {
-                ctx.cookies
-                    .clone()
-                    .filter(|_| same_site(url, &info.webpage_url))
-            });
+            .or_else(|| crate::probe::page_cookies_for(ctx, &info.webpage_url, url));
         if let Some(c) = cookie {
             h.push(("Cookie".into(), c));
         }
@@ -743,6 +724,13 @@ pub fn plan_ytdlp(
     };
     push(&mut a, &["-o", tpl]);
 
+    // yt-dlp gets the page's cookies as cookies of the address it is given. When the page it
+    // read sent it on to another site's (an embedded player), that is not the page the cookies
+    // came from (GHSA-p4jr-mgjh-7vfr).
+    let mut context = ctx.clone();
+    if !info.webpage_url.is_empty() {
+        context.cookies = crate::probe::page_cookies_for(ctx, &info.webpage_url, &info.webpage_url);
+    }
     YtDlpJob {
         url: if info.webpage_url.is_empty() {
             info.id.clone()
@@ -751,7 +739,7 @@ pub fn plan_ytdlp(
         },
         args: a,
         output_dir: opts.output_dir.clone(),
-        context: ctx.clone(),
+        context,
         reason,
         section,
     }
