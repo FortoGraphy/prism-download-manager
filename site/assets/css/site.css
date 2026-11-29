@@ -1260,3 +1260,119 @@ td.num { text-align: right; }
 .cmp-table table { min-width: 60rem; font-size: 0.88rem; }
 .cmp-table td:first-child { width: auto; min-width: 9rem; }
 .cmp-table tbody tr:first-child td { background: rgb(var(--accent-rgb) / 0.06); }
+
+/* --------------------------------------------------------------------------
+   Scrollbar: a slim prism-tinted thumb on the page's own background, no arrows.
+   Chromium and Safari take the ::-webkit rules; Firefox the standard properties (set only
+   there: in Chromium they would switch the styled scrollbar off).
+   -------------------------------------------------------------------------- */
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: var(--page-bg); }
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent; border-radius: 99px; background-clip: padding-box;
+  background-color: rgb(var(--accent-rgb) / 0.38);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.12), transparent 60%);
+}
+::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--accent-rgb) / 0.62); }
+::-webkit-scrollbar-thumb:active { background-color: rgb(var(--accent-rgb) / 0.8); }
+::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; background: transparent; }
+@supports (-moz-appearance: none) {
+  html { scrollbar-width: thin; scrollbar-color: rgb(var(--accent-rgb) / 0.45) var(--page-bg); }
+}
+
+/* --------------------------------------------------------------------------
+   Buttons in the nav and the hero rows: each lights up in its own colour on hover — a soft
+   light from below, a tinted rim and a glowing icon. "Buy me a beam" keeps the most: gold, a
+   sheen sweeping across and a glint orbiting its rim.
+   -------------------------------------------------------------------------- */
+[data-gh-star] { --glow: 206 200 255; }                 /* GitHub: starlight */
+:is(.demo-btn, .demo-link.btn) { --glow: 47 203 230; }  /* the cursor: prism cyan */
+.cta-row .btn-glass[href="#download"] { --glow: 142 140 255; }  /* all downloads: the accent */
+[data-theme="dark"] .theme-toggle { --glow: 255 184 107; }      /* the sun */
+[data-theme="light"] .theme-toggle { --glow: 98 92 232; }       /* the moon */
+[data-theme="light"] [data-gh-star] { --glow: 72 80 112; }
+[data-theme="light"] :is(.demo-btn, .demo-link.btn) { --glow: 8 140 170; }
+[data-theme="light"] .cta-row .btn-glass[href="#download"] { --glow: 86 83 234; }
+[data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle, .cta-row .btn-glass[href="#download"] {
+  position: relative; transition: transform 0.18s var(--ease-out), box-shadow 0.25s, background-color 0.2s, color 0.2s;
+}
+:is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle) :is(.i, .gh) { transition: color 0.25s, filter 0.25s, transform 0.3s var(--ease-out); }
+:is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle, .cta-row .btn-glass[href="#download"]):is(:hover, :focus-visible) {
+  transform: translateY(-1px);
+  background-image: radial-gradient(120% 140% at 50% 130%, rgb(var(--glow) / 0.28), transparent 66%);
+  box-shadow: inset 0 0 0 1px rgb(var(--glow) / 0.6), var(--card-hl), 0 0 0 1px rgb(var(--glow) / 0.12), 0 0 20px rgb(var(--glow) / 0.3), 0 12px 30px -12px rgb(var(--glow) / 0.6);
+}
+:is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle):is(:hover, :focus-visible) :is(.i, .gh) {
+  color: rgb(var(--glow)); filter: drop-shadow(0 0 4px rgb(var(--glow) / 0.7));
+}
+[data-gh-star]:is(:hover, :focus-visible) .i { transform: rotate(-12deg) scale(1.08); }
+.theme-toggle:is(:hover, :focus-visible) .i { transform: rotate(-18deg); }
+:is(.demo-btn, .demo-link.btn):is(:hover, :focus-visible) .i { transform: translate(1px, -1px); }
+:is(.nav-dl, .cta-row .btn-primary):is(:hover, :focus-visible) { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 0 0 1px rgb(255 255 255 / 0.14), 0 0 0 1px rgb(var(--accent-rgb) / 0.35), 0 0 22px rgb(var(--accent-rgb) / 0.42), 0 14px 38px -10px rgb(var(--accent-rgb) / 0.95); }
+
+/* The way into the live demo over the engine graphic: a solid, lit pill that stands off the
+   busy bars behind it instead of melting into them. */
+.try-live {
+  background:
+    linear-gradient(180deg, rgb(var(--accent-rgb) / 0.2), rgb(var(--accent-rgb) / 0.06)),
+    color-mix(in srgb, var(--page-bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 0 0 1px rgb(var(--accent-rgb) / 0.5),
+    0 0 0 6px color-mix(in srgb, var(--page-bg) 45%, transparent),
+    0 12px 40px -8px rgb(0 0 0 / 0.6), 0 0 34px -6px rgb(var(--accent-rgb) / 0.45);
+}
+.try-live:hover {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2), inset 0 0 0 1px rgb(var(--accent-rgb) / 0.8),
+    0 0 0 6px color-mix(in srgb, var(--page-bg) 45%, transparent),
+    0 16px 44px -8px rgb(0 0 0 / 0.6), 0 0 44px -4px rgb(var(--accent-rgb) / 0.6);
+}
+[data-theme="light"] .try-live { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), inset 0 0 0 1px rgb(var(--accent-rgb) / 0.45), 0 0 0 6px color-mix(in srgb, var(--page-bg) 55%, transparent), 0 12px 36px -10px rgb(40 32 16 / 0.35), 0 0 30px -8px rgb(var(--accent-rgb) / 0.35); }
+
+/* Text links: the accent, a hairline underline in the prism's two colours that thickens on
+   hover. A "more" link under a feature gets an arrow that moves along. */
+p a:not(.btn), .acc-body a:not(.btn), .link {
+  color: color-mix(in oklab, var(--accent) 78%, var(--text-primary));
+  text-decoration: none;
+  background-image: linear-gradient(90deg, rgb(var(--accent-rgb) / 0.55), color-mix(in srgb, var(--accent-2) 55%, transparent));
+  background-repeat: no-repeat; background-position: 0 100%; background-size: 100% 1px;
+  padding-bottom: 0.08em;
+  transition: color 0.18s, background-size 0.25s var(--ease-out), background-image 0.25s;
+}
+p a:not(.btn):hover, .acc-body a:not(.btn):hover, .link:hover {
+  color: var(--text-primary);
+  background-image: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background-size: 100% 2px;
+}
+.feature-more .link { position: relative; font-weight: 560; margin-right: 1.4em; }
+.feature-more .link::after {
+  content: "→"; position: absolute; left: 100%; bottom: 0.08em; margin-left: 0.35em;
+  color: var(--accent); transition: transform 0.25s var(--ease-out);
+}
+.feature-more .link:hover::after { transform: translateX(3px); }
+
+/* Chips (formats, browsers): each one lights in a prism colour when the pointer is on it. */
+.chip { --c: 139 123 255; transition: transform 0.18s var(--ease-out), box-shadow 0.25s, color 0.2s, background-color 0.25s; cursor: default; }
+.chip:nth-child(5n + 1) { --c: 255 127 143; }
+.chip:nth-child(5n + 2) { --c: 242 193 78; }
+.chip:nth-child(5n + 3) { --c: 46 211 169; }
+.chip:nth-child(5n + 4) { --c: 70 168 255; }
+[data-theme="light"] .chip:nth-child(5n + 1) { --c: 214 64 92; }
+[data-theme="light"] .chip:nth-child(5n + 2) { --c: 176 120 0; }
+[data-theme="light"] .chip:nth-child(5n + 3) { --c: 12 150 112; }
+[data-theme="light"] .chip:nth-child(5n + 4) { --c: 30 120 220; }
+[data-theme="light"] .chip:nth-child(5n) { --c: 98 80 232; }
+.chip:hover {
+  transform: translateY(-2px);
+  color: var(--text-primary);
+  background-color: color-mix(in srgb, rgb(var(--c)) 12%, var(--card-strong));
+  box-shadow: inset 0 0 0 1px rgb(var(--c) / 0.55), 0 0 18px -2px rgb(var(--c) / 0.35), 0 8px 18px -10px rgb(var(--c) / 0.7);
+}
+.chip .dot { transition: background-color 0.2s, box-shadow 0.2s; }
+.chip:hover .dot { background: rgb(var(--c)); box-shadow: 0 0 8px rgb(var(--c) / 0.9); }
+
+@media (prefers-reduced-motion: reduce) {
+  :is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle, .chip, .cta-row .btn):hover, :is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle):focus-visible { transform: none; }
+  :is([data-gh-star], .theme-toggle, .demo-btn, .demo-link.btn):is(:hover, :focus-visible) .i, .feature-more .link:hover::after { transform: none; }
+}
