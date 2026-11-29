@@ -700,12 +700,16 @@ section { position: relative; }
 .player {
   position: absolute; left: 0; top: 12%; z-index: 0; width: 46%; aspect-ratio: 16/10; border-radius: 0.8rem; overflow: hidden;
   box-shadow: var(--shot-shadow);
-  background:
-    radial-gradient(80% 60% at 30% 30%, #6fbf73 0%, transparent 60%),
-    radial-gradient(60% 50% at 80% 20%, #a7d8f5 0%, transparent 60%),
-    linear-gradient(180deg, #8fd0f2 0%, #79b85a 62%, #3f7d33 100%);
+  /* A frame of the "silk" Prism wallpaper, in the theme's own version. */
+  background: #0b0c13 url("../img/video-player-dark.webp") center / cover no-repeat;
+  background-image: image-set(url("../img/video-player-dark.avif") type("image/avif"), url("../img/video-player-dark.webp") type("image/webp"));
+}
+[data-theme="light"] .player {
+  background-color: #eef0f6; background-image: url("../img/video-player-light.webp");
+  background-image: image-set(url("../img/video-player-light.avif") type("image/avif"), url("../img/video-player-light.webp") type("image/webp"));
 }
 .player::after { content: ""; position: absolute; inset: auto 0 0; height: 40%; background: linear-gradient(180deg, transparent, rgb(0 0 0 / 0.55)); }
+[data-theme="light"] .player::after { height: 30%; background: linear-gradient(180deg, transparent, rgb(20 22 40 / 0.22)); }
 .player-btn {
   position: absolute; left: 0.6rem; top: 0.6rem; z-index: 1;
   display: inline-flex; align-items: center; gap: 0.35rem; height: 1.8rem; padding: 0 0.65rem; border-radius: 0.5rem;
