@@ -149,7 +149,7 @@ img { height: auto; }
 button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 a { color: inherit; text-decoration: none; }
-p a, .acc-body a, .link { color: var(--accent); text-decoration: underline; text-decoration-color: rgb(var(--accent-rgb) / 0.4); text-underline-offset: 0.18em; }
+p a, .acc-body a, .link { color: var(--accent); text-decoration: none; text-decoration-color: rgb(var(--accent-rgb) / 0.4); text-underline-offset: 0.18em; }
 p a:hover, .acc-body a:hover, .link:hover { text-decoration-color: currentColor; }
 .cta-meta a, p.hero-pill a { color: inherit; }
 h1, h2, h3, h4 { line-height: 1.1; font-weight: 650; letter-spacing: -0.03em; text-wrap: balance; }
@@ -470,7 +470,7 @@ section { position: relative; }
   .hero .cta-row > :first-child { grid-column: 1 / -1; justify-self: start; }
 }
 .cta-meta { margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-tertiary); min-height: 1.4em; }
-.cta-meta a { color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--card-border-strong); text-underline-offset: 0.2em; }
+.cta-meta a { color: var(--text-secondary); text-decoration: none; text-decoration-color: var(--card-border-strong); text-underline-offset: 0.2em; }
 .cta-meta a:hover { color: var(--text-primary); }
 .trust { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin-top: 2.2rem; padding: 0; list-style: none; font-size: 0.875rem; color: var(--text-secondary); }
 .trust li { display: inline-flex; align-items: center; gap: 0.45rem; }
@@ -674,7 +674,7 @@ section { position: relative; }
 .mb-files li { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.75rem; border-radius: 0.6rem; background: var(--state-hover); box-shadow: inset 0 0 0 1px var(--mock-line); font-size: 0.78rem; }
 .mb-files li .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .mb-files li .s { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
-.mb-files li .dl { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 0.15em; position: relative; }
+.mb-files li .dl { color: var(--accent); font-weight: 600; text-decoration: none; text-underline-offset: 0.15em; position: relative; }
 .mb-files li.hot { background: rgb(var(--accent-rgb) / 0.08); box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.3); }
 .cursor { position: absolute; width: 1.3rem; height: 1.3rem; right: -0.9rem; top: 0.55rem; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.5)); }
 .capture-dialog { grid-column: 4 / 13; grid-row: 1; margin-top: 12.6rem; position: relative; z-index: 1; border-radius: 0.9rem; overflow: hidden; box-shadow: var(--shot-shadow), 0 0 80px -20px rgb(var(--accent-rgb) / 0.55); }
@@ -867,7 +867,7 @@ td.num { text-align: right; }
 }
 .film-frame img, .film-frame video, .film-frame iframe { width: 100%; height: 100%; object-fit: cover; border: 0; display: block; }
 .film-links { margin-top: 1rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 0.6rem; font-size: 0.9rem; opacity: 0.8; }
-.film-links a { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(var(--accent-rgb) / 0.5); }
+.film-links a { color: inherit; text-decoration: none; text-underline-offset: 3px; text-decoration-color: rgb(var(--accent-rgb) / 0.5); }
 .film-links a:hover { text-decoration-color: rgb(var(--accent-rgb)); }
 .film-play {
   position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 1rem; color: #fff;
@@ -1041,7 +1041,7 @@ td.num { text-align: right; }
 .dlg.blue { background: linear-gradient(180deg, #1f5fa8, #174c89); color: #fff; }
 .dlg .big { font-size: 1.3rem; font-weight: 600; letter-spacing: -0.02em; }
 .dlg .sm { font-size: 0.75rem; opacity: 0.85; line-height: 1.5; }
-.dlg .lnk { font-size: 0.75rem; text-decoration: underline; display: inline-flex; align-items: center; gap: 0.4rem; }
+.dlg .lnk { font-size: 0.75rem; text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem; }
 .dlg .btns { margin-top: auto; display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center; }
 .dlg .wbtn { height: 1.9rem; padding: 0 1rem; display: inline-flex; align-items: center; gap: 0.4rem; border-radius: 0.3rem; font-size: 0.75rem; background: rgb(255 255 255 / 0.15); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.4); }
 .finder { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 1rem; padding: 1.8rem 1.5rem 9.6rem; min-height: 15rem; position: relative; }
@@ -1223,7 +1223,7 @@ td.num { text-align: right; }
    -------------------------------------------------------------------------- */
 .lp-links-head { margin: 2.2rem 0 1rem; font-size: 1.15rem; }
 .byline { margin-top: 1.3rem; font-size: 0.88rem; color: var(--text-tertiary); }
-.byline a { color: var(--text-secondary); text-decoration: underline; text-decoration-color: rgb(var(--accent-rgb) / 0.4); text-underline-offset: 0.18em; }
+.byline a { color: var(--text-secondary); text-decoration: none; text-decoration-color: rgb(var(--accent-rgb) / 0.4); text-underline-offset: 0.18em; }
 .article-section { padding-top: clamp(1.5rem, 3vw, 2.5rem); }
 .article { max-width: 46rem; }
 .article > * + * { margin-top: 1.1rem; }
@@ -1234,7 +1234,7 @@ td.num { text-align: right; }
 .article strong { color: var(--text-primary); font-weight: 600; }
 .article ul, .article ol { padding-left: 1.35rem; display: grid; gap: 0.55rem; }
 .article li::marker { color: var(--accent); font-weight: 600; }
-.article li a, .article td a { color: var(--accent); text-decoration: underline; text-decoration-color: rgb(var(--accent-rgb) / 0.4); text-underline-offset: 0.18em; }
+.article li a, .article td a { color: var(--accent); text-decoration: none; text-decoration-color: rgb(var(--accent-rgb) / 0.4); text-underline-offset: 0.18em; }
 .article .note { font-size: 0.95rem; }
 .article .note p { font-size: inherit; }
 .article figure { margin-top: 1.6rem; }
@@ -1345,27 +1345,20 @@ html.overlay-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
 }
 [data-theme="light"] .try-live { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 12px 32px -12px rgb(40 32 16 / 0.35), 0 0 24px -8px rgb(var(--accent-rgb) / 0.3); }
 
-/* Text links: the accent, a hairline underline in the prism's two colours that thickens on
-   hover. A "more" link under a feature gets an arrow that moves along. */
+/* Text links: no underline and no arrow, just the accent, a touch heavier than the text around
+   them, brightening with a soft glow on hover. */
 p a:not(.btn), .acc-body a:not(.btn), .link {
-  color: color-mix(in oklab, var(--accent) 78%, var(--text-primary));
+  color: color-mix(in oklab, var(--accent) 82%, var(--text-primary));
+  font-weight: 560;
   text-decoration: none;
-  background-image: linear-gradient(90deg, rgb(var(--accent-rgb) / 0.55), color-mix(in srgb, var(--accent-2) 55%, transparent));
-  background-repeat: no-repeat; background-position: 0 100%; background-size: 100% 1px;
-  padding-bottom: 0.08em;
-  transition: color 0.18s, background-size 0.25s var(--ease-out), background-image 0.25s;
+  border-radius: 0.25em;
+  transition: color 0.18s, text-shadow 0.25s;
 }
 p a:not(.btn):hover, .acc-body a:not(.btn):hover, .link:hover {
   color: var(--text-primary);
-  background-image: linear-gradient(90deg, var(--accent), var(--accent-2));
-  background-size: 100% 2px;
+  text-shadow: 0 0 14px rgb(var(--accent-rgb) / 0.6);
 }
-.feature-more .link { position: relative; font-weight: 560; margin-right: 1.4em; }
-.feature-more .link::after {
-  content: "→"; position: absolute; left: 100%; bottom: 0.08em; margin-left: 0.35em;
-  color: var(--accent); transition: transform 0.25s var(--ease-out);
-}
-.feature-more .link:hover::after { transform: translateX(3px); }
+[data-theme="light"] :is(p a:not(.btn), .acc-body a:not(.btn), .link):hover { color: var(--accent); text-shadow: none; }
 
 /* Chips (formats, browsers): each one lights in a prism colour when the pointer is on it. */
 .chip { --c: 139 123 255; transition: transform 0.18s var(--ease-out), box-shadow 0.25s, color 0.2s, background-color 0.25s; cursor: default; }
@@ -1389,5 +1382,9 @@ p a:not(.btn):hover, .acc-body a:not(.btn):hover, .link:hover {
 
 @media (prefers-reduced-motion: reduce) {
   :is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle, .chip, .cta-row .btn):hover, :is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle):focus-visible { transform: none; }
-  :is([data-gh-star], .theme-toggle, .demo-btn, .demo-link.btn):is(:hover, :focus-visible) .i, .feature-more .link:hover::after { transform: none; }
+  :is([data-gh-star], .theme-toggle, .demo-btn, .demo-link.btn):is(:hover, :focus-visible) .i { transform: none; }
 }
+/* Quieter links (under the download buttons, bylines, the film's links) without an underline:
+   they light up in the accent on hover. */
+:is(.cta-meta, .byline, .film-links) a { font-weight: 560; transition: color 0.18s; }
+:is(.cta-meta, .byline, .film-links) a:hover, .dlg .lnk:hover { color: var(--accent); }
