@@ -33,6 +33,8 @@
 <link rel="icon" href="favicon-192.png?v=2" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
 <link rel="manifest" href="site.webmanifest">
+<!-- The hero loop's first frame: on screen at once, and the loop starts from that very frame. -->
+<link rel="preload" as="image" href="assets/video/hero-poster.webp" fetchpriority="high">
 
 <link rel="preload" href="assets/fonts/InterVariable-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://api.github.com" crossorigin>
@@ -47,8 +49,8 @@
   })();
 </script>
 <link rel="stylesheet" href="assets/css/tokens.css?v=1.2.11">
-<link rel="stylesheet" href="assets/css/site.css?v=1.2.11f">
-<script src="assets/js/site.js?v=1.2.11c" defer></script>
+<link rel="stylesheet" href="assets/css/site.css?v=1.2.11g">
+<script src="assets/js/site.js?v=1.2.11d" defer></script>
 <!-- The landing pages (site/tools/build-pages.py) reuse the "SoftwareApplication" node below. -->
 <script type="application/ld+json" id="ld-site">
 {
@@ -360,7 +362,7 @@
     <picture class="hero-kv" hidden><source type="image/avif" data-srcset="assets/img/keyvisual.avif 2400w, assets/img/keyvisual-1280.avif 1280w" sizes="(max-width: 760px) 190vw, 100vw"><img data-src="assets/img/keyvisual-1280.webp" data-srcset="assets/img/keyvisual.webp 2400w, assets/img/keyvisual-1280.webp 1280w" sizes="(max-width: 760px) 190vw, 100vw" alt="" width="2400" height="1350" decoding="async" fetchpriority="high"></picture>
     <!-- Hero loop slot: assets/video/hero-loop.{webm,mp4}. Enabled by data-hero-video="on" on <html>
          (site/tools/make-hero-video.ps1 creates the files from marketing/video/prism-teaser-30s.mp4 and flips the flag). -->
-    <video class="hero-video" muted loop playsinline preload="none" disablepictureinpicture tabindex="-1">
+    <video class="hero-video" muted loop playsinline preload="none" disablepictureinpicture tabindex="-1" poster="assets/video/hero-poster.webp">
       <source data-src="assets/video/hero-loop.webm" type="video/webm">
       <source data-src="assets/video/hero-loop.mp4" type="video/mp4">
     </video>

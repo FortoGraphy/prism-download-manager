@@ -497,7 +497,8 @@
     kvImg.srcset = kvImg.getAttribute("data-srcset");
     kvImg.src = kvImg.getAttribute("data-src");
   }
-  if (kv && root.getAttribute("data-hero-art") === "kv") {
+  // With the hero loop on, its own first frame stands in for the key visual: not loaded at all.
+  if (kv && root.getAttribute("data-hero-art") === "kv" && root.getAttribute("data-hero-video") !== "on") {
     loadKV();
     document.addEventListener("prism:theme", loadKV);
   }
@@ -738,4 +739,67 @@
     document.addEventListener("visibilitychange", run);
     window.addEventListener("resize", draw, { passive: true });
   }
+
+  /* --------------------------------------------------------- overlay scrollbar */
+  // The page's scrollbar as a slim thumb floating over the content (no gutter beside the hero):
+  // shown while scrolling or with the pointer at the right edge, draggable. Mouse and trackpad
+  // only; touch screens keep their own, and without this script the native one stays.
+  (function () {
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches || !("ResizeObserver" in window)) return;
+    var se = document.scrollingElement || root;
+    var bar = document.createElement("div");
+    bar.className = "oscroll";
+    bar.setAttribute("aria-hidden", "true");
+    var thumb = document.createElement("div");
+    thumb.className = "oscroll__thumb";
+    bar.appendChild(thumb);
+    document.body.appendChild(bar);
+    root.classList.add("overlay-scroll");
+    var PAD = 4, MIN = 40, hideT = 0, drag = null, edge = false;
+    function geom() {
+      var vh = window.innerHeight, track = vh - 2 * PAD;
+      var h = Math.max(MIN, track * vh / Math.max(se.scrollHeight, 1));
+      return { track: track, h: h, max: se.scrollHeight - vh };
+    }
+    function place() {
+      var g = geom();
+      bar.hidden = g.max <= 1;
+      if (bar.hidden) return;
+      var top = PAD + (g.track - g.h) * Math.min(1, Math.max(0, se.scrollTop / g.max));
+      thumb.style.height = g.h + "px";
+      thumb.style.transform = "translateY(" + top + "px)";
+    }
+    function show() {
+      bar.classList.add("is-on");
+      clearTimeout(hideT);
+      if (!drag && !edge) hideT = setTimeout(function () { bar.classList.remove("is-on"); }, 1100);
+    }
+    window.addEventListener("scroll", function () { place(); show(); }, { passive: true });
+    window.addEventListener("resize", place, { passive: true });
+    new ResizeObserver(place).observe(document.body);
+    document.addEventListener("pointermove", function (e) {
+      var near = window.innerWidth - e.clientX < 20;
+      if (near === edge) return;
+      edge = near;
+      show();
+    }, { passive: true });
+    document.addEventListener("pointerleave", function () { edge = false; show(); });
+    thumb.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      drag = { y: e.clientY, top: se.scrollTop };
+      thumb.setPointerCapture(e.pointerId);
+      bar.classList.add("is-drag");
+      show();
+    });
+    thumb.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      var g = geom();
+      se.scrollTo({ top: drag.top + (e.clientY - drag.y) * g.max / Math.max(1, g.track - g.h), behavior: "instant" });
+    });
+    function end() { drag = null; bar.classList.remove("is-drag"); show(); }
+    thumb.addEventListener("pointerup", end);
+    thumb.addEventListener("pointercancel", end);
+    place();
+  })();
 })();
