@@ -133,7 +133,9 @@ fn align_down(v: u64) -> u64 {
 }
 
 fn align_up(v: u64) -> u64 {
-    v.div_ceil(SPLIT_ALIGN) * SPLIT_ALIGN
+    // Saturates within 4 KiB of `u64::MAX` instead of overflowing: a split hint that high lies
+    // past every segment end, so the split falls back to the midpoint.
+    v.div_ceil(SPLIT_ALIGN).saturating_mul(SPLIT_ALIGN)
 }
 
 /// Seconds needed to transfer `bytes` at `rate` (rate 0 = effectively infinite time).
@@ -594,10 +596,7 @@ mod proofs {
     /// ahead of `written` lies within `(written, pos]`, a finished segment has no worker, an
     /// owner never races itself, and every byte below `written` or in that range was written.
     fn any_valid_table<const K: usize>() -> (SegmentTable, u64, Probe) {
-        // A part file is preallocated before any worker starts, and `fallocate`/`set_len` take
-        // a signed 64-bit size: past `i64::MAX` the download fails first. (Within 4 KiB of
-        // `u64::MAX`, `align_up` would overflow.)
-        let total: u64 = kani::any_where(|t: &u64| *t > 0 && *t <= i64::MAX as u64);
+        let total: u64 = kani::any_where(|t: &u64| *t > 0);
         let probe = Probe {
             x: kani::any(),
             written: kani::any(),
@@ -787,6 +786,14 @@ mod tests {
             expect = s.end;
         }
         assert_eq!(expect, total);
+    }
+
+    #[test]
+    fn align_up_saturates_at_the_top() {
+        assert_eq!(align_up(0), 0);
+        assert_eq!(align_up(5000), 2 * SPLIT_ALIGN);
+        assert_eq!(align_up(u64::MAX - 1), u64::MAX);
+        assert_eq!(align_up(u64::MAX), u64::MAX);
     }
 
     #[test]
