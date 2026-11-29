@@ -147,7 +147,34 @@ export function categoryForFiles(files: { path: string; size: number }[], catego
   return match?.id ?? "other";
 }
 
-export function categoryIcon(c: Pick<Category, "id" | "builtin">): IconName {
+/** Icons a category can be given in its dialog (#188), from Prism's own set. */
+export const CATEGORY_ICON_CHOICES: IconName[] = [
+  "custom-folder",
+  "video",
+  "music",
+  "images",
+  "documents",
+  "file-pdf",
+  "compressed",
+  "programs",
+  "file-exe",
+  "disk-image",
+  "file-code",
+  "file-font",
+  "torrent",
+  "model",
+  "subtitle",
+  "hard-drive",
+  "globe",
+  "star",
+  "tag",
+  "other",
+];
+
+/** A category's icon: the one picked for it (#188), else its built-in one, else a folder. The
+ *  core stores built-in categories' icons as "cat-…" names, which aren't picks. */
+export function categoryIcon(c: Pick<Category, "id" | "builtin"> & { icon?: string }): IconName {
+  if (c.icon && c.icon !== "custom-folder" && (CATEGORY_ICON_CHOICES as string[]).includes(c.icon)) return c.icon as IconName;
   return CATEGORY_ICONS[c.id] ?? "custom-folder";
 }
 

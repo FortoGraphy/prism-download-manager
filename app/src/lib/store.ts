@@ -215,6 +215,23 @@ if (typeof window !== "undefined") {
 }
 
 const soundCache: Record<string, HTMLAudioElement> = {};
+/** A sound of one's own plays this long at most (#190), as CUSTOM_MAX in sound.rs. */
+export const CUSTOM_SOUND_MAX_MS = 5000;
+/** The sound playing now: a new one stops it, so sounds picked one after another don't overlap
+ *  (#190). */
+let playing: { audio: HTMLAudioElement; timer?: ReturnType<typeof setTimeout> } | null = null;
+
+function start(audio: HTMLAudioElement, volume: number, maxMs?: number) {
+  if (playing) {
+    clearTimeout(playing.timer);
+    if (playing.audio !== audio) playing.audio.pause();
+  }
+  audio.volume = volume;
+  audio.currentTime = 0;
+  const now = { audio, timer: maxMs ? setTimeout(() => audio.pause(), maxMs) : undefined };
+  playing = now;
+  return audio.play();
+}
 /** Sound files of the user's own, read once each (by path; the address of their bytes). */
 const customCache: Record<string, Promise<string>> = {};
 
@@ -231,9 +248,7 @@ export function playSound(kind: string, completeSound?: string) {
   const builtIn = () => {
     const file = soundFile(kind, complete);
     const audio = (soundCache[file] ??= new Audio(`/sounds/${file}.wav`));
-    audio.volume = volume;
-    audio.currentTime = 0;
-    void audio.play().catch(() => undefined);
+    void start(audio, volume).catch(() => undefined);
   };
   const custom = customSoundFile(s.sounds, kind, complete);
   if (!custom) return builtIn();
@@ -243,9 +258,7 @@ export function playSound(kind: string, completeSound?: string) {
   src.then(
     (url) => {
       const audio = (soundCache[`custom:${custom}`] ??= new Audio(url));
-      audio.volume = volume;
-      audio.currentTime = 0;
-      return audio.play();
+      return start(audio, volume, CUSTOM_SOUND_MAX_MS);
     },
   ).catch(() => {
     delete customCache[custom];

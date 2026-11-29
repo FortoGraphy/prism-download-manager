@@ -21,6 +21,7 @@ pub mod platform;
 mod rt;
 pub mod scheduler;
 pub mod settings;
+pub mod unzip;
 mod zipdir;
 
 /// User agent used when neither the browser nor the user supplied one.

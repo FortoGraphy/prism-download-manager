@@ -268,6 +268,8 @@ export const api = {
   /** Prism's Chrome Web Store page in that browser (the default browser if it can't start). */
   openExtensionStore: (browser: string) => invoke<void>("open_extension_store", { browser }),
   /** Linux: a sound through the system's player (see NATIVE_SOUNDS). */
+  /** Extract a finished ZIP into a folder beside it and open that folder (#56). */
+  extractItem: (id: string) => invoke<void>("extract_item", { id }),
   playSound: (kind: string, completeSound?: string) => invoke<void>("play_sound", { kind, completeSound: completeSound ?? null }),
   /** The bytes of a sound file chosen in Settings › Sounds (#67). */
   readSoundFile: (path: string) => invoke<ArrayBuffer>("read_sound_file", { path }),

@@ -20,48 +20,40 @@ type Change = { icon: IconName; title: string; body: string; credit?: string; ac
  */
 const CHANGES: Change[] = [
   {
-    icon: "convert",
-    title: tk("Convert and make smaller"),
-    body: tk("Tools in the sidebar, in a finished download's menu and in the “Download complete” window: turn pictures, music and videos into another format, or make them small enough for Discord, e-mail or WhatsApp."),
-    action: "tools",
+    icon: "sound",
+    title: tk("Sounds of your own"),
+    body: tk("Pick a sound file for a finished or failed download and a finished queue. It plays up to 5 seconds."),
+    action: "sounds",
   },
   {
-    icon: "video",
-    title: tk("Just a part of a video"),
-    body: tk("Pick a quality with the Download button next to a video, or open the “Download video” window in Prism, and choose “Only a part”: where it starts and ends, or a chapter. Prism downloads only that part."),
+    icon: "queue",
+    title: tk("How many at once"),
+    body: tk("Settings › Downloads › Downloads at once: the other downloads wait their turn."),
   },
   {
     icon: "file-archive",
-    title: tk("What's inside a ZIP"),
-    body: tk("The “Download file” window shows the files in a ZIP before you download it, and can download just one of them."),
+    title: tk("Unzip in one click"),
+    body: tk("The “Download complete” window extracts a ZIP into a folder next to it."),
   },
   {
-    icon: "status-completed",
-    title: tk("Finished means finished"),
-    body: tk("A download that finished while the window was open sometimes still looked like it was downloading."),
-    credit: "nckrkllkc",
+    icon: "tag",
+    title: tk("Icons for categories"),
+    body: tk("Pick an icon when you add or edit a category."),
+  },
+  {
+    icon: "folder-open",
+    title: tk("Move to folder"),
+    body: tk("Right-click downloads to move them to another folder together."),
+  },
+  {
+    icon: "activity",
+    title: tk("Lighter while you watch videos"),
+    body: tk("Prism no longer grows in memory when you rest the pointer on videos in the browser."),
   },
 ];
 
-/** The previous version's changes, shown below the new ones. */
-const PREVIOUS = { version: "1.1.8", changes: [
-  {
-    icon: "batch",
-    title: tk("Lists of links"),
-    body: tk("A pasted list of links opens one Download links window again, not a second one that froze and couldn't be closed."),
-  },
-  {
-    icon: "monitor",
-    title: tk("Prism on Linux"),
-    body: tk("On KDE Plasma, a window brought back from the taskbar no longer stays empty, and Prism gives memory back after long downloads."),
-  },
-  {
-    icon: "eye",
-    title: tk("Dock icon on the Mac"),
-    body: tk("Prism can hide its Dock icon while it waits in the menu bar: Settings › General."),
-    credit: "mehdiillala",
-  },
-] satisfies Change[] };
+/** Where every version's changes are listed. */
+const RELEASES_URL = `${REPO_URL}/releases`;
 
 /**
  * "What's new" after an update: the browser extension from the Chrome Web Store first (one
@@ -77,7 +69,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Convert and make smaller, just a part of a video, and a look inside ZIP files.")}</p>
+          <p className="text-secondary">{t("Your own sounds, a limit of downloads at once, and one-click unzip.")}</p>
         </div>
       </header>
 
@@ -106,8 +98,12 @@ export function WhatsNewSheet() {
       </section>
 
       <ChangeList changes={CHANGES} />
-      <h3 className="whatsnew__older t-small text-tertiary">{t("New in Prism {version}", { version: PREVIOUS.version })}</h3>
-      <ChangeList changes={PREVIOUS.changes} />
+      <p className="whatsnew__older t-small text-secondary">
+        {t("Every change, version by version:")}{" "}
+        <button type="button" className="linkbtn" onClick={() => void openUrl(RELEASES_URL)}>
+          {t("Release notes")}
+        </button>
+      </p>
       <p className="whatsnew__star t-small text-secondary">
         <Icon name="star" size={14} className="text-accent" />
         <span>

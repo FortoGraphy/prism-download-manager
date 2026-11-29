@@ -477,6 +477,28 @@ pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> Cmd
         .map_err(err)
 }
 
+/// "Extract" in the Download complete window (#56): a finished ZIP goes into a new folder beside
+/// it, which then opens.
+#[tauri::command]
+pub async fn extract_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
+    let item = core.item(&id).ok_or("unknown item")?;
+    let path = item.path();
+    if item.status != prism_core::model::Status::Completed
+        || !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    {
+        return Err("not a finished ZIP".into());
+    }
+    let dir = tokio::task::spawn_blocking(move || prism_core::unzip::extract_zip(&path))
+        .await
+        .map_err(err)?
+        .map_err(|e| format!("{e:#}"))?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(err)
+}
+
 #[tauri::command]
 pub async fn reveal_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;

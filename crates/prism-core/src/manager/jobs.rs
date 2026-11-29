@@ -1818,7 +1818,11 @@ async fn run_probe_video(
     ctx: RequestContext,
 ) -> Result<serde_json::Value> {
     let video = &core.0.video;
-    prepare_video_tools(core).await?;
+    // Reading the formats needs yt-dlp and Deno, not ffmpeg: an ffmpeg download that broke off
+    // made the window wait for all of ffmpeg again (#172). The download installs it.
+    if video.needs_probe_tools().await {
+        prepare_video_tools(core).await?;
+    }
     // The qualities are listed by `current_choices`, for the settings at the time of asking.
     let probe = video
         .probe(page_url, &ctx)

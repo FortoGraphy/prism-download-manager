@@ -207,6 +207,7 @@ export interface Settings {
     showCaptureDialog: boolean;
     skipDialogForCategorized: boolean;
     showProgressWindow: boolean;
+    progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;
     notifications: boolean;
     confirmDelete: boolean;

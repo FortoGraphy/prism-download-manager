@@ -31,6 +31,7 @@ export default function CompleteWindow({ id }: { id: string }) {
   const size = item?.size ?? item?.downloaded ?? 0;
   const path = item ? fullPath(item.saveDir, item.fileName) : "";
   const media = mediaPath(item);
+  const zip = item?.status === "completed" && /\.zip$/i.test(item.fileName);
 
   // Native drag-out: the webview starts an HTML drag, we cancel it and hand the
   // still-pressed mouse to the OS with the real file, so it drops into WhatsApp,
@@ -68,6 +69,13 @@ export default function CompleteWindow({ id }: { id: string }) {
             {path}
           </span>
           {canDrag && <Icon name="drag-handle" size={15} className="complete__grip" />}
+        </div>
+      )}
+      {zip && (
+        <div className="complete__tools">
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => void run(api.extractItem(id), t("Could not extract the ZIP"))}>
+            <Icon name="file-archive" size={14} /> {t("Extract here")}
+          </button>
         </div>
       )}
       {media && (

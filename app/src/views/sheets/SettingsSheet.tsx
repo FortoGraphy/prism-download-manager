@@ -273,6 +273,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Toggle title={t("Skip it for files with a category")} hint={t("Videos, music, documents… start right away in their category's folder; other files still ask")} value={s.general.skipDialogForCategorized} onChange={(v) => save({ general: { skipDialogForCategorized: v } })} />
             )}
             <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
+            {s.general.showProgressWindow && (
+              <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />
+            )}
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
           </Group>
           <Group title={t("Deleting")}>
@@ -477,7 +480,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           <Group title={t("Sounds")}>
             <Toggle title={t("Play sounds")} value={s.sounds.enabled} onChange={(v) => save({ sounds: { enabled: v } })} />
             <Toggle title={t("Download complete")} value={s.sounds.onComplete} onChange={(v) => save({ sounds: { onComplete: v } })} />
-            <Row title={t("Download complete sound")} hint={t("Plays when you pick one")}>
+            <Row title={t("Download complete sound")} hint={t("Plays when you pick one. A file of your own plays up to 5 seconds")}>
               <SoundSelect
                 label={t("Download complete sound")}
                 kind="complete"

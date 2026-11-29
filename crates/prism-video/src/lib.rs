@@ -218,6 +218,21 @@ impl VideoService {
         }
     }
 
+    /// yt-dlp or Deno is missing (or the system's yt-dlp is too old): what reading a page's
+    /// formats needs. ffmpeg only comes in when a download is put together (#172).
+    pub async fn needs_probe_tools(&self) -> bool {
+        let o = self.options();
+        let d = &self.inner.tools_dir;
+        match tools::resolve(Tool::YtDlp, d, &o) {
+            (None, ..) => return true,
+            (Some(p), ToolSource::System, _) if !self.ytdlp_knows_js_runtimes(&p).await => {
+                return true;
+            }
+            _ => {}
+        }
+        tools::resolve(Tool::Deno, d, &o).0.is_none()
+    }
+
     /// Download every missing tool (SHA-256 verified). A system ffmpeg is used
     /// when present (unless `prefer_system_ffmpeg` is false).
     pub async fn ensure_tools(

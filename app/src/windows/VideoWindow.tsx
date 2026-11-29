@@ -4,7 +4,7 @@ import { openMenuAt } from "../components/MenuHost";
 import { PartPicker } from "../components/PartPicker";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
-import { api, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
+import { api, onCoreEvent, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
 import { formatBytes, formatClock, hostOf } from "../lib/format";
 import { t, tk } from "../lib/i18n";
 import { useApp } from "../lib/store";
@@ -94,6 +94,9 @@ function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; mp3: VideoCho
   return { video, mp3 };
 }
 
+/** The tools' names as `toolsProgress` gives them. */
+const TOOL_NAMES: Record<string, string> = { ytdlp: "yt-dlp", deno: "Deno", ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
+
 export default function VideoWindow({ id }: { id: string }) {
   const settings = useApp((s) => s.settings);
   const [cap, setCap] = useState<VideoCapture | null>(null);
@@ -119,6 +122,22 @@ export default function VideoWindow({ id }: { id: string }) {
   // The container set in Settings › Video & streams (MP4, MKV or WebM).
   const container = (["mp4", "mkv", "webm"] as const).find((c) => c === settings?.video.container) ?? "mp4";
   const containerName = container === "webm" ? "WebM" : container.toUpperCase();
+
+  // A tool Prism downloads before it can read the formats (first use, #172): its progress.
+  const [fetching, setFetching] = useState<{ tool: string; downloaded: number; total?: number | null } | null>(null);
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void onCoreEvent((e) => {
+      if (e.type !== "toolsProgress") return;
+      const { tool, downloaded, total } = e.payload;
+      setFetching(total && downloaded >= total ? null : { tool, downloaded, total });
+    }).then((u) => (gone ? u() : (off = u)));
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -247,7 +266,13 @@ export default function VideoWindow({ id }: { id: string }) {
 
         {!probe && !error && (
           <div className="vloading">
-            <Icon name="retry" size={15} className="anim-spin" /> {t("Reading available formats…")}
+            <Icon name="retry" size={15} className="anim-spin" />{" "}
+            {fetching
+              ? t("Downloading {tool} for videos… {progress}", {
+                  tool: TOOL_NAMES[fetching.tool] ?? fetching.tool,
+                  progress: fetching.total ? `${Math.round((fetching.downloaded / fetching.total) * 100)} %` : formatBytes(fetching.downloaded),
+                })
+              : t("Reading available formats…")}
           </div>
         )}
         {error && (

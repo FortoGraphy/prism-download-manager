@@ -1,7 +1,26 @@
-# Prism 1.2.10 — One beam. Many rays.
+# Prism 1.2.11 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.11
+
+* **What's new shows what's new** ([#189](https://github.com/FortoGraphy/prism-download-manager/issues/189)). After an update, this window still listed
+  the changes of 1.2.0. It now shows the recent ones, with a link to every version's notes.
+* **Sounds no longer play over each other** ([#190](https://github.com/FortoGraphy/prism-download-manager/issues/190)): picking one sound after another
+  in Settings stops the previous one, and a sound file of your own plays up to 5 seconds.
+* **A video's qualities come up without waiting for ffmpeg**
+  ([#172](https://github.com/FortoGraphy/prism-download-manager/issues/172)). When Prism's ffmpeg download had broken off, the Download video window
+  waited for all of it again before it showed the qualities, which don't need ffmpeg. When the
+  window does wait for a tool, it now says which one and how far along it is.
+* **Extract here** ([#56](https://github.com/FortoGraphy/prism-download-manager/issues/56)): the Download complete window of a ZIP file extracts it into
+  a new folder next to it and opens it.
+* **Icons for categories** ([#188](https://github.com/FortoGraphy/prism-download-manager/issues/188)): pick one when you add or edit a category.
+* **A progress window only while Prism's window is closed**
+  ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)): Settings → General → Only while the main window is closed, under Open a
+  progress window for new downloads.
+* Kani proofs of the video index decoders and the segment table, run weekly. Thanks to Illumye
+  (PR #195)!
 
 ## What's new in 1.2.10
 

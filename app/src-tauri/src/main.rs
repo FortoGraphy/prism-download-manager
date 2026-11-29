@@ -260,6 +260,7 @@ fn main() {
             commands::open_browser,
             commands::open_extension_store,
             commands::play_sound,
+            commands::extract_item,
             commands::read_sound_file,
             commands::open_details,
             commands::open_window,
@@ -610,6 +611,14 @@ impl Burst {
 const NOTES_PER_BURST: u32 = 3;
 const NOTE_BURST: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// The main window is on screen and not minimized.
+fn main_in_view(app: &AppHandle) -> bool {
+    windows::main_is_open(app)
+        && !app
+            .get_webview_window("main")
+            .is_some_and(|w| w.is_minimized().unwrap_or(false))
+}
+
 /// Opens the item's progress window the first time it's seen active, when the setting is on.
 /// `opened_progress` records "already handled", so a window the user closed stays closed; a
 /// download that found all the windows taken gets its own once one of them closes.
@@ -621,6 +630,7 @@ fn maybe_open_progress_window(
 ) {
     if item.status.is_active() {
         if settings.general.show_progress_window
+            && !(settings.general.progress_window_in_background_only && main_in_view(app))
             && !in_model_queue(item)
             && !opened_progress.contains(&item.id)
             && windows::count(app, "progress") < MAX_DOWNLOAD_WINDOWS

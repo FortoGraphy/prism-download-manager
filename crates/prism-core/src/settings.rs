@@ -59,6 +59,9 @@ pub struct General {
     pub skip_dialog_for_categorized: bool,
     /// Show the per-download progress window when a download starts.
     pub show_progress_window: bool,
+    /// Only while the main window is closed or minimized (#108): with the list on screen the
+    /// download shows there.
+    pub progress_window_in_background_only: bool,
     pub show_completion_dialog: bool,
     pub notifications: bool,
     pub confirm_delete: bool,
@@ -86,6 +89,7 @@ impl Default for General {
             show_capture_dialog: true,
             skip_dialog_for_categorized: false,
             show_progress_window: false,
+            progress_window_in_background_only: false,
             show_completion_dialog: true,
             notifications: true,
             confirm_delete: true,
