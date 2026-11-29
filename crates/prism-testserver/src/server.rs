@@ -831,8 +831,11 @@ fn content_body(
             return None;
         }
         let dropped = || io::Error::new(io::ErrorKind::ConnectionReset, "injected connection drop");
+        // Random drops come mid-stream, after the first block: a drop before it would also cut
+        // the response headers, which a client can't tell from a server refusing connections
+        // (and the engine rightly may read as a connection limit).
         if g.drop_after.is_some_and(|d| g.sent >= d)
-            || (g.drop_prob > 0.0 && fastrand::f64() < g.drop_prob)
+            || (g.drop_prob > 0.0 && g.sent > 0 && fastrand::f64() < g.drop_prob)
         {
             g.pos = g.end;
             return Some((Err(dropped()), g));

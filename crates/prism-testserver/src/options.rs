@@ -63,7 +63,8 @@ pub struct FileOptions {
     pub slow_rate: u64,
     /// Drop the connection after sending this many body bytes of a response (`drop_after=1M`).
     pub drop_after: Option<u64>,
-    /// Probability (0..1) of dropping the connection before each 64 KiB block (`drop_prob=0.01`).
+    /// Probability (0..1) of dropping the connection before each body block after the first
+    /// (`drop_prob=0.01`): mid-stream drops, with the response already under way.
     pub drop_prob: f64,
     /// Delay before the response headers (`ttfb_ms=500`).
     pub ttfb: Duration,
