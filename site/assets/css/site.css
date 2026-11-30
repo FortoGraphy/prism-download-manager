@@ -479,7 +479,8 @@ section { position: relative; }
 @media (max-width: 760px) {
   .hero { padding-top: calc(var(--nav-h) + 16rem); }
   .hero-scene { top: 3.75rem; left: -68%; right: auto; width: 170%; height: 15rem; }
-  .hero-video { height: 20rem; }
+  /* Below the bar, with the prism a third in from the left rather than cut by the edge. */
+  .hero-video { top: 3rem; height: 20rem; object-position: 30% 50%; }
   .cta-row { gap: 0.6rem; }
   .cta-row .btn { flex: 1 1 auto; padding: 0 1rem; font-size: 0.98rem; }
   .cta-row .btn-primary { flex-basis: 100%; }
@@ -693,6 +694,14 @@ section { position: relative; }
 .js .capture-stage .cursor { transition: transform 0.25s var(--ease-out); }
 .js .capture-stage.is-in .cursor { animation: click 0.5s var(--ease-out) 0.25s 1 both; }
 @keyframes click { 40% { transform: scale(0.8); } 100% { transform: none; } }
+@media (max-width: 560px) {
+  /* On a phone the page takes the full width and the dialog comes up over its lower part,
+     inside the column, with the timing under it, instead of three layers crossing. */
+  .capture-stage { padding-bottom: 1.8rem; }
+  .mock-browser { grid-column: 1 / -1; }
+  .capture-dialog { grid-column: 1 / -1; grid-row: 2; margin: -4.5rem 0.5rem 0; }
+  .timing { left: 0; right: 0; bottom: 0; width: max-content; margin-inline: auto; }
+}
 
 /* Video composition */
 .video-stage { position: relative; }
@@ -1036,6 +1045,7 @@ td.num { text-align: right; }
   .ext-store { margin-top: 0; grid-template-columns: 2rem minmax(0, 1fr); }
   .ext-store > :last-child { grid-column: 2; justify-self: start; }
   .ext-page { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .illo .ext-main { min-height: 0 !important; }
 }
 .term { background: #0b0c11; color: #d6d9e2; font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.75; padding: 1rem 1.1rem; min-height: 15rem; }
 .term .p { color: #8e8cff; }

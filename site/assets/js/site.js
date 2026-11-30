@@ -120,7 +120,7 @@
       entries.forEach(function (en) {
         if (en.isIntersecting) { en.target.classList.add("is-in"); rObs.unobserve(en.target); }
       });
-    }, { rootMargin: "0px 0px -4% 0px", threshold: 0.01 });
+    }, { rootMargin: window.matchMedia("(max-width: 760px)").matches ? "0px 0px 15% 0px" : "0px 0px -4% 0px", threshold: 0.01 });
     revealEls.forEach(function (el) { rObs.observe(el); });
   } else {
     revealEls.forEach(function (el) { el.classList.add("is-in"); });
