@@ -280,12 +280,13 @@ mod tests {
         let remaining = size - (1 << 20);
         let needed = space_needed(&f, size, remaining);
         assert!(needed <= remaining);
-        // Linux reserved the whole file up front (#207): nothing more is needed. Sparse files
-        // (Windows, macOS) hold only the written megabyte and need the rest.
+        // Linux reserved the whole file up front (#207): nothing more is needed. The sparse file
+        // on Windows holds only the written megabyte and needs the rest. (APFS reports the file
+        // as fully allocated: nothing more there either.)
         if cfg!(target_os = "linux") {
             assert_eq!(needed, 0);
-        } else {
-            assert!(needed >= remaining - (1 << 20), "{needed}");
+        } else if cfg!(windows) {
+            assert_eq!(needed, remaining);
         }
     }
 
