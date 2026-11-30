@@ -247,6 +247,8 @@ export interface Settings {
     maxSimultaneous: number;
     speedLimit: number;
     speedLimiterEnabled: boolean;
+    /** Limits offered by the status bar's Limit menu, fastest first. */
+    speedPresets?: number[];
     verifyChecksums: boolean;
     autoStart: boolean;
     useServerTimestamp: boolean;
@@ -311,6 +313,7 @@ export interface Settings {
     embedSubtitles: boolean;
     /** Also keep the subtitles as files next to the video (#108). */
     writeSubtitles?: boolean;
+    subtitleFormat?: "srt" | "original";
     subtitleLangs: string;
     embedThumbnail: boolean;
     embedMetadata: boolean;

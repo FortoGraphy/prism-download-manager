@@ -29,6 +29,21 @@ export function keyLabel(combo: string): string {
     .join(" / ");
 }
 
+const CODE_KEYS: Record<string, string> = { Comma: ",", Period: ".", Slash: "/" };
+
+/**
+ * The key a shortcut means, lower-cased. On a Latin layout it's the letter the key types (so
+ * AZERTY and Dvorak keep theirs); on a Russian, Greek or Armenian layout Ctrl+K types "л", and the
+ * key's place on the keyboard gives the letter instead (#200).
+ */
+export function shortcutKey(e: { key: string; code: string }): string {
+  const k = e.key.toLowerCase();
+  if (k.length !== 1 || /^[\x20-\x7e]$/.test(k)) return k;
+  const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+  if (m) return (m[1] ?? m[2]).toLowerCase();
+  return CODE_KEYS[e.code] ?? k;
+}
+
 /** Reveals a file in the file manager. */
 export const showInFolderLabel = () => (IS_MAC ? t("Show in Finder") : t("Show in folder"));
 /** Opens a folder in the file manager. */

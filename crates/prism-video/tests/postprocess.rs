@@ -9,8 +9,8 @@ use prism_video::ffmpeg::{
 };
 use prism_video::tools::which;
 use prism_video::{
-    AudioFormat, CancellationToken, Chapter, Container, StreamRole, VideoError, VideoOptions,
-    VideoService,
+    AudioFormat, CancellationToken, Chapter, Container, StreamRole, SubtitleFiles, VideoError,
+    VideoOptions, VideoService,
 };
 
 fn base_job(output: &Path) -> PostProcess {
@@ -42,6 +42,7 @@ fn base_job(output: &Path) -> PostProcess {
         embed_thumbnail: true,
         embed_chapters: true,
         write_subtitles: false,
+        subtitle_format: SubtitleFiles::Original,
         write_thumbnail: false,
         sponsorblock: None,
         duration: Some(5.0),
@@ -347,6 +348,10 @@ async fn local_mux_with_subs_thumbnail_metadata_chapters() {
         let mut job = base_job(&out);
         job.container = container;
         job.write_subtitles = true;
+        // The MKV run saves them as SubRip (#108), the MP4 run as the site gave them.
+        if container == Container::Mkv {
+            job.subtitle_format = SubtitleFiles::Srt;
+        }
         job.write_thumbnail = true;
         job.inputs = vec![
             inp(StreamRole::Video, &m.video, None, Some("avc1.64001e")),
@@ -407,7 +412,13 @@ async fn local_mux_with_subs_thumbnail_metadata_chapters() {
         assert_eq!(chapters.len(), 2);
         assert_eq!(chapters[0]["tags"]["title"], "Opening");
         // Side files.
-        assert!(m.dir.path().join("out/Final ⧸ Video.en.vtt").is_file());
+        let side = |ext: &str| m.dir.path().join(format!("out/Final ⧸ Video.en.{ext}"));
+        if container == Container::Mkv {
+            let srt = std::fs::read_to_string(side("srt")).unwrap();
+            assert!(srt.contains(" --> ") && srt.contains(','), "{srt}");
+        } else {
+            assert!(side("vtt").is_file());
+        }
         assert!(m.dir.path().join("out/Final ⧸ Video.jpg").is_file());
         // Inputs kept (delete_inputs = false), temp files gone.
         assert!(m.video.is_file());

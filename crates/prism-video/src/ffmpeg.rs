@@ -9,7 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{Result, VideoError};
-use crate::model::{AudioFormat, Chapter, Container};
+use crate::model::{AudioFormat, Chapter, Container, SubtitleFiles};
 use crate::plan::StreamRole;
 use crate::process::{self, Spawned};
 use crate::progress::{FfmpegProgress, Stage, YtProgress};
@@ -80,6 +80,9 @@ pub struct PostProcess {
     pub embed_chapters: bool,
     /// Keep subtitle files next to the output (`<stem>.<lang>.<ext>`).
     pub write_subtitles: bool,
+    /// Format of those files.
+    #[serde(default)]
+    pub subtitle_format: SubtitleFiles,
     /// Keep the thumbnail next to the output (`<stem>.jpg`).
     pub write_thumbnail: bool,
     /// Fetch SponsorBlock segments and add them as chapters.
@@ -641,6 +644,28 @@ pub(crate) async fn prepare_thumbnail(
     Ok((out, true))
 }
 
+/// Writes a subtitle file (WebVTT, ASS…) as SubRip.
+async fn subtitle_to_srt(
+    ffmpeg: &Path,
+    src: &Path,
+    dest: &Path,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let args = vec![
+        s("-hide_banner"),
+        s("-nostdin"),
+        s("-y"),
+        s("-loglevel"),
+        s("error"),
+        s("-i"),
+        src.to_string_lossy().into_owned(),
+        s("-f"),
+        s("srt"),
+        dest.to_string_lossy().into_owned(),
+    ];
+    run_ffmpeg(ffmpeg, &args, None, Stage::EmbeddingSubtitles, None, cancel).await
+}
+
 /// How a part's video is encoded again so that it starts on the exact frame: with x264 (VP9 for
 /// WebM), set for speed at a quality close to the source. With neither in this ffmpeg, nothing:
 /// the video is copied and starts on the keyframe just before the part.
@@ -817,12 +842,18 @@ pub(crate) async fn postprocess(
         for (p, lang, _) in &subtitles {
             let sext = p
                 .extension()
-                .map(|e| e.to_string_lossy().into_owned())
+                .map(|e| e.to_string_lossy().to_ascii_lowercase())
                 .unwrap_or_else(|| "vtt".into());
-            let dest = with_suffix(
-                &job.output_path,
-                &format!(".{}.{sext}", lang.as_deref().unwrap_or("und")),
-            );
+            let lang = lang.as_deref().unwrap_or("und");
+            if job.subtitle_format == SubtitleFiles::Srt && sext != "srt" {
+                let dest = with_suffix(&job.output_path, &format!(".{lang}.srt"));
+                if subtitle_to_srt(ffmpeg, p, &dest, cancel).await.is_ok() {
+                    continue;
+                }
+                // ffmpeg couldn't read it: the file as the site gave it is better than none.
+                let _ = tokio::fs::remove_file(&dest).await;
+            }
+            let dest = with_suffix(&job.output_path, &format!(".{lang}.{sext}"));
             let _ = tokio::fs::copy(p, &dest).await;
         }
     }

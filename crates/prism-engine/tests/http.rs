@@ -323,6 +323,40 @@ async fn a_link_that_expires_in_minutes_is_read_in_one_request() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_uploads_of_the_same_file_are_one_file() {
+    // #201: Microsoft's CDN serves the .NET installers from two uploads of them, with their own
+    // ETags; each answer carries the same hash of the whole file, so it's the same file.
+    let srv = default_server().await;
+    let size = 8 * MIB;
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url(&format!(
+        "/file/dotnet.exe?size={size}&seed=23&copies=2&md5=1&throttle=8M"
+    ));
+    let done = wait(
+        &engine().start(request(&url, dir.path(), 4), None, vec![]),
+        60,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(23, size));
+
+    // Without that hash, a different ETag still means the file changed.
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url(&format!(
+        "/file/other.exe?size={size}&seed=23&copies=2&throttle=8M"
+    ));
+    assert_eq!(
+        wait(
+            &engine().start(request(&url, dir.path(), 4), None, vec![]),
+            60
+        )
+        .await
+        .unwrap_err(),
+        EngineError::ValidatorMismatch
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn basic_and_digest_auth() {
     let srv = default_server().await;
     let size = 3 * MIB;

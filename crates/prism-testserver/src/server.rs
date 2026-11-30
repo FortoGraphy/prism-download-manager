@@ -697,12 +697,18 @@ async fn file_route(
     let version = state.version(name);
     let seed = content::versioned_seed(opts.seed, version);
     let size = opts.size;
+    let copy = conn.index % opts.copies;
     let etag = format!(
-        "{}\"{:x}-{}-{}\"",
+        "{}\"{:x}-{}-{}{}\"",
         if opts.weak_etag { "W/" } else { "" },
         opts.seed,
         version,
-        size
+        size,
+        if copy > 0 {
+            format!("-copy{copy}")
+        } else {
+            String::new()
+        }
     );
     let last_modified = http_date(1_700_000_000 + version * 3600);
 
@@ -774,6 +780,13 @@ async fn file_route(
     }
     if opts.etag {
         h2.insert(header::ETAG, HeaderValue::from_str(&etag).expect("ascii"));
+    }
+    if opts.content_md5 {
+        let md5 = format!("{:x}v{version}s{size}==", opts.seed);
+        h2.insert(
+            "x-ms-blob-content-md5",
+            HeaderValue::from_str(&md5).expect("ascii"),
+        );
     }
     if opts.last_modified {
         h2.insert(

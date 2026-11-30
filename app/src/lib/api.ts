@@ -457,6 +457,7 @@ export interface VideoOutputOptions {
   subLangs?: string[];
   autoSubtitles?: boolean;
   writeSubtitles?: boolean;
+  subtitleFormat?: "srt" | "original";
   embedThumbnail?: boolean;
   writeThumbnail?: boolean;
   embedMetadata?: boolean;

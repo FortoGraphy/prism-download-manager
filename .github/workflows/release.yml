@@ -135,6 +135,11 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    env:
+      # Where the in-app updater downloads its bundles from. Publishing there needs the
+      # UPDATES_TOKEN secret (a fine-grained token with Contents: read and write on that
+      # repository only); without it, latest.json points at this release's own files.
+      UPDATES_REPO: FortoGraphy/prism-updates
     permissions:
       contents: write
       # Build provenance: a Sigstore certificate for the signature, then storing the attestation.
@@ -149,11 +154,18 @@ jobs:
         with:
           path: artifacts
       - name: Collect installers and checksums
+        env:
+          UPDATES_TOKEN: ${{ secrets.UPDATES_TOKEN }}
         run: |
           mkdir -p out
           find artifacts -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \
             -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.zip' -o -name '*.app.tar.gz' \) -exec cp {} out/ \;
           # Manifest for the in-app updater (signatures come from the .sig files).
+          if [ -n "$UPDATES_TOKEN" ]; then
+            export UPDATE_BASE_URL="https://github.com/${UPDATES_REPO}/releases/download/${GITHUB_REF_NAME}/"
+          else
+            echo "::warning::No UPDATES_TOKEN secret: latest.json points at this release's own files."
+          fi
           python3 scripts/make-latest-json.py artifacts "${GITHUB_REF_NAME}" docs/RELEASE_NOTES.md > latest.json
           cat latest.json
           cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && mv ../latest.json .
@@ -164,6 +176,19 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: out/*
+      # Before this release (and its latest.json) goes live, so the updater never meets a missing file.
+      - name: Publish the update bundles
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+        run: |
+          [ -n "$GH_TOKEN" ] || exit 0
+          files=$(jq -r '.platforms[].url | sub(".*/"; "out/")' out/latest.json)
+          gh release view "$GITHUB_REF_NAME" --repo "$UPDATES_REPO" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$UPDATES_REPO" --target main --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" $files --repo "$UPDATES_REPO" --clobber
+          for url in $(jq -r '.platforms[].url' out/latest.json); do
+            curl -fsSIL -o /dev/null "$url" || { echo "::error::$url doesn't answer"; exit 1; }
+          done
       - name: Create release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:

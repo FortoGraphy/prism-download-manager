@@ -186,6 +186,8 @@ pub(crate) struct Validators {
     pub etag: Option<String>,
     /// Byte ranges work (multi-connection mode).
     pub ranged: bool,
+    /// The storage service's hash of the whole file ([`whole_file_md5`]).
+    pub content_md5: Option<String>,
 }
 
 /// Per-download HTTP context shared by its fetchers.
@@ -358,6 +360,27 @@ fn parse_sigv4_date(v: &str) -> Option<i64> {
 /// A strong (non-weak) ETag usable for `If-Range`.
 pub(crate) fn strong_etag(etag: Option<&str>) -> Option<&str> {
     etag.filter(|e| !e.starts_with("W/") && e.starts_with('"'))
+}
+
+/// The hash of the whole file that a storage service sends with every part of it: Azure's
+/// `x-ms-blob-content-md5`, Google Cloud's `x-goog-hash: md5=…`. Two answers carrying the same
+/// one are the same file whatever their ETags: Microsoft's CDN serves the .NET installers from two
+/// uploads with different ETags, and every download of them failed as changed (#201).
+pub(crate) fn whole_file_md5(h: &HeaderMap) -> Option<String> {
+    let azure = h
+        .get("x-ms-blob-content-md5")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    if let Some(v) = azure {
+        return Some(v.to_string());
+    }
+    h.get_all("x-goog-hash")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .find_map(|p| p.trim().strip_prefix("md5=").filter(|m| !m.is_empty()))
+        .map(str::to_string)
 }
 
 /// `Retry-After` in seconds (HTTP-date values are ignored).

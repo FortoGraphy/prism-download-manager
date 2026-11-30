@@ -1,7 +1,28 @@
-# Prism 1.2.12 — One beam. Many rays.
+# Prism 1.2.13 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.13
+
+* **Quick speed limits.** Click **Limit** in the status bar to pick no limit or one of three
+  limits (10 MB/s, 2 MB/s and 256 KB/s to start with; Settings → Speed & queues changes them).
+  The slowest keeps downloads going in the background without taking the whole line. Ctrl+L
+  still switches the limiter on and off.
+* **Subtitles your player reads** ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)). Saved subtitles are SRT by default, which KMPlayer
+  and almost every player reads; *Original* keeps the site's format (usually WebVTT). The video
+  window has a **Subtitle files** row, so one video can keep its subtitles without changing
+  Settings. A video's work folder no longer stays behind when Prism finished it with yt-dlp.
+* **Shortcuts on every keyboard layout** ([#200](https://github.com/FortoGraphy/prism-download-manager/issues/200)). Ctrl+K, Ctrl+A, Ctrl+N and the others work
+  on Russian, Belarusian, Ukrainian, Armenian and other non-Latin layouts.
+* **Downloads from Microsoft no longer stop as changed** ([#201](https://github.com/FortoGraphy/prism-download-manager/issues/201)). Microsoft's servers hand
+  out the .NET installers from two uploads with their own ETags. When both carry the same
+  checksum of the whole file, Prism now goes on.
+* **Big downloads resume on Linux** ([#207](https://github.com/FortoGraphy/prism-download-manager/issues/207)). Prism reserves a file's space when the download
+  starts; resuming asked for the missing part's space again, so a half-done 200 GB download
+  stopped with "not enough disk space".
+* **Category and queue names are translated** in the list's title, the Category column and the
+  details pane.
 
 ## What's new in 1.2.12
 

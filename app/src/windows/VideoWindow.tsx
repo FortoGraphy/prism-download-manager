@@ -107,6 +107,8 @@ export default function VideoWindow({ id }: { id: string }) {
   const [more, setMore] = useState(false);
   const [entries, setEntries] = useState<Set<string>>(new Set());
   const [subs, setSubs] = useState(settings?.video.embedSubtitles ?? false);
+  const [saveSubs, setSaveSubs] = useState(settings?.video.writeSubtitles ?? false);
+  const [subFormat, setSubFormat] = useState<"srt" | "original">(settings?.video.subtitleFormat ?? "srt");
   const [langs, setLangs] = useState(settings?.video.subtitleLangs ?? "en.*");
   const [thumb, setThumb] = useState(settings?.video.embedThumbnail ?? true);
   const [meta, setMeta] = useState(settings?.video.embedMetadata ?? true);
@@ -215,6 +217,8 @@ export default function VideoWindow({ id }: { id: string }) {
           container,
           audioFormat: "mp3",
           embedSubtitles: subs,
+          writeSubtitles: saveSubs,
+          subtitleFormat: subFormat,
           subLangs: langs.split(/[\s,]+/).filter(Boolean),
           embedThumbnail: thumb,
           embedMetadata: meta,
@@ -377,8 +381,17 @@ export default function VideoWindow({ id }: { id: string }) {
                 <Icon name="subtitle" size={15} /> {t("Subtitles")} {subLangs.length ? <em>({subLangs.slice(0, 6).join(", ")})</em> : null}
               </span>
               <div className="inline">
-                {subs && <TextField value={langs} onChange={setLangs} label={t("Subtitle languages")} mono />}
+                {(subs || saveSubs) && <TextField value={langs} onChange={setLangs} label={t("Subtitle languages")} mono />}
                 <Switch checked={subs} label={t("Embed subtitles")} onChange={setSubs} />
+              </div>
+            </div>
+            <div className={`vopt${section ? " is-off" : ""}`} inert={!!section}>
+              <span>
+                <Icon name="file" size={15} /> {t("Subtitle files")}
+              </span>
+              <div className="inline">
+                {saveSubs && <Segmented size="sm" label={t("Subtitle files")} value={subFormat} onChange={setSubFormat} options={[{ value: "srt", label: "SRT" }, { value: "original", label: t("Original") }]} />}
+                <Switch checked={saveSubs} label={t("Save as files")} onChange={setSaveSubs} />
               </div>
             </div>
             <div className="vopt">

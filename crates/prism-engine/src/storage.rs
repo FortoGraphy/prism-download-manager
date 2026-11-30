@@ -171,6 +171,23 @@ pub(crate) fn check_free_space(dir: &Path, needed: u64) -> Result<(), EngineErro
     }
 }
 
+/// What the volume still has to provide to finish a resumed part file of `total` bytes with
+/// `remaining` bytes missing. Space the file already holds is not needed again: on Linux
+/// `fallocate` reserved the whole size when the download started, so a 200 GB file that is half
+/// done needs nothing more, not another 100 GB (#207). Sparse files hold only what was written.
+pub(crate) fn space_needed(file: &File, total: u64, remaining: u64) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(meta) = file.metadata() {
+            let held = meta.blocks().saturating_mul(512);
+            return remaining.min(total.saturating_sub(held));
+        }
+    }
+    let _ = (file, total);
+    remaining
+}
+
 /// Moves `from` to `to`, replacing `to` if it exists (atomic on the same volume).
 pub(crate) fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
@@ -251,6 +268,25 @@ mod tests {
         std::fs::write(dir.path().join("z"), b"1").unwrap();
         assert!(rename_no_replace(&dir.path().join("z"), &other).unwrap());
         assert!(other.exists());
+    }
+
+    #[test]
+    fn a_resumed_file_needs_only_the_space_it_does_not_hold_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let size = 8 << 20;
+        let f = create_part_file(&dir.path().join("x.prismpart"), Some(size), true).unwrap();
+        write_all_at(&f, &[1u8; 1 << 20], 0).unwrap();
+        f.sync_all().unwrap();
+        let remaining = size - (1 << 20);
+        let needed = space_needed(&f, size, remaining);
+        assert!(needed <= remaining);
+        // Linux reserved the whole file up front (#207): nothing more is needed. Sparse files
+        // (Windows, macOS) hold only the written megabyte and need the rest.
+        if cfg!(target_os = "linux") {
+            assert_eq!(needed, 0);
+        } else {
+            assert!(needed >= remaining - (1 << 20), "{needed}");
+        }
     }
 
     #[test]

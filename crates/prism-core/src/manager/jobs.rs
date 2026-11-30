@@ -15,7 +15,7 @@ use prism_engine::{
 };
 use prism_video::{
     AudioFormat, Choice, ChoiceKind, Container, OutputOptions, Plan, Probe, RequestContext,
-    SponsorBlockMode, Stage, StreamRole, VideoOptions, YtProgress,
+    SponsorBlockMode, Stage, StreamRole, SubtitleFiles, VideoOptions, YtProgress,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -451,6 +451,22 @@ pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
 pub(crate) fn video_temp_dir(item: &DownloadItem) -> PathBuf {
     item.save_dir
         .join(format!(".prism-{}", &item.id[..item.id.len().min(12)]))
+}
+
+/// Removes a video's work folder. Windows can hold a file in it for a moment after its stream
+/// is done (an antivirus scan, the search indexer), and a folder that stays shows up next to the
+/// video (#108): a few tries before giving up.
+async fn remove_temp_dir(dir: &Path) {
+    for attempt in 1..=5u64 {
+        match tokio::fs::remove_dir_all(dir).await {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) if attempt == 5 => {
+                tracing::warn!("couldn't remove {}: {e}", dir.display());
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(250 * attempt)).await,
+        }
+    }
 }
 
 pub(crate) fn choice_is_audio(choice: &serde_json::Value) -> bool {
@@ -960,7 +976,13 @@ impl VideoJob {
                     );
                     self.handles.lock().clear();
                     let job = video.plan_ytdlp_forced(&info, &choice, &opts, &ctx);
-                    self.run_ytdlp(core, job).await
+                    let done = self.run_ytdlp(core, job).await;
+                    // yt-dlp saved the video by itself: what the first try downloaded is of no
+                    // use now, and its folder would stay next to the video (#108).
+                    if done.is_ok() {
+                        remove_temp_dir(&video_temp_dir(item)).await;
+                    }
+                    done
                 }
                 Err(e) => Err(e),
             },
@@ -1118,7 +1140,7 @@ impl VideoJob {
                 }
             }
         };
-        let _ = tokio::fs::remove_dir_all(&temp).await;
+        remove_temp_dir(&temp).await;
         let size = tokio::fs::metadata(&out)
             .await
             .map(|m| m.len())
@@ -1407,6 +1429,11 @@ fn output_options(
         },
         embed_subtitles: v.embed_subtitles,
         write_subtitles: v.write_subtitles,
+        subtitle_format: if v.subtitle_format == "original" {
+            SubtitleFiles::Original
+        } else {
+            SubtitleFiles::Srt
+        },
         sub_langs: v
             .subtitle_langs
             .split(',')
@@ -2003,6 +2030,21 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_video_window_chooses_subtitle_files_for_one_video() {
+        // #108: Settings save none; the video window saves them, as SRT or as the site gives them.
+        let settings = Settings::default();
+        let item = DownloadItem::default();
+        let o = output_options(&serde_json::json!({}), &item, &settings);
+        assert!(!o.write_subtitles);
+        assert_eq!(o.subtitle_format, SubtitleFiles::Srt);
+        let spec =
+            serde_json::json!({"options": {"writeSubtitles": true, "subtitleFormat": "original"}});
+        let o = output_options(&spec, &item, &settings);
+        assert!(o.write_subtitles);
+        assert_eq!(o.subtitle_format, SubtitleFiles::Original);
+    }
 
     #[test]
     fn the_probe_cache_stays_small() {

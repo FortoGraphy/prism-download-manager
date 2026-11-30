@@ -65,6 +65,8 @@ pub(crate) struct Probe {
     pub info: ProbeInfo,
     pub mode: ProbeMode,
     pub stream: Option<HttpStream>,
+    /// See [`super::whole_file_md5`].
+    pub content_md5: Option<String>,
 }
 
 /// One worker's HTTP connection.
@@ -371,6 +373,7 @@ impl HttpFetcher {
                             return Ok(Probe {
                                 info,
                                 mode,
+                                content_md5: super::whole_file_md5(&headers),
                                 stream: Some(HttpStream {
                                     resp,
                                     end: Some(b + 1),
@@ -401,6 +404,7 @@ impl HttpFetcher {
                         info,
                         mode,
                         stream: Some(HttpStream { resp, end: size }),
+                        content_md5: None,
                     });
                 }
                 416 if use_ranges => {
@@ -414,6 +418,7 @@ impl HttpFetcher {
                             info,
                             mode: ProbeMode::Empty,
                             stream: None,
+                            content_md5: None,
                         });
                     }
                     use_ranges = false;
@@ -601,6 +606,8 @@ impl HttpFetcher {
             if let (Some(e1), Some(e2)) =
                 (strong_etag(v.etag.as_deref()), strong_etag(got.as_deref()))
                 && e1 != e2
+                // Another upload of the same file: same size, same hash of the whole file (#201).
+                && (v.content_md5.is_none() || super::whole_file_md5(resp.headers()) != v.content_md5)
             {
                 return Err(FetchError::fatal(EngineError::ValidatorMismatch));
             }

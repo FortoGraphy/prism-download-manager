@@ -384,6 +384,7 @@ async fn setup(
                 total,
                 etag: probe.info.etag.clone(),
                 ranged,
+                content_md5: probe.content_md5.clone(),
             });
             job.emit(DownloadEvent::Probed(probe.info.clone()));
             let prepared = transfer::prepare_destination(
@@ -494,6 +495,7 @@ async fn setup_resume(
         total: Some(total),
         etag: state.etag.clone(),
         ranged: true,
+        content_md5: None,
     });
     // The link served this file in an earlier run: a 403/410 now means it expired.
     ctx.mark_probed();
@@ -515,9 +517,10 @@ async fn setup_resume(
         total,
         engine.config().min_split_size,
     ));
-    // Free space for what is still missing (the file is sparse on Windows).
+    // Free space for what is still missing and not reserved yet (#207).
     if let Some(dir) = state.part_path.parent() {
-        storage::check_free_space(dir, table.remaining().unwrap_or(0))?;
+        let needed = storage::space_needed(&file, total, table.remaining().unwrap_or(0));
+        storage::check_free_space(dir, needed)?;
     }
     let if_range = strong_etag(state.etag.as_deref())
         .map(str::to_string)

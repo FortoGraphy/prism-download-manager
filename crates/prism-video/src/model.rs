@@ -433,6 +433,17 @@ impl Default for SponsorBlockOptions {
     }
 }
 
+/// Format of the subtitle files kept next to a video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleFiles {
+    /// SubRip, which almost every player reads (KMPlayer doesn't read WebVTT, #108).
+    #[default]
+    Srt,
+    /// As the site serves them (usually WebVTT).
+    Original,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OutputOptions {
@@ -447,6 +458,8 @@ pub struct OutputOptions {
     pub auto_subtitles: bool,
     /// Keep subtitle files next to the output.
     pub write_subtitles: bool,
+    /// Format of those files.
+    pub subtitle_format: SubtitleFiles,
     pub embed_thumbnail: bool,
     pub write_thumbnail: bool,
     pub embed_metadata: bool,
@@ -469,6 +482,7 @@ impl Default for OutputOptions {
             sub_langs: vec!["en".into()],
             auto_subtitles: false,
             write_subtitles: false,
+            subtitle_format: SubtitleFiles::Srt,
             embed_thumbnail: true,
             write_thumbnail: false,
             embed_metadata: true,

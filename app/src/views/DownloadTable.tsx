@@ -9,7 +9,8 @@ import { actions } from "../lib/actions";
 import { type ColumnDef, fitColumns, gridTemplate, minRowWidth, resolveColumns } from "../lib/columns";
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
-import { bytesLine, canPause, formatPct, metaLine, progressOf, statusView } from "../lib/present";
+import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
+import { shortcutKey } from "../lib/platform";
 import { clickSelect, type MoveKey, moveSelect } from "../lib/selection";
 import { useApp } from "../lib/store";
 import { useUi } from "../lib/ui";
@@ -79,7 +80,7 @@ export function DownloadTable() {
     const focus = st.selection[st.selection.length - 1];
     if (e.key === "Enter" && focus) actions.activate(focus);
     else if (e.key === " " && st.selection.length) actions.toggle(st.selection);
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && st.selection.length) void actions.copyLinks(st.selection);
+    else if ((e.ctrlKey || e.metaKey) && shortcutKey(e) === "c" && st.selection.length) void actions.copyLinks(st.selection);
     else if (e.key === "ContextMenu" && st.selection.length) {
       const row = scrollRef.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(focus)}"]`);
       const r = row?.getBoundingClientRect();
@@ -292,7 +293,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
       case "category":
         return (
           <div className="muted ellipsis" key="category">
-            {categories.find((x) => x.id === item.category)?.name ?? item.category}
+            {displayName(categories.find((x) => x.id === item.category)?.name ?? item.category)}
           </div>
         );
       case "description":

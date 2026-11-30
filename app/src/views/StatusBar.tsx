@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../design/icons";
-import { actions } from "../lib/actions";
+import { openMenuAt } from "../components/MenuHost";
+import { patchSettings } from "../lib/actions";
 import { api } from "../lib/api";
 import { formatBytes, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
@@ -69,11 +70,11 @@ export function StatusBar() {
       {upcoming && upcomingQueue && (
         <span className="sb" data-tip={t("Next scheduled start")}>
           <Icon name="status-scheduled" size={12} strokeWidth={2} />
-          {tr("{queue} at {time}", { queue: upcomingQueue.name, time: <b>{upcoming[1]?.slice(-5)}</b> })}
+          {tr("{queue} at {time}", { queue: displayName(upcomingQueue.name), time: <b>{upcoming[1]?.slice(-5)}</b> })}
         </span>
       )}
       <span className="spacer" />
-      <button type="button" className="sb sb--btn" onClick={() => void actions.toggleLimiter()} data-tip={t("Toggle speed limiter")} data-kbd="Ctrl L">
+      <button type="button" className="sb sb--btn" onClick={(e) => openLimitMenu(e.currentTarget)} data-tip={t("Speed limit")} data-kbd="Ctrl L">
         <Icon name="speed-limiter" size={12} strokeWidth={2} />
         {tr("Limit {value}", { value: <b>{limiter ? `${formatBytes(limit)}/s` : t("Off")}</b> })}
       </button>
@@ -100,4 +101,24 @@ export function StatusBar() {
       </button>
     </footer>
   );
+}
+
+const DEFAULT_PRESETS = [10 << 20, 2 << 20, 256 << 10];
+
+/** The Limit button's menu: no limit, or one of the quick limits set in Settings › Speed & queues
+ * (the slowest is a "snail mode" that keeps downloads going without taking the line). */
+function openLimitMenu(el: HTMLElement) {
+  const d = useApp.getState().settings?.downloads;
+  if (!d) return;
+  const presets = d.speedPresets?.filter((v) => v > 0).length ? d.speedPresets.filter((v) => v > 0) : DEFAULT_PRESETS;
+  // The limit set in Settings stays on the list when it isn't one of them.
+  const limits = [...new Set([...presets, d.speedLimit].filter((v) => v > 0))].sort((a, b) => b - a);
+  const pick = (limit: number | null) =>
+    void patchSettings({ downloads: limit == null ? { speedLimiterEnabled: false } : { speedLimit: limit, speedLimiterEnabled: true } });
+  openMenuAt(el, [
+    { label: t("No limit"), checked: !d.speedLimiterEnabled, onSelect: () => pick(null) },
+    ...limits.map((v) => ({ label: `${formatBytes(v)}/s`, checked: d.speedLimiterEnabled && d.speedLimit === v, onSelect: () => pick(v) })),
+    { separator: true },
+    { label: t("Speed limit settings…"), icon: "options", onSelect: () => useUi.getState().openSheet({ kind: "settings", section: "speed" }) },
+  ]);
 }

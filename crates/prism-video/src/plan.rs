@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::ffmpeg::{AudioConversion, Cut, Metadata, PostInput, PostProcess, SponsorBlockRequest};
 use crate::model::{
     AudioFormat, Choice, ChoiceKind, Container, Format, OutputOptions, RequestContext,
-    SponsorBlockMode, SubtitleTrack, VideoInfo,
+    SponsorBlockMode, SubtitleFiles, SubtitleTrack, VideoInfo,
 };
 use crate::progress::{DL_TEMPLATE, FILE_PRINT, PP_TEMPLATE};
 use crate::section::Section;
@@ -549,6 +549,7 @@ fn plan_accelerated(
         embed_thumbnail: opts.embed_thumbnail,
         embed_chapters: whole && opts.embed_chapters,
         write_subtitles: whole && opts.write_subtitles && !audio_only,
+        subtitle_format: opts.subtitle_format,
         write_thumbnail: opts.write_thumbnail,
         sponsorblock,
         duration: section.map(|s| s.length()).or(info.duration),
@@ -659,6 +660,13 @@ pub fn plan_ytdlp(
         }
         if opts.embed_subtitles {
             a.push("--embed-subs".into());
+        }
+        // Saved files as SubRip. Not when they also go into a WebM, which takes only WebVTT.
+        if opts.write_subtitles
+            && opts.subtitle_format == SubtitleFiles::Srt
+            && !(opts.embed_subtitles && choice.container == Container::Webm)
+        {
+            push(&mut a, &["--convert-subs", "srt"]);
         }
     }
     let thumb_embeddable = !audio_only && choice.container != Container::Webm

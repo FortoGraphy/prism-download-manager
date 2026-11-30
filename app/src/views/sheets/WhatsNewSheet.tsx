@@ -20,6 +20,27 @@ type Change = { icon: IconName; title: string; body: string; credit?: string; ac
  */
 const CHANGES: Change[] = [
   {
+    icon: "speed-limiter",
+    title: tk("Quick speed limits"),
+    body: tk("Click Limit in the status bar to pick one of three limits. The slowest keeps downloads going quietly in the background."),
+  },
+  {
+    icon: "subtitle",
+    title: tk("Subtitles as files"),
+    body: tk("Saved next to the video as SRT, which almost every player reads. The video window can save them for one video too."),
+  },
+  {
+    icon: "globe",
+    title: tk("Shortcuts on every keyboard"),
+    body: tk("Shortcuts work on Russian, Ukrainian, Armenian and other keyboard layouts."),
+  },
+  {
+    icon: "resume",
+    title: tk("Fewer false stops"),
+    body: tk("Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice."),
+  },
+  // 1.2.12
+  {
     icon: "pipette",
     title: tk("Your own accent colour"),
     body: tk("Settings › Appearance › Custom: pick any colour, and keep the ones you like next to the others."),
@@ -34,11 +55,6 @@ const CHANGES: Change[] = [
     icon: "magnet",
     title: tk("Magnet links open in Prism"),
     body: tk("Windows now lists Prism for magnet links: pick it once and choose Always."),
-  },
-  {
-    icon: "subtitle",
-    title: tk("Subtitles as files"),
-    body: tk("Settings › Video & streams › Save subtitles as files keeps them next to the video."),
   },
   {
     icon: "link",
@@ -69,7 +85,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Your own accent colour, a tidier window and security fixes.")}</p>
+          <p className="text-secondary">{t("Quick speed limits, subtitles for every player and fewer false stops.")}</p>
         </div>
       </header>
 

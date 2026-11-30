@@ -201,6 +201,8 @@ pub struct Downloads {
     /// Global speed limit in bytes/s used when the limiter is switched on.
     pub speed_limit: u64,
     pub speed_limiter_enabled: bool,
+    /// Limits offered by the status bar's Limit menu, fastest first.
+    pub speed_presets: Vec<u64>,
     pub verify_checksums: bool,
     /// Start downloads added from the browser immediately when no dialog is shown.
     pub auto_start: bool,
@@ -221,6 +223,7 @@ impl Default for Downloads {
             max_simultaneous: 0,
             speed_limit: 5 * 1024 * 1024,
             speed_limiter_enabled: false,
+            speed_presets: vec![10 << 20, 2 << 20, 256 << 10],
             verify_checksums: true,
             auto_start: true,
             use_server_timestamp: false,
@@ -526,6 +529,8 @@ pub struct Video {
     pub embed_subtitles: bool,
     /// Also keep the subtitles as files next to the video (`.srt`/`.vtt`, #108).
     pub write_subtitles: bool,
+    /// "srt" (what almost every player reads) or "original" (as the site serves them).
+    pub subtitle_format: String,
     pub subtitle_langs: String,
     pub embed_thumbnail: bool,
     pub embed_metadata: bool,
@@ -552,6 +557,7 @@ impl Default for Video {
             audio_format: "m4a".into(),
             embed_subtitles: false,
             write_subtitles: false,
+            subtitle_format: "srt".into(),
             subtitle_langs: "en.*".into(),
             embed_thumbnail: true,
             embed_metadata: true,
@@ -608,6 +614,23 @@ mod tests {
         assert_eq!(s.appearance.theme, Theme::Light);
         assert!(s.downloads.speed_limiter_enabled);
         assert_eq!(s.appearance.accent, "prism");
+    }
+
+    #[test]
+    fn quick_limits_and_subtitle_files_keep_their_values() {
+        // Settings saved before 1.2.13 get the three quick limits and SRT files.
+        let mut s: Settings =
+            serde_json::from_str(r#"{"downloads":{"speedLimit":1048576}}"#).unwrap();
+        assert_eq!(s.downloads.speed_presets, [10 << 20, 2 << 20, 256 << 10]);
+        assert_eq!(s.video.subtitle_format, "srt");
+        s.apply_patch(&serde_json::json!({
+            "downloads": {"speedPresets": [5_000_000, 1_000_000, 100_000]},
+            "video": {"subtitleFormat": "original"}
+        }))
+        .unwrap();
+        assert_eq!(s.downloads.speed_presets, [5_000_000, 1_000_000, 100_000]);
+        assert_eq!(s.downloads.speed_limit, 1 << 20);
+        assert_eq!(s.video.subtitle_format, "original");
     }
 
     #[test]

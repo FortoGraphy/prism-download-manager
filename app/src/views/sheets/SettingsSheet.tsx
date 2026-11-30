@@ -783,6 +783,23 @@ function SpeedQueues({ s }: { s: Settings }) {
         <Row title={t("Limit")}>
           <RateField value={s.downloads.speedLimit} onCommit={(v) => save({ downloads: { speedLimit: v } })} label={t("Speed limit")} width={150} />
         </Row>
+        <Row title={t("Quick limits")} hint={t("In the Limit menu of the status bar")}>
+          <div className="inline">
+            {[0, 1, 2].map((i) => {
+              const saved = s.downloads.speedPresets ?? [10 << 20, 2 << 20, 256 << 10];
+              const presets = [0, 1, 2].map((j) => saved[j] ?? 0);
+              return (
+                <RateField
+                  key={i}
+                  value={presets[i] ?? 0}
+                  onCommit={(v) => save({ downloads: { speedPresets: presets.map((p, j) => (j === i ? v : p)) } })}
+                  label={t("Quick limits")}
+                  width={110}
+                />
+              );
+            })}
+          </div>
+        </Row>
       </Group>
       <Group title={t("Queues")}>
         {queues.map((q) => (
@@ -1066,6 +1083,11 @@ function Video({ s }: { s: Settings }) {
         </Row>
         <Toggle title={t("Embed subtitles")} value={s.video.embedSubtitles} onChange={(v) => save({ video: { embedSubtitles: v } })} />
         <Toggle title={t("Save subtitles as files")} hint={t("Next to the video, as .srt or .vtt")} value={s.video.writeSubtitles ?? false} onChange={(v) => save({ video: { writeSubtitles: v } })} />
+        {s.video.writeSubtitles && (
+          <Row title={t("Subtitle files")} hint={t("SRT plays in almost every player")}>
+            <Segmented size="sm" label={t("Subtitle files")} value={s.video.subtitleFormat ?? "srt"} onChange={(v) => save({ video: { subtitleFormat: v } })} options={[{ value: "srt", label: "SRT" }, { value: "original", label: t("Original") }]} />
+          </Row>
+        )}
         <Row title={t("Subtitle languages")} hint={t("e.g. en.*, cs, all")}>
           <TextField value={s.video.subtitleLangs} onCommit={(v) => save({ video: { subtitleLangs: v } })} label={t("Subtitle languages")} mono />
         </Row>

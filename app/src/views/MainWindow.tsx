@@ -22,7 +22,7 @@ import { TitleRow } from "./TitleRow";
 import { UpdateBanner } from "./UpdateBanner";
 import { Toolbar } from "./Toolbar";
 import { listIds } from "./useListing";
-import { IS_MAC } from "../lib/platform";
+import { IS_MAC, shortcutKey } from "../lib/platform";
 
 const isTyping = (target: EventTarget | null) => {
   const el = target as HTMLElement | null;
@@ -131,7 +131,7 @@ function useGlobalShortcuts() {
       const ui = useUi.getState();
       if (ui.sheet || ui.dialog || ui.menu || document.querySelector(".modal-scrim")) return;
       const ctrl = e.ctrlKey || e.metaKey;
-      const k = e.key.toLowerCase();
+      const k = shortcutKey(e);
       const sel = useApp.getState().selection;
       let handled = true;
       if (ctrl && e.shiftKey && k === "m") actions.toggleMini();

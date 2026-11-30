@@ -7,7 +7,7 @@ import { actions } from "../lib/actions";
 import { formatBytes, formatClock, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t, tk } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
-import { progressOf, statusView } from "../lib/present";
+import { displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { useApp } from "../lib/store";
 import type { ItemDetails } from "../lib/types";
@@ -171,8 +171,8 @@ function InfoTab({ id }: { id: string }) {
     [t("Status"), statusView(item, progress).detail],
     [t("Size"), t("{done} of {total}", { done: formatBytes(p.done), total: formatBytes(p.total) })],
     [t("Resume"), item.resumable === false ? t("Not supported — restarts from zero") : item.resumable ? t("Supported") : t("Unknown")],
-    [t("Category"), cat ?? item.category],
-    [t("Queue"), queue ?? "—"],
+    [t("Category"), displayName(cat ?? item.category)],
+    [t("Queue"), queue ? displayName(queue) : "—"],
     [t("Connections"), String(item.connections)],
     [t("Speed limit"), item.speedLimit ? `${formatBytes(item.speedLimit)}/s` : t("None")],
     [t("Added"), formatDate(item.addedAt)],

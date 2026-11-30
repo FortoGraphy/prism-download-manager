@@ -51,4 +51,20 @@ describe("platform wording", () => {
     expect(keyLabel("Esc")).toBe("Esc");
     expect(keyLabel("↑ ↓ Home End")).toBe("↑ ↓ Home End");
   });
+
+  it("reads shortcuts on any keyboard layout (#200)", async () => {
+    const { shortcutKey } = await load(WINDOWS);
+    // Latin layouts keep the letter they type (AZERTY's A is where QWERTY has Q).
+    expect(shortcutKey({ key: "K", code: "KeyK" })).toBe("k");
+    expect(shortcutKey({ key: "a", code: "KeyQ" })).toBe("a");
+    expect(shortcutKey({ key: ",", code: "Comma" })).toBe(",");
+    expect(shortcutKey({ key: "Delete", code: "Delete" })).toBe("delete");
+    // Russian, Ukrainian, Armenian: the key's place gives the letter.
+    expect(shortcutKey({ key: "л", code: "KeyK" })).toBe("k");
+    expect(shortcutKey({ key: "Ф", code: "KeyA" })).toBe("a");
+    expect(shortcutKey({ key: "б", code: "Comma" })).toBe(",");
+    expect(shortcutKey({ key: "ք", code: "KeyK" })).toBe("k");
+    // A letter of a Latin layout with no place to map stays itself.
+    expect(shortcutKey({ key: "ö", code: "Semicolon" })).toBe("ö");
+  });
 });
