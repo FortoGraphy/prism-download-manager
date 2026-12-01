@@ -23,7 +23,7 @@ fn unsupported(m: impl Into<String>) -> EngineError {
 
 /// Widest `%0Nd` field accepted: a `u64` has at most 20 digits, so a wider field is only
 /// padding, and one from a hostile manifest would make every segment URL that long.
-const MAX_FORMAT_WIDTH: usize = 32;
+pub(crate) const MAX_FORMAT_WIDTH: usize = 32;
 
 /// Expands a `SegmentTemplate` string (`$RepresentationID$`, `$Number%05d$`, `$Time$`,
 /// `$Bandwidth$`, `$$`).

@@ -9,7 +9,7 @@
 
 pub(crate) mod dash;
 pub(crate) mod hls;
-mod limits;
+pub(crate) mod limits;
 mod remux;
 
 use std::collections::{HashMap, HashSet, VecDeque};

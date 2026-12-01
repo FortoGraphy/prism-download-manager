@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">
+  <BaseURL>https://cdn.example.com/media/</BaseURL>
+  <Period duration="PT6S">
+    <AdaptationSet mimeType="video/mp4" contentType="video" segmentAlignment="true">
+      <Representation id="v1" bandwidth="400000" width="640" height="360" codecs="avc1.4d401e">
+        <BaseURL>v1/</BaseURL>
+        <SegmentList timescale="1000" duration="2000">
+          <Initialization sourceURL="init.mp4" range="0-799"/>
+          <SegmentURL media="seg.m4s" mediaRange="800-1799"/>
+          <SegmentURL media="seg.m4s" mediaRange="1800-2799"/>
+          <SegmentURL media="../v2/seg3.m4s"/>
+        </SegmentList>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet mimeType="audio/mp4" contentType="audio" lang="en">
+      <Representation id="a1" bandwidth="64000" codecs="mp4a.40.2">
+        <SegmentTemplate media="$RepresentationID$/$Time$.m4s" initialization="$RepresentationID$/init.mp4" timescale="48000" startNumber="0">
+          <SegmentTimeline><S t="0" d="96000" r="-1"/></SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
