@@ -150,6 +150,8 @@ pub struct Appearance {
     /// The sidebar's Categories section (#146). Hidden, downloads still get a category; with
     /// "Sort into category folders" off too, everything goes into the main folder (#180).
     pub show_categories: bool,
+    /// The list Prism opens on: "all" or "unfinished" (#213).
+    pub start_view: String,
 }
 
 impl Default for Appearance {
@@ -171,6 +173,7 @@ impl Default for Appearance {
             .collect(),
             compact_view: false,
             show_categories: true,
+            start_view: "all".into(),
         }
     }
 }
@@ -203,6 +206,10 @@ pub struct Downloads {
     pub speed_limiter_enabled: bool,
     /// Limits offered by the status bar's Limit menu, fastest first.
     pub speed_presets: Vec<u64>,
+    /// Start again what was downloading (or waiting in a queue) when Prism closed (#213).
+    pub continue_on_start: bool,
+    /// Folders downloads were saved to lately, newest first (the save-folder menus, #212).
+    pub recent_dirs: Vec<String>,
     pub verify_checksums: bool,
     /// Start downloads added from the browser immediately when no dialog is shown.
     pub auto_start: bool,
@@ -224,6 +231,8 @@ impl Default for Downloads {
             speed_limit: 5 * 1024 * 1024,
             speed_limiter_enabled: false,
             speed_presets: vec![10 << 20, 2 << 20, 256 << 10],
+            continue_on_start: false,
+            recent_dirs: Vec::new(),
             verify_checksums: true,
             auto_start: true,
             use_server_timestamp: false,
@@ -333,6 +342,8 @@ pub struct Capture {
     pub min_size_kb: u64,
     pub bypass_key: BypassKey,
     pub video_button: bool,
+    /// "full" (the "Download" pill) or "compact" (a small round Prism button, #215).
+    pub video_button_style: String,
     /// Show the floating button only for videos at least this many seconds long (0 = always).
     pub video_min_duration_secs: u32,
 }
@@ -375,6 +386,7 @@ impl Default for Capture {
             min_size_kb: 0,
             bypass_key: BypassKey::Alt,
             video_button: true,
+            video_button_style: "full".into(),
             video_min_duration_secs: 0,
         }
     }

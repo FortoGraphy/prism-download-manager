@@ -751,6 +751,60 @@ async fn downloads_continue_after_restart_for_update() {
     );
 }
 
+/// Four downloads in a queue that runs three at a time, then Prism closes: the id of the one
+/// that was waiting.
+async fn close_with_one_waiting(
+    dir: &Path,
+    server: &TestServer,
+    continue_on_start: bool,
+) -> String {
+    let core = core_in(dir).await;
+    core.update_settings(&serde_json::json!({"downloads": {"continueOnStart": continue_on_start}}))
+        .unwrap();
+    let items = core
+        .add_items(
+            (0..4)
+                .map(|i| NewItem {
+                    url: server.url(&format!(
+                        "/file/q{i}.bin?size={}&seed=3{i}&throttle=65536",
+                        4 << 20
+                    )),
+                    ..Default::default()
+                })
+                .collect(),
+            StartMode::Queue("main".into()),
+        )
+        .unwrap();
+    core.start_queue("main");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let waiting: Vec<String> = items
+        .iter()
+        .filter(|i| core.item(&i.id).unwrap().status == Status::Queued)
+        .map(|i| i.id.clone())
+        .collect();
+    assert_eq!(waiting.len(), 1, "three run, one waits");
+    core.shutdown().await;
+    waiting[0].clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_downloads_continue_on_start_only_when_asked() {
+    // #213: "Continue downloads when Prism starts".
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    // Off (the default): the waiting one starts paused, like everything else.
+    let tmp = tempfile::tempdir().unwrap();
+    let waiting = close_with_one_waiting(tmp.path(), &server, false).await;
+    let core = core_in(tmp.path()).await;
+    assert_eq!(core.item(&waiting).unwrap().status, Status::Paused);
+    core.shutdown().await;
+    // On: it goes back to waiting in its queue.
+    let tmp = tempfile::tempdir().unwrap();
+    let waiting = close_with_one_waiting(tmp.path(), &server, true).await;
+    let core = core_in(tmp.path()).await;
+    assert_eq!(core.item(&waiting).unwrap().status, Status::Queued);
+    core.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn running_download_survives_trash_and_restore() {
     let server = TestServer::start(ServerConfig::default()).await.unwrap();

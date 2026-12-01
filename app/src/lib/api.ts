@@ -108,6 +108,8 @@ export interface VideoDecision {
   section?: VideoSection;
   /** A single video: the name typed in the window (the format adds the extension). */
   fileName?: string;
+  /** When a file of that name is already in the folder: keep both (default) or replace it. */
+  conflict?: "rename" | "overwrite";
 }
 
 export interface VideoEntry {
@@ -203,6 +205,9 @@ export const api = {
   openVideoUrl: (url: string) => invoke<VideoCapture>("open_video_url", { url }),
   probeVideo: (url: string) => invoke<VideoProbe>("probe_video", { url }),
   confirmVideo: (decision: VideoDecision) => invoke<number>("confirm_video", { decision }),
+  /** Whether the video window's file is already in its folder (no folder: the category's). */
+  videoFileExists: (saveDir: string | undefined, fileName: string, audio: boolean) =>
+    invoke<boolean>("video_file_exists", { saveDir: saveDir || null, fileName, audio }),
   cancelVideo: (id: string) => invoke<void>("cancel_video", { id }),
   addStream: (stream: SniffedStream, pageUrl?: string, title?: string) =>
     invoke<DownloadItem>("add_stream", { args: { stream, pageUrl, title } }),
@@ -249,6 +254,8 @@ export const api = {
   restoreItems: (ids: string[]) => invoke<void>("restore_items", { ids }),
   emptyTrash: () => invoke<void>("empty_trash"),
   removeCompleted: () => invoke<void>("remove_completed"),
+  /** Keep downloads in the list when Remove completed clears the others (#217). */
+  setPinned: (ids: string[], pinned: boolean) => invoke<void>("set_pinned", { ids, pinned }),
   redownload: (id: string) => invoke<void>("redownload", { id }),
   updateItem: (id: string, patch: ItemPatch) => invoke<DownloadItem>("update_item", { id, patch }),
   itemDetails: (id: string) => invoke<ItemDetails | null>("item_details", { id }),

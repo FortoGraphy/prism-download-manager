@@ -128,4 +128,12 @@ describe('settings normalization', () => {
     expect(normalizeState(null).settingsSource).toBe('app');
     expect(normalizeState({ settingsSource: 'local', paused: true }).paused).toBe(true);
   });
+
+  it('keeps the video button style the app sends (#215)', () => {
+    expect(normalizeSettings({}).videoButtonStyle).toBe('full');
+    expect(normalizeSettings({ videoButtonStyle: 'compact' }).videoButtonStyle).toBe('compact');
+    // An unknown style (a newer app) keeps the one in use.
+    const compact = normalizeSettings({ videoButtonStyle: 'compact' });
+    expect(normalizeSettings({ videoButtonStyle: 'huge' }, compact).videoButtonStyle).toBe('compact');
+  });
 });

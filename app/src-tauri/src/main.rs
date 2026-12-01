@@ -195,6 +195,8 @@ fn main() {
             commands::open_video_url,
             commands::probe_video,
             commands::confirm_video,
+            commands::video_file_exists,
+            commands::set_pinned,
             commands::cancel_video,
             commands::add_stream,
             commands::inspect_torrent,
@@ -329,7 +331,12 @@ pub async fn quit(app: &AppHandle) {
         return;
     }
     if let Some(core) = app.try_state::<Core>() {
-        core.shutdown().await;
+        // "Continue downloads when Prism starts" (#213): remember what is running, as an update does.
+        if core.settings().downloads.continue_on_start {
+            core.shutdown_for_restart().await;
+        } else {
+            core.shutdown().await;
+        }
     }
     app.exit(0);
 }

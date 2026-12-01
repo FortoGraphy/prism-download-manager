@@ -222,6 +222,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
             </span>
             <div className="name">
               <div className="name__t" title={item.fileName}>
+                {item.pinned && <Icon name="lock-closed" size={12} className="name__pin" title={t("Kept in list")} />}
                 {item.fileName}
               </div>
               {!compact && <div className="name__m">{metaLine(item, categories)}</div>}

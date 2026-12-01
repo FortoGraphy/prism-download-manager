@@ -167,6 +167,8 @@ jobs:
             echo "::warning::No UPDATES_TOKEN secret: latest.json points at this release's own files."
           fi
           python3 scripts/make-latest-json.py artifacts "${GITHUB_REF_NAME}" docs/RELEASE_NOTES.md > latest.json
+          # The release page: only this version's notes, not every earlier one above the files.
+          python3 scripts/release-body.py docs/RELEASE_NOTES.md "${GITHUB_REF_NAME}" > release-body.md
           cat latest.json
           cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && mv ../latest.json .
       # Unsigned binaries can still be traced to this workflow and commit:
@@ -193,5 +195,5 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: out/*
-          body_path: docs/RELEASE_NOTES.md
+          body_path: release-body.md
           fail_on_unmatched_files: true

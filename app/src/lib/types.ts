@@ -55,6 +55,8 @@ export interface DownloadItem {
   speedLimit: number;
   checksum?: string | null;
   trashed: boolean;
+  /** Kept in the list: Remove completed leaves it (#217). */
+  pinned?: boolean;
   position: number;
   mirrors: string[];
   grabberProject?: string | null;
@@ -236,6 +238,8 @@ export interface Settings {
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;
     showCategories: boolean;
+    /** The list Prism opens on (#213). */
+    startView?: "all" | "unfinished";
   };
   downloads: {
     defaultDir: string;
@@ -249,6 +253,10 @@ export interface Settings {
     speedLimiterEnabled: boolean;
     /** Limits offered by the status bar's Limit menu, fastest first. */
     speedPresets?: number[];
+    /** Start again what was running when Prism closed (#213). */
+    continueOnStart?: boolean;
+    /** Folders downloads were saved to lately, newest first (#212). */
+    recentDirs?: string[];
     verifyChecksums: boolean;
     autoStart: boolean;
     useServerTimestamp: boolean;
@@ -277,6 +285,8 @@ export interface Settings {
     minSizeKb: number;
     bypassKey: "alt" | "ctrl" | "shift" | "none";
     videoButton: boolean;
+    /** The extension's button on videos: the "Download" pill or a small round Prism icon (#215). */
+    videoButtonStyle?: "full" | "compact";
     videoMinDurationSecs: number;
   };
   sounds: {

@@ -72,6 +72,7 @@ export const DEFAULT_SETTINGS: CaptureSettings = {
   excludedSites: [],
   bypassKey: 'alt',
   showVideoButton: true,
+  videoButtonStyle: 'full',
   videoSites: DEFAULT_VIDEO_SITES,
 };
 
@@ -103,6 +104,8 @@ export function normalizeSettings(input: unknown, base: CaptureSettings = DEFAUL
     excludedSites: stringList(p.excludedSites, base.excludedSites, (s) => s.toLowerCase()),
     bypassKey,
     showVideoButton: bool('showVideoButton', base.showVideoButton),
+    videoButtonStyle:
+      p.videoButtonStyle === 'compact' || p.videoButtonStyle === 'full' ? p.videoButtonStyle : base.videoButtonStyle,
     videoSites: stringList(p.videoSites, base.videoSites, (s) => s.toLowerCase().replace(/^\*\./, '')),
   };
 }

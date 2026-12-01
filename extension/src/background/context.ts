@@ -1,6 +1,7 @@
 import { IS_FIREFOX, api } from '../shared/api';
 import { buildCookieHeader, mergeCookieHeaders, pickCookieStoreId, storeCookiesToAdd } from '../shared/cookies';
 import type { BrowserName } from '../shared/protocol';
+import { locksAccount } from '../shared/rules';
 import { getConnection } from './state';
 
 export const userAgent = (): string => navigator.userAgent;
@@ -43,8 +44,10 @@ export function actionTimeout(): number {
  * For a captured download (`capture`, which a page can start on its own), stored SameSite=Strict
  * cookies are added only where the browser itself would have sent them (`storeCookiesToAdd`). The
  * menus, the video button and the popup act on the user's own click and keep the full store.
+ * A site that locks accounts (`ACCOUNT_LOCK_SITES`) gets no cookies at all, not even the browser's own.
  */
 export async function cookieHeaderFor(url: string, incognito: boolean, sent?: string, capture?: { initiator: string | undefined }): Promise<string> {
+  if (locksAccount(url)) return '';
   let fromStore = '';
   try {
     let storeId: string | undefined;

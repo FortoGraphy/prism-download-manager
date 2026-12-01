@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, TextField } from "../components/Controls";
+import { RecentDirs } from "../components/RecentDirs";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
@@ -172,6 +173,7 @@ export default function BatchWindow({ id }: { id: string }) {
           <button type="button" className="btn" onClick={async () => setDir((await pickFolder(dir)) ?? dir)}>
             {t("Browse…")}
           </button>
+          <RecentDirs current={dir} onPick={setDir} />
         </div>
       </div>
       <footer className="dialog__footer">

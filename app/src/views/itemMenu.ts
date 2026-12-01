@@ -1,12 +1,13 @@
 // Context menu for one or more downloads (right-click, "…" button).
 
 import { actions } from "../lib/actions";
+import { api } from "../lib/api";
 import { t } from "../lib/i18n";
 import { GIF_MAX_SECONDS, PRESETS, presetLabel, quickTargets, TARGET_NAMES } from "../lib/media";
 import { canPause, canResume, displayName } from "../lib/present";
 import { useApp } from "../lib/store";
 import { mediaPath, openTools, quickConvert } from "../lib/tools";
-import { type MenuEntry, useUi } from "../lib/ui";
+import { attempt, type MenuEntry, useUi } from "../lib/ui";
 import { propertiesLabel, showInFolderLabel } from "../lib/platform";
 
 export function itemMenu(ids: string[]): MenuEntry[] {
@@ -85,6 +86,12 @@ export function itemMenu(ids: string[]): MenuEntry[] {
     { separator: true },
     { label: ids.length > 1 ? t("Copy links") : t("Copy link"), icon: "copy", kbd: "Ctrl C", onSelect: () => void actions.copyLinks(ids) },
     { label: t("Details"), icon: "activity", disabled: !one, onSelect: () => one && actions.details(one.id) },
+    {
+      label: t("Keep in list"),
+      icon: "lock-closed",
+      checked: list.length > 0 && list.every((i) => i.pinned),
+      onSelect: () => void attempt(api.setPinned(ids, !list.every((i) => i.pinned)), t("Could not change the download")),
+    },
     { label: propertiesLabel(), icon: "properties", kbd: "F2", disabled: !one, onSelect: () => one && ui.openDialog({ kind: "properties", id: one.id }) },
     { separator: true },
     { label: t("Delete"), icon: "delete", kbd: "Del", danger: true, onSelect: () => actions.requestDelete(ids) },

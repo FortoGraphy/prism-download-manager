@@ -3,16 +3,12 @@ import type { NativeError } from '../shared/correlator';
 import { type ElementSource, type MediaItem, elementMedia, mediaDetail, mediaLabel, visibleMedia } from '../shared/media';
 import type { VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { VideoRequest, VideoStream } from '../shared/protocol';
-import { siteMatches } from '../shared/rules';
+import { isExcluded, isVideoSite, locksAccount } from '../shared/rules';
 import { variantOptions } from '../shared/variants';
 import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
 import { getTabMedia } from './sniffer';
 import { getState } from './state';
-
-export function isVideoSite(url: string | undefined, sites: string[]): boolean {
-  return !!url && sites.some((s) => siteMatches(url, s));
-}
 
 export function streamOf(m: MediaItem): VideoStream {
   return {
@@ -96,6 +92,10 @@ export async function videoOptions(
   tab: chrome.tabs.Tab | undefined,
 ): Promise<VideoOptionsResult> {
   const st = await getState();
+  // "Never capture on these sites" covers the video button too: no yt-dlp, no manifests, no cookies.
+  if (isExcluded([msg.pageUrl, msg.postUrl, tab?.url], st.settings.excludedSites)) {
+    return { source: 'sniffed', options: [], notice: 'Prism is off on this site (Never capture on these sites).' };
+  }
   let notice: string | undefined;
   if (isVideoSite(msg.pageUrl, st.settings.videoSites) || isVideoSite(tab?.url, st.settings.videoSites)) {
     // On a feed / profile / listing the hovered post, not the page (which yt-dlp can't read or
@@ -131,7 +131,8 @@ export async function videoOptions(
   const incognito = !!tab?.incognito;
   let budget = EXPAND_MAX;
   const entries = (m: MediaItem, group: VideoOption['group']) =>
-    (m.kind === 'hls' || m.kind === 'dash') && budget-- > 0 ? expandStream(m, group, msg.pageUrl, incognito) : Promise.resolve([option(m, group)]);
+    (m.kind === 'hls' || m.kind === 'dash') && !locksAccount(m.url, m.frameUrl, msg.pageUrl, tab?.url) && budget-- > 0
+      ? expandStream(m, group, msg.pageUrl, incognito) : Promise.resolve([option(m, group)]);
   const expanded = await Promise.all([...own.map((m) => entries(m, 'element')), ...rest.map((m) => entries(m, 'stream'))]);
   const options = expanded.flat();
   return { source: 'sniffed', options, ...(notice ? { notice } : {}) };

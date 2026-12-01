@@ -179,6 +179,8 @@
 .row-lead { width: 44px; height: 28px; display: grid; place-items: center; flex: none; }
 .name { display: grid; gap: 2px; min-width: 0; }
 .name__t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Kept in the list (#217): a small lock before the name. */
+.name__pin { display: inline-block; vertical-align: -1px; margin-inline-end: 5px; color: var(--accent); }
 .name__m { font-size: 11.5px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .num { text-align: end; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
 .cell-date { font-size: 12px; }

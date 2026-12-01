@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Checkbox, Segmented, Select, TextArea, TextField } from "../components/Controls";
+import { RecentDirs } from "../components/RecentDirs";
 import { LogoMark } from "../components/LogoMark";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile } from "../components/Visuals";
@@ -219,6 +220,13 @@ export default function CaptureWindow({ id }: { id: string }) {
               >
                 {t("Browse…")}
               </button>
+              <RecentDirs
+                current={dir}
+                onPick={(d) => {
+                  touched.current.dir = true;
+                  setDir(d);
+                }}
+              />
             </div>
           </div>
           <div className="field">

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Segmented, Switch, TextField } from "../components/Controls";
+import { RecentDirs } from "../components/RecentDirs";
 import { openMenuAt } from "../components/MenuHost";
 import { PartPicker } from "../components/PartPicker";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, onCoreEvent, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
 import { formatBytes, formatClock, hostOf } from "../lib/format";
+import { noSubtitlesFor, splitLangs } from "../lib/subtitles";
 import { t, tk } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { displayName } from "../lib/present";
@@ -180,6 +182,24 @@ export default function VideoWindow({ id }: { id: string }) {
   const stem = cap ? videoFileStem(settings?.video.fileTemplate ?? "", title, cap.pageUrl) : "";
   const ext = format === "mp3" ? (picked?.audioFormat ?? "mp3") : container;
   const fileName = typedName?.trim();
+  // The same file already in the folder (#108): ask, as the download dialog does.
+  const [exists, setExists] = useState(false);
+  const [conflict, setConflict] = useState<"rename" | "overwrite">(settings?.downloads.conflict === "overwrite" ? "overwrite" : "rename");
+  const target = probe?.kind === "video" ? `${fileName || stem}.${ext}` : "";
+  useEffect(() => {
+    if (!target) return setExists(false);
+    let live = true;
+    const timer = setTimeout(() => {
+      api
+        .videoFileExists(dir.trim() || undefined, target, format === "mp3")
+        .then((e) => live && setExists(!!e))
+        .catch(() => live && setExists(false));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [target, dir, format]);
 
   // "Only a part": a single video of known length that isn't live.
   const info = probe?.kind === "video" ? probe : null;
@@ -219,7 +239,7 @@ export default function VideoWindow({ id }: { id: string }) {
           embedSubtitles: subs,
           writeSubtitles: saveSubs,
           subtitleFormat: subFormat,
-          subLangs: langs.split(/[\s,]+/).filter(Boolean),
+          subLangs: splitLangs(langs),
           embedThumbnail: thumb,
           embedMetadata: meta,
           embedChapters,
@@ -236,6 +256,7 @@ export default function VideoWindow({ id }: { id: string }) {
         oneAtATime: probe?.kind === "playlist" && oneByOne,
         section: section ?? undefined,
         fileName: probe?.kind === "video" && fileName && fileName !== stem ? fileName : undefined,
+        conflict: exists ? conflict : undefined,
         mode,
       }),
       t("Could not add the video"),
@@ -360,8 +381,25 @@ export default function VideoWindow({ id }: { id: string }) {
                 <button type="button" className="btn" onClick={async () => setDir((await pickFolder(dir)) ?? dir)}>
                   {t("Browse…")}
                 </button>
+                <RecentDirs current={dir} onPick={setDir} />
               </div>
             </div>
+            {exists && !section && (
+              <div className="conflict">
+                <Icon name="warning" size={16} className="text-warning" />
+                <span>{t("A file with this name already exists.")}</span>
+                <Segmented
+                  size="sm"
+                  label={t("When the file exists")}
+                  value={conflict}
+                  onChange={setConflict}
+                  options={[
+                    { value: "rename", label: t("Keep both") },
+                    { value: "overwrite", label: t("Overwrite") },
+                  ]}
+                />
+              </div>
+            )}
             <button type="button" className="vmore" aria-expanded={more} onClick={() => setMore(!more)}>
               <Icon name={more ? "chevron-up" : "chevron-down"} size={14} /> {t("More options")}
             </button>
@@ -394,6 +432,16 @@ export default function VideoWindow({ id }: { id: string }) {
                 <Switch checked={saveSubs} label={t("Save as files")} onChange={setSaveSubs} />
               </div>
             </div>
+            {(subs || saveSubs) && !section && probe.kind === "video" && noSubtitlesFor(splitLangs(langs), subLangs) && (
+              <div className="vopt vopt--note">
+                <Icon name="info" size={15} />
+                <span>
+                  {subLangs.length
+                    ? t("This video has no subtitles in {langs}, only in {available}. Type one of them under Subtitles.", { langs: splitLangs(langs).join(", "), available: subLangs.join(", ") })
+                    : t("This video has no subtitles.")}
+                </span>
+              </div>
+            )}
             <div className="vopt">
               <span>
                 <Icon name="thumbnail" size={15} /> {t("Embed")}

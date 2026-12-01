@@ -1,5 +1,6 @@
 /** Content script (all frames, document_start): bypass modifier + video button. */
 import { api } from '../shared/api';
+import { isExcluded } from '../shared/rules';
 import { STATE_KEY, normalizeState } from '../shared/settings';
 import { initBypass, setBypassKey } from './bypass';
 import { VideoButton } from './video-button';
@@ -19,7 +20,8 @@ if (!window.__prismContentLoaded) {
     const st = normalizeState(raw);
     setBypassKey(st.settings.bypassKey);
     button.setVideoSites(st.settings.videoSites);
-    const enable = () => button.setEnabled(st.settings.showVideoButton);
+    button.setStyle(st.settings.videoButtonStyle);
+    const enable = () => button.setEnabled(st.settings.showVideoButton && !isExcluded([location.href], st.settings.excludedSites));
     if (document.documentElement) enable();
     else document.addEventListener('DOMContentLoaded', enable, { once: true });
   };

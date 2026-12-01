@@ -895,7 +895,14 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
       emit({ type: "itemUpdated", payload: { ...it } });
     }
   },
-  remove_completed: () => removeWhere((i) => i.status === "completed" && !i.trashed),
+  remove_completed: () => removeWhere((i) => i.status === "completed" && !i.trashed && !i.pinned),
+  set_pinned: ({ ids, pinned }) => {
+    for (const id of ids as string[]) {
+      if (!items[id]) continue;
+      items[id].pinned = !!pinned;
+      emit({ type: "itemUpdated", payload: { ...items[id] } });
+    }
+  },
   empty_trash: () => removeWhere((i) => i.trashed),
   assign_to_queue: ({ ids, queueId }) => {
     for (const id of ids as string[]) {
@@ -905,6 +912,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     }
   },
   extract_item: () => undefined,
+  video_file_exists: () => false,
   move_to_folder: ({ ids, dir }) => {
     let moved = 0;
     let kept = 0;

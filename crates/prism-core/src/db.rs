@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 pub type DbResult<T> = Result<T, rusqlite::Error>;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -93,6 +93,16 @@ impl Db {
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL,
                     results TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
                 COMMIT;",
+            )?;
+        }
+        // 2: "Keep in list" (#217). Checked by name, not by version: an older Prism run in between
+        // writes version 1 back but keeps the column.
+        let has_pinned = conn
+            .prepare("SELECT 1 FROM pragma_table_info('downloads') WHERE name = 'pinned'")?
+            .exists([])?;
+        if !has_pinned {
+            conn.execute_batch(
+                "ALTER TABLE downloads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
         conn.execute(
@@ -322,14 +332,14 @@ impl Db {
 
 const DOWNLOAD_COLUMNS: &str = "id, kind, url, final_url, file_name, save_dir, size, downloaded, status, error,
     category, queue_id, description, referer, added_at, last_try_at, finished_at, resumable, connections,
-    speed_limit, checksum, trashed, position, mirrors, grabber_project, request, resume, media";
+    speed_limit, checksum, trashed, position, mirrors, grabber_project, request, resume, media, pinned";
 
 fn upsert_download_on(conn: &Connection, d: &DownloadItem) -> DbResult<()> {
     conn.execute(
         "INSERT INTO downloads(id, kind, url, final_url, file_name, save_dir, size, downloaded, status, error,
             category, queue_id, description, referer, added_at, last_try_at, finished_at, resumable, connections,
-            speed_limit, checksum, trashed, position, mirrors, grabber_project, request, resume, media)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28)
+            speed_limit, checksum, trashed, position, mirrors, grabber_project, request, resume, media, pinned)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29)
          ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, url=excluded.url, final_url=excluded.final_url,
             file_name=excluded.file_name, save_dir=excluded.save_dir, size=excluded.size,
             downloaded=excluded.downloaded, status=excluded.status, error=excluded.error,
@@ -338,7 +348,7 @@ fn upsert_download_on(conn: &Connection, d: &DownloadItem) -> DbResult<()> {
             resumable=excluded.resumable, connections=excluded.connections, speed_limit=excluded.speed_limit,
             checksum=excluded.checksum, trashed=excluded.trashed, position=excluded.position,
             mirrors=excluded.mirrors, grabber_project=excluded.grabber_project, request=excluded.request,
-            resume=excluded.resume, media=excluded.media",
+            resume=excluded.resume, media=excluded.media, pinned=excluded.pinned",
         params![
             d.id,
             d.kind.as_str(),
@@ -368,6 +378,7 @@ fn upsert_download_on(conn: &Connection, d: &DownloadItem) -> DbResult<()> {
             d.request.as_ref().map(|v| v.to_string()),
             d.resume.as_ref().map(|v| v.to_string()),
             d.media.as_ref().map(to_json),
+            d.pinned,
         ],
     )?;
     Ok(())
@@ -403,6 +414,7 @@ fn row_to_item(r: &Row<'_>) -> DbResult<DownloadItem> {
         request: opt_json_col(r, 25)?,
         resume: opt_json_col(r, 26)?,
         media: opt_json_col(r, 27)?,
+        pinned: r.get(28)?,
     })
 }
 
@@ -449,6 +461,44 @@ mod tests {
         assert_eq!(loaded.resume, item.resume);
         db.delete_download("a").unwrap();
         assert!(db.downloads().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_database_from_before_keep_in_list_opens_and_keeps_it() {
+        // #217 added a column. A database written by an older Prism (schema 1, no column) gets
+        // it; one where an older Prism ran again in between (column there, version 1) keeps it.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prism.db");
+        {
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn.lock();
+            conn.execute_batch(
+                "ALTER TABLE downloads DROP COLUMN pinned;
+                 UPDATE meta SET value='1' WHERE key='schema_version';",
+            )
+            .unwrap();
+        }
+        let item = DownloadItem {
+            id: "a".into(),
+            url: "https://example.com/f.zip".into(),
+            file_name: "f.zip".into(),
+            ..Default::default()
+        };
+        {
+            let db = Db::open(&path).unwrap();
+            assert!(!db.download("a").unwrap().is_some_and(|i| i.pinned));
+            db.upsert_download(&DownloadItem {
+                pinned: true,
+                ..item.clone()
+            })
+            .unwrap();
+            db.conn
+                .lock()
+                .execute_batch("UPDATE meta SET value='1' WHERE key='schema_version';")
+                .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert!(db.download("a").unwrap().unwrap().pinned);
     }
 
     #[test]

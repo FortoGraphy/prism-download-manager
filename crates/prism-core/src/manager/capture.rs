@@ -124,6 +124,8 @@ pub struct VideoDecision {
     pub section: Option<prism_video::Section>,
     /// A single video: the name typed in the window (#94). The format decides the extension.
     pub file_name: Option<String>,
+    /// When a file of that name is already in the folder: keep both (the default) or replace it.
+    pub conflict: Option<ConflictAction>,
 }
 
 /// One playlist entry picked in the video dialog. A plain URL string is accepted too.
@@ -317,6 +319,20 @@ impl Core {
             .save_dir
             .clone()
             .unwrap_or_else(|| self.resolve_save_dir(settings, &category));
+        // A video saved again: keep both files, as downloads do, unless asked to replace it
+        // (#108: the earlier one was overwritten without a word).
+        let overwrite = n.conflict.map_or(
+            settings.downloads.conflict == ConflictAction::Overwrite,
+            |c| c == ConflictAction::Overwrite,
+        );
+        let file_name = match kind {
+            ItemKind::Video if !overwrite && save_dir.join(&file_name).exists() => {
+                prism_engine::filename::unique_path(&save_dir, &file_name, "", false)
+                    .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()))
+                    .unwrap_or(file_name)
+            }
+            _ => file_name,
+        };
         let mut request = n.request.clone().or_else(|| {
             let mut req = jobs::request_json(&n, settings);
             // Read back by `jobs::spawn_engine` for HLS/DASH items.
@@ -367,6 +383,7 @@ impl Core {
             request,
             resume: None,
             media: n.media.clone(),
+            pinned: false,
         }
     }
 
@@ -379,6 +396,8 @@ impl Core {
             StartMode::Queue(q) => Some(q.clone()),
             _ => None,
         };
+        let picked: Vec<PathBuf> = entries.iter().filter_map(|n| n.save_dir.clone()).collect();
+        self.remember_dirs(&picked);
         let first = self.next_position(queue.as_deref());
         for (position, n) in (first..).zip(entries) {
             let mut item = self.build_item(n, &settings);
@@ -1025,6 +1044,7 @@ impl Core {
                         *name = numbered_name(name, i, width);
                     }
                     n.save_dir = d.save_dir.clone();
+                    n.conflict = d.conflict;
                     n
                 })
                 .collect()
@@ -1053,6 +1073,7 @@ impl Core {
                 n.file_name = Some(name);
             }
             n.save_dir = d.save_dir.clone();
+            n.conflict = d.conflict;
             vec![n]
         };
         if playlist && d.one_at_a_time && matches!(d.mode, StartMode::Now | StartMode::Later) {
@@ -1064,6 +1085,42 @@ impl Core {
             return Ok(items);
         }
         self.add_items(entries, d.mode)
+    }
+
+    /// The folders picked lately, newest first, for the save-folder menus (#212).
+    fn remember_dirs(&self, dirs: &[PathBuf]) {
+        const KEEP: usize = 8;
+        let before = self.settings().downloads.recent_dirs;
+        let mut recent = before.clone();
+        for d in dirs {
+            let d = d.to_string_lossy().into_owned();
+            if d.trim().is_empty() {
+                continue;
+            }
+            recent.retain(|r| r != &d);
+            recent.insert(0, d);
+        }
+        recent.truncate(KEEP);
+        if recent != before {
+            let _ = self.update_settings(&serde_json::json!({"downloads": {"recentDirs": recent}}));
+        }
+    }
+
+    /// Whether the video window's file is already in its folder, so the window can ask before
+    /// replacing it (#108). No folder means the Video (or Music) category's.
+    pub fn video_file_exists(
+        &self,
+        save_dir: Option<PathBuf>,
+        file_name: &str,
+        audio: bool,
+    ) -> bool {
+        let settings = self.settings();
+        let dir = save_dir
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| {
+                self.resolve_save_dir(&settings, if audio { "music" } else { "video" })
+            });
+        !file_name.trim().is_empty() && dir.join(super::sanitize_name(file_name)).exists()
     }
 
     /// The "One at a time" queue (one download at a time), created on first use.
@@ -1342,6 +1399,7 @@ impl Core {
             "minSize": s.capture.min_size_kb * 1024,
             "bypassKey": s.capture.bypass_key,
             "showVideoButton": s.capture.video_button,
+            "videoButtonStyle": s.capture.video_button_style,
             "videoSites": VIDEO_SITES,
         })
     }
@@ -2577,6 +2635,22 @@ mod file_name_tests {
             "entries": [{"url": "https://www.youtube.com/watch?v=aaaaaaaaaaa", "title": "First", "index": 1}],
         }));
         assert_eq!(list[0].file_name, "First [aaaaaaaaaaa].mp4");
+
+        // #108: the same video saved again keeps the earlier file, unless asked to replace it.
+        let dl = tmp.path().join("dl");
+        std::fs::create_dir_all(&dl).unwrap();
+        std::fs::write(dl.join("Saved.mp4"), b"earlier").unwrap();
+        assert!(core.video_file_exists(None, "Saved.mp4", false));
+        assert!(!core.video_file_exists(None, "Other.mp4", false));
+        assert_eq!(name(json!({"fileName": "Saved"})), "Saved (1).mp4");
+        assert_eq!(
+            name(json!({"fileName": "Saved", "conflict": "rename"})),
+            "Saved (1).mp4"
+        );
+        assert_eq!(
+            name(json!({"fileName": "Saved", "conflict": "overwrite"})),
+            "Saved.mp4"
+        );
         core.shutdown().await;
     }
 

@@ -63,8 +63,8 @@ of them can win, so disable them while using Prism.
   LinkedIn…) for the hovered post (the tile's link, the single-post link of its `<article>`, or
   LinkedIn's post id in the attributes of its container, or in LinkedIn's newer pages the
   `componentkey` of the post's text block inside the video's `[role=listitem]` card), not the page (the app refuses
-  LinkedIn / Instagram list pages at once, without yt-dlp). The probe starts once the pointer rests on a video (~0.4 s; one at a time) and is
-  kept 10 minutes; while it runs, single post / video pages offer *Best quality* at once
+  LinkedIn / Instagram list pages at once, without yt-dlp). The probe starts when the menu is opened (never on hover: a probe can carry the
+  site's cookies, GHSA-45cq) and is kept 10 minutes; while it runs, single post / video pages offer *Best quality* at once
   (`formatId: "best"`: the app picks the best format within the preferred quality). Elsewhere first *This video* — what the hovered element itself plays
   (`currentSrc`, `src`, `<source>` children, a `data-sources` quality list as on LinkedIn), best
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).

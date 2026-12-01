@@ -163,6 +163,9 @@ pub struct DownloadItem {
     pub resume: Option<serde_json::Value>,
     /// Video job details (title, thumbnail, chosen format) for UI display.
     pub media: Option<MediaInfo>,
+    /// Kept in the list: "Remove completed" leaves it (#217).
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 impl DownloadItem {

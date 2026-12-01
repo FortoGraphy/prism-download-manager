@@ -169,6 +169,22 @@ pub async fn confirm_video(core: State<'_, Core>, decision: VideoDecision) -> Cm
 }
 
 #[tauri::command]
+pub async fn set_pinned(core: State<'_, Core>, ids: Vec<String>, pinned: bool) -> CmdResult<()> {
+    core.set_pinned(&ids, pinned);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn video_file_exists(
+    core: State<'_, Core>,
+    save_dir: Option<PathBuf>,
+    file_name: String,
+    audio: bool,
+) -> CmdResult<bool> {
+    Ok(core.video_file_exists(save_dir, &file_name, audio))
+}
+
+#[tauri::command]
 pub async fn cancel_video(core: State<'_, Core>, id: String) -> CmdResult<()> {
     core.cancel_video(&id);
     Ok(())

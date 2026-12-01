@@ -17,7 +17,10 @@ import { native } from './native';
 import { initRequestTracking } from './requests';
 import { getTabMedia, initSniffer } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
+import { isAllowedSender } from './sender';
 import { downloadMedia, sendVideo, videoOptions } from './video';
+
+export { isAllowedSender };
 
 // ---- wiring -------------------------------------------------------------------
 
@@ -130,6 +133,10 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
 
 api.runtime.onMessage.addListener((msg: InternalMessage, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object' || !('kind' in msg)) return false;
+  if (!isAllowedSender(msg.kind, sender, api.runtime.id, api.runtime.getURL(''))) {
+    sendResponse({ ok: false, error: 'unauthorized sender' } satisfies ActionResult);
+    return false;
+  }
   handle(msg, sender).then(
     (r) => sendResponse(r),
     (e: Error & { code?: string }) => sendResponse({ ok: false, error: e.message, code: e.code } satisfies ActionResult & { code?: string }),

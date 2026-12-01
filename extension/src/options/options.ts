@@ -17,6 +17,7 @@ function setStatus(text: string, kind: '' | 'ok' | 'bad' = ''): void {
 function fill(s: CaptureSettings, st?: StoredState): void {
   $<HTMLInputElement>('captureEnabled').checked = s.captureEnabled;
   $<HTMLInputElement>('showVideoButton').checked = s.showVideoButton;
+  $<HTMLInputElement>('compactVideoButton').checked = s.videoButtonStyle === 'compact';
   $<HTMLSelectElement>('bypassKey').value = s.bypassKey;
   $<HTMLTextAreaElement>('extensions').value = s.extensions.join(' ');
   $<HTMLTextAreaElement>('mimeTypes').value = s.mimeTypes.join('\n');
@@ -36,6 +37,7 @@ function read(): Partial<CaptureSettings> {
   return {
     captureEnabled: $<HTMLInputElement>('captureEnabled').checked,
     showVideoButton: $<HTMLInputElement>('showVideoButton').checked,
+    videoButtonStyle: $<HTMLInputElement>('compactVideoButton').checked ? 'compact' : 'full',
     bypassKey: $<HTMLSelectElement>('bypassKey').value as CaptureSettings['bypassKey'],
     extensions: $<HTMLTextAreaElement>('extensions').value.split(/[\s,;]+/).filter(Boolean),
     mimeTypes: lines('mimeTypes'),

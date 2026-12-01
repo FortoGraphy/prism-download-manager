@@ -1,7 +1,32 @@
-# Prism 1.2.13 — One beam. Many rays.
+# Prism 1.2.14 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.14
+
+* **Recent folders** ([discussion #212](https://github.com/FortoGraphy/prism-download-manager/discussions/212)). Next to *Browse…* in the download, video,
+  torrent and batch windows, a clock lists the folders you saved to lately.
+* **Keep in list** ([#217](https://github.com/FortoGraphy/prism-download-manager/issues/217)). Right-click a download › *Keep in list*: *Remove completed*
+  leaves it, and a small lock marks it in the list.
+* **Downloads that pick up again** ([discussion #213](https://github.com/FortoGraphy/prism-download-manager/discussions/213)). Settings → General → *Continue
+  downloads when Prism starts* starts again what was downloading or waiting in a queue when
+  Prism closed. *Open on* can open Prism on your unfinished downloads.
+* **No more overwritten videos** ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)). Saving a video that's already in the folder asks
+  whether to keep both or replace it, like other downloads; without asking, both are kept.
+* **Subtitles that aren't there** ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)). When a video has no subtitles in the languages you
+  asked for, the video window says so and lists the ones it has.
+* **A smaller button on videos** ([#215](https://github.com/FortoGraphy/prism-download-manager/issues/215)). The browser extension can show just a small round
+  Prism icon instead of the *Download* pill (Settings → Appearance → Button on videos, or the
+  extension's options). It needs the browser extension from this release or later.
+* **Release pages show their own changes** ([discussion #211](https://github.com/FortoGraphy/prism-download-manager/discussions/211)), so the files to download
+  are no longer below every earlier version's notes.
+* **Security (browser extension).** The video button reads a video's qualities only when you
+  open its menu, no longer when the pointer rests on it; those reads carry no session cookies on
+  sites that lock accounts for it (Instagram, Facebook, LinkedIn, Threads, Hotstar, Netflix,
+  Prime Video), and *Never capture on these sites* hides the button there. The extension also
+  checks that its messages come from its own pages. Thanks to BiparJoy, Illumye and Vemast for
+  the reports.
 
 ## What's new in 1.2.13
 

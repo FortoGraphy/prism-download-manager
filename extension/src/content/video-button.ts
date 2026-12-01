@@ -6,8 +6,9 @@
 import { sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
-import { siteMatches } from '../shared/rules';
+import { isVideoSite } from '../shared/rules';
 import type { ActionResult, VideoOption, VideoOptionsResult } from '../shared/messages';
+import type { VideoButtonStyle } from '../shared/protocol';
 import { FullscreenState } from './fullscreen';
 import { VIDEO_BUTTON_CSS } from './styles';
 
@@ -158,9 +159,8 @@ export class VideoButton {
   private menuSession = 0;
   private contextOnly = false;
   private enabled = false;
+  private compact = false;
   private videoSites: string[] = [];
-  private prefetchTimer: ReturnType<typeof setTimeout> | undefined;
-  private restPrefetch: Promise<void> | undefined;
   private observer: MutationObserver | null = null;
   private cache = new Map<string, { at: number; res: Promise<VideoOptionsResult | undefined> }>();
   private scanQueued = false;
@@ -169,6 +169,12 @@ export class VideoButton {
 
   setVideoSites(sites: string[]): void {
     this.videoSites = sites;
+  }
+
+  /** The "Download" pill, or a small round Prism button that covers less of the video (#215). */
+  setStyle(style: VideoButtonStyle): void {
+    this.compact = style === 'compact';
+    this.wrap?.classList.toggle('compact', this.compact);
   }
 
   setEnabled(on: boolean): void {
@@ -284,11 +290,11 @@ export class VideoButton {
       root.append(style);
     }
     this.wrap = document.createElement('div');
-    this.wrap.className = 'wrap';
+    this.wrap.className = this.compact ? 'wrap compact' : 'wrap';
     this.wrap.inert = true;
     this.wrap.innerHTML = `
       <div class="controls">
-        <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Download this video with Prism">
+        <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Download this video with Prism" title="Download this video with Prism">
           ${prismMark(18)}<span class="label">Download</span><span class="chev">${icons.chevronDown(14)}</span>
         </button>
         <button class="dismiss glass" type="button" aria-label="Hide Prism for this video" title="Hide Prism for this video until the page is reloaded">
@@ -307,9 +313,6 @@ export class VideoButton {
       e.stopPropagation();
       if (!e.isTrusted) return;
       void this.toggleMenu();
-    });
-    this.pill.addEventListener('pointerenter', (e) => {
-      if (e.isTrusted) this.prefetch();
     });
     this.wrap.querySelector('.dismiss')!.addEventListener('click', (e) => {
       e.preventDefault();
@@ -337,7 +340,7 @@ export class VideoButton {
   // ---- show / hide / position -------------------------------------------------
 
   private onMove = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch') return;
+    if (!e.isTrusted || e.pointerType === 'touch') return;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
     if (this.rafPending) return;
@@ -390,17 +393,8 @@ export class VideoButton {
     this.ensureHost();
     this.current = v;
     this.currentIdentity = identity;
-    // Start reading the qualities while the pointer rests on the video, so the menu is ready
-    // (or nearly) when it opens. A short wait skips videos merely crossed on the way; one at a
-    // time, as scrolling a feed under a resting pointer would start one per video.
-    clearTimeout(this.prefetchTimer);
-    this.prefetchTimer = setTimeout(() => {
-      if (this.current !== v || this.currentIdentity !== identity || this.contextOnly || this.restPrefetch) return;
-      const done = () => {
-        this.restPrefetch = undefined;
-      };
-      this.restPrefetch = this.options().then(done, done);
-    }, 400);
+    // No reading of qualities until the menu is opened: a probe carries the user's cookies to
+    // yt-dlp, and a session used outside the browser while merely hovering got accounts locked.
     this.resetPill();
     this.position();
   }
@@ -416,7 +410,6 @@ export class VideoButton {
   private hide(force = false): void {
     if (!this.host) return;
     if (!force && (this.menuOpen || this.overUi)) return;
-    clearTimeout(this.prefetchTimer);
     clearTimeout(this.hideTimer);
     this.hideTimer = undefined;
     this.resetMenu();
@@ -468,6 +461,7 @@ export class VideoButton {
   // Remember the right-clicked video: the element itself, or (players put overlays and
   // controls on top) the visible video under the pointer.
   private onContextMenu = (e: MouseEvent): void => {
+    if (!e.isTrusted) return;
     const own = e.composedPath().find((n): n is HTMLVideoElement => n instanceof HTMLVideoElement);
     const under = [...this.visible].find((v) => v.isConnected && targetOf(v) && inside(targetOf(v)!.getBoundingClientRect(), e.clientX, e.clientY));
     const v = own ?? under;
@@ -539,10 +533,6 @@ export class VideoButton {
     return res;
   }
 
-  private prefetch(): void {
-    if (this.current && !this.contextOnly && !this.fullscreen.active) void this.options();
-  }
-
   private closeMenu(): void {
     if (this.contextOnly) this.hide(true);
     else this.resetMenu();
@@ -608,22 +598,24 @@ export class VideoButton {
     if (!res.options.length) {
       html += `<div class="empty">No downloadable stream found yet — start playback and try again.</div>`;
     }
+    const rendered: VideoOption[] = [];
     for (const [g, label] of groups) {
       const items = res.options.filter((o) => o.group === g);
       if (!items.length) continue;
       if (res.source === 'probe' || g === 'stream' || g === 'element') html += `<div class="group">${label}</div>`;
       for (const o of items) {
         const ic = g === 'audio' ? icons.audio(18) : g === 'stream' ? icons.stream(18) : icons.film(18);
-        html += `<button class="item" role="menuitem" data-id="${esc(o.id)}"><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
+        rendered.push(o);
+        html += `<button class="item" role="menuitem"><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
       }
     }
     this.menu.innerHTML = html;
-    this.menu.querySelectorAll<HTMLButtonElement>('.item').forEach((btn) => {
+    this.menu.querySelectorAll<HTMLButtonElement>('.item').forEach((btn, idx) => {
+      const opt = rendered[idx];
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!e.isTrusted) return;
-        const opt = res.options.find((o) => o.id === btn.dataset.id);
-        if (opt) void this.choose(opt, res.title || title, key, opt.formatId ? res.pageUrl : undefined);
+        if (!e.isTrusted || !opt) return;
+        void this.choose(opt, res.title || title, key, opt.formatId ? res.pageUrl : undefined);
       });
     });
   }
@@ -631,7 +623,7 @@ export class VideoButton {
   /** Where "Best quality" can go before the list is in: a video site's single post or video page. */
   private bestTarget(c: { pageUrl: string; postUrl?: string }): string | undefined {
     const page = c.postUrl ?? (postUrl(c.pageUrl, c.pageUrl) ? c.pageUrl : undefined);
-    return page && this.videoSites.some((s) => siteMatches(page, s)) ? page : undefined;
+    return isVideoSite(page, this.videoSites) ? page : undefined;
   }
 
   /** `pageUrl`: the page the app read this format from (the post on a feed), else this page. */

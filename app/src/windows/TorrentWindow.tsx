@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Select, TextField } from "../components/Controls";
+import { RecentDirs } from "../components/RecentDirs";
 import { openMenuAt } from "../components/MenuHost";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
@@ -187,6 +188,13 @@ export default function TorrentWindow({ source }: { source: string }) {
               >
                 {t("Browse…")}
               </button>
+              <RecentDirs
+                current={dir}
+                onPick={(d) => {
+                  dirTouched.current = true;
+                  setDir(d);
+                }}
+              />
             </div>
           </div>
           <div className="field">

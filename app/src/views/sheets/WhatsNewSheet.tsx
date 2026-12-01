@@ -20,6 +20,27 @@ type Change = { icon: IconName; title: string; body: string; credit?: string; ac
  */
 const CHANGES: Change[] = [
   {
+    icon: "history",
+    title: tk("Recent folders"),
+    body: tk("The clock next to Browse… lists the folders you saved to lately."),
+  },
+  {
+    icon: "lock-closed",
+    title: tk("Keep in list"),
+    body: tk("Right-click a download › Keep in list, and Remove completed leaves it there."),
+  },
+  {
+    icon: "resume",
+    title: tk("Downloads that pick up again"),
+    body: tk("Settings › General can continue what was downloading when Prism closed, and open on your unfinished downloads."),
+  },
+  {
+    icon: "video",
+    title: tk("No more overwritten videos"),
+    body: tk("Saving a video that's already in the folder asks whether to keep both or replace it."),
+  },
+  // 1.2.13
+  {
     icon: "speed-limiter",
     title: tk("Quick speed limits"),
     body: tk("Click Limit in the status bar to pick one of three limits. The slowest keeps downloads going quietly in the background."),
@@ -38,33 +59,6 @@ const CHANGES: Change[] = [
     icon: "resume",
     title: tk("Fewer false stops"),
     body: tk("Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice."),
-  },
-  // 1.2.12
-  {
-    icon: "pipette",
-    title: tk("Your own accent colour"),
-    body: tk("Settings › Appearance › Custom: pick any colour, and keep the ones you like next to the others."),
-    action: "appearance",
-  },
-  {
-    icon: "sidebar",
-    title: tk("A tidier window"),
-    body: tk("The speed, the browser’s state and Settings each show once, and the list fits the window instead of sliding sideways."),
-  },
-  {
-    icon: "magnet",
-    title: tk("Magnet links open in Prism"),
-    body: tk("Windows now lists Prism for magnet links: pick it once and choose Always."),
-  },
-  {
-    icon: "link",
-    title: tk("Links that last a minute"),
-    body: tk("Downloads from sites like itch.io no longer stop partway."),
-  },
-  {
-    icon: "shield",
-    title: tk("Safer accounts"),
-    body: tk("The video button no longer sends your Instagram or Facebook session before you click, plus security fixes reported by researchers."),
   },
 ];
 
@@ -85,7 +79,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Quick speed limits, subtitles for every player and fewer false stops.")}</p>
+          <p className="text-secondary">{t("Recent folders, Keep in list and downloads that pick up where they stopped.")}</p>
         </div>
       </header>
 

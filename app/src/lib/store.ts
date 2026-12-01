@@ -89,6 +89,10 @@ export const useApp = create<AppState>((set, get) => ({
       queues: boot.queues,
       settings: boot.settings,
       grabberProjects: boot.grabberProjects,
+      // The list it opens on (#213); the compact view has no sidebar to leave it.
+      ...(boot.settings.appearance.startView === "unfinished" && !boot.settings.appearance.compactView
+        ? { view: { kind: "status" as const, id: "unfinished" as const } }
+        : {}),
     });
     applyAppearance(boot.settings);
     await onCoreEvent(handleEvent);

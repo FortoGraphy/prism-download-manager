@@ -178,9 +178,14 @@ impl Core {
         }
 
         let mut items: HashMap<String, DownloadItem> = HashMap::new();
+        // What was running when the app died, to start again with "Continue downloads" (#213).
+        let mut interrupted: Vec<(String, bool)> = Vec::new();
         for mut item in db.downloads()? {
             // Anything that was running when the app died is resumable from its checkpoint.
             if item.status.is_active() || item.status == Status::Queued {
+                if !item.trashed {
+                    interrupted.push((item.id.clone(), item.status == Status::Queued));
+                }
                 item.status = Status::Paused;
                 db.upsert_download(&item)?;
             }
@@ -281,6 +286,10 @@ impl Core {
         }
         // After an in-app update: continue what was running before the restart.
         core.resume_after_restart();
+        // Closed with downloads running and "Continue downloads when Prism starts" on (#213).
+        if core.settings().downloads.continue_on_start {
+            core.continue_items(interrupted);
+        }
         // HLS/DASH need ffmpeg to join video and audio: find it now, not only after an update.
         let c = core.clone();
         tokio::spawn(async move { c.sync_ffmpeg_path().await });
@@ -824,10 +833,17 @@ impl Core {
             .lock()
             .items
             .values()
-            .filter(|i| i.status == Status::Completed && !i.trashed)
+            .filter(|i| i.status == Status::Completed && !i.trashed && !i.pinned)
             .map(|i| i.id.clone())
             .collect();
         self.delete_items(&ids, false, false).await
+    }
+
+    /// Keep downloads in the list when "Remove completed" clears the others (#217), or stop.
+    pub fn set_pinned(&self, ids: &[String], pinned: bool) {
+        for id in ids {
+            self.with_item(id, |i| i.pinned = pinned);
+        }
     }
 
     /// Download again from scratch (keeps settings, discards data).
@@ -1192,6 +1208,11 @@ impl Core {
         let Ok(list) = serde_json::from_slice::<Vec<(String, bool)>>(&data) else {
             return;
         };
+        self.continue_items(list);
+    }
+
+    /// Starts again downloads that were running (`false`) or waiting in a queue (`true`).
+    fn continue_items(&self, list: Vec<(String, bool)>) {
         let mut start = Vec::new();
         for (id, queued) in list {
             let Some(item) = self.item(&id) else { continue };

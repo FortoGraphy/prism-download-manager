@@ -3,7 +3,7 @@ import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
 import { ColorPicker } from "../../components/ColorPicker";
-import { BrandTile } from "../../components/LogoMark";
+import { BrandTile, LogoMark } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
@@ -21,6 +21,7 @@ import { pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
 import { IS_MAC, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
+import { versionNewer } from "../../lib/version";
 
 type Section = { id: string; label: string; icon: IconName; group?: boolean };
 export const SECTIONS: Section[] = (
@@ -253,6 +254,24 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               }}
             />
             <Toggle title={t("Start minimized")} value={s.general.startMinimized} onChange={(v) => save({ general: { startMinimized: v } })} />
+            <Toggle
+              title={t("Continue downloads when Prism starts")}
+              hint={t("What was downloading or waiting in a queue when Prism closed starts again")}
+              value={s.downloads.continueOnStart ?? false}
+              onChange={(v) => save({ downloads: { continueOnStart: v } })}
+            />
+            <Row title={t("Open on")}>
+              <Segmented
+                size="sm"
+                label={t("Open on")}
+                value={s.appearance.startView === "unfinished" ? "unfinished" : "all"}
+                onChange={(v) => save({ appearance: { startView: v } })}
+                options={[
+                  { value: "all", label: t("All downloads") },
+                  { value: "unfinished", label: t("Unfinished") },
+                ]}
+              />
+            </Row>
             <Toggle
               title={mac ? t("Close button keeps Prism in the menu bar") : t("Close button hides to the tray")}
               hint={noTray ? t("Downloads keep running; quit with the power button in the toolbar") : mac ? t("Downloads keep running; quit from the menu bar icon") : t("Downloads keep running; quit from the tray menu")}
@@ -656,6 +675,59 @@ function CustomAccent({
   );
 }
 
+/** The first browser extension that draws the small button on videos. */
+const COMPACT_BUTTON_FROM = "1.2.14";
+
+/**
+ * The button the browser extension puts on videos (#215): the "Download" pill or a small round
+ * Prism icon. An older extension doesn't know the small one, so it waits for the extension's
+ * next update.
+ */
+function VideoButtonLook({ s }: { s: Settings }) {
+  const { status } = useExtensionStatus(5000);
+  const version = status?.extensionVersion ?? "";
+  const ready = !!version && !versionNewer(COMPACT_BUTTON_FROM, version);
+  const style = s.capture.videoButtonStyle === "compact" ? "compact" : "full";
+  const cards = [
+    ["full", t("Download button")],
+    ["compact", t("Small Prism icon")],
+  ] as const;
+  return (
+    <Group title={t("Button on videos")}>
+      <div className="themes">
+        {cards.map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            className={`tcard${style === v ? " on" : ""}`}
+            aria-pressed={style === v}
+            disabled={!ready && v !== style}
+            onClick={() => save({ capture: { videoButtonStyle: v } })}
+          >
+            <span className="tprev vprev" aria-hidden="true">
+              {v === "full" ? (
+                <span className="vprev__btn vprev__pill">
+                  <LogoMark size={13} /> {t("Download")} <Icon name="chevron-down" size={11} />
+                </span>
+              ) : (
+                <span className="vprev__btn vprev__round">
+                  <LogoMark size={15} />
+                </span>
+              )}
+            </span>
+            {label}
+          </button>
+        ))}
+      </div>
+      {!ready && (
+        <p className="vprev__soon">
+          <span className="badge">{t("Coming soon")}</span> {t("The small icon comes with the next update of the browser extension.")}
+        </p>
+      )}
+    </Group>
+  );
+}
+
 function Appearance({ s }: { s: Settings }) {
   const light = document.documentElement.dataset.theme === "light";
   // The custom accent starts from the preset in use, so picking "Custom" changes nothing yet.
@@ -732,6 +804,7 @@ function Appearance({ s }: { s: Settings }) {
           <p className="accents__note">{t("Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.")}</p>
         </div>
       </Group>
+      <VideoButtonLook s={s} />
       <div className="twocol">
         <Group title={t("Materials & motion")}>
           <Toggle title={t("Liquid glass")} hint={t("Frosted, translucent sidebar & toolbars")} value={!s.appearance.reduceTransparency} onChange={(v) => save({ appearance: { reduceTransparency: !v } })} />
