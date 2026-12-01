@@ -86,6 +86,7 @@ export const ICON_NAMES = [
   "pause",
   "picture-in-picture",
   "pin",
+  "pipette",
   "play",
   "playlist",
   "plus",
@@ -150,7 +151,7 @@ export const ICON_GROUPS = {
   status: ["status-downloading", "status-paused", "status-queued", "status-completed", "status-error", "status-scheduled", "status-verifying", "status-merging", "status-waiting"],
   actions: ["folder-open", "open-file", "copy", "link", "refresh-url", "retry", "move", "rename", "properties", "checksum", "shield", "power", "sleep", "lock", "lock-closed", "lock-open", "key", "sound", "sound-off", "clipboard", "browser", "puzzle", "globe", "proxy", "hard-drive", "activity", "bolt", "calendar", "clock", "history", "eye", "user", "bell", "tag", "star", "list", "grid", "sidebar", "x-circle", "prism", "convert", "shrink"],
   window: ["chevron-down", "chevron-up", "chevron-left", "chevron-right", "chevrons-up-down", "chevrons-right", "arrow-down", "arrow-up", "arrow-left", "arrow-right", "close", "minimize", "maximize", "restore", "pin", "mini-mode", "sun", "moon", "monitor", "check", "plus", "minus", "info", "warning", "play", "external", "drag-handle", "sort-asc", "sort-desc"],
-  media: ["magnet", "subtitle", "hdr", "music-note", "playlist", "thumbnail", "picture-in-picture"],
+  media: ["magnet", "subtitle", "hdr", "music-note", "playlist", "thumbnail", "picture-in-picture", "pipette"],
 } as const satisfies Record<string, readonly IconName[]>;
 
 export function isIconName(value: string): value is IconName {

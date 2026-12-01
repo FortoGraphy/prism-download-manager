@@ -131,6 +131,7 @@ impl RemoteFile {
                     total: Some(total),
                     etag: header_string(resp.headers(), header::ETAG),
                     ranged: true,
+                    content_md5: super::whole_file_md5(resp.headers()),
                 });
                 self.ctx.mark_probed();
                 Ok(HttpStream::new(resp, Some(b + 1)))

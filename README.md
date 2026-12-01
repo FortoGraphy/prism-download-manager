@@ -19,12 +19,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/FortoGraphy/prism-download-manager/releases/latest"><b>⬇ Download</b></a> ·
+  <a href="https://github.com/FortoGraphy/prism-download-manager/releases/latest"><b>⬇&nbsp;Download</b></a> ·
   <a href="https://prismdl.site/"><b>Website</b></a> ·
-  <a href="https://youtu.be/IkZu0XN2lLQ"><b>▶ Watch the film</b></a> ·
-  <a href="docs/guide/installation.md">Install guide</a> ·
-  <a href="docs/guide/browser-extension.md">Browser extension</a> ·
-  <a href="https://ko-fi.com/prismdownloadmanager"><b>☕ Buy me a beam</b></a>
+  <a href="https://prismdl.site/demo/"><b>🖱&nbsp;Try&nbsp;the&nbsp;live&nbsp;demo</b></a> ·
+  <a href="https://youtu.be/IkZu0XN2lLQ"><b>▶&nbsp;Watch&nbsp;the&nbsp;film</b></a> ·
+  <a href="docs/guide/installation.md">Install&nbsp;guide</a> ·
+  <a href="docs/guide/browser-extension.md">Browser&nbsp;extension</a> ·
+  <a href="https://ko-fi.com/prismdownloadmanager"><b>☕&nbsp;Buy&nbsp;me&nbsp;a&nbsp;beam</b></a>
 </p>
 
 <p align="center">
@@ -53,7 +54,7 @@ Free, open source, no ads, no accounts, no telemetry.
 | 🧲 **Every protocol** | HTTP(S), FTP/FTPS, HLS and DASH streams, BitTorrent and magnet links. |
 | 🤖 **AI models** | Download models from [Hugging Face](https://huggingface.co) by name, link or search. Prism picks the files you need (one GGUF version, the weights in one format), downloads them over many connections and checks each against its SHA-256. Gated models, mirrors like hf-mirror.com and LM Studio's folder work too. |
 | 🗂 **Organised** | Categories, queues with schedules and speed limits, "shut down when done", site grabber, batch downloads, clipboard monitor. |
-| 🌍 **Your language** | English, Czech, German, Spanish, French, Italian, Indonesian, Turkish, Simplified Chinese and Arabic. Prism follows your system's language, or pick one in Settings. |
+| 🌍 **Your language** | English, Czech, German, Spanish, French, Italian, Indonesian, Brazilian Portuguese, Turkish, Vietnamese, Simplified Chinese and Arabic. Prism follows your system's language, or pick one in Settings. |
 | 🎨 **Gorgeous** | Liquid-glass design, dark & light themes, six accent colours, a mini window — and fast with thousands of downloads. |
 
 <p align="center">

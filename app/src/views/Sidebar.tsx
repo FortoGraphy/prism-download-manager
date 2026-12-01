@@ -11,7 +11,12 @@ import { categoryIcon, displayName } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { type AppState, counts, useApp, type View } from "../lib/store";
 import { openTools, selectedMediaPaths } from "../lib/tools";
+<<<<<<< HEAD
 import { type MenuEntry, attempt, useUi } from "../lib/ui";
+=======
+import { attempt, useUi } from "../lib/ui";
+import { openFolderLabel } from "../lib/platform";
+>>>>>>> origin/main
 
 const same = (a: View, b: View) => a.kind === b.kind && ("id" in a ? a.id : "") === ("id" in b ? b.id : "");
 
@@ -54,6 +59,11 @@ export function Sidebar() {
   const items = useApp((s) => s.items);
   const c = useMemo(() => counts({ items } as AppState), [items]);
   const categories = useApp((s) => s.categories);
+  const showCategories = useApp((s) => s.settings?.appearance.showCategories ?? true);
+  // A category hidden from the sidebar can't stay the view nobody can leave by its own entry.
+  useEffect(() => {
+    if (!showCategories && useApp.getState().view.kind === "category") useApp.getState().setView({ kind: "all" });
+  }, [showCategories]);
   const queues = useApp((s) => s.queues);
   const projects = useApp((s) => s.grabberProjects);
   const ui = useUi.getState;
@@ -85,7 +95,11 @@ export function Sidebar() {
     if (!cat) return;
     openMenuAt({ x: e.clientX, y: e.clientY }, [
       { label: t("Edit category…"), icon: "rename", onSelect: () => ui().openDialog({ kind: "category", category: cat }) },
+<<<<<<< HEAD
       ...(webMode ? [] : ([{ label: t("Open folder"), icon: "folder-open", disabled: !cat.saveDir, onSelect: () => cat.saveDir && void attempt(api.openPath(cat.saveDir)) }] satisfies MenuEntry[])),
+=======
+      { label: openFolderLabel(), icon: "folder-open", disabled: !cat.saveDir, onSelect: () => cat.saveDir && void attempt(api.openPath(cat.saveDir)) },
+>>>>>>> origin/main
       { separator: true },
       { label: t("Delete category"), icon: "delete", danger: true, disabled: cat.builtin, onSelect: () => void attempt(api.deleteCategory(cat.id), t("Could not delete the category")) },
     ]);
@@ -116,8 +130,8 @@ export function Sidebar() {
         <NavItem view={{ kind: "status", id: "unfinished" }} icon="unfinished" label={t("Unfinished")} extra={<Count n={c.unfinished} />} />
         <NavItem view={{ kind: "status", id: "finished" }} icon="finished" label={t("Finished")} extra={<Count n={c.finished} />} />
 
-        <Section title={t("Categories")} onAdd={() => ui().openDialog({ kind: "category" })} addLabel={t("New category")} />
-        {categories.map((cat) => (
+        {showCategories && <Section title={t("Categories")} onAdd={() => ui().openDialog({ kind: "category" })} addLabel={t("New category")} />}
+        {showCategories && categories.map((cat) => (
           <NavItem
             key={cat.id}
             view={{ kind: "category", id: cat.id }}
@@ -213,7 +227,6 @@ function SpeedCard() {
   const [samples, setSamples] = useState<number[]>([]);
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
-  const active = useApp((s) => Object.values(s.progress).filter((p) => p.speed > 0).length);
   const [peak, setPeak] = useState(0);
 
   useEffect(() => {
@@ -240,7 +253,6 @@ function SpeedCard() {
     <section className="speedcard" aria-label={t("Total speed")}>
       <div className="speedcard__top">
         <span className="t-overline">{t("Total speed")}</span>
-        {active > 0 && <span className="badge badge--accent">{t("{count} active", { count: active })}</span>}
       </div>
       <div className="speedcard__val tnum">
         {num}
@@ -267,6 +279,9 @@ function SideFooter() {
     return () => window.clearInterval(timer);
   }, []);
   const ok = !!status?.extensionConnected;
+  // Set up before but quiet now: the browser is closed (the extension says hello on browser
+  // start and every few minutes while it runs). Not a warning: it connects when the browser opens.
+  const closed = !ok && !!status?.lastSeen;
   const resolved = document.documentElement.dataset.theme;
   return (
     <div className="side-foot">
@@ -274,11 +289,13 @@ function SideFooter() {
         type="button"
         className="side-foot__status"
         onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}
-        data-tip={ok ? t("The browser extension is connected") : t("Set up browser integration")}
+        data-tip={ok ? t("The browser extension is connected") : closed ? t("Prism connects when your browser is open") : t("Set up browser integration")}
       >
         <Icon name="browser" size={15} />
         <span className="ellipsis">
-          {tr("Browser {status}", { status: <span className={ok ? "text-success" : "text-warning"}>{status ? (ok ? t("connected") : t("not connected")) : "…"}</span> })}
+          {tr("Browser {status}", {
+            status: <span className={ok ? "text-success" : closed ? "text-tertiary" : "text-warning"}>{status ? (ok ? t("connected") : closed ? t("closed") : t("not connected")) : "…"}</span>,
+          })}
         </span>
       </button>
       <button

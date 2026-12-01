@@ -1,6 +1,7 @@
 import { Icon, type IconName } from "../design/icons";
 import { actions } from "../lib/actions";
 import { t } from "../lib/i18n";
+import { displayName } from "../lib/present";
 import { useApp } from "../lib/store";
 import { useUi } from "../lib/ui";
 
@@ -10,6 +11,7 @@ export function EmptyState() {
   const search = useApp((s) => s.search.trim());
   const filter = useUi((s) => s.filter);
   const queueName = useApp((s) => (s.view.kind === "queue" ? s.queues.find((q) => q.id === (s.view as { id: string }).id)?.name : undefined));
+  const queueLabel = queueName && displayName(queueName);
 
   let icon: IconName = "download";
   let title = t("No downloads yet");
@@ -33,7 +35,7 @@ export function EmptyState() {
     cta = null;
   } else if (view.kind === "queue") {
     icon = "queue";
-    title = queueName != null ? t("{queue} is empty", { queue: queueName }) : t("This queue is empty");
+    title = queueLabel ? t("{queue} is empty", { queue: queueLabel }) : t("This queue is empty");
     text = t("Right-click downloads and choose Move to queue, or pick this queue in the Download File dialog.");
     cta = null;
   } else if (view.kind === "status" && view.id === "finished") {

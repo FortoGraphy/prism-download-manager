@@ -63,7 +63,8 @@ pub struct FileOptions {
     pub slow_rate: u64,
     /// Drop the connection after sending this many body bytes of a response (`drop_after=1M`).
     pub drop_after: Option<u64>,
-    /// Probability (0..1) of dropping the connection before each 64 KiB block (`drop_prob=0.01`).
+    /// Probability (0..1) of dropping the connection before each body block after the first
+    /// (`drop_prob=0.01`): mid-stream drops, with the response already under way.
     pub drop_prob: f64,
     /// Delay before the response headers (`ttfb_ms=500`).
     pub ttfb: Duration,
@@ -83,6 +84,11 @@ pub struct FileOptions {
     pub auth: AuthMode,
     /// For `/expiring/...` routes: lifetime of the URL after its first request (`ttl_ms=2000`).
     pub ttl: Option<Duration>,
+    /// Serve the same bytes as this many uploads with their own ETags, chosen by connection
+    /// (`copies=2`), like a CDN in front of two copies of a file.
+    pub copies: u64,
+    /// Send Azure's `x-ms-blob-content-md5`, the same for every copy (`md5=1`).
+    pub content_md5: bool,
 }
 
 impl Default for FileOptions {
@@ -105,6 +111,8 @@ impl Default for FileOptions {
             chunked: false,
             auth: AuthMode::None,
             ttl: None,
+            copies: 1,
+            content_md5: false,
         }
     }
 }
@@ -144,6 +152,13 @@ impl FileOptions {
                         other => return Err(format!("bad auth {other:?}")),
                     }
                 }
+                "copies" => {
+                    self.copies = v
+                        .parse::<u64>()
+                        .map_err(|_| format!("bad copies {v:?}"))?
+                        .max(1)
+                }
+                "md5" => self.content_md5 = parse_bool(v)?,
                 "ttl_ms" => {
                     self.ttl = Some(Duration::from_millis(
                         v.parse().map_err(|_| format!("bad ttl_ms {v:?}"))?,

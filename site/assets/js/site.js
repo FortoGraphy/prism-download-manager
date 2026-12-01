@@ -22,7 +22,7 @@
   var toggle = $(".theme-toggle");
   function applyThemeChrome(t) {
     if (toggle) toggle.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
-    $$('meta[name="theme-color"]').forEach(function (m) { m.setAttribute("content", t === "dark" ? "#07080b" : "#f4f5f8"); });
+    $$('meta[name="theme-color"]').forEach(function (m) { m.setAttribute("content", t === "dark" ? "#07080b" : "#f3f1ec"); });
   }
   function setTheme(t, save) {
     root.setAttribute("data-theme", t);
@@ -120,7 +120,7 @@
       entries.forEach(function (en) {
         if (en.isIntersecting) { en.target.classList.add("is-in"); rObs.unobserve(en.target); }
       });
-    }, { rootMargin: "0px 0px -4% 0px", threshold: 0.01 });
+    }, { rootMargin: window.matchMedia("(max-width: 760px)").matches ? "0px 0px 15% 0px" : "0px 0px -4% 0px", threshold: 0.01 });
     revealEls.forEach(function (el) { rObs.observe(el); });
   } else {
     revealEls.forEach(function (el) { el.classList.add("is-in"); });
@@ -172,14 +172,14 @@
     linux: { key: "appimage", name: "Linux", what: ".AppImage (any distro)" }
   };
   // Direct links used until (or if) the GitHub API answers — clicking always downloads.
-  var FALLBACK_DL = "https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/";
+  var FALLBACK_DL = "https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/";
   var FALLBACK_FILES = {
-    "win-setup": "Prism_1.2.7_x64-setup.exe",
-    "mac-arm": "Prism_1.2.7_aarch64.dmg",
-    "mac-x64": "Prism_1.2.7_x64.dmg",
-    "deb": "Prism_1.2.7_amd64.deb",
-    "rpm": "Prism-1.2.7-1.x86_64.rpm",
-    "appimage": "Prism_1.2.7_amd64.AppImage"
+    "win-setup": "Prism_1.2.13_x64-setup.exe",
+    "mac-arm": "Prism_1.2.13_aarch64.dmg",
+    "mac-x64": "Prism_1.2.13_x64.dmg",
+    "deb": "Prism_1.2.13_amd64.deb",
+    "rpm": "Prism-1.2.13-1.x86_64.rpm",
+    "appimage": "Prism_1.2.13_amd64.AppImage"
   };
 
   var ASSETS = {
@@ -497,7 +497,8 @@
     kvImg.srcset = kvImg.getAttribute("data-srcset");
     kvImg.src = kvImg.getAttribute("data-src");
   }
-  if (kv && root.getAttribute("data-hero-art") === "kv") {
+  // With the hero loop on, its own first frame stands in for the key visual: not loaded at all.
+  if (kv && root.getAttribute("data-hero-art") === "kv" && root.getAttribute("data-hero-video") !== "on") {
     loadKV();
     document.addEventListener("prism:theme", loadKV);
   }
@@ -516,16 +517,50 @@
     });
   }
 
+  /* ----------------------------------------------------- pull-the-plug demo */
+  // A button replays an interrupted download: it stops at 64%, then resumes from there.
+  var plug = $("#plug-demo");
+  if (plug) (function () {
+    var btn = plug.querySelector(".mp-btn"), fill = plug.querySelector(".mp-fill");
+    var left = plug.querySelector('[data-mp="left"]'), right = plug.querySelector('[data-mp="right"]');
+    var timers = [];
+    function later(ms, fn) { timers.push(setTimeout(fn, reduceMQ.matches ? 0 : ms)); }
+    function to(pct, ms) { plug.style.setProperty("--mp-t", (reduceMQ.matches ? 0 : ms) + "ms"); fill.style.width = pct + "%"; }
+    btn.hidden = false;
+    btn.addEventListener("click", function () {
+      timers.forEach(clearTimeout); timers = [];
+      plug.className = "mini-progress is-off";
+      btn.disabled = true;
+      left.textContent = "Downloading…"; right.textContent = "";
+      to(0, 0);
+      later(30, function () { to(64, 1100); });
+      later(1150, function () {
+        plug.className = "mini-progress is-cut";
+        left.textContent = "Power cut at 64%"; right.textContent = "Prism closed";
+      });
+      later(2300, function () {
+        plug.className = "mini-progress";
+        left.textContent = "Resuming from 64%…"; right.textContent = "";
+        to(100, 900);
+      });
+      later(3250, function () {
+        plug.className = "mini-progress is-done";
+        left.textContent = "Interrupted at 64%"; right.textContent = "Resumed ✓ file checked";
+        btn.disabled = false; btn.textContent = "Pull it again";
+      });
+    });
+  })();
+
   /* ------------------------------------------------------------ engine demo */
   var card = $("#engine-demo");
   if (card) engineDemo(card);
 
   function engineDemo(card) {
-    var N = 16, SHOWN = 8, SIZE = 6.2e9, SPEEDUP = 11, TICK = 250, MIN_SPLIT = 24e6;
+    var N = 16, MAX = 32, SHOWN = 8, SIZE = 6.2e9, SPEEDUP = 11, TICK = 250, MIN_SPLIT = 24e6;
     var q = function (k) { return card.querySelector('[data-ec="' + k + '"]'); };
     var el = { pct: q("pct"), speed: q("speed"), eta: q("eta"), conns: q("conns"), bar: q("bar"), map: q("map"), segs: q("segs"), more: q("more") };
     var lanes = $$(".lane", q("lanes")).map(function (li) {
-      return { fill: li.querySelector(".lane-fill"), range: li.querySelector(".lane-range"), speed: li.querySelector(".lane-speed") };
+      return { li: li, fill: li.querySelector(".lane-fill"), range: li.querySelector(".lane-range"), speed: li.querySelector(".lane-speed") };
     });
     var ctx = el.map.getContext("2d");
     var colors = [], track = "";
@@ -636,9 +671,12 @@
       el.speed.textContent = st.active ? fmtSpeed(st.total) : "—";
       el.eta.textContent = st.active ? fmtEta((SIZE - done) / st.total) : "—";
       el.conns.textContent = st.active + " / " + N;
-      el.segs.textContent = segs.length + " segments";
+      el.segs.textContent = segs.length + (segs.length === 1 ? " segment" : " segments");
+      if (el.more) el.more.textContent = N > SHOWN ? "+ " + (N - SHOWN) + " more connections" : "";
       lanes.forEach(function (l, i) {
-        var c = conns[i], s = c.seg;
+        var c = conns[i], s = c && c.seg;
+        l.li.hidden = i >= N;
+        if (!c) return;
         if (!s) { l.fill.style.setProperty("--p", "1"); l.range.textContent = "done"; l.speed.textContent = "—"; return; }
         var p = (s.pos - s.start) / Math.max(1, s.end - s.start);
         l.fill.style.setProperty("--p", p.toFixed(4));
@@ -647,6 +685,23 @@
       });
       draw();
       return frac;
+    }
+
+    // Visitors pick the number of connections: the server throttles each one, so more
+    // connections finish sooner (the 15x of the benchmarks).
+    var seg = card.querySelector(".ec-seg");
+    if (seg) {
+      seg.hidden = false;
+      seg.addEventListener("click", function (e) {
+        var b = e.target.closest("button[data-n]");
+        if (!b) return;
+        N = Math.min(MAX, +b.dataset.n);
+        $$("button", seg).forEach(function (x) { x.setAttribute("aria-checked", String(x === b)); });
+        card.setAttribute("aria-label", "Simulation: one file downloading over " + N + (N === 1 ? " connection." : " connections."));
+        reset(false);
+        conns.forEach(function (c) { c.speed = c.base; });
+        render({ total: conns.reduce(function (a, c) { return a + c.speed; }, 0), active: N });
+      });
     }
 
     readColors();
@@ -684,4 +739,67 @@
     document.addEventListener("visibilitychange", run);
     window.addEventListener("resize", draw, { passive: true });
   }
+
+  /* --------------------------------------------------------- overlay scrollbar */
+  // The page's scrollbar as a slim thumb floating over the content (no gutter beside the hero):
+  // shown while scrolling or with the pointer at the right edge, draggable. Mouse and trackpad
+  // only; touch screens keep their own, and without this script the native one stays.
+  (function () {
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches || !("ResizeObserver" in window)) return;
+    var se = document.scrollingElement || root;
+    var bar = document.createElement("div");
+    bar.className = "oscroll";
+    bar.setAttribute("aria-hidden", "true");
+    var thumb = document.createElement("div");
+    thumb.className = "oscroll__thumb";
+    bar.appendChild(thumb);
+    document.body.appendChild(bar);
+    root.classList.add("overlay-scroll");
+    var PAD = 4, MIN = 40, hideT = 0, drag = null, edge = false;
+    function geom() {
+      var vh = window.innerHeight, track = vh - 2 * PAD;
+      var h = Math.max(MIN, track * vh / Math.max(se.scrollHeight, 1));
+      return { track: track, h: h, max: se.scrollHeight - vh };
+    }
+    function place() {
+      var g = geom();
+      bar.hidden = g.max <= 1;
+      if (bar.hidden) return;
+      var top = PAD + (g.track - g.h) * Math.min(1, Math.max(0, se.scrollTop / g.max));
+      thumb.style.height = g.h + "px";
+      thumb.style.transform = "translateY(" + top + "px)";
+    }
+    function show() {
+      bar.classList.add("is-on");
+      clearTimeout(hideT);
+      if (!drag && !edge) hideT = setTimeout(function () { bar.classList.remove("is-on"); }, 1100);
+    }
+    window.addEventListener("scroll", function () { place(); show(); }, { passive: true });
+    window.addEventListener("resize", place, { passive: true });
+    new ResizeObserver(place).observe(document.body);
+    document.addEventListener("pointermove", function (e) {
+      var near = window.innerWidth - e.clientX < 20;
+      if (near === edge) return;
+      edge = near;
+      show();
+    }, { passive: true });
+    document.addEventListener("pointerleave", function () { edge = false; show(); });
+    thumb.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      drag = { y: e.clientY, top: se.scrollTop };
+      thumb.setPointerCapture(e.pointerId);
+      bar.classList.add("is-drag");
+      show();
+    });
+    thumb.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      var g = geom();
+      se.scrollTo({ top: drag.top + (e.clientY - drag.y) * g.max / Math.max(1, g.track - g.h), behavior: "instant" });
+    });
+    function end() { drag = null; bar.classList.remove("is-drag"); show(); }
+    thumb.addEventListener("pointerup", end);
+    thumb.addEventListener("pointercancel", end);
+    place();
+  })();
 })();

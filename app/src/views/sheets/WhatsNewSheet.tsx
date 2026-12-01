@@ -20,48 +20,56 @@ type Change = { icon: IconName; title: string; body: string; credit?: string; ac
  */
 const CHANGES: Change[] = [
   {
-    icon: "convert",
-    title: tk("Convert and make smaller"),
-    body: tk("Tools in the sidebar, in a finished download's menu and in the “Download complete” window: turn pictures, music and videos into another format, or make them small enough for Discord, e-mail or WhatsApp."),
-    action: "tools",
+    icon: "speed-limiter",
+    title: tk("Quick speed limits"),
+    body: tk("Click Limit in the status bar to pick one of three limits. The slowest keeps downloads going quietly in the background."),
   },
   {
-    icon: "video",
-    title: tk("Just a part of a video"),
-    body: tk("Pick a quality with the Download button next to a video, or open the “Download video” window in Prism, and choose “Only a part”: where it starts and ends, or a chapter. Prism downloads only that part."),
+    icon: "subtitle",
+    title: tk("Subtitles as files"),
+    body: tk("Saved next to the video as SRT, which almost every player reads. The video window can save them for one video too."),
   },
   {
-    icon: "file-archive",
-    title: tk("What's inside a ZIP"),
-    body: tk("The “Download file” window shows the files in a ZIP before you download it, and can download just one of them."),
+    icon: "globe",
+    title: tk("Shortcuts on every keyboard"),
+    body: tk("Shortcuts work on Russian, Ukrainian, Armenian and other keyboard layouts."),
   },
   {
-    icon: "status-completed",
-    title: tk("Finished means finished"),
-    body: tk("A download that finished while the window was open sometimes still looked like it was downloading."),
-    credit: "nckrkllkc",
+    icon: "resume",
+    title: tk("Fewer false stops"),
+    body: tk("Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice."),
+  },
+  // 1.2.12
+  {
+    icon: "pipette",
+    title: tk("Your own accent colour"),
+    body: tk("Settings › Appearance › Custom: pick any colour, and keep the ones you like next to the others."),
+    action: "appearance",
+  },
+  {
+    icon: "sidebar",
+    title: tk("A tidier window"),
+    body: tk("The speed, the browser’s state and Settings each show once, and the list fits the window instead of sliding sideways."),
+  },
+  {
+    icon: "magnet",
+    title: tk("Magnet links open in Prism"),
+    body: tk("Windows now lists Prism for magnet links: pick it once and choose Always."),
+  },
+  {
+    icon: "link",
+    title: tk("Links that last a minute"),
+    body: tk("Downloads from sites like itch.io no longer stop partway."),
+  },
+  {
+    icon: "shield",
+    title: tk("Safer accounts"),
+    body: tk("The video button no longer sends your Instagram or Facebook session before you click, plus security fixes reported by researchers."),
   },
 ];
 
-/** The previous version's changes, shown below the new ones. */
-const PREVIOUS = { version: "1.1.8", changes: [
-  {
-    icon: "batch",
-    title: tk("Lists of links"),
-    body: tk("A pasted list of links opens one Download links window again, not a second one that froze and couldn't be closed."),
-  },
-  {
-    icon: "monitor",
-    title: tk("Prism on Linux"),
-    body: tk("On KDE Plasma, a window brought back from the taskbar no longer stays empty, and Prism gives memory back after long downloads."),
-  },
-  {
-    icon: "eye",
-    title: tk("Dock icon on the Mac"),
-    body: tk("Prism can hide its Dock icon while it waits in the menu bar: Settings › General."),
-    credit: "mehdiillala",
-  },
-] satisfies Change[] };
+/** Where every version's changes are listed. */
+const RELEASES_URL = `${REPO_URL}/releases`;
 
 /**
  * "What's new" after an update: the browser extension from the Chrome Web Store first (one
@@ -77,7 +85,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Convert and make smaller, just a part of a video, and a look inside ZIP files.")}</p>
+          <p className="text-secondary">{t("Quick speed limits, subtitles for every player and fewer false stops.")}</p>
         </div>
       </header>
 
@@ -106,8 +114,12 @@ export function WhatsNewSheet() {
       </section>
 
       <ChangeList changes={CHANGES} />
-      <h3 className="whatsnew__older t-small text-tertiary">{t("New in Prism {version}", { version: PREVIOUS.version })}</h3>
-      <ChangeList changes={PREVIOUS.changes} />
+      <p className="whatsnew__older t-small text-secondary">
+        {t("Every change, version by version:")}{" "}
+        <button type="button" className="linkbtn" onClick={() => void openUrl(RELEASES_URL)}>
+          {t("Release notes")}
+        </button>
+      </p>
       <p className="whatsnew__star t-small text-secondary">
         <Icon name="star" size={14} className="text-accent" />
         <span>

@@ -1,22 +1,28 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Checkbox } from "../components/Controls";
 import { IconButton } from "../components/IconButton";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile, ProgressBar } from "../components/Visuals";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
+<<<<<<< HEAD
 import { webMode } from "../lib/api";
 import { type ColumnDef, gridTemplate, minRowWidth, resolveColumns } from "../lib/columns";
+=======
+import { type ColumnDef, fitColumns, gridTemplate, minRowWidth, resolveColumns } from "../lib/columns";
+>>>>>>> origin/main
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
-import { bytesLine, canPause, formatPct, metaLine, progressOf, statusView } from "../lib/present";
+import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
+import { shortcutKey } from "../lib/platform";
 import { clickSelect, type MoveKey, moveSelect } from "../lib/selection";
 import { useApp } from "../lib/store";
 import { useUi } from "../lib/ui";
 import { EmptyState } from "./EmptyState";
 import { itemMenu } from "./itemMenu";
 import { useVisibleIds } from "./useListing";
+import { showInFolderLabel } from "../lib/platform";
 
 const ROW = { comfortable: 44, compact: 30 } as const;
 
@@ -26,9 +32,21 @@ export function DownloadTable() {
   const density = useApp((s) => s.settings?.appearance.density ?? "comfortable");
   const widths = useUi((s) => s.widths);
   const selection = useApp((s) => s.selection);
-  const cols = useMemo(() => resolveColumns(visible), [visible]);
-  const selected = useMemo(() => new Set(selection), [selection]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // The list's width: the columns fit it, so it never scrolls sideways.
+  const [avail, setAvail] = useState(0);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setAvail(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = useMemo(() => fitColumns(resolveColumns(visible), widths, avail), [visible, widths, avail]);
+  const cols = fit.cols;
+  const selected = useMemo(() => new Set(selection), [selection]);
   const rowH = ROW[density];
 
   const virt = useVirtualizer({
@@ -48,8 +66,8 @@ export function DownloadTable() {
     ids.forEach((id) => known.current!.add(id));
   }, [ids]);
 
-  const template = gridTemplate(cols, widths);
-  const minWidth = minRowWidth(cols, widths);
+  const template = gridTemplate(cols, fit.widths);
+  const minWidth = minRowWidth(cols, fit.widths);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const st = useApp.getState();
@@ -67,7 +85,7 @@ export function DownloadTable() {
     const focus = st.selection[st.selection.length - 1];
     if (e.key === "Enter" && focus) actions.activate(focus);
     else if (e.key === " " && st.selection.length) actions.toggle(st.selection);
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && st.selection.length) void actions.copyLinks(st.selection);
+    else if ((e.ctrlKey || e.metaKey) && shortcutKey(e) === "c" && st.selection.length) void actions.copyLinks(st.selection);
     else if (e.key === "ContextMenu" && st.selection.length) {
       const row = scrollRef.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(focus)}"]`);
       const r = row?.getBoundingClientRect();
@@ -280,7 +298,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
       case "category":
         return (
           <div className="muted ellipsis" key="category">
-            {categories.find((x) => x.id === item.category)?.name ?? item.category}
+            {displayName(categories.find((x) => x.id === item.category)?.name ?? item.category)}
           </div>
         );
       case "description":
@@ -340,7 +358,11 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
         ) : (
           <IconButton icon="resume" label={t("Resume")} size={16} onClick={() => actions.resume([id])} />
         )}
+<<<<<<< HEAD
         {!webMode && <IconButton icon="folder-open" label={t("Show in folder")} size={16} onClick={() => actions.reveal(id)} />}
+=======
+        <IconButton icon="folder-open" label={showInFolderLabel()} size={16} onClick={() => actions.reveal(id)} />
+>>>>>>> origin/main
         <IconButton icon="link" label={t("Copy link")} size={16} onClick={() => void actions.copyLinks([id])} />
       </div>
     </div>

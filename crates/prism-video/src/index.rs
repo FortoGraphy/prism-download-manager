@@ -121,7 +121,9 @@ fn parse_mp4(b: &[u8]) -> Result<MediaIndex, IndexError> {
         if size < header {
             return Err(IndexError::NoIndex("a broken box"));
         }
-        let end = pos as u64 + size;
+        let end = (pos as u64)
+            .checked_add(size)
+            .ok_or(IndexError::NoIndex("a broken box"))?;
         let whole = end <= b.len() as u64;
         match kind {
             b"ftyp" | b"moov" => {
@@ -146,7 +148,10 @@ fn parse_mp4(b: &[u8]) -> Result<MediaIndex, IndexError> {
         }
         if !whole {
             // A box we skip, longer than what was read: the next one starts after it.
-            return Err(IndexError::NeedMore(end + 16));
+            let next = end
+                .checked_add(16)
+                .ok_or(IndexError::NoIndex("a broken box"))?;
+            return Err(IndexError::NeedMore(next));
         }
         pos = end as usize;
     }
@@ -186,7 +191,10 @@ fn parse_sidx(d: &[u8], end: u64) -> Result<Vec<Piece>, IndexError> {
         return Err(IndexError::NoIndex("an empty or broken sidx"));
     }
     let ts = timescale as f64;
-    let mut offset = end + first;
+    // Version 1 stores the first offset and the start time on 64 bits: sums near the limit
+    // would wrap around in release builds and give pieces that end before they start.
+    let broken = || IndexError::NoIndex("a broken sidx");
+    let mut offset = end.checked_add(first).ok_or_else(broken)?;
     let mut t = ept;
     let mut pieces = Vec::with_capacity(count);
     for _ in 0..count {
@@ -197,14 +205,16 @@ fn parse_sidx(d: &[u8], end: u64) -> Result<Vec<Piece>, IndexError> {
             return Err(IndexError::NoIndex("an index of indexes"));
         }
         let size = r & 0x7FFF_FFFF;
+        let to = offset.checked_add(size).ok_or_else(broken)?;
+        let t_end = t.checked_add(dur).ok_or_else(broken)?;
         pieces.push(Piece {
             start: t as f64 / ts,
-            end: (t + dur) as f64 / ts,
+            end: t_end as f64 / ts,
             from: offset,
-            to: offset + size,
+            to,
         });
-        offset += size;
-        t += dur;
+        offset = to;
+        t = t_end;
     }
     Ok(pieces)
 }
@@ -363,7 +373,7 @@ fn parse_webm(b: &[u8], file_size: Option<u64>) -> Result<MediaIndex, IndexError
     let cues = cues.ok_or(IndexError::NoIndex("the WebM index is not at the start"))?;
 
     let secs = |t: u64| t as f64 * scale as f64 / 1e9;
-    let mut points: Vec<(u64, u64)> = Vec::new(); // (cluster position, time)
+    let mut points: Vec<(u64, u64)> = Vec::new(); // (cluster position in the file, time)
     for (id, cp) in children(cues)? {
         if id != CUE_POINT {
             continue;
@@ -383,7 +393,11 @@ fn parse_webm(b: &[u8], file_size: Option<u64>) -> Result<MediaIndex, IndexError
             }
         }
         if let (Some(t), Some(c)) = (time, cluster) {
-            points.push((c, t));
+            // Positions count from the segment's data; any 64-bit value can be stored there.
+            let pos = (data as u64)
+                .checked_add(c)
+                .ok_or(IndexError::NoIndex("a broken WebM index"))?;
+            points.push((pos, t));
         }
     }
     points.sort_unstable();
@@ -405,12 +419,108 @@ fn parse_webm(b: &[u8], file_size: Option<u64>) -> Result<MediaIndex, IndexError
             Piece {
                 start: secs(t),
                 end: next.map(|n| secs(n.1)).unwrap_or(total),
-                from: data as u64 + c,
-                to: next.map(|n| data as u64 + n.0).unwrap_or(last_end),
+                from: c,
+                to: next.map(|n| n.0).unwrap_or(last_end),
             }
         })
         .collect();
     Ok(MediaIndex { init, pieces })
+}
+
+// Proofs for Kani (`cargo kani -p prism-video`): they hold for every input up to the given
+// size, where the fuzz targets only sample. The decoders take raw bytes from the server; the
+// unwind bound covers the longest loop, an 8-byte big-endian read.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// An EBML element header at any position of any 12 bytes: no panic, and a header that
+    /// is returned lies within the input.
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn element_header_stays_in_bounds() {
+        let b: [u8; 12] = kani::any();
+        let len: usize = kani::any_where(|l| *l <= 12);
+        let pos: usize = kani::any_where(|p| *p <= 12);
+        if let Ok(Some((_, _, header))) = element(&b[..len], pos) {
+            assert!(pos + header <= len);
+        }
+    }
+
+    /// The children of any 16 bytes of element contents: no panic, and every child's contents
+    /// is a part of the input.
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn children_stay_in_bounds() {
+        let d: [u8; 16] = kani::any();
+        let len: usize = kani::any_where(|l| *l <= 16);
+        if let Ok(kids) = children(&d[..len]) {
+            let total: usize = kids.iter().map(|(_, c)| c.len()).sum();
+            assert!(total <= len);
+        }
+    }
+
+    /// `sidx` contents of `N` bytes with the given version and reference count, every other
+    /// byte left to Kani. Fixing those two keeps each loop at its real length instead of the
+    /// unwind bound, which is what keeps the float conversions few enough to prove.
+    fn sidx_contents<const N: usize>(version: u8, count: u16) -> [u8; N] {
+        let mut d: [u8; N] = kani::any();
+        d[0] = version;
+        // The count follows the times, the first offset and 2 reserved bytes.
+        let at = if version == 0 { 22 } else { 30 };
+        d[at] = (count >> 8) as u8;
+        d[at + 1] = count as u8;
+        d
+    }
+
+    /// For any times, offsets, sizes and position of the box in the file: no panic, no
+    /// overflow, one piece per reference, and every piece goes forward in the file. Its
+    /// times go forward too: `start` and `end` come from `t <= t_end` through a conversion
+    /// and a division by a positive timescale, both correctly rounded in IEEE 754 and
+    /// therefore monotonic.
+    fn check_sidx<const N: usize>(version: u8, count: u16) {
+        let d: [u8; N] = sidx_contents(version, count);
+        if let Ok(pieces) = parse_sidx(&d, kani::any()) {
+            assert_eq!(pieces.len(), usize::from(count));
+            for p in &pieces {
+                assert!(p.from <= p.to);
+            }
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn sidx_v0_one_reference() {
+        check_sidx::<36>(0, 1);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn sidx_v0_two_references() {
+        check_sidx::<48>(0, 2);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn sidx_v1_one_reference() {
+        check_sidx::<44>(1, 1);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn sidx_v1_two_references() {
+        check_sidx::<56>(1, 2);
+    }
+
+    /// Anything shorter than one v0 reference never reaches the loop: it is refused, without
+    /// a panic, whatever its bytes.
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn sidx_short_contents_are_refused() {
+        let d: [u8; 35] = kani::any();
+        let len: usize = kani::any_where(|l| *l <= 35);
+        assert!(parse_sidx(&d[..len], kani::any()).is_err());
+    }
 }
 
 #[cfg(test)]
@@ -533,6 +643,57 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn mp4_large_box_size_does_not_overflow() {
+        // 24-byte ftyp followed by a 64-bit box whose size wraps pos + size to 0 in release mode.
+        let mut ftyp = Vec::new();
+        ftyp.extend_from_slice(&24u32.to_be_bytes());
+        ftyp.extend_from_slice(b"ftyp");
+        ftyp.extend_from_slice(&[0u8; 16]);
+        let wrap_size = u64::MAX - (ftyp.len() as u64) + 1;
+
+        for kind in [b"free", b"moov"] {
+            let mut buf = ftyp.clone();
+            buf.extend_from_slice(&1u32.to_be_bytes());
+            buf.extend_from_slice(kind);
+            buf.extend_from_slice(&wrap_size.to_be_bytes());
+            assert!(matches!(parse(&buf, None), Err(IndexError::NoIndex(_))));
+        }
+    }
+
+    #[test]
+    fn mp4_sidx_values_that_wrap_are_refused() {
+        // sidx v1: 64-bit start time and first offset, one reference of (size, duration).
+        let sidx_v1 = |ept: u64, first: u64, size: u32, dur: u32| {
+            let mut d = vec![1, 0, 0, 0];
+            d.extend_from_slice(&1u32.to_be_bytes());
+            d.extend_from_slice(&1000u32.to_be_bytes());
+            d.extend_from_slice(&ept.to_be_bytes());
+            d.extend_from_slice(&first.to_be_bytes());
+            d.extend_from_slice(&[0, 0, 0, 1]);
+            d.extend_from_slice(&size.to_be_bytes());
+            d.extend_from_slice(&dur.to_be_bytes());
+            d.extend_from_slice(&0x9000_0000u32.to_be_bytes());
+            mp4_box(b"sidx", &d)
+        };
+        let file = |sidx: Vec<u8>| {
+            let mut f = mp4_box(b"ftyp", b"dash\0\0\0\0iso6");
+            f.extend(mp4_box(b"moov", &[7u8; 40]));
+            f.extend(sidx);
+            f
+        };
+        // The first offset, the end of the piece, then the end time go past u64::MAX.
+        for (ept, first) in [(0, u64::MAX), (0, u64::MAX - 200), (u64::MAX - 1000, 0)] {
+            assert!(matches!(
+                parse(&file(sidx_v1(ept, first, 1000, 2000)), None),
+                Err(IndexError::NoIndex(_))
+            ));
+        }
+        let ix = parse(&file(sidx_v1(5000, 1 << 40, 1000, 2000)), None).unwrap();
+        assert_eq!((ix.pieces[0].start, ix.pieces[0].end), (5.0, 7.0));
+        assert_eq!(ix.pieces[0].to - ix.pieces[0].from, 1000);
+    }
+
     // WebM builders: element = id bytes + 8-byte size + body.
     fn el(id: &[u8], body: &[u8]) -> Vec<u8> {
         let mut v = id.to_vec();
@@ -625,6 +786,30 @@ mod tests {
         assert!(matches!(
             parse(&f[..ebml.len() + 30], None),
             Err(IndexError::NeedMore(_))
+        ));
+    }
+
+    #[test]
+    fn webm_cluster_position_that_wraps_is_refused() {
+        let ebml = el(&[0x1A, 0x45, 0xDF, 0xA3], &uint(&[0x42, 0x82], 1));
+        let info = el(
+            &[0x15, 0x49, 0xA9, 0x66],
+            &uint(&[0x2A, 0xD7, 0xB1], 1_000_000),
+        );
+        let tracks = el(&[0x16, 0x54, 0xAE, 0x6B], &[5u8; 20]);
+        let cues = el(
+            &[0x1C, 0x53, 0xBB, 0x6B],
+            &[cue(0, 1000), cue(4000, u64::MAX)].concat(),
+        );
+        // A segment of unknown size: the last piece ends at the file size.
+        let mut f = ebml;
+        f.extend([
+            0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        ]);
+        f.extend([info, tracks, cues, el(&[0x1F, 0x43, 0xB6, 0x75], &[])].concat());
+        assert!(matches!(
+            parse(&f, Some(99_999)),
+            Err(IndexError::NoIndex(_))
         ));
     }
 }

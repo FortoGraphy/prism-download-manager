@@ -10,7 +10,7 @@
 //!
 //! | Route | Behaviour |
 //! |---|---|
-//! | `/file/<name>?opts` (also `/`) | generated file; options in [`FileOptions`] (`size`, `seed`, `ranges`, `throttle`, `slow_conn`/`slow_rate`, `drop_after`, `drop_prob`, `ttfb_ms`, `etag`, `weak_etag`, `lm`, `cd`, `type`, `chunked`, `auth`) |
+//! | `/file/<name>?opts` (also `/`) | generated file; options in [`FileOptions`] (`size`, `seed`, `ranges`, `throttle`, `slow_conn`/`slow_rate`, `drop_after`, `drop_prob`, `ttfb_ms`, `etag`, `weak_etag`, `lm`, `cd`, `type`, `chunked`, `auth`, `copies`, `md5`) |
 //! | `/expiring/<key>?ttl_ms=N&opts` | like `/file`, but answers `410 Gone` once `ttl_ms` elapsed since the first request to that path (signed-URL simulation) |
 //! | `/redirect/<hops>?code=302&to=<target>` | redirect chain of `hops` hops ending at `to`; `{n}` in `to` is replaced by a counter, producing a fresh URL each time |
 //! | `/blob/<name>?opts` | bytes added with [`TestServer::put_blob`] (`ranges`, `auth`) |

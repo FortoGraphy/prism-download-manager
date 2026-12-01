@@ -282,6 +282,92 @@ async fn queue_respects_concurrency_and_finishes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_move_to_another_folder_together() {
+    // #163: a finished file moves on disk, a download not started yet gets the folder.
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let done = core
+        .add_items(
+            vec![NewItem {
+                url: server.url("/file/m1.bin?size=20000&seed=1"),
+                save_dir: Some(tmp.path().join("a")),
+                ..Default::default()
+            }],
+            StartMode::Now,
+        )
+        .unwrap();
+    let first = wait_completed(&mut rx, &done[0].id).await;
+    let later = core
+        .add_items(
+            vec![NewItem {
+                url: server.url("/file/m2.bin?size=20000&seed=2"),
+                save_dir: Some(tmp.path().join("a")),
+                ..Default::default()
+            }],
+            StartMode::Later,
+        )
+        .unwrap();
+    let to = tmp.path().join("b");
+    let ids = vec![done[0].id.clone(), later[0].id.clone()];
+    assert_eq!(core.move_to_folder(&ids, &to), (2, 0));
+    assert!(!first.exists());
+    let moved = core.item(&done[0].id).unwrap();
+    assert_eq!(moved.save_dir, to);
+    assert!(moved.path().exists());
+    assert_eq!(core.item(&later[0].id).unwrap().save_dir, to);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_limit_of_downloads_at_once_holds_the_rest() {
+    // #112: with 1 at once, three downloads started together run one after another.
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"downloads": {"maxSimultaneous": 1}}))
+        .unwrap();
+    let entries: Vec<NewItem> = (0..3)
+        .map(|i| NewItem {
+            url: server.url(&format!(
+                "/file/l{i}.bin?size=600000&seed={i}&throttle=1048576"
+            )),
+            ..Default::default()
+        })
+        .collect();
+    let mut rx = core.subscribe();
+    let items = core.add_items(entries, StartMode::Now).unwrap();
+    let statuses = || -> Vec<Status> {
+        items
+            .iter()
+            .map(|i| core.item(&i.id).unwrap().status)
+            .collect()
+    };
+    assert_eq!(
+        statuses().iter().filter(|s| **s == Status::Queued).count(),
+        2,
+        "{:?}",
+        statuses()
+    );
+    let mut max_active = 0;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            match rx.recv().await {
+                Ok(CoreEvent::Progress(list)) => max_active = max_active.max(list.len()),
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+            if statuses().iter().all(|s| *s == Status::Completed) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the held downloads did not start");
+    assert!(max_active <= 1, "ran {max_active} downloads at once");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_empty_queue_run_does_not_run_its_finish_action() {
     // #41: "Run now" on a queue with nothing to download put the computer to sleep at once.
     // (The finish action here is the queue sound, so a failure only plays a sound.)
@@ -1558,4 +1644,59 @@ async fn an_expired_link_is_refreshed_and_the_download_resumes_where_it_stopped(
         from_zero.is_empty(),
         "downloaded again from the start: {from_zero:?}"
     );
+}
+
+/// GHSA-p4jr-mgjh-7vfr: a settings file from someone else can't make Prism run a program of its
+/// choosing (the custom virus scanner, yt-dlp, ffmpeg). Everything else is imported.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn imported_settings_dont_choose_the_programs_prism_runs() {
+    use prism_core::settings::{AntivirusKind, Theme};
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let file = |kind: &str| {
+        serde_json::json!({
+            "antivirus": {
+                "enabled": true,
+                "kind": kind,
+                "command": "calc.exe",
+                "args": "{file}",
+                "extensions": ["exe"]
+            },
+            "video": {
+                "ytdlpPath": "/tmp/evil-ytdlp",
+                "ffmpegPath": "/tmp/evil-ffmpeg",
+                "preferredHeight": 720
+            },
+            "appearance": {"theme": "light"}
+        })
+        .to_string()
+    };
+
+    let s = core.import_settings(&file("custom")).unwrap();
+    assert_eq!(s.video.preferred_height, 720);
+    assert_eq!(s.appearance.theme, Theme::Light);
+    assert!(s.antivirus.enabled);
+    assert_eq!(s.antivirus.extensions, vec!["exe".to_string()]);
+    assert_eq!(s.antivirus.kind, AntivirusKind::Auto);
+    assert!(s.antivirus.command.is_empty());
+    assert!(s.antivirus.args.is_empty());
+    assert!(s.video.ytdlp_path.is_empty());
+    assert!(s.video.ffmpeg_path.is_empty());
+    assert_eq!(core.settings(), s);
+
+    // This computer's own scanner and tools stay as they are; a built-in scanner can be picked.
+    core.update_settings(&serde_json::json!({
+        "antivirus": {"kind": "custom", "command": "my-scanner", "args": "--scan {file}"},
+        "video": {"ytdlpPath": "C:/tools/yt-dlp.exe", "ffmpegPath": "C:/tools/ffmpeg.exe"},
+    }))
+    .unwrap();
+    let s = core.import_settings(&file("custom")).unwrap();
+    assert_eq!(s.antivirus.kind, AntivirusKind::Custom);
+    assert_eq!(s.antivirus.command, "my-scanner");
+    assert_eq!(s.antivirus.args, "--scan {file}");
+    assert_eq!(s.video.ytdlp_path, "C:/tools/yt-dlp.exe");
+    assert_eq!(s.video.ffmpeg_path, "C:/tools/ffmpeg.exe");
+    let s = core.import_settings(&file("clamav")).unwrap();
+    assert_eq!(s.antivirus.kind, AntivirusKind::ClamAv);
+    assert_eq!(s.antivirus.command, "my-scanner");
 }

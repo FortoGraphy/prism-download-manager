@@ -10,6 +10,7 @@ import { canPause, canResume, displayName } from "../lib/present";
 import { useApp } from "../lib/store";
 import { attempt, useUi } from "../lib/ui";
 import { win } from "../lib/win";
+import { keyLabel } from "../lib/platform";
 
 export function Toolbar() {
   const selection = useApp((s) => s.selection);
@@ -19,6 +20,7 @@ export function Toolbar() {
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
   const noTray = useApp((s) => s.settings?.general.hideTrayIcon ?? false);
+  const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const hasFinished = useApp((s) => Object.values(s.items).some((i) => i.status === "completed" && !i.trashed));
   const ui = useUi.getState;
 
@@ -28,6 +30,9 @@ export function Toolbar() {
 
   return (
     <header className="toolbar" data-tauri-drag-region role="toolbar" aria-label={t("Download actions")}>
+      {/* The buttons that don't fit a narrow window (or long labels) drop out of sight; the
+          search and the window buttons always stay (#182), and Settings in the compact view. */}
+      <div className="toolbar__tools" data-tauri-drag-region>
       <button type="button" className="btn btn--primary" onClick={actions.openAddUrl} data-tip={t("Add a download address")} data-kbd="Ctrl N">
         <Icon name="plus" size={16} strokeWidth={2} />
         {t("Add URL")}
@@ -55,12 +60,20 @@ export function Toolbar() {
         onClick={() => void actions.toggleLimiter()}
       />
       <IconButton icon="mini-mode" className="toolbar-wide-only" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />
+      </div>
       <span className="spacer" data-tauri-drag-region />
       <SearchBox />
       {/* Without a tray icon its Quit is gone, so the window has one (#60). */}
+<<<<<<< HEAD
       {!webMode && noTray && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
       <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />
       {!webMode && <Caption />}
+=======
+      {noTray && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
+      {/* Settings is the gear at the bottom of the sidebar; without the sidebar it's here. */}
+      {compact && <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />}
+      <Caption />
+>>>>>>> origin/main
     </header>
   );
 }
@@ -97,7 +110,7 @@ function SearchBox() {
           <Icon name="close" size={13} />
         </button>
       ) : (
-        <span className="kbd">Ctrl K</span>
+        <span className="kbd">{keyLabel("Ctrl K")}</span>
       )}
     </label>
   );

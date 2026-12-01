@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../design/icons";
-import { actions } from "../lib/actions";
+import { openMenuAt } from "../components/MenuHost";
+import { patchSettings } from "../lib/actions";
 import { api } from "../lib/api";
 import { formatBytes, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
@@ -17,6 +18,9 @@ export function StatusBar() {
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
   const dir = useApp((s) => s.settings?.downloads.defaultDir ?? "");
   const bottomOpen = useUi((s) => s.bottomOpen);
+  // The sidebar shows the total speed and the browser's state; only the compact view, which has
+  // no sidebar, shows them here (two readouts of the same thing disagreed now and then).
+  const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const [free, setFree] = useState<number | null>(null);
   const [next, setNext] = useState<[string, string | null][]>([]);
   const [integrationOk, setIntegrationOk] = useState<boolean | null>(null);
@@ -37,12 +41,12 @@ export function StatusBar() {
     const load = () => {
       void api.freeSpace(dir).then(setFree, () => setFree(null));
       void api.nextScheduleRuns().then(setNext, () => setNext([]));
-      void api.integrationStatus().then((s) => setIntegrationOk(!!s.extensionConnected || s.browsers.some((b) => b.registered)), () => setIntegrationOk(null));
+      if (compact) void api.integrationStatus().then((s) => setIntegrationOk(!!s.extensionConnected || s.browsers.some((b) => b.registered)), () => setIntegrationOk(null));
     };
     load();
     const timer = window.setInterval(load, 60_000);
     return () => window.clearInterval(timer);
-  }, [dir, queues]);
+  }, [dir, queues, compact]);
 
   const running = queues.filter((q) => q.running);
   const upcoming = next.find(([, at]) => at);
@@ -50,10 +54,12 @@ export function StatusBar() {
 
   return (
     <footer className="statusbar glass blur-md edge-top">
-      <span className="sb down" data-tip={t("Total download speed")}>
-        <Icon name="arrow-down" size={12} strokeWidth={2.2} />
-        <b>{speed ? formatSpeed(speed) : "0 B/s"}</b>
-      </span>
+      {compact && (
+        <span className="sb down" data-tip={t("Total download speed")}>
+          <Icon name="arrow-down" size={12} strokeWidth={2.2} />
+          <b>{speed ? formatSpeed(speed) : "0 B/s"}</b>
+        </span>
+      )}
       <span className="sb">{tr("{active} active · {queued} queued", { active: <b>{c.active}</b>, queued: <b>{c.queued}</b> })}</span>
       {running.length > 0 && (
         <span className="sb">
@@ -64,11 +70,11 @@ export function StatusBar() {
       {upcoming && upcomingQueue && (
         <span className="sb" data-tip={t("Next scheduled start")}>
           <Icon name="status-scheduled" size={12} strokeWidth={2} />
-          {tr("{queue} at {time}", { queue: upcomingQueue.name, time: <b>{upcoming[1]?.slice(-5)}</b> })}
+          {tr("{queue} at {time}", { queue: displayName(upcomingQueue.name), time: <b>{upcoming[1]?.slice(-5)}</b> })}
         </span>
       )}
       <span className="spacer" />
-      <button type="button" className="sb sb--btn" onClick={() => void actions.toggleLimiter()} data-tip={t("Toggle speed limiter")} data-kbd="Ctrl L">
+      <button type="button" className="sb sb--btn" onClick={(e) => openLimitMenu(e.currentTarget)} data-tip={t("Speed limit")} data-kbd="Ctrl L">
         <Icon name="speed-limiter" size={12} strokeWidth={2} />
         {tr("Limit {value}", { value: <b>{limiter ? `${formatBytes(limit)}/s` : t("Off")}</b> })}
       </button>
@@ -78,10 +84,12 @@ export function StatusBar() {
           {tr("{size} free", { size: <b>{formatBytes(free)}</b> })}
         </span>
       )}
-      <button type="button" className={`sb sb--btn ${integrationOk ? "ok" : "warn"}`} onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}>
-        <Icon name={integrationOk ? "shield" : "warning"} size={12} strokeWidth={2} />
-        {integrationOk ? t("Integration OK") : t("Integration !")}
-      </button>
+      {compact && (
+        <button type="button" className={`sb sb--btn ${integrationOk ? "ok" : "warn"}`} onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}>
+          <Icon name={integrationOk ? "shield" : "warning"} size={12} strokeWidth={2} />
+          {integrationOk ? t("Integration OK") : t("Integration !")}
+        </button>
+      )}
       <button
         type="button"
         className="sb sb--btn"
@@ -93,4 +101,24 @@ export function StatusBar() {
       </button>
     </footer>
   );
+}
+
+const DEFAULT_PRESETS = [10 << 20, 2 << 20, 256 << 10];
+
+/** The Limit button's menu: no limit, or one of the quick limits set in Settings › Speed & queues
+ * (the slowest is a "snail mode" that keeps downloads going without taking the line). */
+function openLimitMenu(el: HTMLElement) {
+  const d = useApp.getState().settings?.downloads;
+  if (!d) return;
+  const presets = d.speedPresets?.filter((v) => v > 0).length ? d.speedPresets.filter((v) => v > 0) : DEFAULT_PRESETS;
+  // The limit set in Settings stays on the list when it isn't one of them.
+  const limits = [...new Set([...presets, d.speedLimit].filter((v) => v > 0))].sort((a, b) => b - a);
+  const pick = (limit: number | null) =>
+    void patchSettings({ downloads: limit == null ? { speedLimiterEnabled: false } : { speedLimit: limit, speedLimiterEnabled: true } });
+  openMenuAt(el, [
+    { label: t("No limit"), checked: !d.speedLimiterEnabled, onSelect: () => pick(null) },
+    ...limits.map((v) => ({ label: `${formatBytes(v)}/s`, checked: d.speedLimiterEnabled && d.speedLimit === v, onSelect: () => pick(v) })),
+    { separator: true },
+    { label: t("Speed limit settings…"), icon: "options", onSelect: () => useUi.getState().openSheet({ kind: "settings", section: "speed" }) },
+  ]);
 }

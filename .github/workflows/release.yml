@@ -33,18 +33,19 @@ jobs:
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
       - name: Linux system packages
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev rpm
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           # No cache in a release build: a cache written by an earlier run would feed the signed bundles.
@@ -109,7 +110,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/make-portable.ps1 -Target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prism-${{ matrix.name }}
           path: |
@@ -123,7 +124,7 @@ jobs:
             target/${{ matrix.target }}/release/bundle/**/*.sig
             packaging/out/*.zip
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
         with:
           name: prism-extension
@@ -239,27 +240,63 @@ jobs:
     needs: [build, build-web]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    env:
+      # Where the in-app updater downloads its bundles from. Publishing there needs the
+      # UPDATES_TOKEN secret (a fine-grained token with Contents: read and write on that
+      # repository only); without it, latest.json points at this release's own files.
+      UPDATES_REPO: FortoGraphy/prism-updates
     permissions:
       contents: write
+      # Build provenance: a Sigstore certificate for the signature, then storing the attestation.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
       - name: Collect installers and checksums
+        env:
+          UPDATES_TOKEN: ${{ secrets.UPDATES_TOKEN }}
         run: |
           mkdir -p out
           find artifacts -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \
             -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.zip' -o -name '*.app.tar.gz' \
             -o -name 'prism-web-*.tar.gz' \) -exec cp {} out/ \;
           # Manifest for the in-app updater (signatures come from the .sig files).
+          if [ -n "$UPDATES_TOKEN" ]; then
+            export UPDATE_BASE_URL="https://github.com/${UPDATES_REPO}/releases/download/${GITHUB_REF_NAME}/"
+          else
+            echo "::warning::No UPDATES_TOKEN secret: latest.json points at this release's own files."
+          fi
           python3 scripts/make-latest-json.py artifacts "${GITHUB_REF_NAME}" docs/RELEASE_NOTES.md > latest.json
           cat latest.json
           cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && mv ../latest.json .
+      # Unsigned binaries can still be traced to this workflow and commit:
+      # gh attestation verify <file> -R FortoGraphy/prism-download-manager
+      # Done before the release exists, so no file is ever published without it.
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/*
+      # Before this release (and its latest.json) goes live, so the updater never meets a missing file.
+      - name: Publish the update bundles
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+        run: |
+          [ -n "$GH_TOKEN" ] || exit 0
+          files=$(jq -r '.platforms[].url | sub(".*/"; "out/")' out/latest.json)
+          gh release view "$GITHUB_REF_NAME" --repo "$UPDATES_REPO" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$UPDATES_REPO" --target main --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" $files --repo "$UPDATES_REPO" --clobber
+          for url in $(jq -r '.platforms[].url' out/latest.json); do
+            curl -fsSIL -o /dev/null "$url" || { echo "::error::$url doesn't answer"; exit 1; }
+          done
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: out/*
           body_path: docs/RELEASE_NOTES.md

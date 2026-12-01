@@ -2,16 +2,17 @@ import { useEffect, useState } from "react";
 import { Checkbox, Field, RateField, Segmented, Select, Stepper, TextArea, TextField } from "../../components/Controls";
 import { Modal } from "../../components/Modal";
 import { FileTile } from "../../components/Visuals";
-import { Icon } from "../../design/icons";
+import { Icon, type IconName } from "../../design/icons";
 import { actions } from "../../lib/actions";
 import { api, webMode, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
-import { categoryIcon, displayName } from "../../lib/present";
+import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
 import { useApp } from "../../lib/store";
 import type { Category } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { pickFolder } from "../../lib/win";
+import { propertiesTitle, showInFolderLabel } from "../../lib/platform";
 
 /** Renders whichever small in-window dialog is open. */
 export function Dialogs() {
@@ -40,8 +41,10 @@ function CategoryDialog({ open, category, onClose }: { open: boolean; category?:
   const [name, setName] = useState("");
   const [exts, setExts] = useState("");
   const [dir, setDir] = useState("");
+  const [icon, setIcon] = useState<IconName>("custom-folder");
   useEffect(() => {
     if (!open) return;
+    setIcon(category ? categoryIcon(category) : "custom-folder");
     setName(category?.name ?? "");
     setExts(category?.extensions.join(" ") ?? "");
     setDir(category?.saveDir ?? "");
@@ -52,7 +55,8 @@ function CategoryDialog({ open, category, onClose }: { open: boolean; category?:
     const c: Category = {
       id: category?.id ?? (name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || `cat-${Date.now()}`),
       name: name.trim(),
-      icon: category?.icon ?? "custom-folder",
+      // A built-in category left on its own icon keeps the core's name for it.
+      icon: category && icon === categoryIcon({ id: category.id, builtin: category.builtin }) ? category.icon : icon,
       extensions: exts.split(/[\s,;]+/).map((e) => e.replace(/^\./, "").toLowerCase()).filter(Boolean),
       saveDir: dir.trim() || null,
       builtin: category?.builtin ?? false,
@@ -99,6 +103,15 @@ function CategoryDialog({ open, category, onClose }: { open: boolean; category?:
     >
       <Field label={t("Name")}>
         <TextField value={name} onChange={setName} label={t("Category name")} placeholder={t("e.g. Fonts")} autoFocus onEnter={save} />
+      </Field>
+      <Field label={t("Icon")}>
+        <div className="iconpick" role="radiogroup" aria-label={t("Icon")}>
+          {CATEGORY_ICON_CHOICES.map((n) => (
+            <button key={n} type="button" role="radio" aria-checked={icon === n} aria-label={n} className={`iconpick__btn${icon === n ? " on" : ""}`} onClick={() => setIcon(n)}>
+              <Icon name={n} size={16} />
+            </button>
+          ))}
+        </div>
       </Field>
       <Field label={t("File extensions")} hint={t("Separated by spaces. New downloads with these extensions go to this category.")}>
         <TextField value={exts} onChange={setExts} label={t("Extensions")} placeholder="ttf otf woff2" mono />
@@ -165,15 +178,21 @@ function PropertiesDialog({ id, onClose }: { id: string | null; onClose: () => v
       open={!!id}
       onClose={onClose}
       width={560}
-      title={t("Properties")}
+      title={propertiesTitle()}
       icon={<FileTile item={item} size={24} thumbWidth={36} />}
       footer={
         <>
+<<<<<<< HEAD
           {!webMode && (
             <button type="button" className="btn btn--ghost" onClick={() => actions.reveal(item.id)}>
               <Icon name="folder-open" size={15} /> {t("Show in folder")}
             </button>
           )}
+=======
+          <button type="button" className="btn btn--ghost" onClick={() => actions.reveal(item.id)}>
+            <Icon name="folder-open" size={15} /> {showInFolderLabel()}
+          </button>
+>>>>>>> origin/main
           <span className="spacer" />
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             {t("Cancel")}

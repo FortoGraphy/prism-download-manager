@@ -1,8 +1,9 @@
-# Prism 1.2.7 — One beam. Many rays.
+# Prism 1.2.13 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
 
+<<<<<<< HEAD
 ## Unreleased
 
 * **Prism Web**: a standalone Linux x64 server (`prism-web-linux-x64.tar.gz`) serves the existing
@@ -12,6 +13,170 @@ and video downloads.
   [BUILD.md](../BUILD.md#prism-web-standalone-linux-binary).
 
 ---
+=======
+## What's new in 1.2.13
+
+* **Quick speed limits.** Click **Limit** in the status bar to pick no limit or one of three
+  limits (10 MB/s, 2 MB/s and 256 KB/s to start with; Settings → Speed & queues changes them).
+  The slowest keeps downloads going in the background without taking the whole line. Ctrl+L
+  still switches the limiter on and off.
+* **Subtitles your player reads** ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)). Saved subtitles are SRT by default, which KMPlayer
+  and almost every player reads; *Original* keeps the site's format (usually WebVTT). The video
+  window has a **Subtitle files** row, so one video can keep its subtitles without changing
+  Settings. A video's work folder no longer stays behind when Prism finished it with yt-dlp.
+* **Shortcuts on every keyboard layout** ([#200](https://github.com/FortoGraphy/prism-download-manager/issues/200)). Ctrl+K, Ctrl+A, Ctrl+N and the others work
+  on Russian, Belarusian, Ukrainian, Armenian and other non-Latin layouts.
+* **Downloads from Microsoft no longer stop as changed** ([#201](https://github.com/FortoGraphy/prism-download-manager/issues/201)). Microsoft's servers hand
+  out the .NET installers from two uploads with their own ETags. When both carry the same
+  checksum of the whole file, Prism now goes on.
+* **Big downloads resume on Linux** ([#207](https://github.com/FortoGraphy/prism-download-manager/issues/207)). Prism reserves a file's space when the download
+  starts; resuming asked for the missing part's space again, so a half-done 200 GB download
+  stopped with "not enough disk space".
+* **Category and queue names are translated** in the list's title, the Category column and the
+  details pane.
+
+## What's new in 1.2.12
+
+* **Your own accent colour.** Settings → Appearance → Custom opens a colour picker (and an
+  eyedropper on Windows). Save the colours you like: they sit next to the presets, and a small
+  × removes one.
+* **A tidier window.** The total speed, the browser's state and Settings each show once, in the
+  sidebar (the compact view keeps them in the status bar and toolbar). When the browser is
+  closed, the sidebar says so instead of warning. Check for updates moved to its own group. The
+  download list fits the window: narrow columns give way instead of the list sliding sideways
+  under a touchpad.
+* **Downloads from itch.io no longer stop partway** ([#199](https://github.com/FortoGraphy/prism-download-manager/issues/199)). Its links expire a minute
+  after the click, and every connection Prism opened later was refused. A link like that is
+  now downloaded in one request, the way a browser does it.
+* **Magnet links open in Prism** ([#197](https://github.com/FortoGraphy/prism-download-manager/issues/197)): Windows lists Prism in "Select an app to open
+  this 'magnet' link" and in Default apps.
+* **A broken yt-dlp from the system is replaced** ([#193](https://github.com/FortoGraphy/prism-download-manager/issues/193)). When the system's yt-dlp
+  doesn't run (Arch's package after a Python update), Prism installs its own copy instead of
+  failing on every video.
+* **Subtitles as files** ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)): Settings → Video & streams → Save subtitles as files
+  keeps them next to the video as `.srt` or `.vtt`.
+* **One dialog per download** ([#196](https://github.com/FortoGraphy/prism-download-manager/issues/196)): when the same download is handed over twice,
+  the dialog that's open comes forward instead of a second one.
+* **Security.** The video button reads a video's qualities when the pointer rests on it; those
+  reads no longer carry your session to sites that lock accounts for it (Instagram, Facebook,
+  LinkedIn, Threads, Hotstar, Netflix, Prime Video), and *Never capture on these sites* now
+  covers the video button too. Thanks to BiparJoy for the report.
+* **More security fixes**, from reports by Illumye and Vemast:
+  * a small HLS or DASH playlist could make Prism take gigabytes of memory;
+  * a stream's cookies and credentials no longer go to other sites its playlist points to, and
+    a video page's cookies stay with that page's site;
+  * an imported settings file can't change the programs Prism runs (the virus scanner, yt-dlp,
+    ffmpeg);
+  * the browser helper makes sure it is talking to Prism before it passes anything on;
+  * a torrent can't write or delete files outside its folder;
+  * yt-dlp, ffmpeg and Deno are downloaded over HTTPS only;
+  * the site grabber keeps to its limits after a redirect.
+
+## What's new in 1.2.11
+
+* **What's new shows what's new** ([#189](https://github.com/FortoGraphy/prism-download-manager/issues/189)). After an update, this window still listed
+  the changes of 1.2.0. It now shows the recent ones, with a link to every version's notes.
+* **Sounds no longer play over each other** ([#190](https://github.com/FortoGraphy/prism-download-manager/issues/190)): picking one sound after another
+  in Settings stops the previous one, and a sound file of your own plays up to 5 seconds.
+* **A video's qualities come up without waiting for ffmpeg**
+  ([#172](https://github.com/FortoGraphy/prism-download-manager/issues/172)). When Prism's ffmpeg download had broken off, the Download video window
+  waited for all of it again before it showed the qualities, which don't need ffmpeg. When the
+  window does wait for a tool, it now says which one and how far along it is.
+* **Extract here** ([#56](https://github.com/FortoGraphy/prism-download-manager/issues/56)): the Download complete window of a ZIP file extracts it into
+  a new folder next to it and opens it.
+* **Icons for categories** ([#188](https://github.com/FortoGraphy/prism-download-manager/issues/188)): pick one when you add or edit a category.
+* **A progress window only while Prism's window is closed**
+  ([#108](https://github.com/FortoGraphy/prism-download-manager/issues/108)): Settings → General → Only while the main window is closed, under Open a
+  progress window for new downloads.
+* Kani proofs of the video index decoders and the segment table, run weekly. Thanks to Illumye
+  (PR #195)!
+
+## What's new in 1.2.10
+
+* **Prism no longer grows in memory while you browse videos**
+  ([#186](https://github.com/FortoGraphy/prism-download-manager/issues/186)). Resting the pointer on a video makes Prism read its qualities, and Prism
+  kept every answer it got: up to a few MB a video, for as long as it ran. It now keeps only
+  the last few.
+* **The window buttons stay in reach**
+  ([#182](https://github.com/FortoGraphy/prism-download-manager/issues/182)). In a narrow window, or with longer labels such as in French, the toolbar
+  pushed Close, Maximize and Minimize off the window. Now the buttons that don't fit step aside,
+  and so do the texts of the status bar.
+* **How many downloads run at once**
+  ([#112](https://github.com/FortoGraphy/prism-download-manager/issues/112)): Settings → Downloads → Downloads at once. The others wait and start as
+  downloads finish, queues included. 0 keeps it unlimited, as before.
+* **Your own sounds**
+  ([#67](https://github.com/FortoGraphy/prism-download-manager/issues/67)): Settings → Notifications & sounds → Choose a file… for a download complete,
+  failed or a queue finished. MP3, WAV, OGG, FLAC and M4A work. Thanks to stdarkpha for the
+  first take on it (PR #114)!
+* **No dialog for files that have a category**
+  ([#183](https://github.com/FortoGraphy/prism-download-manager/issues/183)): Settings → General → Skip it for files with a category. Videos, music,
+  documents and the like start right away in their category's folder; other files still ask.
+* **Hide the categories** ([#146](https://github.com/FortoGraphy/prism-download-manager/issues/146), [#180](https://github.com/FortoGraphy/prism-download-manager/issues/180)): Settings → Appearance →
+  Categories in the sidebar. To save everything into one folder, turn off Sort into category
+  folders in Settings → Downloads.
+* **Rename links before downloading them** ([#144](https://github.com/FortoGraphy/prism-download-manager/issues/144)): in the Download links window,
+  the pencil next to a name, or a double-click on it.
+* **Move to folder…** ([#163](https://github.com/FortoGraphy/prism-download-manager/issues/163)): moves the selected downloads to another folder at once,
+  finished files included.
+* **The server's date on a file** ([#116](https://github.com/FortoGraphy/prism-download-manager/issues/116)): Settings → Downloads → Use server
+  timestamp gives a downloaded file the date the server reports, instead of the time of the
+  download. Thanks to Dragonchan12 (PR #187)!
+* Fuzz targets for the video index and file names, in `fuzz/`. Thanks to Illumye (PR #184)!
+
+## What's new in 1.2.9
+
+* **Torrents show where their data comes from**
+  ([#176](https://github.com/FortoGraphy/prism-download-manager/issues/176)). The details window
+  and the pane below the list now show which pieces of a torrent are in, and the peers it
+  downloads from, each with its speed. A torrent always came from many peers at once; Prism
+  showed an empty file map and no connections instead.
+* **Extra trackers for torrents**
+  ([#175](https://github.com/FortoGraphy/prism-download-manager/issues/175)): Settings →
+  Connection → Extra trackers adds your trackers to every torrent next to its own. Private
+  torrents keep only theirs.
+* **A click on a checkbox in a list of links ticks it**
+  ([#149](https://github.com/FortoGraphy/prism-download-manager/issues/149)). In Download links,
+  a video playlist and Site Grabber, only a click next to the box worked.
+* **The window keeps its colours after the computer wakes up**
+  ([#174](https://github.com/FortoGraphy/prism-download-manager/issues/174)). On Windows, the
+  background behind the sidebar could switch to the system's light or dark mode instead of
+  Prism's theme.
+* **Browsers installed as snaps**
+  ([#170](https://github.com/FortoGraphy/prism-download-manager/issues/170)): Brave, Chromium,
+  Opera and Vivaldi from the Snap Store can't reach Prism. Settings → Browser integration now
+  says so, and which package to install instead, rather than calling them not installed.
+  Flatpak browsers get the same note.
+* **Brazilian Portuguese**, thanks to AstralunaProject (PR #178)!
+* **On macOS, Prism uses the Mac's words and keys**: Show in Finder, Get Info, the menu bar and
+  ⌘ shortcuts, with ⌘⌫ to delete and ⌘I for the info. Thanks to katsi14 (PR #161)!
+* A video index with offsets past the end of what a file can hold is now refused (PR #166), and
+  SECURITY.md explains how to verify a download (PR #165). Thanks to Illumye!
+
+## What's new in 1.2.8
+
+* **Security: a site's cookies and password stay with that site**
+  ([GHSA-gxhj-w822-gjmv](https://github.com/FortoGraphy/prism-download-manager/security/advisories/GHSA-gxhj-w822-gjmv)).
+  When a server passed a download on to another server, such as a CDN, Prism's further
+  connections to that server still carried the site's cookies and the user name and password
+  you gave it. Now only the site itself gets them. Also fixed: the browser extension no longer
+  fills in cookies of normal windows for a download from a private window, a Hugging Face token
+  is sent only over https, FTP addresses with line breaks are refused, and a broken MP4 file can
+  no longer crash Prism while it reads a video's index. Thanks to Vemast for the report and the
+  fixes!
+* **Hundreds of finished downloads no longer flood the desktop**
+  ([#153](https://github.com/FortoGraphy/prism-download-manager/issues/153)): at most three
+  Download complete windows, and three progress windows, are open at a time. The rest show in
+  the list, with a few notifications instead of one each. On Linux a sound plays at most once a
+  second.
+* **Pick the video codec you prefer**
+  ([#152](https://github.com/FortoGraphy/prism-download-manager/issues/152)): Settings → Video &
+  streams → Preferred codec. AV1, VP9 or H.264 wins when a video offers several at the same
+  quality; the quality itself doesn't change.
+* **Two more languages** for the app, thanks to thuyetbn (PR #157) and EmitterLight (PR #158)!
+* Every file of a release comes with a build provenance attestation, which
+  `gh attestation verify <file> -R FortoGraphy/prism-download-manager` checks, and the release
+  workflows run pinned versions of their actions. Thanks to Illumye (PRs #147 and #148)!
+>>>>>>> origin/main
 
 ## What's new in 1.2.7
 

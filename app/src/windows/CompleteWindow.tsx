@@ -12,6 +12,7 @@ import { useApp } from "../lib/store";
 import { mediaPath } from "../lib/tools";
 import { attempt, toast } from "../lib/ui";
 import { copyText, win } from "../lib/win";
+import { IS_MAC } from "../lib/platform";
 
 export default function CompleteWindow({ id }: { id: string }) {
   const item = useApp((s) => s.items[id]);
@@ -32,6 +33,7 @@ export default function CompleteWindow({ id }: { id: string }) {
   const size = item?.size ?? item?.downloaded ?? 0;
   const path = item ? fullPath(item.saveDir, item.fileName) : "";
   const media = mediaPath(item);
+  const zip = item?.status === "completed" && /\.zip$/i.test(item.fileName);
 
   // Native drag-out: the webview starts an HTML drag, we cancel it and hand the
   // still-pressed mouse to the OS with the real file, so it drops into WhatsApp,
@@ -71,6 +73,13 @@ export default function CompleteWindow({ id }: { id: string }) {
           {canDrag && <Icon name="drag-handle" size={15} className="complete__grip" />}
         </div>
       )}
+      {zip && (
+        <div className="complete__tools">
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => void run(api.extractItem(id), t("Could not extract the ZIP"))}>
+            <Icon name="file-archive" size={14} /> {t("Extract here")}
+          </button>
+        </div>
+      )}
       {media && (
         <div className="complete__tools">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => void run(api.openTools({ tab: "convert", paths: [media] }), t("Could not open Tools"))}>
@@ -98,6 +107,7 @@ export default function CompleteWindow({ id }: { id: string }) {
         >
           <Icon name="copy" size={15} />
         </button>
+<<<<<<< HEAD
         {!webMode && (
           <button type="button" className="btn" disabled={!item} onClick={() => void run(api.revealItem(id), t("Could not open the folder"))}>
             <Icon name="folder-open" size={15} /> {t("Open folder")}
@@ -113,6 +123,14 @@ export default function CompleteWindow({ id }: { id: string }) {
             {t("Close")}
           </button>
         )}
+=======
+        <button type="button" className="btn" disabled={!item} onClick={() => void run(api.revealItem(id), t("Could not open the folder"))}>
+          <Icon name="folder-open" size={15} /> {IS_MAC ? t("Show in Finder") : t("Open folder")}
+        </button>
+        <button type="button" className="btn btn--primary" autoFocus disabled={!item} onClick={() => void run(api.openItem(id), t("Could not open the file"))}>
+          <Icon name="open-file" size={15} /> {t("Open")}
+        </button>
+>>>>>>> origin/main
       </footer>
     </WindowFrame>
   );

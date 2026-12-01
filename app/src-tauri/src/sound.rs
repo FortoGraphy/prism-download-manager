@@ -9,7 +9,15 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+/// Bumped for every sound: a player still playing an older one stops (#190), so picking sounds
+/// one after another in Settings doesn't play them over each other.
+static LATEST: AtomicU64 = AtomicU64::new(0);
+
+/// A sound of the user's own plays this long at most (#190); Prism's own are shorter.
+pub const CUSTOM_MAX: Duration = Duration::from_secs(5);
 
 /// The sounds, as in app/public/sounds (the windows' copies are inside the app, not on disk).
 const SOUNDS: &[(&str, &[u8])] = &[
@@ -114,49 +122,73 @@ fn sound_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Plays `kind`'s sound on a thread of its own: the first player that is installed and plays it.
-pub fn play(kind: &str, complete_sound: &str, volume: f32) {
+/// A file of the user's own (#67) plays first; if no player can play it, Prism's sound does.
+pub fn play(kind: &str, complete_sound: &str, volume: f32, custom: Option<PathBuf>) {
     let name = sound_file(kind, complete_sound);
     let volume = if volume.is_finite() {
         volume.clamp(0.0, 1.0)
     } else {
         1.0
     };
+    let turn = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
+        if let Some(custom) = custom.filter(|p| p.is_file())
+            && play_file(&custom, volume, turn, Some(CUSTOM_MAX))
+        {
+            return;
+        }
         let Some(path) = sound_path(name) else {
             tracing::warn!("could not write the sound {name}");
             return;
         };
-        for (exe, args) in players(&path, volume) {
-            let child = Command::new(exe)
-                .args(&args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-            let Ok(mut child) = child else {
-                continue; // not installed
-            };
-            let started = Instant::now();
-            let done = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break status.success(),
-                    Ok(None) if started.elapsed() < PLAY_TIMEOUT => {
-                        std::thread::sleep(Duration::from_millis(50))
-                    }
-                    _ => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break false;
-                    }
-                }
-            };
-            if done {
-                return;
-            }
-            // Installed but no sound server for it (pw-play without PipeWire…): the next one.
+        if !play_file(&path, volume, turn, None) {
+            tracing::info!("no audio player could play the {name} sound");
         }
-        tracing::info!("no audio player could play the {name} sound");
     });
+}
+
+/// Plays `path` with the first installed player that manages to; false if none did. A player
+/// still going after `cap` is stopped and counts as having played; one still going when a newer
+/// sound starts (`turn` is no longer the latest) is stopped too.
+fn play_file(path: &Path, volume: f32, turn: u64, cap: Option<Duration>) -> bool {
+    for (exe, args) in players(path, volume) {
+        let child = Command::new(exe)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let Ok(mut child) = child else {
+            continue; // not installed
+        };
+        let started = Instant::now();
+        let done = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.success(),
+                Ok(None)
+                    if LATEST.load(Ordering::SeqCst) != turn
+                        || cap.is_some_and(|c| started.elapsed() >= c) =>
+                {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break true;
+                }
+                Ok(None) if started.elapsed() < PLAY_TIMEOUT => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break false;
+                }
+            }
+        };
+        if done {
+            return true;
+        }
+        // Installed but no sound server for it (pw-play without PipeWire…): the next one.
+    }
+    false
 }
 
 #[cfg(test)]

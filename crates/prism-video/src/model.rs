@@ -54,6 +54,10 @@ pub struct VideoOptions {
     pub delete_temp_inputs: bool,
     /// Extra raw yt-dlp arguments appended before the URL (power users).
     pub extra_ytdlp_args: Vec<String>,
+    /// Codec preferred when a video has several at the same quality ("av1", "vp9", "h264");
+    /// `None` = Prism's usual order. See [`crate::choices::compute_choices_preferring`].
+    #[serde(deserialize_with = "empty_as_none")]
+    pub preferred_codec: Option<String>,
 }
 
 impl Default for VideoOptions {
@@ -70,6 +74,7 @@ impl Default for VideoOptions {
             concurrent_fragments: 8,
             delete_temp_inputs: true,
             extra_ytdlp_args: Vec::new(),
+            preferred_codec: None,
         }
     }
 }
@@ -428,6 +433,17 @@ impl Default for SponsorBlockOptions {
     }
 }
 
+/// Format of the subtitle files kept next to a video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleFiles {
+    /// SubRip, which almost every player reads (KMPlayer doesn't read WebVTT, #108).
+    #[default]
+    Srt,
+    /// As the site serves them (usually WebVTT).
+    Original,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OutputOptions {
@@ -442,6 +458,8 @@ pub struct OutputOptions {
     pub auto_subtitles: bool,
     /// Keep subtitle files next to the output.
     pub write_subtitles: bool,
+    /// Format of those files.
+    pub subtitle_format: SubtitleFiles,
     pub embed_thumbnail: bool,
     pub write_thumbnail: bool,
     pub embed_metadata: bool,
@@ -464,6 +482,7 @@ impl Default for OutputOptions {
             sub_langs: vec!["en".into()],
             auto_subtitles: false,
             write_subtitles: false,
+            subtitle_format: SubtitleFiles::Srt,
             embed_thumbnail: true,
             write_thumbnail: false,
             embed_metadata: true,

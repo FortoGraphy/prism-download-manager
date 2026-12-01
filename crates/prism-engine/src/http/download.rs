@@ -3,7 +3,7 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -223,7 +223,14 @@ pub(crate) async fn run(
     limiters.extend(extra_limiters);
     limiters.push(engine.global.clone());
     let ranged = setup.ctx.validators().ranged;
-    let requested = if ranged {
+    // A link that expires within minutes refuses every connection opened later, so it gets the
+    // one a browser uses, reading to the end in one request (#199: itch.io's links last a minute;
+    // the extra connections were refused one by one and the download stopped at 15%).
+    let short_lived = super::expires_soon(&req.url);
+    if short_lived {
+        tracing::info!("short-lived signed link: one connection, one request");
+    }
+    let requested = if ranged && !short_lived {
         engine.connections(req.connections)
     } else {
         1
@@ -246,8 +253,8 @@ pub(crate) async fn run(
         max_request,
         read_timeout: cfg.read_timeout,
         max_retries: req.max_retries.unwrap_or(cfg.max_retries),
-        race: ranged,
-        few_requests: Default::default(),
+        race: ranged && !short_lived,
+        few_requests: AtomicBool::new(short_lived),
     });
     if ranged {
         spawn_mirror_validation(setup.ctx.clone(), job.clone());
@@ -357,7 +364,17 @@ async fn setup(
         }
         None => {
             let use_ranges = req.method == HttpMethod::Get;
-            let probe = with_retries!(job, max_retries, fetcher.probe(min_request, use_ranges))?;
+            // A link that expires within minutes is read in one request from the start (#199).
+            let short_lived = super::expires_soon(&req.url);
+            let first_chunk = (!short_lived).then_some(min_request);
+            let probe = with_retries!(job, max_retries, fetcher.probe(first_chunk, use_ranges))
+                .map_err(|e| match e {
+                    // Refused at once: it ran out before the download started.
+                    EngineError::Http { status: 403 | 410 } if short_lived => {
+                        EngineError::LinkExpired
+                    }
+                    e => e,
+                })?;
             let (total, ranged) = match probe.mode {
                 ProbeMode::Ranged { total } => (Some(total), true),
                 ProbeMode::Single { size } => (size, false),
@@ -367,6 +384,7 @@ async fn setup(
                 total,
                 etag: probe.info.etag.clone(),
                 ranged,
+                content_md5: probe.content_md5.clone(),
             });
             job.emit(DownloadEvent::Probed(probe.info.clone()));
             let prepared = transfer::prepare_destination(
@@ -477,6 +495,7 @@ async fn setup_resume(
         total: Some(total),
         etag: state.etag.clone(),
         ranged: true,
+        content_md5: None,
     });
     // The link served this file in an earlier run: a 403/410 now means it expired.
     ctx.mark_probed();
@@ -498,9 +517,10 @@ async fn setup_resume(
         total,
         engine.config().min_split_size,
     ));
-    // Free space for what is still missing (the file is sparse on Windows).
+    // Free space for what is still missing and not reserved yet (#207).
     if let Some(dir) = state.part_path.parent() {
-        storage::check_free_space(dir, table.remaining().unwrap_or(0))?;
+        let needed = storage::space_needed(&file, total, table.remaining().unwrap_or(0));
+        storage::check_free_space(dir, needed)?;
     }
     let if_range = strong_etag(state.etag.as_deref())
         .map(str::to_string)

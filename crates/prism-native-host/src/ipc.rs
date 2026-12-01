@@ -19,6 +19,12 @@ pub const LAUNCH_WAIT: Duration = Duration::from_secs(8);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(600);
 /// Largest reply body we read from the app.
 const MAX_REPLY_BYTES: u64 = 16 * 1024 * 1024;
+/// How long the app may take to answer a health check.
+const HEALTH_TIMEOUT: Duration = Duration::from_millis(1500);
+/// The same before a message: a busy app gets longer than while it is being launched.
+const PROOF_TIMEOUT: Duration = Duration::from_secs(5);
+/// Header of a health check that asks the app to prove it holds the token.
+const CHALLENGE_HEADER: &str = "X-Prism-Challenge";
 
 /// Contents of `ipc.json` (written by the app).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -29,6 +35,52 @@ pub struct IpcInfo {
     pub pid: u32,
     #[serde(default)]
     pub version: String,
+    /// The app proves it holds `token` when asked (see [`health_proof`]). Older apps don't.
+    #[serde(default)]
+    pub challenge: bool,
+}
+
+/// What the app answers a health challenge with: HMAC-SHA256 over
+/// `prism-ipc-health-v1:<challenge>` keyed with the token, in lower-case hex. The app computes
+/// it in `prism_core::ipc::health_proof`; the two must agree.
+pub fn health_proof(token: &str, challenge: &str) -> String {
+    let mac = hmac_sha256(
+        token.as_bytes(),
+        format!("prism-ipc-health-v1:{challenge}").as_bytes(),
+    );
+    mac.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// HMAC-SHA256 (RFC 2104).
+fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut block = [0u8; 64];
+    if key.len() > block.len() {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha256::new();
+    inner.update(block.map(|b| b ^ 0x36));
+    inner.update(message);
+    let inner = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(block.map(|b| b ^ 0x5c));
+    outer.update(inner);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&outer.finalize());
+    out
+}
+
+/// A fresh random challenge (32 bytes, hex), or `None` without an OS random source.
+fn new_challenge() -> Option<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Reads and parses `ipc.json`; `None` if missing or invalid.
@@ -150,18 +202,60 @@ impl AppClient {
         }
     }
 
-    /// `GET /v1/health` → true on 2xx.
-    fn healthy(&self, info: &IpcInfo) -> bool {
+    /// Whether the app of `info` answers `GET /v1/health`. The check takes no token: the server
+    /// on the port is not trusted with it yet. An app that wrote `challenge` must also prove
+    /// that it holds the token. ipc.json outlives an app that didn't quit cleanly, and another
+    /// local program can take its port then: without the proof it would get the token and every
+    /// message, cookies included (GHSA-p4jr-mgjh-7vfr). An older app is checked as before
+    /// (any 2xx).
+    ///
+    /// The proof is asked for before every message, not once: the app can quit (or crash) while
+    /// this host runs, and the port be taken in the meantime. On loopback it costs well under a
+    /// millisecond.
+    fn healthy(&self, info: &IpcInfo, timeout: Duration) -> bool {
         let url = format!("http://127.0.0.1:{}/v1/health", info.port);
-        self.agent
-            .get(&url)
-            .header("Authorization", &format!("Bearer {}", info.token))
-            .config()
-            .timeout_global(Some(Duration::from_millis(1500)))
-            .build()
-            .call()
-            .map(|r| r.status().is_success())
-            .unwrap_or(false)
+        let challenge = if info.challenge {
+            match new_challenge() {
+                Some(c) => Some(c),
+                None => {
+                    log_error!("no OS random source for the health challenge");
+                    return false;
+                }
+            }
+        } else {
+            None
+        };
+        let mut req = self.agent.get(&url);
+        if let Some(c) = &challenge {
+            req = req.header(CHALLENGE_HEADER, c);
+        }
+        let Ok(mut resp) = req.config().timeout_global(Some(timeout)).build().call() else {
+            return false;
+        };
+        if !resp.status().is_success() {
+            return false;
+        }
+        let Some(challenge) = challenge else {
+            return true;
+        };
+        let Ok(bytes) = resp.body_mut().with_config().limit(4096).read_to_vec() else {
+            return false;
+        };
+        let reply: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        let expected = health_proof(&info.token, &challenge);
+        let proven = reply.get("ok") == Some(&Value::Bool(true))
+            && reply.get("app").and_then(Value::as_str) == Some("prism")
+            && reply
+                .get("proof")
+                .and_then(Value::as_str)
+                .is_some_and(|p| constant_time_eq(p.as_bytes(), expected.as_bytes()));
+        if !proven {
+            log_info!(
+                "the program on port {} did not prove it is Prism; ipc.json is stale",
+                info.port
+            );
+        }
+        proven
     }
 
     /// Sends `body` (the raw message JSON) to the app and returns its reply object.
@@ -176,6 +270,10 @@ impl AppClient {
         let mut launched = false;
         loop {
             let attempt = match &info {
+                // Nothing goes to a server that hasn't shown it is the app (see `healthy`).
+                Some(i) if i.challenge && !self.healthy(i, PROOF_TIMEOUT) => {
+                    Attempt::NotRunning("the app's port is not answered by Prism".into())
+                }
                 Some(i) => self.post(i, body, timeout),
                 None => Attempt::NotRunning("ipc.json not found".into()),
             };
@@ -220,7 +318,7 @@ impl AppClient {
         let _guard = self.launch_lock.lock().unwrap_or_else(|e| e.into_inner());
         // Someone else may have launched it while we waited for the lock.
         if let Some(i) = self.load_ipc(true)
-            && self.healthy(&i)
+            && self.healthy(&i, HEALTH_TIMEOUT)
         {
             return Ok(i);
         }
@@ -240,7 +338,7 @@ impl AppClient {
             if let Some(i) = self.load_ipc(true) {
                 // A stale file is fine as soon as health answers on it.
                 if (Some(&i) != stale.as_ref() || started.elapsed() > Duration::from_millis(300))
-                    && self.healthy(&i)
+                    && self.healthy(&i, HEALTH_TIMEOUT)
                 {
                     log_debug!("app up after {:?}", started.elapsed());
                     return Ok(i);
@@ -334,5 +432,143 @@ pub fn launch_app(exe: &Path) -> std::io::Result<()> {
     #[cfg(not(any(windows, unix)))]
     {
         make().spawn().map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn health_proof_matches_the_apps() {
+        // RFC 4231 test cases 2 and 6.
+        let hex = |b: [u8; 32]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(hmac_sha256(b"Jefe", b"what do ya want for nothing?")),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        assert_eq!(
+            hex(hmac_sha256(
+                &[0xaa; 131],
+                b"Test Using Larger Than Block-Size Key - Hash Key First"
+            )),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+        // The same string prism_core::ipc's test expects.
+        assert_eq!(
+            health_proof("0123456789abcdef0123456789abcdef", "00ff"),
+            "5676cfddd7e1b564e6a4853e0942105cf0290fa105d1ab6fa5b3c01efdc08b5a"
+        );
+        let a = new_challenge().unwrap();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, new_challenge().unwrap());
+    }
+
+    /// One HTTP exchange on `listener`: returns the request head; `answer` builds the JSON reply
+    /// from the challenge header, if any.
+    fn serve_once(
+        listener: TcpListener,
+        answer: impl FnOnce(Option<String>) -> String + Send + 'static,
+    ) -> thread::JoinHandle<String> {
+        thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut head = String::new();
+            let mut challenge = None;
+            loop {
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = line.split_once(':')
+                    && k.eq_ignore_ascii_case(CHALLENGE_HEADER)
+                {
+                    challenge = Some(v.trim().to_string());
+                }
+                head.push_str(&line);
+            }
+            let body = answer(challenge);
+            let mut s = s;
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            head
+        })
+    }
+
+    fn info(port: u16, challenge: bool) -> IpcInfo {
+        IpcInfo {
+            port,
+            token: "secret-token".into(),
+            pid: std::process::id(),
+            version: "1.2.12".into(),
+            challenge,
+        }
+    }
+
+    #[test]
+    fn only_the_app_passes_the_health_check() {
+        let client = AppClient::new(None, PathBuf::from("prism.exe"));
+        // A program that took the port answers like the app, but can't make the proof.
+        for fake in [
+            r#"{"ok":true,"app":"prism"}"#,
+            r#"{"ok":true,"app":"prism","proof":"00"}"#,
+        ] {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            let seen = serve_once(l, move |_| fake.to_string());
+            assert!(!client.healthy(&info(port, true), HEALTH_TIMEOUT), "{fake}");
+            let head = seen.join().unwrap().to_ascii_lowercase();
+            // The token never went to it.
+            assert!(!head.contains("authorization"), "{head}");
+            assert!(!head.contains("secret-token"), "{head}");
+        }
+        // The app proves it (to a challenge of the host's).
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let seen = serve_once(l, |c| {
+            let proof = health_proof("secret-token", &c.unwrap());
+            format!(r#"{{"ok":true,"app":"prism","proof":"{proof}"}}"#)
+        });
+        assert!(client.healthy(&info(port, true), HEALTH_TIMEOUT));
+        assert!(
+            !seen
+                .join()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("authorization")
+        );
+        // An older app (no `challenge` in ipc.json) is checked as before.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let seen = serve_once(l, |c| {
+            assert!(c.is_none());
+            r#"{"ok":true}"#.to_string()
+        });
+        assert!(client.healthy(&info(port, false), HEALTH_TIMEOUT));
+        seen.join().unwrap();
+    }
+
+    #[test]
+    fn an_older_ipc_json_reads_without_a_challenge() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ipc.json");
+        fs::write(
+            &path,
+            r#"{"port":5,"token":"t","pid":1,"version":"1.2.11"}"#,
+        )
+        .unwrap();
+        assert!(!read_ipc(&path).unwrap().challenge);
+        fs::write(
+            &path,
+            r#"{"port":5,"token":"t","pid":1,"version":"1.2.12","challenge":true}"#,
+        )
+        .unwrap();
+        assert!(read_ipc(&path).unwrap().challenge);
     }
 }

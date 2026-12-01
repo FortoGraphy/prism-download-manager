@@ -15,7 +15,7 @@ use prism_engine::{
 };
 use prism_video::{
     AudioFormat, Choice, ChoiceKind, Container, OutputOptions, Plan, Probe, RequestContext,
-    SponsorBlockMode, Stage, StreamRole, VideoOptions, YtProgress,
+    SponsorBlockMode, Stage, StreamRole, SubtitleFiles, VideoOptions, YtProgress,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -32,7 +32,33 @@ pub struct ItemDetails {
     pub segments: Vec<SegmentInfo>,
     pub progress: Option<Progress>,
     pub speed_history: Vec<u64>,
+    /// A running torrent's pieces and peers, shown in place of segments and connections.
+    pub torrent: Option<TorrentDetails>,
 }
+
+/// What the details show for a torrent: it has no segments, its pieces come from many peers at
+/// once (#176).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentDetails {
+    /// None until the torrent's metadata is in and its data on disk checked.
+    pub pieces: Option<prism_torrent::TorrentPieces>,
+    /// The connected peers, the ones that sent the most first.
+    pub peers: Vec<PeerInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerInfo {
+    pub address: String,
+    pub client: Option<String>,
+    pub downloaded: u64,
+    /// Bytes per second, measured between two reads of the details.
+    pub speed: u64,
+}
+
+/// Runs of pieces in a torrent's file map.
+const PIECE_RUNS: usize = 160;
 
 pub(crate) struct JobOutcome {
     pub id: String,
@@ -116,6 +142,13 @@ impl Job {
                 .collect(),
             Job::Video(j) => j.segments(),
             Job::Torrent(_) => Vec::new(),
+        }
+    }
+
+    pub fn torrent_details(&self, core: &Core) -> Option<TorrentDetails> {
+        match self {
+            Job::Torrent(j) => j.details(core),
+            _ => None,
         }
     }
 
@@ -293,6 +326,8 @@ pub(crate) fn video_options(s: &Settings) -> VideoOptions {
         cookies_from_browser: (!s.video.cookies_from_browser.is_empty())
             .then(|| s.video.cookies_from_browser.clone()),
         proxy: proxy_url(s),
+        preferred_codec: (!s.video.preferred_codec.is_empty())
+            .then(|| s.video.preferred_codec.clone()),
         ..VideoOptions::default()
     }
 }
@@ -416,6 +451,22 @@ pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
 pub(crate) fn video_temp_dir(item: &DownloadItem) -> PathBuf {
     item.save_dir
         .join(format!(".prism-{}", &item.id[..item.id.len().min(12)]))
+}
+
+/// Removes a video's work folder. Windows can hold a file in it for a moment after its stream
+/// is done (an antivirus scan, the search indexer), and a folder that stays shows up next to the
+/// video (#108): a few tries before giving up.
+async fn remove_temp_dir(dir: &Path) {
+    for attempt in 1..=5u64 {
+        match tokio::fs::remove_dir_all(dir).await {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) if attempt == 5 => {
+                tracing::warn!("couldn't remove {}: {e}", dir.display());
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(250 * attempt)).await,
+        }
+    }
 }
 
 pub(crate) fn choice_is_audio(choice: &serde_json::Value) -> bool {
@@ -552,6 +603,7 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     req.proxy = Some(proxy_config(settings));
     req.http = http_preference(settings);
     req.max_retries = Some(settings.downloads.max_retries);
+    req.use_server_timestamp = settings.downloads.use_server_timestamp;
     if let Some(c) = item.checksum.as_deref().and_then(parse_checksum) {
         req.checksum = Some(c);
     }
@@ -924,7 +976,13 @@ impl VideoJob {
                     );
                     self.handles.lock().clear();
                     let job = video.plan_ytdlp_forced(&info, &choice, &opts, &ctx);
-                    self.run_ytdlp(core, job).await
+                    let done = self.run_ytdlp(core, job).await;
+                    // yt-dlp saved the video by itself: what the first try downloaded is of no
+                    // use now, and its folder would stay next to the video (#108).
+                    if done.is_ok() {
+                        remove_temp_dir(&video_temp_dir(item)).await;
+                    }
+                    done
                 }
                 Err(e) => Err(e),
             },
@@ -1082,7 +1140,7 @@ impl VideoJob {
                 }
             }
         };
-        let _ = tokio::fs::remove_dir_all(&temp).await;
+        remove_temp_dir(&temp).await;
         let size = tokio::fs::metadata(&out)
             .await
             .map(|m| m.len())
@@ -1370,6 +1428,12 @@ fn output_options(
             _ => AudioFormat::M4a,
         },
         embed_subtitles: v.embed_subtitles,
+        write_subtitles: v.write_subtitles,
+        subtitle_format: if v.subtitle_format == "original" {
+            SubtitleFiles::Original
+        } else {
+            SubtitleFiles::Srt
+        },
         sub_langs: v
             .subtitle_langs
             .split(',')
@@ -1458,6 +1522,44 @@ pub(crate) struct TorrentJob {
     hash: Mutex<Option<String>>,
     stop: CancellationToken,
     last: Mutex<Option<prism_torrent::TorrentProgress>>,
+    rates: Mutex<PeerRates>,
+}
+
+/// Bytes each peer had sent at the last measurement, and the speeds it gave.
+#[derive(Default)]
+struct PeerRates {
+    at: Option<Instant>,
+    bytes: HashMap<String, u64>,
+    speed: HashMap<String, u64>,
+}
+
+impl PeerRates {
+    /// Measures again when the last measurement is old enough to give a steady speed (the
+    /// details are read by several views), then returns each peer's speed.
+    fn update(&mut self, now: Instant, peers: &[prism_torrent::TorrentPeer]) {
+        let elapsed = self.at.map(|at| now.duration_since(at).as_secs_f64());
+        if elapsed.is_some_and(|e| e < 0.4) {
+            return;
+        }
+        self.speed = match elapsed {
+            Some(e) => peers
+                .iter()
+                .filter_map(|p| {
+                    let before = *self.bytes.get(&p.address)?;
+                    Some((
+                        p.address.clone(),
+                        (p.downloaded.saturating_sub(before) as f64 / e) as u64,
+                    ))
+                })
+                .collect(),
+            None => HashMap::new(),
+        };
+        self.bytes = peers
+            .iter()
+            .map(|p| (p.address.clone(), p.downloaded))
+            .collect();
+        self.at = Some(now);
+    }
 }
 
 impl TorrentJob {
@@ -1466,6 +1568,7 @@ impl TorrentJob {
             hash: Mutex::new(torrent_hash(item)),
             stop: CancellationToken::new(),
             last: Mutex::new(None),
+            rates: Mutex::new(PeerRates::default()),
         });
         let j = job.clone();
         let core = core.clone();
@@ -1491,6 +1594,26 @@ impl TorrentJob {
 
     fn stop(&self, _kind: StopKind) {
         self.stop.cancel();
+    }
+
+    fn details(&self, core: &Core) -> Option<TorrentDetails> {
+        let engine = core.0.torrent.get()?;
+        let hash = self.hash.lock().clone()?;
+        let peers = engine.peers(&hash);
+        let mut rates = self.rates.lock();
+        rates.update(Instant::now(), &peers);
+        Some(TorrentDetails {
+            pieces: engine.pieces(&hash, PIECE_RUNS),
+            peers: peers
+                .into_iter()
+                .map(|p| PeerInfo {
+                    speed: rates.speed.get(&p.address).copied().unwrap_or(0),
+                    address: p.address,
+                    client: p.client,
+                    downloaded: p.downloaded,
+                })
+                .collect(),
+        })
     }
 
     fn progress(&self, item: &DownloadItem) -> Progress {
@@ -1569,7 +1692,9 @@ impl TorrentJob {
         let started = Instant::now();
         loop {
             if let Some(p) = engine.progress(&hash) {
-                if let Some(name) = p.name.clone()
+                // The torrent's name is the sender's: as the item's file name it must be one
+                // name, not a path (GHSA-p4jr-mgjh-7vfr).
+                if let Some(name) = p.name.as_deref().map(super::sanitize_name)
                     && (item.file_name.starts_with("magnet") || item.file_name.is_empty())
                 {
                     core.with_item(&item.id, |i| i.file_name = name.clone());
@@ -1577,9 +1702,9 @@ impl TorrentJob {
                 if p.finished {
                     let path = match engine.meta(&hash) {
                         Some(meta) => prism_torrent::content_path(&item.save_dir, &meta),
-                        None => item
-                            .save_dir
-                            .join(p.name.clone().unwrap_or_else(|| item.file_name.clone())),
+                        None => item.save_dir.join(super::sanitize_name(
+                            p.name.as_deref().unwrap_or(&item.file_name),
+                        )),
                     };
                     // Personal use: stop seeding once complete. The torrent leaves the session
                     // (its files stay): only pausing it kept the files open, and the session
@@ -1613,6 +1738,33 @@ impl TorrentJob {
 /// How long a page's probe answers new requests (the in-page menu opening again, the video
 /// window); the download itself still probes fresh.
 pub(crate) const PROBE_REUSE: Duration = Duration::from_secs(600);
+/// How long a probe stays for a format picked later in the in-page menu.
+pub(crate) const PROBE_KEEP: Duration = Duration::from_secs(1800);
+/// Most probes kept at once. One YouTube probe holds every format and caption track (up to a
+/// few MB), and resting the pointer on a video probes it, so browsing a feed kept adding them
+/// (#186).
+const PROBE_CACHE_MAX: usize = 16;
+
+/// Keeps a page's probe for reuse, dropping expired ones and, past [`PROBE_CACHE_MAX`], the
+/// oldest.
+pub(crate) fn remember_probe(
+    probes: &mut HashMap<String, (std::time::Instant, serde_json::Value)>,
+    page_url: &str,
+    probe: serde_json::Value,
+) {
+    probes.retain(|_, (at, _)| at.elapsed() < PROBE_KEEP);
+    while probes.len() >= PROBE_CACHE_MAX && !probes.contains_key(page_url) {
+        let Some(oldest) = probes
+            .iter()
+            .min_by_key(|(_, (at, _))| *at)
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
+        probes.remove(&oldest);
+    }
+    probes.insert(page_url.to_string(), (std::time::Instant::now(), probe));
+}
 
 fn recent_probe(core: &Core, page_url: &str) -> Option<serde_json::Value> {
     let st = core.0.state.lock();
@@ -1623,8 +1775,34 @@ fn recent_probe(core: &Core, page_url: &str) -> Option<serde_json::Value> {
 }
 
 /// Probe a video page for the quality picker: a recent result is reused and a probe of the
-/// same page that is already running is waited for.
+/// same page that is already running is waited for. The qualities follow the settings as they
+/// are now, also for a reused result (a container or codec picked meanwhile, #152).
 pub(crate) async fn probe_video(
+    core: &Core,
+    page_url: &str,
+    ctx: RequestContext,
+) -> Result<serde_json::Value> {
+    let probe = probe_video_cached(core, page_url, ctx).await?;
+    Ok(current_choices(core, probe))
+}
+
+/// A video's quality list for Settings › Video's container and preferred codec; a playlist (or
+/// anything that isn't a probe) is returned as it is.
+pub(crate) fn current_choices(core: &Core, probe: serde_json::Value) -> serde_json::Value {
+    match serde_json::from_value::<Probe>(probe.clone()) {
+        Ok(Probe::Video(mut info)) => {
+            // yt-dlp's result names its choices for MP4: list them for the container in Settings.
+            info.choices = core
+                .0
+                .video
+                .choices(&info, wanted_container(None, &core.settings()));
+            serde_json::to_value(Probe::Video(info)).unwrap_or(probe)
+        }
+        _ => probe,
+    }
+}
+
+async fn probe_video_cached(
     core: &Core,
     page_url: &str,
     ctx: RequestContext,
@@ -1646,11 +1824,7 @@ pub(crate) async fn probe_video(
             None => {
                 let res = run_probe_video(core, page_url, ctx).await;
                 if let Ok(p) = &res {
-                    core.0
-                        .state
-                        .lock()
-                        .video_probes
-                        .insert(page_url.to_string(), (std::time::Instant::now(), p.clone()));
+                    remember_probe(&mut core.0.state.lock().video_probes, page_url, p.clone());
                 }
                 res
             }
@@ -1674,19 +1848,16 @@ async fn run_probe_video(
     ctx: RequestContext,
 ) -> Result<serde_json::Value> {
     let video = &core.0.video;
-    prepare_video_tools(core).await?;
-    let probe = match video
+    // Reading the formats needs yt-dlp and Deno, not ffmpeg: an ffmpeg download that broke off
+    // made the window wait for all of ffmpeg again (#172). The download installs it.
+    if video.needs_probe_tools().await {
+        prepare_video_tools(core).await?;
+    }
+    // The qualities are listed by `current_choices`, for the settings at the time of asking.
+    let probe = video
         .probe(page_url, &ctx)
         .await
-        .map_err(|e| anyhow!("{e}"))?
-    {
-        // yt-dlp's result names its choices for MP4: list them for the container in Settings.
-        Probe::Video(mut info) => {
-            info.choices = video.choices(&info, wanted_container(None, &core.settings()));
-            Probe::Video(info)
-        }
-        playlist => playlist,
-    };
+        .map_err(|e| anyhow!("{e}"))?;
     Ok(serde_json::to_value(probe)?)
 }
 
@@ -1861,6 +2032,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_video_window_chooses_subtitle_files_for_one_video() {
+        // #108: Settings save none; the video window saves them, as SRT or as the site gives them.
+        let settings = Settings::default();
+        let item = DownloadItem::default();
+        let o = output_options(&serde_json::json!({}), &item, &settings);
+        assert!(!o.write_subtitles);
+        assert_eq!(o.subtitle_format, SubtitleFiles::Srt);
+        let spec =
+            serde_json::json!({"options": {"writeSubtitles": true, "subtitleFormat": "original"}});
+        let o = output_options(&spec, &item, &settings);
+        assert!(o.write_subtitles);
+        assert_eq!(o.subtitle_format, SubtitleFiles::Original);
+    }
+
+    #[test]
+    fn the_probe_cache_stays_small() {
+        // #186: every probed page was kept for good.
+        let mut probes = HashMap::new();
+        for i in 0..100 {
+            remember_probe(
+                &mut probes,
+                &format!("https://v/{i}"),
+                serde_json::json!({ "i": i }),
+            );
+        }
+        assert_eq!(probes.len(), PROBE_CACHE_MAX);
+        assert!(probes.contains_key("https://v/99"), "the newest stays");
+        assert!(!probes.contains_key("https://v/0"), "the oldest goes");
+        // Probing a kept page again replaces it without evicting another.
+        remember_probe(
+            &mut probes,
+            "https://v/99",
+            serde_json::json!({ "i": "again" }),
+        );
+        assert_eq!(probes.len(), PROBE_CACHE_MAX);
+        assert_eq!(probes["https://v/99"].1["i"], "again");
+        // Expired ones go first.
+        let old = std::time::Instant::now() - PROBE_KEEP - Duration::from_secs(1);
+        probes.insert("https://old".into(), (old, serde_json::Value::Null));
+        remember_probe(&mut probes, "https://new", serde_json::Value::Null);
+        assert!(!probes.contains_key("https://old"));
+    }
+
+    #[test]
     fn a_playlist_quality_picks_that_height_or_the_closest_below() {
         // #99: playlists offer 480p and 360p too; each video gets the preset's height or less.
         let video = |id: &str, h: u32| Choice {
@@ -1948,5 +2163,33 @@ mod tests {
         );
         s.proxy.mode = ProxyMode::None;
         assert_eq!(proxy_config(&s), ProxyConfig::None);
+    }
+
+    #[test]
+    fn peer_speeds_come_from_two_measurements() {
+        let peer = |address: &str, downloaded: u64| prism_torrent::TorrentPeer {
+            address: address.into(),
+            client: None,
+            downloaded,
+        };
+        let t0 = Instant::now();
+        let mut r = PeerRates::default();
+        r.update(t0, &[peer("a:1", 1000)]);
+        assert!(r.speed.is_empty());
+        // Too soon after the last one: the speeds stay.
+        r.update(t0 + Duration::from_millis(100), &[peer("a:1", 9000)]);
+        assert!(r.speed.is_empty());
+        r.update(
+            t0 + Duration::from_secs(2),
+            &[peer("a:1", 5000), peer("b:2", 700)],
+        );
+        assert_eq!(r.speed.get("a:1"), Some(&2000));
+        // A peer seen for the first time has no speed yet.
+        assert_eq!(r.speed.get("b:2"), None);
+        r.update(
+            t0 + Duration::from_secs(3),
+            &[peer("a:1", 5000), peer("b:2", 1700)],
+        );
+        assert_eq!((r.speed["a:1"], r.speed["b:2"]), (0, 1000));
     }
 }

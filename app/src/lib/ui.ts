@@ -139,7 +139,11 @@ let toastSeq = 0;
 export function toast(title: string, opts: { kind?: ToastKind; body?: string; action?: Toast["action"]; ms?: number } = {}) {
   const id = ++toastSeq;
   const entry: Toast = { id, kind: opts.kind ?? "info", title, body: opts.body, action: opts.action };
-  useUi.setState((s) => ({ toasts: [...s.toasts.slice(-3), entry] }));
+  // The same message again replaces the one still showing instead of stacking a copy
+  // (clicking "Install / repair tools" three times showed "Video tools ready" three times).
+  // Toasts with an action (Undo…) each act on their own item, so they all stay.
+  const same = (x: Toast) => !x.action && !entry.action && x.kind === entry.kind && x.title === title && x.body === entry.body;
+  useUi.setState((s) => ({ toasts: [...s.toasts.filter((x) => !same(x)).slice(-3), entry] }));
   const ms = opts.ms ?? (entry.kind === "error" ? 8000 : 4500);
   setTimeout(() => useUi.getState().dismissToast(id), ms);
   return id;

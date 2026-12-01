@@ -401,6 +401,7 @@ impl Core {
         self.0.video.set_options(jobs::video_options(&s));
         if let Some(t) = self.0.torrent.get() {
             t.set_limits(global, global);
+            t.set_extra_trackers(s.connection.extra_trackers());
         }
     }
 
@@ -456,6 +457,43 @@ impl Core {
             .max()
             .unwrap_or(0)
             + 1
+    }
+
+    /// "Move to folder…" for several downloads at once (#163): finished files move on disk, and
+    /// downloads not started yet just get the new folder. Running, partly downloaded and torrent
+    /// downloads stay where they are (their partial files and seeding are tied to the folder).
+    /// Returns how many moved and how many stayed.
+    pub fn move_to_folder(&self, ids: &[String], dir: &Path) -> (usize, usize) {
+        let (mut moved, mut kept) = (0, 0);
+        for id in ids {
+            let Some(item) = self.item(id) else { continue };
+            if item.save_dir == dir {
+                moved += 1;
+                continue;
+            }
+            let running = self.0.state.lock().jobs.contains_key(id);
+            let untouched = item.downloaded == 0 && item.resume.is_none();
+            let movable = !running
+                && item.kind != ItemKind::Torrent
+                && !item.trashed
+                && (item.status == Status::Completed || (untouched && !item.status.is_active()));
+            if !movable {
+                kept += 1;
+                continue;
+            }
+            let patch = ItemPatch {
+                save_dir: Some(dir.to_path_buf()),
+                ..Default::default()
+            };
+            match self.update_item(id, patch) {
+                Ok(_) => moved += 1,
+                Err(e) => {
+                    tracing::warn!("move {id} to {}: {e:#}", dir.display());
+                    kept += 1;
+                }
+            }
+        }
+        (moved, kept)
     }
 
     pub fn update_item(&self, id: &str, patch: ItemPatch) -> Result<DownloadItem> {
@@ -544,10 +582,27 @@ impl Core {
 
     // ----- start / pause / delete --------------------------------------------------------------
 
-    /// Start items immediately (bypassing queue limits), like IDM's "Resume".
+    /// Start items immediately (bypassing queue limits), like IDM's "Resume". With a limit of
+    /// downloads at once (Settings › Downloads) those past it wait as queued, and `admit`
+    /// starts them as slots free up (#112).
     pub fn start_items(&self, ids: &[String]) {
         let _rt = crate::rt::enter();
+        let limit = self.settings().downloads.max_simultaneous as usize;
         for id in ids {
+            if limit > 0 && self.running_count() >= limit {
+                let wait = self.item(id).is_some_and(|i| {
+                    !i.trashed
+                        && !i.status.is_active()
+                        && !matches!(i.status, Status::Completed | Status::Queued)
+                });
+                if wait {
+                    self.with_item(id, |i| {
+                        i.status = Status::Queued;
+                        i.error = None;
+                    });
+                }
+                continue;
+            }
             if let Err(e) = self.start_item(id) {
                 tracing::warn!("start {id}: {e:#}");
                 self.with_item(id, |i| {
@@ -556,6 +611,15 @@ impl Core {
                 });
             }
         }
+    }
+
+    /// Downloads running now (each holds a slot of the limit of downloads at once).
+    pub(crate) fn running_count(&self) -> usize {
+        let st = self.0.state.lock();
+        st.items
+            .values()
+            .filter(|i| i.status.is_active() || st.jobs.contains_key(&i.id))
+            .count()
     }
 
     pub(crate) fn start_item(&self, id: &str) -> Result<()> {
@@ -685,7 +749,7 @@ impl Core {
         let mut removed = Vec::new();
         for id in ids {
             let Some(item) = self.item(id) else { continue };
-            let leaving_list = !(use_trash && !item.trashed);
+            let leaving_list = !use_trash || item.trashed;
             if leaving_list || delete_files {
                 let job = self.0.state.lock().jobs.remove(id);
                 if let Some(job) = job {
@@ -799,6 +863,7 @@ impl Core {
                 .get(id)
                 .map(|h| h.iter().copied().collect())
                 .unwrap_or_default(),
+            torrent: job.and_then(|j| j.torrent_details(self)),
             item,
         })
     }
@@ -1049,6 +1114,7 @@ impl Core {
             0
         };
         engine.set_limits(global, global);
+        engine.set_extra_trackers(s.connection.extra_trackers());
         Ok(engine)
     }
 
@@ -1233,8 +1299,21 @@ impl Core {
         Ok(serde_json::to_string_pretty(&self.settings())?)
     }
 
+    /// Settings from an exported file. A file can come from anyone, so it doesn't choose which
+    /// programs Prism runs (GHSA-p4jr-mgjh-7vfr): the custom virus scanner's command and its
+    /// arguments, and the yt-dlp and ffmpeg paths stay this computer's. A file that asks for the
+    /// custom scanner keeps the scanner set here; the built-in ones (Auto, Defender, ClamAV) and
+    /// everything else come from the file.
     pub fn import_settings(&self, text: &str) -> Result<Settings> {
-        let s: Settings = serde_json::from_str(text).context("not a Prism settings file")?;
+        let mut s: Settings = serde_json::from_str(text).context("not a Prism settings file")?;
+        let current = self.settings();
+        s.antivirus.command = current.antivirus.command;
+        s.antivirus.args = current.antivirus.args;
+        if s.antivirus.kind == crate::settings::AntivirusKind::Custom {
+            s.antivirus.kind = current.antivirus.kind;
+        }
+        s.video.ytdlp_path = current.video.ytdlp_path;
+        s.video.ffmpeg_path = current.video.ffmpeg_path;
         self.replace_settings(s)
     }
 
@@ -1320,8 +1399,21 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn remove_item_files(item: &DownloadItem) {
-    let _ = std::fs::remove_file(item.path());
+    if file_name_stays_inside(item) {
+        let _ = std::fs::remove_file(item.path());
+    }
     remove_partial_files(item);
+}
+
+/// Whether the item's file name, joined to its folder, stays in that folder. A name can come
+/// from outside (a torrent's, an imported list's): `..`, a root or a drive in it would make a
+/// delete with files remove something else (GHSA-p4jr-mgjh-7vfr).
+fn file_name_stays_inside(item: &DownloadItem) -> bool {
+    use std::path::Component;
+    !item.file_name.is_empty()
+        && Path::new(&item.file_name)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
 }
 
 /// What was running before a restart for an update (see [`Core::shutdown_for_restart`]).
@@ -1383,14 +1475,55 @@ fn remove_partial_files(item: &DownloadItem) {
             let _ = std::fs::remove_file(&part);
         }
     }
-    let mut part = item.path().into_os_string();
-    part.push(".prismpart");
-    let part = PathBuf::from(part);
-    let _ = std::fs::remove_file(&part);
-    let mut side = part.into_os_string();
-    side.push(".d");
-    let _ = std::fs::remove_dir_all(PathBuf::from(side));
+    if file_name_stays_inside(item) {
+        let mut part = item.path().into_os_string();
+        part.push(".prismpart");
+        let part = PathBuf::from(part);
+        let _ = std::fs::remove_file(&part);
+        let mut side = part.into_os_string();
+        side.push(".d");
+        let _ = std::fs::remove_dir_all(PathBuf::from(side));
+    }
     if item.kind == ItemKind::Video {
         let _ = std::fs::remove_dir_all(jobs::video_temp_dir(item));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GHSA-p4jr-mgjh-7vfr: deleting a download with its files removes only what is in its
+    /// folder, whatever its name says.
+    #[test]
+    fn deleting_with_files_stays_in_the_items_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let save_dir = dir.path().join("dl");
+        std::fs::create_dir_all(&save_dir).unwrap();
+        let outside = dir.path().join("precious.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        let item = |name: &str| DownloadItem {
+            file_name: name.into(),
+            save_dir: save_dir.clone(),
+            ..Default::default()
+        };
+        let mut hostile = vec!["../precious.txt".to_string()];
+        hostile.push(outside.to_string_lossy().into_owned());
+        for name in &hostile {
+            assert!(!file_name_stays_inside(&item(name)), "{name}");
+            remove_item_files(&item(name));
+            assert!(outside.exists(), "{name} removed a file outside the folder");
+        }
+        // The item's own file still goes.
+        let own = save_dir.join("file.zip");
+        std::fs::write(&own, "x").unwrap();
+        assert!(file_name_stays_inside(&item("file.zip")));
+        remove_item_files(&item("file.zip"));
+        assert!(!own.exists());
+        // So does its partial file.
+        let part = save_dir.join("next.zip.prismpart");
+        std::fs::write(&part, "x").unwrap();
+        remove_item_files(&item("next.zip"));
+        assert!(!part.exists());
     }
 }

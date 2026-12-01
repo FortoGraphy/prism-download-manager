@@ -54,8 +54,14 @@ pub struct General {
     pub hide_tray_icon: bool,
     /// Show the "Download File" dialog for downloads captured from the browser.
     pub show_capture_dialog: bool,
+    /// With the dialog on: a file from the browser that has a category (not Other) starts at once
+    /// into that category's folder, without the dialog (#183).
+    pub skip_dialog_for_categorized: bool,
     /// Show the per-download progress window when a download starts.
     pub show_progress_window: bool,
+    /// Only while the main window is closed or minimized (#108): with the list on screen the
+    /// download shows there.
+    pub progress_window_in_background_only: bool,
     pub show_completion_dialog: bool,
     pub notifications: bool,
     pub confirm_delete: bool,
@@ -65,8 +71,8 @@ pub struct General {
     pub check_updates: bool,
     /// Finished downloads whose file was deleted from the computer leave the list (off by default).
     pub remove_deleted_files: bool,
-    /// UI language code ("en", "cs", "de", "es", "fr", "it", "id", "tr", "zh", "ar"); empty = the
-    /// system's language.
+    /// UI language code ("en", "cs", "de", "es", "fr", "it", "id", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
+    /// the system's language.
     pub language: String,
     /// macOS (#34): no Dock icon while Prism waits in the menu bar (it's back while the main
     /// window is open).
@@ -81,7 +87,9 @@ impl Default for General {
             close_to_tray: true,
             hide_tray_icon: false,
             show_capture_dialog: true,
+            skip_dialog_for_categorized: false,
             show_progress_window: false,
+            progress_window_in_background_only: false,
             show_completion_dialog: true,
             notifications: true,
             confirm_delete: true,
@@ -124,7 +132,12 @@ pub enum MotionPref {
 #[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
     pub theme: Theme,
+    /// A preset's name, or "custom" for [`Self::custom_accent`].
     pub accent: String,
+    /// The colour picked for the custom accent (`#rrggbb`).
+    pub custom_accent: String,
+    /// Colours kept in the accent picker ("Save colour"), newest first.
+    pub saved_colors: Vec<String>,
     pub density: Density,
     pub motion: MotionPref,
     /// Replace backdrop blur by solid tinted surfaces (slow GPUs / preference).
@@ -134,6 +147,9 @@ pub struct Appearance {
     pub visible_columns: Vec<String>,
     /// Just the download list: no sidebar, details pane or tips (like a classic download manager).
     pub compact_view: bool,
+    /// The sidebar's Categories section (#146). Hidden, downloads still get a category; with
+    /// "Sort into category folders" off too, everything goes into the main folder (#180).
+    pub show_categories: bool,
 }
 
 impl Default for Appearance {
@@ -141,6 +157,8 @@ impl Default for Appearance {
         Self {
             theme: Theme::System,
             accent: "prism".into(),
+            custom_accent: String::new(),
+            saved_colors: Vec::new(),
             density: Density::Comfortable,
             motion: MotionPref::System,
             reduce_transparency: false,
@@ -152,6 +170,7 @@ impl Default for Appearance {
             .map(String::from)
             .collect(),
             compact_view: false,
+            show_categories: true,
         }
     }
 }
@@ -176,12 +195,20 @@ pub struct Downloads {
     pub max_connections: u8,
     pub conflict: ConflictAction,
     pub max_retries: u32,
+    /// Most downloads running at once, queues included (0 = no limit). The rest wait as
+    /// queued and start as others finish (#112).
+    pub max_simultaneous: u32,
     /// Global speed limit in bytes/s used when the limiter is switched on.
     pub speed_limit: u64,
     pub speed_limiter_enabled: bool,
+    /// Limits offered by the status bar's Limit menu, fastest first.
+    pub speed_presets: Vec<u64>,
     pub verify_checksums: bool,
     /// Start downloads added from the browser immediately when no dialog is shown.
     pub auto_start: bool,
+    /// Give a finished file the server's date (HTTP Last-Modified, FTP MDTM) instead of the time of
+    /// the download (#116).
+    pub use_server_timestamp: bool,
 }
 
 impl Default for Downloads {
@@ -193,10 +220,13 @@ impl Default for Downloads {
             max_connections: 32,
             conflict: ConflictAction::Ask,
             max_retries: 20,
+            max_simultaneous: 0,
             speed_limit: 5 * 1024 * 1024,
             speed_limiter_enabled: false,
+            speed_presets: vec![10 << 20, 2 << 20, 256 << 10],
             verify_checksums: true,
             auto_start: true,
+            use_server_timestamp: false,
         }
     }
 }
@@ -223,6 +253,26 @@ pub struct Connection {
     pub http_version: HttpVersion,
     /// Upper bound of simultaneous connections to one host across all downloads (0 = unlimited).
     pub max_connections_per_host: u32,
+    /// Trackers added to every torrent next to its own (#175), as the user typed them; see
+    /// [`Connection::extra_trackers`].
+    pub torrent_trackers: Vec<String>,
+}
+
+impl Connection {
+    /// The torrent trackers that are tracker addresses (udp, http(s) or ws(s) URLs), each once.
+    pub fn extra_trackers(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for t in &self.torrent_trackers {
+            let t = t.trim();
+            let ok = url::Url::parse(t).is_ok_and(|u| {
+                matches!(u.scheme(), "udp" | "http" | "https" | "ws" | "wss") && u.host().is_some()
+            });
+            if ok && !out.iter().any(|o| o == t) {
+                out.push(t.to_string());
+            }
+        }
+        out
+    }
 }
 
 impl Default for Connection {
@@ -233,6 +283,7 @@ impl Default for Connection {
             read_timeout_secs: 30,
             http_version: HttpVersion::Http1,
             max_connections_per_host: 0,
+            torrent_trackers: Vec::new(),
         }
     }
 }
@@ -337,8 +388,44 @@ pub struct Sounds {
     pub on_failed: bool,
     pub on_queue_done: bool,
     pub volume: f32,
-    /// The "download complete" sound: "classic" or one of the app's `complete-<id>.wav`.
+    /// The "download complete" sound: "classic", one of the app's `complete-<id>.wav`, or
+    /// "custom" for `custom_complete`.
     pub complete_sound: String,
+    /// Sound files of the user's own (#67), "" for Prism's: the complete one plays when
+    /// `complete_sound` is "custom" (so it can be kept while trying the others).
+    pub custom_complete: String,
+    pub custom_failed: String,
+    pub custom_queue: String,
+}
+
+/// Audio files a sound of one's own can be.
+pub const SOUND_FILE_EXTENSIONS: &[&str] =
+    &["wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus"];
+
+impl Sounds {
+    /// The user's own file for `kind` ("complete", "failed", "queue"), if one is set; for
+    /// "complete", `complete_sound` (the setting, or another one being previewed) picks it.
+    pub fn custom_file(&self, kind: &str, complete_sound: &str) -> Option<&str> {
+        let f = match kind {
+            "failed" => &self.custom_failed,
+            "queue" => &self.custom_queue,
+            _ if complete_sound == "custom" => &self.custom_complete,
+            _ => return None,
+        };
+        (!f.trim().is_empty()).then_some(f.as_str())
+    }
+
+    /// Whether `path` is one of the user's own sound files (the only files Prism reads to play).
+    pub fn is_custom_file(&self, path: &str) -> bool {
+        !path.trim().is_empty()
+            && [
+                &self.custom_complete,
+                &self.custom_failed,
+                &self.custom_queue,
+            ]
+            .iter()
+            .any(|f| f.as_str() == path)
+    }
 }
 
 impl Default for Sounds {
@@ -350,6 +437,9 @@ impl Default for Sounds {
             on_queue_done: true,
             volume: 0.6,
             complete_sound: "classic".into(),
+            custom_complete: String::new(),
+            custom_failed: String::new(),
+            custom_queue: String::new(),
         }
     }
 }
@@ -431,9 +521,16 @@ pub struct Video {
     pub auto_update: bool,
     /// Preferred max height ("best" = 0).
     pub preferred_height: u32,
+    /// Codec picked when a video has several at the same quality: "av1", "vp9", "h264", or
+    /// empty for Prism's usual order (#152).
+    pub preferred_codec: String,
     pub container: String,
     pub audio_format: String,
     pub embed_subtitles: bool,
+    /// Also keep the subtitles as files next to the video (`.srt`/`.vtt`, #108).
+    pub write_subtitles: bool,
+    /// "srt" (what almost every player reads) or "original" (as the site serves them).
+    pub subtitle_format: String,
     pub subtitle_langs: String,
     pub embed_thumbnail: bool,
     pub embed_metadata: bool,
@@ -455,9 +552,12 @@ impl Default for Video {
             ffmpeg_path: String::new(),
             auto_update: true,
             preferred_height: 1080,
+            preferred_codec: String::new(),
             container: "mp4".into(),
             audio_format: "m4a".into(),
             embed_subtitles: false,
+            write_subtitles: false,
+            subtitle_format: "srt".into(),
             subtitle_langs: "en.*".into(),
             embed_thumbnail: true,
             embed_metadata: true,
@@ -514,5 +614,68 @@ mod tests {
         assert_eq!(s.appearance.theme, Theme::Light);
         assert!(s.downloads.speed_limiter_enabled);
         assert_eq!(s.appearance.accent, "prism");
+    }
+
+    #[test]
+    fn quick_limits_and_subtitle_files_keep_their_values() {
+        // Settings saved before 1.2.13 get the three quick limits and SRT files.
+        let mut s: Settings =
+            serde_json::from_str(r#"{"downloads":{"speedLimit":1048576}}"#).unwrap();
+        assert_eq!(s.downloads.speed_presets, [10 << 20, 2 << 20, 256 << 10]);
+        assert_eq!(s.video.subtitle_format, "srt");
+        s.apply_patch(&serde_json::json!({
+            "downloads": {"speedPresets": [5_000_000, 1_000_000, 100_000]},
+            "video": {"subtitleFormat": "original"}
+        }))
+        .unwrap();
+        assert_eq!(s.downloads.speed_presets, [5_000_000, 1_000_000, 100_000]);
+        assert_eq!(s.downloads.speed_limit, 1 << 20);
+        assert_eq!(s.video.subtitle_format, "original");
+    }
+
+    #[test]
+    fn only_tracker_addresses_become_extra_trackers() {
+        let mut s = Settings::default();
+        assert!(s.connection.extra_trackers().is_empty());
+        s.apply_patch(&serde_json::json!({"connection": {"torrentTrackers": [
+            " udp://tracker.example.org:1337/announce ",
+            "https://t.example/announce",
+            "udp://tracker.example.org:1337/announce",
+            "wss://tracker.example/ws",
+            "tracker.example.org:80",
+            "ftp://x.example/a",
+            "file:///etc/passwd",
+            "",
+        ]}}))
+        .unwrap();
+        assert_eq!(
+            s.connection.extra_trackers(),
+            [
+                "udp://tracker.example.org:1337/announce",
+                "https://t.example/announce",
+                "wss://tracker.example/ws",
+            ]
+        );
+    }
+
+    #[test]
+    fn own_sound_files_play_only_where_chosen() {
+        // #67: and the app reads no file but those.
+        let s = Sounds {
+            complete_sound: "custom".into(),
+            custom_complete: "/s/done.mp3".into(),
+            custom_queue: "/s/q.ogg".into(),
+            ..Default::default()
+        };
+        assert_eq!(s.custom_file("complete", "custom"), Some("/s/done.mp3"));
+        assert_eq!(s.custom_file("complete", "kalimba"), None);
+        assert_eq!(s.custom_file("failed", "custom"), None);
+        assert_eq!(s.custom_file("queue", "classic"), Some("/s/q.ogg"));
+        assert!(s.is_custom_file("/s/q.ogg"));
+        assert!(!s.is_custom_file("/etc/passwd"));
+        assert!(!s.is_custom_file(""));
+        // Settings saved by an older version keep Prism's sounds.
+        let old: Sounds = serde_json::from_str(r#"{"completeSound":"kalimba"}"#).unwrap();
+        assert_eq!(old.custom_file("complete", &old.complete_sound), None);
     }
 }

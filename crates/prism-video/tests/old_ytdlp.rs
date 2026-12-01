@@ -98,6 +98,17 @@ async fn system_tools_that_cant_do_the_job_get_prisms_own_installed() {
         b
     };
     let old_ytdlp = bin("old", "2025.09.26", true);
+    // #193: a yt-dlp that doesn't start at all (Arch's package after a Python update).
+    let crashing = bin("crashing", "2026.10.29", true);
+    std::fs::write(
+        crashing.join("yt-dlp"),
+        "#!/bin/sh
+echo 'Fatal Python error: init_import_site' >&2
+echo '<no Python frame>' >&2
+exit 1
+",
+    )
+    .unwrap();
     let broken_ffmpeg = bin("broken", "2026.10.29", false);
     let good = bin("good", "2025.11.12", true);
     let deno = script(dir.path(), "deno", "2.5.6");
@@ -111,6 +122,12 @@ async fn system_tools_that_cant_do_the_job_get_prisms_own_installed() {
     // SAFETY: the only test in this binary that reads PATH.
     unsafe { std::env::set_var("PATH", &old_ytdlp) };
     assert!(svc.needs_tools().await, "#43: an old yt-dlp is replaced");
+    unsafe { std::env::set_var("PATH", &crashing) };
+    assert!(
+        svc.needs_tools().await,
+        "#193: a yt-dlp that doesn't run is replaced"
+    );
+    assert!(svc.needs_probe_tools().await, "#193: and before a probe");
     unsafe { std::env::set_var("PATH", &broken_ffmpeg) };
     assert!(
         svc.needs_tools().await,

@@ -100,6 +100,80 @@ async fn hls_aes128_byte_ranges_and_audio_rendition() {
     }
 }
 
+/// GHSA-p4jr-mgjh-7vfr: the stream's cookies and `Authorization` header go to every playlist,
+/// key and segment on the stream's own server, and to none on a server its manifest points to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_credentials_stay_with_the_streams_site() {
+    let mut fixture = HlsFixture::synthetic(2, 6, 20_000, 3);
+    fixture.key = Some(*b"0123456789abcdef");
+    fixture.audio = Some((0..6).map(|i| Bytes::from(vec![i as u8; 2000])).collect());
+    let with_credentials = |url: &str, dir: &Path| {
+        let mut req = media_request(url, dir, false);
+        req.cookies = Some("sid=secret".into());
+        req.headers = vec![("Authorization".into(), "Bearer tok".into())];
+        req
+    };
+
+    // Everything on the stream's own server: all of it carries both, as before.
+    let own = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine().start_media(
+        with_credentials(&own.url("/hls/master.m3u8"), dir.path()),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(
+        sha256_file(&done.path),
+        sha256(&fixture.expected_variant_bytes(1))
+    );
+    let requests = own.stats().requests;
+    assert!(requests.iter().any(|r| r.uri == "/hls/key.bin"));
+    for r in &requests {
+        assert_eq!(r.cookie.as_deref(), Some("sid=secret"), "{}", r.uri);
+        assert!(r.authorization, "{}", r.uri);
+    }
+
+    // The master playlist on one server sends the player to another (`localhost` is not
+    // `127.0.0.1`): the stream still downloads, without the first server's credentials there.
+    let other = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..Default::default()
+    })
+    .await;
+    let site = server(ServerConfig::default()).await;
+    let master = format!(
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nhttp://localhost:{}/hls/v0/media.m3u8\n",
+        other.addr().port()
+    );
+    site.put_blob("master.m3u8", master, "application/vnd.apple.mpegurl");
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine().start_media(
+        with_credentials(&site.url("/blob/master.m3u8"), dir.path()),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(
+        sha256_file(&done.path),
+        sha256(&fixture.expected_variant_bytes(0))
+    );
+    let first = site.stats().requests;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].cookie.as_deref(), Some("sid=secret"));
+    assert!(first[0].authorization);
+    let elsewhere = other.stats().requests;
+    assert!(elsewhere.iter().any(|r| r.uri == "/hls/key.bin"));
+    for r in &elsewhere {
+        assert_eq!(r.cookie, None, "{}", r.uri);
+        assert!(!r.authorization, "{}", r.uri);
+    }
+}
+
 /// Issue #80: with `EXT-X-KEY` before `EXT-X-MAP` the fMP4 init section is encrypted too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hls_aes128_encrypted_init_section() {

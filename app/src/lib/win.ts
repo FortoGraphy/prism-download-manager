@@ -1,6 +1,11 @@
 // Current-window controls. Outside Tauri they are no-ops, except web-mode close returning to main.
 
+<<<<<<< HEAD
 import { inTauri, webMode } from "./api";
+=======
+import { inTauri } from "./api";
+import { demoHost } from "./demoHost";
+>>>>>>> origin/main
 
 async function current() {
   if (!inTauri) return null;
@@ -19,10 +24,14 @@ export const win = {
   /** Closes this window for good (dialogs are destroyed, not kept hidden); the main window
    * goes through the normal close request (to the tray, if enabled). */
   close: async () => {
+<<<<<<< HEAD
     if (webMode) {
       location.hash = "";
       return;
     }
+=======
+    demoHost()?.close(window);
+>>>>>>> origin/main
     const w = await current();
     if (!w) return;
     if (w.label === "main") await w.close();
@@ -78,6 +87,8 @@ export async function readClipboardText(): Promise<string> {
       const { invoke } = await import("@tauri-apps/api/core");
       return await invoke<string>("clipboard_read");
     }
+    // The website's demo never asks to read the visitor's clipboard.
+    if (demoHost()) return "";
     return await navigator.clipboard.readText();
   } catch {
     return "";

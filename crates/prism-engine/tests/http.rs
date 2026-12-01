@@ -297,6 +297,66 @@ async fn expired_signed_redirect_target_falls_back_to_original_url() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_that_expires_in_minutes_is_read_in_one_request() {
+    // #199: itch.io's signed links expire a minute after the click. The extra connections (and
+    // the next requests of the first one) were refused, and the download stopped at 15%. Here
+    // the link refuses every request after 400 ms; the file takes a few seconds.
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 4 * MIB;
+    let path = "/expiring/itch.zip";
+    let mut req = request(
+        &srv.url(&format!(
+            "{path}?size={size}&seed=21&throttle=1M&ttl_ms=400&X-Amz-Expires=60&X-Amz-Signature=ab"
+        )),
+        dir.path(),
+        8,
+    );
+    req.max_request_size = Some(512 * 1024);
+    let done = wait(&engine().start(req, None, vec![]), 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(21, size));
+    assert_eq!(
+        srv.stats().requests_to(path),
+        1,
+        "one request, like a browser"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_uploads_of_the_same_file_are_one_file() {
+    // #201: Microsoft's CDN serves the .NET installers from two uploads of them, with their own
+    // ETags; each answer carries the same hash of the whole file, so it's the same file.
+    let srv = default_server().await;
+    let size = 8 * MIB;
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url(&format!(
+        "/file/dotnet.exe?size={size}&seed=23&copies=2&md5=1&throttle=8M"
+    ));
+    let done = wait(
+        &engine().start(request(&url, dir.path(), 4), None, vec![]),
+        60,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(23, size));
+
+    // Without that hash, a different ETag still means the file changed.
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url(&format!(
+        "/file/other.exe?size={size}&seed=23&copies=2&throttle=8M"
+    ));
+    assert_eq!(
+        wait(
+            &engine().start(request(&url, dir.path(), 4), None, vec![]),
+            60
+        )
+        .await
+        .unwrap_err(),
+        EngineError::ValidatorMismatch
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn basic_and_digest_auth() {
     let srv = default_server().await;
     let size = 3 * MIB;
@@ -1153,4 +1213,38 @@ async fn remote_file_reads_parts_and_continues_where_it_stopped() {
         changing.read(10, 10).await.unwrap_err(),
         EngineError::ValidatorMismatch
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cross_origin_redirect_strips_cookie_and_auth() {
+    init_tracing();
+    let origin = default_server().await;
+    let cdn = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 2 * MIB;
+    let target = cdn.url(&format!("/file/cdn.bin?size={size}&seed=31"));
+    let enc: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
+    let mut req = request(
+        &origin.url(&format!("/redirect/1?code=302&to={enc}")),
+        dir.path(),
+        4,
+    );
+    req.cookies = Some("sid=secret".into());
+    req.auth = Some(Credentials {
+        username: "u".into(),
+        password: "p".into(),
+        scheme: AuthScheme::Basic,
+    });
+    let done = wait(&engine().start(req, None, vec![]), 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(31, size));
+
+    let cdn_stats = cdn.stats();
+    assert!(!cdn_stats.requests.is_empty());
+    for r in &cdn_stats.requests {
+        assert_eq!(r.cookie, None, "cross-origin redirect leaked Cookie: {r:?}");
+        assert!(
+            !r.authorization,
+            "cross-origin redirect leaked Authorization: {r:?}"
+        );
+    }
 }

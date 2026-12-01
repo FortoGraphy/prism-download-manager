@@ -65,6 +65,8 @@ pub(crate) struct Probe {
     pub info: ProbeInfo,
     pub mode: ProbeMode,
     pub stream: Option<HttpStream>,
+    /// See [`super::whole_file_md5`].
+    pub content_md5: Option<String>,
 }
 
 /// One worker's HTTP connection.
@@ -152,11 +154,13 @@ impl HttpFetcher {
             HttpMethod::Get => reqwest::Method::GET,
             HttpMethod::Post => reqwest::Method::POST,
         };
+        let own_site = self.ctx.sources.is_own_site(url);
         let mut headers = self.ctx.headers.clone();
-        if headers.contains_key(header::AUTHORIZATION) && !self.ctx.sources.is_own_site(url) {
+        if !own_site {
             // A redirect target on another server (a CDN's signed link) doesn't get the site's
             // credentials, the same as the redirect itself (reqwest drops them across sites).
             headers.remove(header::AUTHORIZATION);
+            headers.remove(header::COOKIE);
         }
         let mut rb = client.request(method, url.clone()).headers(headers);
         if let Some((from, to)) = range {
@@ -171,7 +175,7 @@ impl HttpFetcher {
         {
             rb = rb.header(header::IF_RANGE, v);
         }
-        if let Some(a) = authorization {
+        if own_site && let Some(a) = authorization {
             rb = rb.header(header::AUTHORIZATION, a);
         }
         if let Some(b) = &self.ctx.body {
@@ -244,18 +248,24 @@ impl HttpFetcher {
             HttpMethod::Get => "GET",
             HttpMethod::Post => "POST",
         };
+        let own_site = self.ctx.sources.is_own_site(url);
         let mut rounds = 0;
         loop {
-            let resp = if self.ctx.auth.uses_ntlm() && !self.ntlm_ready {
+            let resp = if own_site && self.ctx.auth.uses_ntlm() && !self.ntlm_ready {
                 self.ntlm_handshake(&client, url, range, if_range).await?
             } else {
-                let auth = self.ctx.auth.authorization(method, url);
+                let auth = if own_site {
+                    self.ctx.auth.authorization(method, url)
+                } else {
+                    None
+                };
                 self.request(&client, url, range, if_range, auth)
                     .send()
                     .await
                     .map_err(map_send_error)?
             };
-            if resp.status() == StatusCode::UNAUTHORIZED
+            if own_site
+                && resp.status() == StatusCode::UNAUTHORIZED
                 && rounds < 2
                 && self.ctx.auth.has_credentials()
             {
@@ -323,17 +333,18 @@ impl HttpFetcher {
             .map_err(map_send_error)
     }
 
-    /// First request of a fresh download: `GET Range: bytes=0-<first_chunk-1>` (or no range
-    /// for POST). The body becomes the first worker's stream.
+    /// First request of a fresh download: `GET Range: bytes=0-<first_chunk-1>`, `bytes=0-` for
+    /// the whole file when `first_chunk` is `None` (or no range for POST). The body becomes the
+    /// first worker's stream.
     pub(crate) async fn probe(
         &mut self,
-        first_chunk: u64,
+        first_chunk: Option<u64>,
         use_ranges: bool,
     ) -> Result<Probe, FetchError> {
         let url = self.ctx.sources.original();
         let mut use_ranges = use_ranges;
         loop {
-            let range = use_ranges.then_some((0, Some(first_chunk)));
+            let range = use_ranges.then_some((0, first_chunk));
             let resp = self.send(&url, range, None).await?;
             self.ctx
                 .sources
@@ -362,6 +373,7 @@ impl HttpFetcher {
                             return Ok(Probe {
                                 info,
                                 mode,
+                                content_md5: super::whole_file_md5(&headers),
                                 stream: Some(HttpStream {
                                     resp,
                                     end: Some(b + 1),
@@ -392,6 +404,7 @@ impl HttpFetcher {
                         info,
                         mode,
                         stream: Some(HttpStream { resp, end: size }),
+                        content_md5: None,
                     });
                 }
                 416 if use_ranges => {
@@ -405,6 +418,7 @@ impl HttpFetcher {
                             info,
                             mode: ProbeMode::Empty,
                             stream: None,
+                            content_md5: None,
                         });
                     }
                     use_ranges = false;
@@ -592,6 +606,8 @@ impl HttpFetcher {
             if let (Some(e1), Some(e2)) =
                 (strong_etag(v.etag.as_deref()), strong_etag(got.as_deref()))
                 && e1 != e2
+                // Another upload of the same file: same size, same hash of the whole file (#201).
+                && (v.content_md5.is_none() || super::whole_file_md5(resp.headers()) != v.content_md5)
             {
                 return Err(FetchError::fatal(EngineError::ValidatorMismatch));
             }

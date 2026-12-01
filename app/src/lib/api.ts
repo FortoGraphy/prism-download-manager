@@ -23,6 +23,7 @@ import type {
   VideoSection,
 } from "./types";
 import type { VideoChapter } from "./videoPart";
+import { demoBackend } from "./demoHost";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 export const webMode = typeof window !== "undefined" && "__PRISM_WEB__" in window;
@@ -41,7 +42,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
       const core = await import("@tauri-apps/api/core");
       invokeImpl = core.invoke as InvokeFn;
     } else {
-      const mock = await import("./mock");
+      const mock = await demoBackend();
       invokeImpl = mock.invoke as InvokeFn;
     }
   }
@@ -58,7 +59,7 @@ export async function onCoreEvent(handler: (e: CoreEvent) => void): Promise<() =
     const { listen } = await import("@tauri-apps/api/event");
     return listen<CoreEvent>("core", (e) => handler(e.payload));
   }
-  const mock = await import("./mock");
+  const mock = await demoBackend();
   return mock.subscribe(handler);
 }
 
@@ -72,7 +73,7 @@ export async function onAppEvent<T>(name: string, handler: (payload: T) => void)
     const { listen } = await import("@tauri-apps/api/event");
     return listen<T>(name, (e) => handler(e.payload));
   }
-  const mock = await import("./mock");
+  const mock = await demoBackend();
   return mock.subscribeApp(name, handler as (p: unknown) => void);
 }
 
@@ -208,7 +209,7 @@ export const api = {
   batchFromPattern: (pattern: string) => invoke<BatchInfo>("batch_from_pattern", { pattern }),
   batchFromText: (text: string) => invoke<BatchInfo>("batch_from_text", { text }),
   getBatch: (id: string) => invoke<BatchInfo | null>("get_batch", { id }),
-  confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode }) =>
+  confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode; names?: Record<string, string> }) =>
     invoke<number>("confirm_batch", { decision }),
   cancelBatch: (id: string) => invoke<void>("cancel_batch", { id }),
 
@@ -289,9 +290,15 @@ export const api = {
   /** Prism's Chrome Web Store page in that browser (the default browser if it can't start). */
   openExtensionStore: (browser: string) => invoke<void>("open_extension_store", { browser }),
   /** Linux: a sound through the system's player (see NATIVE_SOUNDS). */
+  /** Extract a finished ZIP into a folder beside it and open that folder (#56). */
+  extractItem: (id: string) => invoke<void>("extract_item", { id }),
   playSound: (kind: string, completeSound?: string) => invoke<void>("play_sound", { kind, completeSound: completeSound ?? null }),
+  /** The bytes of a sound file chosen in Settings › Sounds (#67). */
+  readSoundFile: (path: string) => invoke<ArrayBuffer>("read_sound_file", { path }),
 
   assignToQueue: (ids: string[], queueId: string | null) => invoke<void>("assign_to_queue", { ids, queueId }),
+  /** Returns how many downloads moved and how many stayed. */
+  moveToFolder: (ids: string[], dir: string) => invoke<[number, number]>("move_to_folder", { ids, dir }),
   moveInQueue: (ids: string[], delta: number) => invoke<void>("move_in_queue", { ids, delta }),
   upsertQueue: (queue: Queue) => invoke<Queue[]>("upsert_queue", { queue }),
   deleteQueue: (id: string) => invoke<Queue[]>("delete_queue", { id }),
@@ -503,6 +510,7 @@ export interface VideoOutputOptions {
   subLangs?: string[];
   autoSubtitles?: boolean;
   writeSubtitles?: boolean;
+  subtitleFormat?: "srt" | "original";
   embedThumbnail?: boolean;
   writeThumbnail?: boolean;
   embedMetadata?: boolean;

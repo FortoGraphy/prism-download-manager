@@ -162,6 +162,39 @@ fn place_file(
         }
     }
 }
+fn parse_server_timestamp(s: &str) -> Option<std::time::SystemTime> {
+    let s = s.trim();
+    // HTTP Last-Modified (RFC 2822, e.g. "Wed, 21 Oct 2015 07:28:00 GMT")
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc2822(s) {
+        return Some(dt.into());
+    }
+    // FTP MDTM (UTC without timezone, e.g. "2015-10-21 07:28:00" or "2015-10-21T07:28:00")
+    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
+            return Some(ndt.and_utc().into());
+        }
+    }
+    None
+}
+
+fn apply_server_timestamp(path: &Path, raw: &str) -> std::io::Result<()> {
+    let Some(ts) = parse_server_timestamp(raw) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("unrecognized timestamp format: {raw}"),
+        ));
+    };
+    let times = std::fs::FileTimes::new().set_modified(ts);
+    #[cfg(windows)]
+    let times = {
+        use std::os::windows::fs::FileTimesExt;
+        times.set_created(ts)
+    };
+    std::fs::File::options()
+        .write(true)
+        .open(path)?
+        .set_times(times)
+}
 
 /// Finishes a segmented download: closes the writer (flush + fsync), checks the size,
 /// verifies the checksum and renames the part file.
@@ -174,6 +207,7 @@ pub(crate) async fn finalize(
     expected_size: Option<u64>,
     conflict: ConflictPolicy,
     checksum: Option<&ExpectedChecksum>,
+    use_server_timestamp: bool,
     transferred: u64,
     run_started: Instant,
 ) -> Result<Completed, EngineError> {
@@ -215,6 +249,14 @@ pub(crate) async fn finalize(
             path,
         });
     }
+    if use_server_timestamp {
+        let last_modified = job.meta().last_modified.clone();
+        if let Some(lm) = last_modified
+            && let Err(e) = apply_server_timestamp(&path, &lm)
+        {
+            tracing::warn!("could not apply server timestamp ({lm}): {e}");
+        }
+    }
     Ok(Completed {
         path,
         size,
@@ -253,6 +295,7 @@ pub(crate) async fn end_job(
                 total,
                 req.destination.conflict,
                 req.checksum.as_ref(),
+                req.use_server_timestamp,
                 transferred,
                 run_started,
             )
@@ -379,5 +422,32 @@ mod tests {
         d.file_name = Some("x:y?.txt".into());
         let s = prepare_destination(&d, "ignored", ".prismpart", None, None).unwrap();
         assert_eq!(s.final_path, dir.path().join("x_y_.txt"));
+    }
+
+    #[test]
+    fn server_timestamps_are_read() {
+        // #116: HTTP Last-Modified and FTP MDTM.
+        let t = |s: &str| {
+            parse_server_timestamp(s)
+                .map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs())
+        };
+        assert_eq!(t("Wed, 21 Oct 2015 07:28:00 GMT"), Some(1_445_412_480));
+        assert_eq!(t("2015-10-21 07:28:00"), Some(1_445_412_480));
+        assert_eq!(t("2015-10-21T07:28:00"), Some(1_445_412_480));
+        assert_eq!(t("yesterday"), None);
+    }
+
+    #[test]
+    fn a_server_timestamp_goes_on_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("a.bin");
+        std::fs::write(&f, b"x").unwrap();
+        apply_server_timestamp(&f, "Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
+        let m = std::fs::metadata(&f).unwrap().modified().unwrap();
+        assert_eq!(
+            m.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+            1_445_412_480
+        );
+        assert!(apply_server_timestamp(&f, "nonsense").is_err());
     }
 }

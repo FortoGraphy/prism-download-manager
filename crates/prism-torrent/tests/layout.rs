@@ -179,6 +179,37 @@ fn folder_names_are_safe_everywhere() {
     }
 }
 
+/// GHSA-p4jr-mgjh-7vfr: on Windows `C:x` in a torrent's file path is a drive, and the session
+/// would create that file outside the download folder. Such a torrent is not added; elsewhere
+/// it is an ordinary name.
+#[tokio::test]
+async fn a_file_outside_the_torrents_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("Downloads");
+    let a = contents(4, PIECE);
+    let b = contents(5, PIECE / 3);
+    let bytes = torrent(
+        "pack",
+        &[(&["a.bin"], a), (&["C:prism-escape-test.bin"], b)],
+    );
+    let engine = TorrentEngine::start_offline(dir.path().join("default"))
+        .await
+        .unwrap();
+    let source = TorrentSource::File(bytes);
+    let added = engine.add(&source, &out, None, true).await;
+    if cfg!(windows) {
+        let e = added.unwrap_err().to_string();
+        assert!(e.contains("outside its folder"), "{e}");
+        let escaped = Path::new("C:prism-escape-test.bin");
+        let leaked = escaped.exists();
+        let _ = std::fs::remove_file(escaped);
+        assert!(!leaked, "a file was created outside the download folder");
+    } else {
+        added.unwrap();
+    }
+    engine.shutdown().await;
+}
+
 /// Waits up to 10 s for the session to know (or not know) a torrent.
 async fn managed(engine: &TorrentEngine, hash: &str, want: bool) -> bool {
     let start = Instant::now();
@@ -255,5 +286,35 @@ async fn a_finished_torrent_lets_go_of_its_files() {
     );
     assert!(!file.exists(), "the deleted file stays deleted");
     assert!(!state.join(format!("{hash}.torrent")).exists());
+    engine.shutdown().await;
+}
+
+/// The file map shows which pieces are downloaded (#176): with the data of pieces 1 and 3 of 4
+/// on disk, the session's check finds those two, and the map says so in order.
+#[tokio::test]
+async fn the_piece_map_shows_the_pieces_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let data = contents(7, PIECE * 4);
+    let source = TorrentSource::File(torrent("map.bin", &[(&["map.bin"], data.clone())]));
+    let mut partial = vec![0u8; data.len()];
+    for piece in [1, 3] {
+        let r = piece * PIECE..(piece + 1) * PIECE;
+        partial[r.clone()].copy_from_slice(&data[r]);
+    }
+    write(&out.join("map.bin"), &partial);
+    let engine = TorrentEngine::start_offline(out.clone()).await.unwrap();
+    let (done, hash) = added(&engine, &source, &out).await;
+    assert!(!done);
+    let pieces = engine
+        .pieces(&hash, 100)
+        .expect("pieces of a checked torrent");
+    assert_eq!((pieces.total, pieces.done), (4, 2));
+    assert_eq!(pieces.map, vec![0.0, 1.0, 0.0, 1.0]);
+    let pieces = engine.pieces(&hash, 2).unwrap();
+    assert_eq!(pieces.map, vec![0.5, 0.5]);
+    // No network: nobody to download from.
+    assert!(engine.peers(&hash).is_empty());
+    assert!(engine.pieces("0123", 10).is_none());
     engine.shutdown().await;
 }

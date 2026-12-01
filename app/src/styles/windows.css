@@ -80,6 +80,12 @@
 .grow2 .ph { width: 46px; height: 30px; border-radius: 6px; object-fit: cover; background: var(--control-bg); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); }
 .grow2 .file-tile { justify-self: center; }
 .grow2 .nm { min-width: 0; }
+/* Batch: a rename button after the name (shown on hover or focus), and the name's field (#144). */
+.batch .grow2 { grid-template-columns: 20px 46px minmax(0, 1fr) 28px 110px 76px; }
+.batch .grow2.h > :nth-child(3) { grid-column: span 2; }
+.batch__rename { opacity: 0; width: 28px; height: 28px; }
+.grow2:hover .batch__rename, .batch__rename:focus-visible { opacity: 1; }
+.batch__name { height: 24px; width: 100%; font-size: 12.5px; padding: 0 6px; }
 .grow2 .nm b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grow2 .nm small { display: block; font-size: 11px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grow2 .r { text-align: end; color: var(--text-secondary); }

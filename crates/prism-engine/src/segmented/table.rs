@@ -133,7 +133,9 @@ fn align_down(v: u64) -> u64 {
 }
 
 fn align_up(v: u64) -> u64 {
-    v.div_ceil(SPLIT_ALIGN) * SPLIT_ALIGN
+    // Saturates within 4 KiB of `u64::MAX` instead of overflowing: a split hint that high lies
+    // past every segment end, so the split falls back to the midpoint.
+    v.div_ceil(SPLIT_ALIGN).saturating_mul(SPLIT_ALIGN)
 }
 
 /// Seconds needed to transfer `bytes` at `rate` (rate 0 = effectively infinite time).
@@ -562,6 +564,213 @@ impl SegmentTable {
     }
 }
 
+// Proofs for Kani (`cargo kani -p prism-engine`). Each harness starts from any valid table and
+// applies one operation: an invariant every operation keeps holds after any number of them, so
+// this covers whole downloads without simulating them.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    const WORKERS: WorkerId = 2;
+    /// Segments of the starting table; a split adds one.
+    const SEGS: usize = 3;
+    /// `acquire` scans the table and splits: it is checked on a smaller table to stay within
+    /// a laptop's memory. The split itself only depends on the segment it cuts.
+    const ACQUIRE_SEGS: usize = 1;
+
+    /// One byte of the file chosen by Kani, and whether the writer has written it. What holds
+    /// for an arbitrary byte holds for all of them.
+    struct Probe {
+        x: u64,
+        written: bool,
+    }
+
+    impl Probe {
+        fn within(&self, from: u64, to: u64) -> bool {
+            from <= self.x && self.x < to
+        }
+    }
+
+    /// Any table of `K` segments in a valid state, with a probe consistent with it: the
+    /// segments partition `[0, total)`, `start <= written <= pos <= end`, a range flushed
+    /// ahead of `written` lies within `(written, pos]`, a finished segment has no worker, an
+    /// owner never races itself, and every byte below `written` or in that range was written.
+    fn any_valid_table<const K: usize>() -> (SegmentTable, u64, Probe) {
+        let total: u64 = kani::any_where(|t: &u64| *t > 0);
+        let probe = Probe {
+            x: kani::any(),
+            written: kani::any(),
+        };
+        let mut segs = Vec::with_capacity(K + 1);
+        let mut start = 0;
+        let mut downloaded = 0;
+        for i in 0..K {
+            let end = if i + 1 == K {
+                total
+            } else {
+                kani::any_where(|e: &u64| *e > start && *e < total)
+            };
+            let pos = kani::any_where(|p: &u64| *p >= start && *p <= end);
+            let mut seg = Seg::new(start, pos, end);
+            seg.written = kani::any_where(|w: &u64| *w >= start && *w <= pos);
+            if kani::any() {
+                let a = kani::any_where(|a: &u64| *a > seg.written && *a < pos);
+                let b = kani::any_where(|b: &u64| *b > a && *b <= pos);
+                seg.extra = Some((a, b));
+                kani::assume(!probe.within(a, b) || probe.written);
+            }
+            kani::assume(!probe.within(start, seg.written) || probe.written);
+            if !seg.done() && kani::any() {
+                let owner = kani::any_where(|w: &WorkerId| *w < WORKERS);
+                seg.owner = Some(owner);
+                if kani::any() {
+                    seg.racer = Some(kani::any_where(|w: &WorkerId| *w < WORKERS && *w != owner));
+                }
+            }
+            // 0, or the end of the owner's request: within the segment when it was set, so at
+            // most the file size even once a split has shrunk the segment.
+            if kani::any() {
+                seg.req_end = kani::any_where(|r: &u64| *r > start && *r <= total);
+            }
+            downloaded += pos - start;
+            segs.push(seg);
+            start = end;
+        }
+        let table = SegmentTable {
+            inner: Mutex::new(Inner {
+                segs,
+                total: Some(total),
+                min_split: SPLIT_ALIGN,
+                splittable: true,
+            }),
+            downloaded: AtomicU64::new(downloaded),
+        };
+        (table, total, probe)
+    }
+
+    /// The invariants of `any_valid_table`, plus the progress counter matching the frontiers.
+    fn assert_valid(t: &SegmentTable, total: u64, probe: &Probe) {
+        let g = t.lock();
+        let mut covered = 0u64;
+        let mut received = 0u64;
+        for (i, s) in g.segs.iter().enumerate() {
+            assert!(s.start <= s.written && s.written <= s.pos && s.pos <= s.end);
+            assert!(s.end <= total);
+            if let Some((a, b)) = s.extra {
+                assert!(s.written < a && a < b && b <= s.pos);
+                assert!(!probe.within(a, b) || probe.written);
+            }
+            assert!(
+                !probe.within(s.start, s.written) || probe.written,
+                "durable frontier covers an unwritten byte"
+            );
+            assert!(!s.done() || (s.owner.is_none() && s.racer.is_none()));
+            assert!(s.racer.is_none() || s.racer != s.owner);
+            for o in &g.segs[i + 1..] {
+                assert!(s.end <= o.start || o.end <= s.start, "segments overlap");
+            }
+            covered += s.end - s.start;
+            received += s.pos - s.start;
+        }
+        assert_eq!(covered, total, "segments leave a gap");
+        assert_eq!(received, t.downloaded.load(Ordering::Relaxed));
+    }
+
+    /// A worker with no assignment in the table.
+    fn idle_worker(t: &SegmentTable) -> WorkerId {
+        let w = kani::any_where(|w: &WorkerId| *w < WORKERS);
+        let g = t.lock();
+        kani::assume(
+            g.segs
+                .iter()
+                .all(|s| s.owner != Some(w) && s.racer != Some(w)),
+        );
+        w
+    }
+
+    /// A segment and one of the workers on it.
+    fn busy_worker(t: &SegmentTable) -> (usize, WorkerId) {
+        let g = t.lock();
+        let seg = kani::any_where(|i: &usize| *i < g.segs.len());
+        let w = kani::any_where(|w: &WorkerId| *w < WORKERS);
+        kani::assume(g.segs[seg].owner == Some(w) || g.segs[seg].racer == Some(w));
+        (seg, w)
+    }
+
+    /// Taking unowned work or splitting a segment.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn acquire_keeps_the_invariants() {
+        let (t, total, probe) = any_valid_table::<ACQUIRE_SEGS>();
+        let w = idle_worker(&t);
+        let got = t.acquire(w, false);
+        kani::cover!(
+            matches!(got, Some((_, AcquireKind::Split { .. }))),
+            "a segment is split"
+        );
+        assert_valid(&t, total, &probe);
+    }
+
+    /// A chunk received at the worker's cursor, which is never past the frontier.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn advance_keeps_the_invariants() {
+        let (t, total, probe) = any_valid_table::<SEGS>();
+        let (seg, w) = busy_worker(&t);
+        let (start, pos, _) = t.bounds(seg);
+        let cursor = kani::any_where(|c: &u64| *c >= start && *c <= pos);
+        let adv = t.advance(seg, w, cursor, kani::any_where(|n: &u64| *n > 0));
+        kani::cover!(
+            adv.progressed > 0 && t.lock().segs[seg].done(),
+            "a segment finishes"
+        );
+        assert_valid(&t, total, &probe);
+    }
+
+    /// The writer reporting a chunk it wrote: any chunk accepted for the segment, in any order.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn flush_keeps_the_invariants() {
+        let (t, total, mut probe) = any_valid_table::<SEGS>();
+        let seg = kani::any_where(|i: &usize| *i < SEGS);
+        let (start, pos, _) = t.bounds(seg);
+        let offset = kani::any_where(|o: &u64| *o >= start && *o < pos);
+        let len = kani::any_where(|l: &u64| *l > 0 && *l <= pos - offset);
+        probe.written |= probe.within(offset, offset + len);
+        let before = t.lock().segs[seg].extra;
+        t.on_flushed(seg, offset, len);
+        let after = t.lock().segs[seg].extra;
+        kani::cover!(
+            before.is_none() && after.is_some(),
+            "a chunk written ahead waits"
+        );
+        kani::cover!(
+            before.is_some() && after.is_none(),
+            "a waiting chunk is merged"
+        );
+        assert_valid(&t, total, &probe);
+    }
+
+    /// A worker giving its assignment back; a racer takes over.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn release_keeps_the_invariants() {
+        let (t, total, probe) = any_valid_table::<SEGS>();
+        let (seg, w) = busy_worker(&t);
+        t.release(seg, w, kani::any());
+        assert_valid(&t, total, &probe);
+    }
+
+    /// The checkpoint a resume starts from never claims a byte the writer has not written.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn resume_starts_from_written_bytes() {
+        let (t, total, probe) = any_valid_table::<SEGS>();
+        let resumed = SegmentTable::from_states(&t.durable_states(), total, SPLIT_ALIGN);
+        assert_valid(&resumed, total, &probe);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,6 +786,14 @@ mod tests {
             expect = s.end;
         }
         assert_eq!(expect, total);
+    }
+
+    #[test]
+    fn align_up_saturates_at_the_top() {
+        assert_eq!(align_up(0), 0);
+        assert_eq!(align_up(5000), 2 * SPLIT_ALIGN);
+        assert_eq!(align_up(u64::MAX - 1), u64::MAX);
+        assert_eq!(align_up(u64::MAX), u64::MAX);
     }
 
     #[test]

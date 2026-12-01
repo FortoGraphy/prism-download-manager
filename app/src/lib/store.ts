@@ -2,10 +2,16 @@
 // the 4 Hz progress stream only re-renders the rows that changed.
 
 import { create } from "zustand";
+<<<<<<< HEAD
 import { api, onCoreEvent, webMode } from "./api";
 import { hexEncode } from "./route";
 import { NATIVE_SOUNDS, soundFile } from "./sounds";
 import { useUi } from "./ui";
+=======
+import { api, onCoreEvent } from "./api";
+import { parseHex, setCustomAccent } from "./color";
+import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
+>>>>>>> origin/main
 import type {
   Bootstrap,
   Category,
@@ -254,7 +260,10 @@ export function applyAppearance(s: Settings) {
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
   const theme = a.theme === "system" ? (systemDark ? "dark" : "light") : a.theme;
   root.dataset.theme = theme;
-  root.dataset.accent = a.accent || "prism";
+  // A custom accent sets the same tokens a preset does, on the root itself.
+  const custom = a.accent === "custom" ? parseHex(a.customAccent) : null;
+  root.dataset.accent = custom ? "custom" : a.accent || "prism";
+  setCustomAccent(root, custom, theme === "light" ? "light" : "dark");
   root.dataset.density = a.density;
   root.classList.toggle("no-blur", a.reduceTransparency);
   const reduced =
@@ -271,6 +280,25 @@ if (typeof window !== "undefined") {
 }
 
 const soundCache: Record<string, HTMLAudioElement> = {};
+/** A sound of one's own plays this long at most (#190), as CUSTOM_MAX in sound.rs. */
+export const CUSTOM_SOUND_MAX_MS = 5000;
+/** The sound playing now: a new one stops it, so sounds picked one after another don't overlap
+ *  (#190). */
+let playing: { audio: HTMLAudioElement; timer?: ReturnType<typeof setTimeout> } | null = null;
+
+function start(audio: HTMLAudioElement, volume: number, maxMs?: number) {
+  if (playing) {
+    clearTimeout(playing.timer);
+    if (playing.audio !== audio) playing.audio.pause();
+  }
+  audio.volume = volume;
+  audio.currentTime = 0;
+  const now = { audio, timer: maxMs ? setTimeout(() => audio.pause(), maxMs) : undefined };
+  playing = now;
+  return audio.play();
+}
+/** Sound files of the user's own, read once each (by path; the address of their bytes). */
+const customCache: Record<string, Promise<string>> = {};
 
 /** Plays `kind`'s sound; `completeSound` previews a complete sound other than the chosen one. */
 export function playSound(kind: string, completeSound?: string) {
@@ -280,11 +308,28 @@ export function playSound(kind: string, completeSound?: string) {
     void api.playSound(kind, completeSound).catch(() => undefined);
     return;
   }
-  const file = soundFile(kind, completeSound ?? s.sounds.completeSound);
-  const audio = (soundCache[file] ??= new Audio(`/sounds/${file}.wav`));
-  audio.volume = Math.max(0, Math.min(1, s.sounds.volume));
-  audio.currentTime = 0;
-  void audio.play().catch(() => undefined);
+  const complete = completeSound ?? s.sounds.completeSound;
+  const volume = Math.max(0, Math.min(1, s.sounds.volume));
+  const builtIn = () => {
+    const file = soundFile(kind, complete);
+    const audio = (soundCache[file] ??= new Audio(`/sounds/${file}.wav`));
+    void start(audio, volume).catch(() => undefined);
+  };
+  const custom = customSoundFile(s.sounds, kind, complete);
+  if (!custom) return builtIn();
+  // A file of one's own (#67): read through the app (the window can't open local files), and
+  // Prism's sound when it can't be read or played.
+  const src = (customCache[custom] ??= api.readSoundFile(custom).then((b) => URL.createObjectURL(new Blob([b]))));
+  src.then(
+    (url) => {
+      const audio = (soundCache[`custom:${custom}`] ??= new Audio(url));
+      return start(audio, volume, CUSTOM_SOUND_MAX_MS);
+    },
+  ).catch(() => {
+    delete customCache[custom];
+    delete soundCache[`custom:${custom}`];
+    builtIn();
+  });
 }
 
 /** Items visible in the current view, filtered by search and sorted. */

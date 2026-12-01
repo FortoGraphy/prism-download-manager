@@ -1,6 +1,11 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { Icon } from "../design/icons";
+<<<<<<< HEAD
 import { inTauri, webMode } from "../lib/api";
+=======
+import { inTauri } from "../lib/api";
+import { demoHost } from "../lib/demoHost";
+>>>>>>> origin/main
 import { t } from "../lib/i18n";
 import { win } from "../lib/win";
 
@@ -99,7 +104,12 @@ export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, 
     </div>
   );
 
+<<<<<<< HEAD
   if (inTauri || webMode) return frame;
+=======
+  // In the app and on the website's live demo, the window is the frame; elsewhere (dev preview) it sits on a pretend desktop.
+  if (inTauri || demoHost()) return frame;
+>>>>>>> origin/main
   const [w, h] = WINDOW_SIZES[kind];
   return (
     <div className="preview-desktop">

@@ -87,6 +87,27 @@ export interface ItemDetails {
   segments: SegmentInfo[];
   progress?: Progress | null;
   speedHistory: number[];
+  /** A running torrent's pieces and peers (it has no segments). */
+  torrent?: TorrentDetails | null;
+}
+
+export interface TorrentPieces {
+  total: number;
+  done: number;
+  /** The pieces in equal runs, in order: the share (0..1) of each run downloaded. */
+  map: number[];
+}
+
+export interface PeerInfo {
+  address: string;
+  client?: string | null;
+  downloaded: number;
+  speed: number;
+}
+
+export interface TorrentDetails {
+  pieces?: TorrentPieces | null;
+  peers: PeerInfo[];
 }
 
 export interface Category {
@@ -184,7 +205,9 @@ export interface Settings {
     /** No icon in the notification area; starting Prism again brings the window back. */
     hideTrayIcon: boolean;
     showCaptureDialog: boolean;
+    skipDialogForCategorized: boolean;
     showProgressWindow: boolean;
+    progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;
     notifications: boolean;
     confirmDelete: boolean;
@@ -199,7 +222,12 @@ export interface Settings {
   };
   appearance: {
     theme: Theme;
+    /** A preset's name, or "custom" for `customAccent`. */
     accent: string;
+    /** The colour picked for the custom accent (`#rrggbb`). */
+    customAccent?: string;
+    /** Colours kept in the accent picker, newest first. */
+    savedColors?: string[];
     density: "comfortable" | "compact";
     motion: "system" | "full" | "reduced";
     reduceTransparency: boolean;
@@ -207,6 +235,7 @@ export interface Settings {
     visibleColumns: string[];
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;
+    showCategories: boolean;
   };
   downloads: {
     defaultDir: string;
@@ -215,10 +244,14 @@ export interface Settings {
     maxConnections: number;
     conflict: ConflictAction;
     maxRetries: number;
+    maxSimultaneous: number;
     speedLimit: number;
     speedLimiterEnabled: boolean;
+    /** Limits offered by the status bar's Limit menu, fastest first. */
+    speedPresets?: number[];
     verifyChecksums: boolean;
     autoStart: boolean;
+    useServerTimestamp: boolean;
   };
   connection: {
     userAgent: string;
@@ -226,6 +259,8 @@ export interface Settings {
     readTimeoutSecs: number;
     httpVersion: "http1" | "auto" | "http3";
     maxConnectionsPerHost: number;
+    /** Trackers added to every torrent next to its own (#175). */
+    torrentTrackers?: string[];
   };
   proxy: {
     mode: "none" | "system" | "http" | "socks5";
@@ -244,7 +279,19 @@ export interface Settings {
     videoButton: boolean;
     videoMinDurationSecs: number;
   };
-  sounds: { enabled: boolean; onComplete: boolean; onFailed: boolean; onQueueDone: boolean; volume: number; completeSound: string };
+  sounds: {
+    enabled: boolean;
+    onComplete: boolean;
+    onFailed: boolean;
+    onQueueDone: boolean;
+    volume: number;
+    /** "classic", a built-in complete-<id>, or "custom" for customComplete. */
+    completeSound: string;
+    /** Sound files of one's own ("" = Prism's sound). */
+    customComplete: string;
+    customFailed: string;
+    customQueue: string;
+  };
   clipboard: { monitor: boolean; ask: boolean };
   grabber: { defaultDepth: number; maxPages: number; concurrentRequests: number; respectRobots: boolean };
   antivirus: {
@@ -259,9 +306,14 @@ export interface Settings {
     ffmpegPath: string;
     autoUpdate: boolean;
     preferredHeight: number;
+    /** "av1", "vp9", "h264", or "" for Prism's usual order (#152). */
+    preferredCodec?: string;
     container: string;
     audioFormat: string;
     embedSubtitles: boolean;
+    /** Also keep the subtitles as files next to the video (#108). */
+    writeSubtitles?: boolean;
+    subtitleFormat?: "srt" | "original";
     subtitleLangs: string;
     embedThumbnail: boolean;
     embedMetadata: boolean;

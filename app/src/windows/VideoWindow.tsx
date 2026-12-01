@@ -4,7 +4,11 @@ import { openMenuAt } from "../components/MenuHost";
 import { PartPicker } from "../components/PartPicker";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
+<<<<<<< HEAD
 import { api, webMode, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
+=======
+import { api, onCoreEvent, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
+>>>>>>> origin/main
 import { formatBytes, formatClock, hostOf } from "../lib/format";
 import { t, tk } from "../lib/i18n";
 import { useApp } from "../lib/store";
@@ -94,6 +98,9 @@ function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; mp3: VideoCho
   return { video, mp3 };
 }
 
+/** The tools' names as `toolsProgress` gives them. */
+const TOOL_NAMES: Record<string, string> = { ytdlp: "yt-dlp", deno: "Deno", ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
+
 export default function VideoWindow({ id }: { id: string }) {
   const settings = useApp((s) => s.settings);
   const [cap, setCap] = useState<VideoCapture | null>(null);
@@ -104,6 +111,8 @@ export default function VideoWindow({ id }: { id: string }) {
   const [more, setMore] = useState(false);
   const [entries, setEntries] = useState<Set<string>>(new Set());
   const [subs, setSubs] = useState(settings?.video.embedSubtitles ?? false);
+  const [saveSubs, setSaveSubs] = useState(settings?.video.writeSubtitles ?? false);
+  const [subFormat, setSubFormat] = useState<"srt" | "original">(settings?.video.subtitleFormat ?? "srt");
   const [langs, setLangs] = useState(settings?.video.subtitleLangs ?? "en.*");
   const [thumb, setThumb] = useState(settings?.video.embedThumbnail ?? true);
   const [meta, setMeta] = useState(settings?.video.embedMetadata ?? true);
@@ -119,6 +128,22 @@ export default function VideoWindow({ id }: { id: string }) {
   // The container set in Settings › Video & streams (MP4, MKV or WebM).
   const container = (["mp4", "mkv", "webm"] as const).find((c) => c === settings?.video.container) ?? "mp4";
   const containerName = container === "webm" ? "WebM" : container.toUpperCase();
+
+  // A tool Prism downloads before it can read the formats (first use, #172): its progress.
+  const [fetching, setFetching] = useState<{ tool: string; downloaded: number; total?: number | null } | null>(null);
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void onCoreEvent((e) => {
+      if (e.type !== "toolsProgress") return;
+      const { tool, downloaded, total } = e.payload;
+      setFetching(total && downloaded >= total ? null : { tool, downloaded, total });
+    }).then((u) => (gone ? u() : (off = u)));
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -196,6 +221,8 @@ export default function VideoWindow({ id }: { id: string }) {
           container,
           audioFormat: "mp3",
           embedSubtitles: subs,
+          writeSubtitles: saveSubs,
+          subtitleFormat: subFormat,
           subLangs: langs.split(/[\s,]+/).filter(Boolean),
           embedThumbnail: thumb,
           embedMetadata: meta,
@@ -247,7 +274,13 @@ export default function VideoWindow({ id }: { id: string }) {
 
         {!probe && !error && (
           <div className="vloading">
-            <Icon name="retry" size={15} className="anim-spin" /> {t("Reading available formats…")}
+            <Icon name="retry" size={15} className="anim-spin" />{" "}
+            {fetching
+              ? t("Downloading {tool} for videos… {progress}", {
+                  tool: TOOL_NAMES[fetching.tool] ?? fetching.tool,
+                  progress: fetching.total ? `${Math.round((fetching.downloaded / fetching.total) * 100)} %` : formatBytes(fetching.downloaded),
+                })
+              : t("Reading available formats…")}
           </div>
         )}
         {error && (
@@ -354,8 +387,17 @@ export default function VideoWindow({ id }: { id: string }) {
                 <Icon name="subtitle" size={15} /> {t("Subtitles")} {subLangs.length ? <em>({subLangs.slice(0, 6).join(", ")})</em> : null}
               </span>
               <div className="inline">
-                {subs && <TextField value={langs} onChange={setLangs} label={t("Subtitle languages")} mono />}
+                {(subs || saveSubs) && <TextField value={langs} onChange={setLangs} label={t("Subtitle languages")} mono />}
                 <Switch checked={subs} label={t("Embed subtitles")} onChange={setSubs} />
+              </div>
+            </div>
+            <div className={`vopt${section ? " is-off" : ""}`} inert={!!section}>
+              <span>
+                <Icon name="file" size={15} /> {t("Subtitle files")}
+              </span>
+              <div className="inline">
+                {saveSubs && <Segmented size="sm" label={t("Subtitle files")} value={subFormat} onChange={setSubFormat} options={[{ value: "srt", label: "SRT" }, { value: "original", label: t("Original") }]} />}
+                <Switch checked={saveSubs} label={t("Save as files")} onChange={setSaveSubs} />
               </div>
             </div>
             <div className="vopt">
@@ -462,24 +504,24 @@ function Playlist({ entries, checked, onChange }: { entries: PlaylistEntry[]; ch
         </Checkbox>
       </div>
       <div className="plist__rows">
-        {entries.map((e, i) => (
-          <div
-            key={e.url}
-            className="plist__row"
-            onClick={() => {
-              const n = new Set(checked);
-              if (n.has(e.url)) n.delete(e.url);
-              else n.add(e.url);
-              onChange(n);
-            }}
-          >
-            <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.title ?? e.url })} onChange={() => undefined} />
-            <span className="tnum text-tertiary">{i + 1}</span>
-            <span className="thumb" style={e.thumbnail ? { backgroundImage: `url("${e.thumbnail}")` } : undefined} />
-            <span className="ellipsis">{e.title ?? e.url}</span>
-            <span className="tnum text-tertiary">{formatClock(e.duration)}</span>
-          </div>
-        ))}
+        {entries.map((e, i) => {
+          // The row and its checkbox both toggle (the checkbox stops its click from reaching the row).
+          const toggle = () => {
+            const n = new Set(checked);
+            if (n.has(e.url)) n.delete(e.url);
+            else n.add(e.url);
+            onChange(n);
+          };
+          return (
+            <div key={e.url} className="plist__row" onClick={toggle}>
+              <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.title ?? e.url })} onChange={toggle} />
+              <span className="tnum text-tertiary">{i + 1}</span>
+              <span className="thumb" style={e.thumbnail ? { backgroundImage: `url("${e.thumbnail}")` } : undefined} />
+              <span className="ellipsis">{e.title ?? e.url}</span>
+              <span className="tnum text-tertiary">{formatClock(e.duration)}</span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

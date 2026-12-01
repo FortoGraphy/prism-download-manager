@@ -187,6 +187,9 @@ pub struct DownloadRequest {
     /// Override of [`crate::EngineConfig::max_retries`].
     #[serde(default)]
     pub max_retries: Option<u32>,
+    /// Give the finished file the server's modification time (Last-Modified / MDTM) when it sends one.
+    #[serde(default)]
+    pub use_server_timestamp: bool,
     /// Upper bound of a single HTTP range request (e.g. 10 MiB for YouTube formats).
     #[serde(default)]
     pub max_request_size: Option<u64>,
@@ -228,6 +231,7 @@ impl DownloadRequest {
             max_request_size: None,
             expect_file: false,
             window: None,
+            use_server_timestamp: false,
         }
     }
 }

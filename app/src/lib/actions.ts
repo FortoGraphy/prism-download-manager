@@ -7,7 +7,7 @@ import { hexEncode } from "./route";
 import { useApp } from "./store";
 import type { Settings } from "./types";
 import { attempt, toast, useUi } from "./ui";
-import { copyText } from "./win";
+import { copyText, pickFolder } from "./win";
 
 const items = (ids: string[]) => ids.map((id) => useApp.getState().items[id]).filter(Boolean);
 
@@ -65,6 +65,17 @@ export const actions = {
     const urls = items(ids).map((i) => i.url);
     if (await copyText(urls.join("\n"))) toast(urls.length > 1 ? t("{count} links copied", { count: urls.length }) : t("Link copied"), { kind: "success", ms: 2200 });
     else toast(t("Could not copy the links"), { kind: "error" });
+  },
+  /** "Move to folder…" (#163): finished files move on disk, not started ones get the folder. */
+  moveToFolder: async (ids: string[]) => {
+    const first = useApp.getState().items[ids[0]];
+    const dir = await pickFolder(first?.saveDir ?? "");
+    if (!dir) return;
+    const r = await attempt(api.moveToFolder(ids, dir), t("Could not move the downloads"));
+    if (!r) return;
+    const [moved, kept] = r;
+    if (kept) toast(t("{moved} moved, {kept} stayed", { moved, kept }), { body: t("Running and partly downloaded downloads, and torrents, stay in their folder."), ms: 6000 });
+    else toast(moved > 1 ? t("{count} downloads moved", { count: moved }) : t("Download moved"), { kind: "success", ms: 2200 });
   },
   moveToQueue: (ids: string[], queueId: string | null) => void attempt(api.assignToQueue(ids, queueId), t("Could not move to queue")),
   moveInQueue: (ids: string[], delta: number) => void attempt(api.moveInQueue(ids, delta), t("Could not reorder")),

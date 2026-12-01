@@ -8,7 +8,7 @@
 <link rel="canonical" href="https://prismdl.site/">
 <!-- Search Console / Bing verification tags go here (see site/tools/SEO.md). -->
 <meta name="theme-color" content="#07080b" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f4f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
 <meta name="color-scheme" content="dark light">
 
 <meta property="og:type" content="website">
@@ -26,11 +26,15 @@
 <meta name="twitter:description" content="The fast, free, open-source download manager for Windows, macOS and Linux.">
 <meta name="twitter:image" content="https://prismdl.site/og.png">
 
-<link rel="icon" href="favicon.ico" sizes="48x48">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="favicon.ico?v=2" sizes="48x48">
+<link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png?v=2" type="image/png" sizes="32x32">
+<link rel="icon" href="favicon-96.png?v=2" type="image/png" sizes="96x96">
+<link rel="icon" href="favicon-192.png?v=2" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
 <link rel="manifest" href="site.webmanifest">
+<!-- The hero loop's first frame: on screen at once, and the loop starts from that very frame. -->
+<link rel="preload" as="image" href="assets/video/hero-poster.webp" fetchpriority="high">
 
 <link rel="preload" href="assets/fonts/InterVariable-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://api.github.com" crossorigin>
@@ -44,9 +48,9 @@
     d.setAttribute("data-theme", t);
   })();
 </script>
-<link rel="stylesheet" href="assets/css/tokens.css?v=1.2.7">
-<link rel="stylesheet" href="assets/css/site.css?v=1.2.7">
-<script src="assets/js/site.js?v=1.2.7" defer></script>
+<link rel="stylesheet" href="assets/css/tokens.css?v=1.2.13">
+<link rel="stylesheet" href="assets/css/site.css?v=1.2.13j">
+<script src="assets/js/site.js?v=1.2.13e" defer></script>
 <!-- The landing pages (site/tools/build-pages.py) reuse the "SoftwareApplication" node below. -->
 <script type="application/ld+json" id="ld-site">
 {
@@ -77,9 +81,9 @@
       "applicationCategory": "UtilitiesApplication",
       "applicationSubCategory": "Download manager",
       "operatingSystem": "Windows 10, Windows 11, macOS 11 or later, Linux",
-      "softwareVersion": "1.2.7",
-      "dateModified": "2026-11-26",
-      "releaseNotes": "https://github.com/FortoGraphy/prism-download-manager/releases/tag/v1.2.7",
+      "softwareVersion": "1.2.13",
+      "dateModified": "2026-11-30",
+      "releaseNotes": "https://github.com/FortoGraphy/prism-download-manager/releases/tag/v1.2.13",
       "downloadUrl": "https://github.com/FortoGraphy/prism-download-manager/releases/latest",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
@@ -87,7 +91,7 @@
       "image": "https://prismdl.site/og.png",
       "screenshot": [
         "https://prismdl.site/assets/img/main-dark-1600.webp",
-        "https://prismdl.site/assets/img/video-dark.webp",
+        "https://prismdl.site/assets/img/video-dark.webp?v=3",
         "https://prismdl.site/assets/img/hf-model-dark.webp"
       ],
       "featureList": [
@@ -221,7 +225,7 @@
       "name": "Which systems and languages does Prism support?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Windows 10 and 11 (64-bit), macOS 11 Big Sur or later on Apple Silicon and Intel, and 64-bit Linux as a deb, rpm or AppImage. The app speaks English, Czech, German, Spanish, French, Italian, Indonesian, Turkish, Simplified Chinese and Arabic, and follows your system’s language."
+        "text": "Windows 10 and 11 (64-bit), macOS 11 Big Sur or later on Apple Silicon and Intel, and 64-bit Linux as a deb, rpm or AppImage. The app speaks English, Czech, German, Spanish, French, Italian, Indonesian, Brazilian Portuguese, Turkish, Vietnamese, Simplified Chinese and Arabic, and follows your system’s language."
       }
     },
     {
@@ -289,6 +293,7 @@
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 18.5V7A2.5 2.5 0 0 1 6 4.5h3.17a1.5 1.5 0 0 1 1.06.44L12 6.75h5.5A2.5 2.5 0 0 1 20 9.25V11"/><path d="M5.74 20A1.6 1.6 0 0 1 4.23 17.88L6.23 12.08A1.6 1.6 0 0 1 7.74 11L19.01 11A1.6 1.6 0 0 1 20.52 13.12L18.52 18.92A1.6 1.6 0 0 1 17.01 20Z"/></symbol>
   <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.1 0 1.75-.8 1.75-1.7 0-1.1-.9-1.4-.9-2.4 0-.95.75-1.65 1.7-1.65h1.9a4 4 0 0 0 4-4C20.45 6.9 16.6 3.5 12 3.5z"/><circle cx="7.75" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="7.75" r="1.1" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-gh" viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.650-.88 3.65-3.950 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5.5 4.2l12.6 6.1a.6.6 0 0 1-.07 1.1l-5.1 1.6-2.2 4.9a.6.6 0 0 1-1.1-.05z"/><path d="M13.2 13.2l4.8 4.8"/></symbol>
   <symbol id="i-beam" viewBox="0 0 24 24"><path d="M5 11h11.5v3.75a5.25 5.25 0 0 1-5.25 5.25h-1A5.25 5.25 0 0 1 5 14.75z"/><path d="M16.5 12.25h1.25a2.38 2.38 0 0 1 0 4.75H16"/><path style="stroke:var(--beam-ray,currentColor)" d="M9.1 8.1L7.4 4.9M10.75 7.6V3.9M12.4 8.1l1.7-3.2"/></symbol>
   <symbol id="i-prism" viewBox="0 0 64 64">
     <path d="M1.5 39.5L10.6 34.7" stroke="#8a8fa0" stroke-width="3.2" stroke-linecap="round" opacity=".7"/>
@@ -332,6 +337,10 @@
         <span class="gh-label">Star</span>
         <span class="count" data-stars hidden></span>
       </a>
+      <a class="btn btn-glass btn-sm demo-btn" href="/demo/" title="Click through Prism in your browser">
+        <svg class="i" aria-hidden="true"><use href="#i-cursor"/></svg>
+        <span class="demo-label">Try it live</span>
+      </a>
       <a class="btn btn-glass btn-sm beam-btn" href="https://ko-fi.com/prismdownloadmanager" target="_blank" rel="noopener" title="Support Prism on Ko-fi">
         <svg class="i" aria-hidden="true"><use href="#i-beam"/></svg>
         <span class="beam-label">Buy me a beam</span>
@@ -353,9 +362,9 @@
     <picture class="hero-kv" hidden><source type="image/avif" data-srcset="assets/img/keyvisual.avif 2400w, assets/img/keyvisual-1280.avif 1280w" sizes="(max-width: 760px) 190vw, 100vw"><img data-src="assets/img/keyvisual-1280.webp" data-srcset="assets/img/keyvisual.webp 2400w, assets/img/keyvisual-1280.webp 1280w" sizes="(max-width: 760px) 190vw, 100vw" alt="" width="2400" height="1350" decoding="async" fetchpriority="high"></picture>
     <!-- Hero loop slot: assets/video/hero-loop.{webm,mp4}. Enabled by data-hero-video="on" on <html>
          (site/tools/make-hero-video.ps1 creates the files from marketing/video/prism-teaser-30s.mp4 and flips the flag). -->
-    <video class="hero-video" muted loop playsinline preload="none" disablepictureinpicture tabindex="-1">
-      <source data-src="assets/video/hero-loop.webm" type="video/webm">
-      <source data-src="assets/video/hero-loop.mp4" type="video/mp4">
+    <video class="hero-video" muted loop playsinline preload="none" disablepictureinpicture tabindex="-1" poster="assets/video/hero-poster.webp">
+      <source data-src="assets/video/hero-loop.webm" type='video/webm; codecs="av01.0.08M.08"'>
+      <source data-src="assets/video/hero-loop.mp4" type='video/mp4; codecs="avc1.640028"'>
     </video>
     <div class="hero-scrim"></div>
     <div class="hero-scene">
@@ -441,6 +450,9 @@
         <a class="btn btn-glass btn-xl" href="https://github.com/FortoGraphy/prism-download-manager" data-gh-star>
           <svg class="i" aria-hidden="true"><use href="#i-star"/></svg> Star on GitHub <span class="count" data-stars hidden></span>
         </a>
+        <a class="btn btn-glass btn-xl demo-link" href="/demo/">
+          <svg class="i" aria-hidden="true"><use href="#i-cursor"/></svg> Try it live
+        </a>
         <a class="btn btn-glass btn-xl beam-btn" href="https://ko-fi.com/prismdownloadmanager" target="_blank" rel="noopener" title="Support Prism on Ko-fi">
           <svg class="i" aria-hidden="true"><use href="#i-beam"/></svg> Buy me a beam
         </a>
@@ -467,13 +479,14 @@
           </picture>
         </div>
         <div class="float-card float-mini">
-          <picture class="tv-dark"><source type="image/avif" srcset="assets/img/mini-dark.avif"><img src="assets/img/mini-dark.webp" width="720" height="440" alt="Mini window: total speed and the three active downloads." loading="lazy" decoding="async"></picture>
-          <picture class="tv-light"><source type="image/avif" srcset="assets/img/mini-light.avif"><img src="assets/img/mini-light.webp" width="720" height="440" alt="Mini window in the light theme." loading="lazy" decoding="async"></picture>
+          <picture class="tv-dark"><source type="image/avif" srcset="assets/img/mini2-dark.avif"><img src="assets/img/mini2-dark.webp" width="720" height="354" alt="Mini window: total speed and the active downloads." loading="lazy" decoding="async"></picture>
+          <picture class="tv-light"><source type="image/avif" srcset="assets/img/mini2-light.avif"><img src="assets/img/mini2-light.webp" width="720" height="354" alt="Mini window in the light theme." loading="lazy" decoding="async"></picture>
         </div>
         <div class="float-card float-complete">
           <picture class="tv-dark"><source type="image/avif" srcset="assets/img/complete-dark.avif"><img src="assets/img/complete-dark.webp" width="750" height="450" alt="Download complete dialog with Open and Open folder buttons." loading="lazy" decoding="async"></picture>
           <picture class="tv-light"><source type="image/avif" srcset="assets/img/complete-light.avif"><img src="assets/img/complete-light.webp" width="750" height="450" alt="Download complete dialog in the light theme." loading="lazy" decoding="async"></picture>
         </div>
+        <a class="try-live" href="/demo/"><svg class="i" aria-hidden="true"><use href="#i-cursor"/></svg>Click through it in the live demo<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
       </div>
     </div>
   </div>
@@ -530,7 +543,7 @@
       </div>
       <div class="feature-media reveal d1">
         <div class="media-glow" aria-hidden="true"></div>
-        <div class="engine-card" id="engine-demo" role="img" aria-label="Illustration: one file downloading over 16 connections. Each connection fills its own range; finished connections take over part of the largest remaining range.">
+        <div class="engine-card" id="engine-demo" role="group" aria-label="Simulation: one file downloading over 16 connections. Each connection fills its own range; finished connections take over part of the largest remaining range.">
           <div class="ec-head">
             <div class="ec-icon" aria-hidden="true"><svg class="i"><use href="#i-archive"/></svg></div>
             <div class="ec-title">
@@ -548,7 +561,7 @@
           <div class="ec-bar"><i data-ec="bar" style="--p:.382"></i></div>
           <div class="ec-map"><span>File map</span><canvas data-ec="map" width="600" height="12" aria-hidden="true"></canvas><span data-ec="segs">16 segments</span></div>
           <div class="ec-sep"></div>
-          <div class="ec-lanes-head"><span>Connections</span><span class="faint" style="font-weight:500">range · speed</span></div>
+          <div class="ec-lanes-head"><span>Connections</span><span class="ec-seg" role="radiogroup" aria-label="Number of connections" hidden><button type="button" role="radio" aria-checked="false" data-n="1">1</button><button type="button" role="radio" aria-checked="false" data-n="4">4</button><button type="button" role="radio" aria-checked="true" data-n="16">16</button><button type="button" role="radio" aria-checked="false" data-n="32">32</button></span></div>
           <ol class="lanes" data-ec="lanes">
             <li class="lane" style="--c:var(--spectrum-1)"><span>01</span><span class="lane-track"><span class="lane-fill" style="--p:.62"></span></span><span class="lane-range">0 B–397 MB</span><span class="lane-speed">1.6 MB/s</span></li>
             <li class="lane" style="--c:var(--spectrum-2)"><span>02</span><span class="lane-track"><span class="lane-fill" style="--p:.71"></span></span><span class="lane-range">397–794 MB</span><span class="lane-speed">1.9 MB/s</span></li>
@@ -628,18 +641,18 @@
         <ul class="chips" aria-label="Formats">
           <li class="chip">MP4</li><li class="chip">MKV</li><li class="chip">WebM</li><li class="chip">MP3</li><li class="chip">M4A</li><li class="chip">Opus</li><li class="chip">FLAC</li><li class="chip">Subtitles</li><li class="chip">Chapters</li><li class="chip">SponsorBlock</li>
         </ul>
+        <p class="feature-more demo-link"><a class="link" href="/demo/?open=video">Pick a quality in the live demo</a></p>
       </div>
       <div class="feature-media reveal d1">
         <div class="media-glow" aria-hidden="true"></div>
         <div class="video-stage">
           <div class="player" aria-hidden="true">
             <span class="player-btn"><svg class="i"><use href="#i-download"/></svg>Download video</span>
-            <span class="player-play"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg></span>
             <span class="player-bar"></span>
           </div>
           <div class="shot">
-            <picture class="tv-dark"><source type="image/avif" srcset="assets/img/video-dark.avif"><img src="assets/img/video-dark.webp" width="1020" height="960" alt="Download video dialog: quality list from 2160p60 HDR down to 480p, plus audio-only MP3, M4A and Opus." loading="lazy" decoding="async"></picture>
-            <picture class="tv-light"><source type="image/avif" srcset="assets/img/video-light.avif"><img src="assets/img/video-light.webp" width="1020" height="960" alt="Download video dialog in the light theme." loading="lazy" decoding="async"></picture>
+            <picture class="tv-dark"><source type="image/avif" srcset="assets/img/video-dark.avif?v=3"><img src="assets/img/video-dark.webp?v=3" width="1020" height="960" alt="Download video dialog: quality list from 2160p60 HDR down to 480p, plus audio-only MP3, M4A and Opus." loading="lazy" decoding="async"></picture>
+            <picture class="tv-light"><source type="image/avif" srcset="assets/img/video-light.avif?v=3"><img src="assets/img/video-light.webp?v=3" width="1020" height="960" alt="Download video dialog in the light theme." loading="lazy" decoding="async"></picture>
           </div>
         </div>
       </div>
@@ -656,7 +669,7 @@
           <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Save straight into <strong>LM Studio’s models folder</strong>, or anywhere you like.</span></li>
           <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Mirrors such as hf-mirror.com work too; files you already have are skipped.</span></li>
         </ul>
-        <p class="feature-more"><a class="link" href="/hugging-face/">How the Hugging Face model downloader works</a></p>
+        <p class="feature-more"><a class="link" href="/hugging-face/">How the Hugging Face model downloader works</a><span class="demo-link"> · <a class="link" href="/demo/?open=model">search a model in the live demo</a></span></p>
       </div>
       <div class="feature-media reveal d1">
         <div class="media-glow" aria-hidden="true"></div>
@@ -673,7 +686,8 @@
         <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-scheduler"/></svg></div>
         <h3 class="h3">Queues &amp; scheduler</h3>
         <p>Set it, sleep, done. Each queue has its own concurrency, speed limit and schedule — and when it finishes, Prism can sleep, shut down or run a command.</p>
-        <div class="tile-media bleed">
+        <p class="demo-link tile-try"><a class="link" href="/demo/?sheet=scheduler">Plan a queue in the live demo</a></p>
+        <div class="tile-media">
           <div class="shot">
             <picture class="tv-dark"><source type="image/avif" srcset="assets/img/scheduler-dark.avif"><img src="assets/img/scheduler-dark.webp" width="1100" height="871" alt="Scheduler: the Night downloads queue starts at 02:00 on weekdays, two downloads at a time, then sleeps." loading="lazy" decoding="async"></picture>
             <picture class="tv-light"><source type="image/avif" srcset="assets/img/scheduler-light.avif"><img src="assets/img/scheduler-light.webp" width="1100" height="871" alt="Scheduler in the light theme." loading="lazy" decoding="async"></picture>
@@ -684,7 +698,8 @@
         <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-grabber"/></svg></div>
         <h3 class="h3">Site grabber</h3>
         <p>Point it at a page, set rules by type and depth, and pick what to keep from everything it finds — manuals, papers, whole galleries.</p>
-        <div class="tile-media bleed">
+        <p class="demo-link tile-try"><a class="link" href="/demo/?sheet=grabber">Run a crawl in the live demo</a></p>
+        <div class="tile-media">
           <div class="shot">
             <picture class="tv-dark"><source type="image/avif" srcset="assets/img/grabber-dark.avif"><img src="assets/img/grabber-dark.webp" width="1100" height="854" alt="Site grabber results: eight PDF and EPUB files found on docs.example.org, ready to download." loading="lazy" decoding="async"></picture>
             <picture class="tv-light"><source type="image/avif" srcset="assets/img/grabber-light.avif"><img src="assets/img/grabber-light.webp" width="1100" height="854" alt="Site grabber in the light theme." loading="lazy" decoding="async"></picture>
@@ -736,9 +751,10 @@
         <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-retry"/></svg></div>
         <h3 class="h3">Pull the plug. Lose nothing.</h3>
         <p>Power cut, crash, reboot — Prism resumes from the last byte it safely wrote, and checks the server file hasn’t changed.</p>
-        <div class="mini-progress" aria-hidden="true">
-          <div class="mp-row"><span>Interrupted at 64%</span><span>Resumed ✓</span></div>
-          <div class="mp-track"><span class="mp-fill"></span><span class="mp-cut"></span></div>
+        <div class="mini-progress" id="plug-demo">
+          <div class="mp-row" aria-live="polite"><span data-mp="left">Interrupted at 64%</span><span data-mp="right">Resumed ✓</span></div>
+          <div class="mp-track" aria-hidden="true"><span class="mp-fill"></span><span class="mp-cut"></span></div>
+          <button class="btn btn-glass btn-sm mp-btn" type="button" hidden>Pull the plug</button>
         </div>
       </article>
       <article class="tile span-2 reveal d2">
@@ -747,8 +763,8 @@
         <p>Tray icon, mini window, drop zone, clipboard monitor, notifications — Prism stays quiet until you need it.</p>
         <div class="tile-media">
           <div class="shot">
-            <picture class="tv-dark"><source type="image/avif" srcset="assets/img/mini-dark.avif"><img src="assets/img/mini-dark.webp" width="720" height="440" alt="The mini window showing 71.3 MB/s across 8 downloads." loading="lazy" decoding="async"></picture>
-            <picture class="tv-light"><source type="image/avif" srcset="assets/img/mini-light.avif"><img src="assets/img/mini-light.webp" width="720" height="440" alt="The mini window in the light theme." loading="lazy" decoding="async"></picture>
+            <picture class="tv-dark"><source type="image/avif" srcset="assets/img/mini2-dark.avif"><img src="assets/img/mini2-dark.webp" width="720" height="354" alt="The mini window showing 71.3 MB/s across 8 downloads." loading="lazy" decoding="async"></picture>
+            <picture class="tv-light"><source type="image/avif" srcset="assets/img/mini2-light.avif"><img src="assets/img/mini2-light.webp" width="720" height="354" alt="The mini window in the light theme." loading="lazy" decoding="async"></picture>
           </div>
         </div>
       </article>
@@ -893,17 +909,17 @@
         <h3 class="dl-os">Windows</h3>
         <p class="dl-req">Windows 10 or 11, 64-bit</p>
         <ul class="dl-files">
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism_1.2.7_x64-setup.exe" data-asset="win-setup">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism_1.2.13_x64-setup.exe" data-asset="win-setup">
             <span class="t">Installer <span class="rec">Recommended</span></span>
-            <span class="m" data-file>Prism_1.2.7_x64-setup.exe · 12.8 MB</span>
+            <span class="m" data-file>Prism_1.2.13_x64-setup.exe · 12.9 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism_1.2.7_x64_en-US.msi" data-asset="win-msi">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism_1.2.13_x64_en-US.msi" data-asset="win-msi">
             <span class="t">MSI · all users</span>
-            <span class="m" data-file>Prism_1.2.7_x64_en-US.msi · 18.1 MB</span>
+            <span class="m" data-file>Prism_1.2.13_x64_en-US.msi · 18.3 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism-1.2.7-windows-x64-portable.zip" data-asset="win-zip">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism-1.2.13-windows-x64-portable.zip" data-asset="win-zip">
             <span class="t">Portable · no install</span>
-            <span class="m" data-file>Prism-1.2.7-windows-x64-portable.zip · 17.5 MB</span>
+            <span class="m" data-file>Prism-1.2.13-windows-x64-portable.zip · 17.6 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
         </ul>
         <p class="dl-tip"><strong>First run:</strong> SmartScreen may say “Windows protected your PC” because the installer isn’t signed with a paid certificate. Click <strong>More info → Run anyway</strong>.</p>
@@ -915,13 +931,13 @@
         <h3 class="dl-os">macOS</h3>
         <p class="dl-req">macOS 11 Big Sur or later</p>
         <ul class="dl-files">
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism_1.2.7_aarch64.dmg" data-asset="mac-arm">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism_1.2.13_aarch64.dmg" data-asset="mac-arm">
             <span class="t">Apple Silicon <span class="rec" data-rec="mac-arm">M1 – M4</span></span>
-            <span class="m" data-file>Prism_1.2.7_aarch64.dmg · 18.1 MB</span>
+            <span class="m" data-file>Prism_1.2.13_aarch64.dmg · 18.2 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism_1.2.7_x64.dmg" data-asset="mac-x64">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism_1.2.13_x64.dmg" data-asset="mac-x64">
             <span class="t">Intel</span>
-            <span class="m" data-file>Prism_1.2.7_x64.dmg · 19.4 MB</span>
+            <span class="m" data-file>Prism_1.2.13_x64.dmg · 19.5 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
         </ul>
         <p class="dl-tip"><strong>First run:</strong> the app isn’t notarized by Apple yet, so macOS blocks it once. Run <code>xattr -dr com.apple.quarantine /Applications/Prism.app</code> in Terminal, or use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. Not sure which Mac you have? Apple menu → About This Mac → <em>Chip</em>.</p>
@@ -934,17 +950,17 @@
         <h3 class="dl-os">Linux</h3>
         <p class="dl-req">x86-64 · deb, rpm or AppImage</p>
         <ul class="dl-files">
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism_1.2.7_amd64.deb" data-asset="deb">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism_1.2.13_amd64.deb" data-asset="deb">
             <span class="t">Debian, Ubuntu, Mint</span>
-            <span class="m" data-file>Prism_1.2.7_amd64.deb · 20.0 MB</span>
+            <span class="m" data-file>Prism_1.2.13_amd64.deb · 20.2 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism-1.2.7-1.x86_64.rpm" data-asset="rpm">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism-1.2.13-1.x86_64.rpm" data-asset="rpm">
             <span class="t">Fedora, openSUSE, RHEL</span>
-            <span class="m" data-file>Prism-1.2.7-1.x86_64.rpm · 20.0 MB</span>
+            <span class="m" data-file>Prism-1.2.13-1.x86_64.rpm · 20.2 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
-          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/Prism_1.2.7_amd64.AppImage" data-asset="appimage">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/Prism_1.2.13_amd64.AppImage" data-asset="appimage">
             <span class="t">AppImage · any distro</span>
-            <span class="m" data-file>Prism_1.2.7_amd64.AppImage · 98.8 MB</span>
+            <span class="m" data-file>Prism_1.2.13_amd64.AppImage · 98.9 MB</span>
             <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
         </ul>
         <p class="dl-tip"><strong>Tip:</strong> deb and rpm pull in ffmpeg and register the browser helper for Chrome, Chromium, Edge and Firefox. With AppImage, install ffmpeg from your distribution for video features.</p>
@@ -965,7 +981,7 @@
       <article class="tile reveal d1">
         <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></div>
         <h3 class="h3">Verify your download</h3>
-        <p>Every release ships <a href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/SHA256SUMS.txt" data-asset="sums">SHA256SUMS.txt</a>. Compare it with the hash of your file:</p>
+        <p>Every release ships <a href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/SHA256SUMS.txt" data-asset="sums">SHA256SUMS.txt</a>. Compare it with the hash of your file:</p>
         <div class="code"><pre><span class="c"># Windows (PowerShell)</span>
 Get-FileHash .\Prism_*_x64-setup.exe
 <span class="c"># macOS</span>
@@ -1016,7 +1032,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
                   <div class="big">Windows protected your PC</div>
                   <div class="sm">Microsoft Defender SmartScreen prevented an unrecognised app from starting. Running this app might put your PC at risk.</div>
                   <div class="lnk"><span class="mk">2</span>More info</div>
-                  <div class="sm">App: Prism_1.2.7_x64-setup.exe<br>Publisher: Unknown publisher</div>
+                  <div class="sm">App: Prism_1.2.13_x64-setup.exe<br>Publisher: Unknown publisher</div>
                   <div class="btns"><span class="mk">2</span><span class="wbtn">Run anyway</span><span class="wbtn">Don’t run</span></div>
                 </div>
               </div>
@@ -1073,11 +1089,11 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
               <div class="illo" aria-hidden="true">
                 <div class="mb-top"><div class="mb-dots"><i></i><i></i><i></i></div><div class="mb-url">~/Downloads — bash</div></div>
                 <div class="term">
-                  <div><span class="p">$</span> sudo apt install ./Prism_1.2.7_amd64.deb</div>
+                  <div><span class="p">$</span> sudo apt install ./Prism_1.2.13_amd64.deb</div>
                   <div class="o">Reading package lists... Done</div>
                   <div class="o">The following NEW packages will be installed:</div>
                   <div class="o">&nbsp;&nbsp;ffmpeg prism</div>
-                  <div class="o">Setting up prism (1.2.7) ...</div>
+                  <div class="o">Setting up prism (1.2.13) ...</div>
                   <div class="g">✓ Registered browser helper: chrome, chromium, edge, firefox</div>
                   <div><span class="p">$</span> prism &amp;</div>
                 </div>
@@ -1212,13 +1228,13 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
                   <div class="ext-bar"><span class="t" style="font-size:.78rem;font-weight:600;color:var(--text-secondary)">Free</span><span class="ext-btn hl">Add to Firefox</span></div>
                 </div>
               </div>
-              <p class="note panel-note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span>Older Firefox (ESR 128) can load <a href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/prism-firefox.zip" data-asset="ext-firefox"><code>prism-firefox.zip</code></a> by hand instead: <code>about:debugging#/runtime/this-firefox</code> → <strong>Load Temporary Add-on…</strong> (until Firefox restarts).</span></p>
+              <p class="note panel-note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span>Older Firefox (ESR 128) can load <a href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/prism-firefox.zip" data-asset="ext-firefox"><code>prism-firefox.zip</code></a> by hand instead: <code>about:debugging#/runtime/this-firefox</code> → <strong>Load Temporary Add-on…</strong> (until Firefox restarts).</span></p>
               <p class="note panel-note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span><strong>Zen</strong> is built on Firefox: the same steps work there, and Prism connects to it like to Firefox.</span></p>
             </div>
           </div>
         </div>
 
-        <p class="note reveal" style="margin-top:1rem"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span><strong>Prefer to add it by hand?</strong> Download <a href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.7/prism-chromium.zip" data-asset="ext-chromium"><code>prism-chromium.zip</code></a>, unzip it into a folder that stays, then on your browser’s extensions page turn on <strong>Developer mode</strong> → <strong>Load unpacked</strong> → that folder. A copy added by hand doesn’t update by itself.</span></p>
+        <p class="note reveal" style="margin-top:1rem"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span><strong>Prefer to add it by hand?</strong> Download <a href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.2.13/prism-chromium.zip" data-asset="ext-chromium"><code>prism-chromium.zip</code></a>, unzip it into a folder that stays, then on your browser’s extensions page turn on <strong>Developer mode</strong> → <strong>Load unpacked</strong> → that folder. A copy added by hand doesn’t update by itself.</span></p>
         <p class="note warn reveal" style="margin-top:1rem"><svg class="i" aria-hidden="true"><use href="#i-warning"/></svg><span><strong>Already using IDM or another download manager?</strong> Their extensions compete for the same downloads. Disable (or remove) the <em>IDM Integration Module</em> or similar extensions, otherwise they may grab downloads before Prism sees them.</span></p>
       </div>
 
@@ -1239,6 +1255,8 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
               <div class="acc-body"><p>Make sure <em>Capture downloads</em> is on in the popup, and that the file type is in Settings → File types (images aren’t captured by default). <code>blob:</code> downloads from some web apps can’t be handed over.</p></div></details>
             <details class="acc"><summary>No “Download video” button<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
               <div class="acc-body"><p>Hover the video. Check <em>Show video button</em> in the extension options, and reload the page after installing the extension.</p></div></details>
+            <details class="acc"><summary>A video waits or won’t start<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+              <div class="acc-body"><p>Videos need yt-dlp and ffmpeg, which Prism downloads on first use. If that download broke off, open Prism → Settings → Video &amp; streams, click <strong>Install / repair tools</strong> and wait until the tools are ready.</p></div></details>
           </div>
           <div class="accordion">
             <details class="acc"><summary>The store says Prism is already added<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
@@ -1284,7 +1302,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
       <details class="acc"><summary>Which browsers does the extension work with?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
         <div class="acc-body"><p>Chrome, Edge, Brave, Opera, Vivaldi and Helium add it from the Chrome Web Store, Firefox and Zen from <a href="https://addons.mozilla.org/firefox/addon/prism-download-manager/" rel="noopener">Firefox Add-ons</a>: one click, and the store keeps it up to date. <a href="#guide-extension">How to install it</a> · <a href="/browser-extension/">more about the extension</a>.</p></div></details>
       <details class="acc"><summary>Which systems and languages does Prism support?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
-        <div class="acc-body"><p>Windows 10 and 11 (64-bit), macOS 11 Big Sur or later on Apple Silicon and Intel, and 64-bit Linux as a deb, rpm or AppImage. The app speaks English, Czech, German, Spanish, French, Italian, Indonesian, Turkish, Simplified Chinese and Arabic, and follows your system’s language.</p></div></details>
+        <div class="acc-body"><p>Windows 10 and 11 (64-bit), macOS 11 Big Sur or later on Apple Silicon and Intel, and 64-bit Linux as a deb, rpm or AppImage. The app speaks English, Czech, German, Spanish, French, Italian, Indonesian, Brazilian Portuguese, Turkish, Vietnamese, Simplified Chinese and Arabic, and follows your system’s language.</p></div></details>
       <details class="acc"><summary>Is there a Flatpak? What about Snap browsers?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
         <div class="acc-body"><p>Prism ships as deb, rpm and AppImage. There’s no Flatpak yet: browser integration relies on a native helper, which a sandboxed app can’t register without extra work. Flatpak <em>browsers</em> can’t start native helpers at all, so for full integration use a browser from a deb/rpm package; Snap Firefox works after a one-time permission prompt.</p></div></details>
       <details class="acc"><summary>Why does macOS say the app can’t be opened?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
@@ -1355,6 +1373,16 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
           <li><a href="/browser-extension/">Browser extension</a></li>
           <li><a href="/idm-alternative/">IDM alternative</a></li>
           <li><a href="/hugging-face/">Hugging Face models</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Guides</h3>
+        <ul>
+          <li><a href="/best-download-manager/">Best download managers</a></li>
+          <li><a href="/guides/download-faster/">Download faster</a></li>
+          <li><a href="/guides/resume-failed-download/">Resume a download</a></li>
+          <li><a href="/guides/magnet-links/">Magnet links</a></li>
+          <li><a href="/guides/">All guides</a></li>
         </ul>
       </div>
       <div>
