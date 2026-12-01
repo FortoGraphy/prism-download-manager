@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Field, ListField, NumberField, Segmented, Stepper, Switch, TextField } from "../../components/Controls";
 import { ProgressBar } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
-import { api, onCoreEvent } from "../../lib/api";
+import { api, onCoreEvent, webMode } from "../../lib/api";
 import { fileExtension, formatBytes, hostOf } from "../../lib/format";
 import { t, tk, tr } from "../../lib/i18n";
 import { fileVisual } from "../../lib/present";
@@ -320,10 +320,13 @@ function Results({ projectId, files }: { projectId: string; files: FoundFile[] }
 
   const download = async () => {
     const n = await attempt(api.downloadGrabbed(projectId, sel.map((f) => f.url), dir || null, keep), t("Could not add the files"));
-    if (n !== undefined) {
-      toast(t("{count} downloads added", { count: n || sel.length }), { kind: "success" });
+    if (n === undefined) return;
+    if (n > 0) {
+      toast(t("{count} downloads added", { count: n }), { kind: "success" });
       useUi.getState().closeSheet();
       useApp.getState().setView({ kind: "grabber", id: projectId });
+    } else {
+      toast(t("Nothing to download"));
     }
   };
 
@@ -386,9 +389,11 @@ function Results({ projectId, files }: { projectId: string; files: FoundFile[] }
       <div className="results__foot">
         <div className="withbtn">
           <TextField value={dir} onChange={setDir} icon="folder" label={t("Save folder")} />
-          <button type="button" className="btn" onClick={async () => setDir((await pickFolder(dir)) ?? dir)}>
-            {t("Browse…")}
-          </button>
+          {!webMode && (
+            <button type="button" className="btn" onClick={async () => setDir((await pickFolder(dir)) ?? dir)}>
+              {t("Browse…")}
+            </button>
+          )}
         </div>
         <Checkbox checked={keep} onChange={setKeep}>
           {t("Keep the site’s folder structure")}

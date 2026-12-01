@@ -4,6 +4,7 @@
   "Increase {label}": "Zvýšit {label}",
   "Unlimited": "Neomezeno",
   "Close": "Zavřít",
+  "Pick a finished download in the list to convert it.": "Vyberte hotový soubor v seznamu a převeďte ho.",
   "Dismiss": "Zavřít",
   "{count} segments": {
     "one": "{count} segment",
@@ -1204,6 +1205,27 @@
   "Packing… {percent}": "Balím… {percent}",
   "Making it smaller… {percent}": "Zmenšuji… {percent}",
   "Converting… {percent}": "Převádím… {percent}",
+<<<<<<< HEAD
+  "Convert and make smaller, just a part of a video, and a look inside ZIP files.": "Převod a zmenšení, jen část videa a pohled do ZIPů.",
+  "Convert and make smaller": "Převést a zmenšit",
+  "Tools in the sidebar, in a finished download's menu and in the “Download complete” window: turn pictures, music and videos into another format, or make them small enough for Discord, e-mail or WhatsApp.": "Nástroje v postranním panelu, v nabídce hotového stahování a v okně „Stahování dokončeno“: převeďte obrázky, hudbu a videa do jiného formátu, nebo je zmenšete tak, aby prošly na Discord, do e-mailu nebo do WhatsAppu.",
+  "Just a part of a video": "Jen část videa",
+  "Pick a quality with the Download button next to a video, or open the “Download video” window in Prism, and choose “Only a part”: where it starts and ends, or a chapter. Prism downloads only that part.": "Vyberte kvalitu tlačítkem Download u videa, nebo v Prismu otevřete okno „Stáhnout video“, a zvolte „Jen část“: kde začíná a končí, nebo kapitolu. Prism stáhne jen tu část.",
+  "What's inside a ZIP": "Co je v ZIPu",
+  "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Okno „Stáhnout soubor“ ukáže soubory v ZIPu ještě před stažením a umí stáhnout jen jeden z nich.",
+  "Finished means finished": "Hotovo je hotovo",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Stahování, které skončilo při otevřeném okně, občas dál vypadalo, že se stahuje.",
+  "Other finish actions need the desktop app.": "Další akce po dokončení vyžadují desktopovou aplikaci.",
+  "Updates are available in the desktop app.": "Aktualizace jsou dostupné v desktopové aplikaci.",
+  "Desktop-only settings": "Nastavení pouze pro desktop",
+  "Settings from the desktop app": "Nastavení z desktopové aplikace",
+  "These desktop-only values are hidden here, but prism-web cannot save any settings until they are removed. The scanner is reset to Automatic and the custom command, arguments and tool paths are cleared.": "Tyto hodnoty pouze pro desktop jsou zde skryté, ale prism-web nemůže uložit žádné nastavení, dokud nebudou odstraněny. Skener se resetuje na Automaticky a vlastní příkaz, argumenty a cesty k nástrojům se vymažou.",
+  "Remove desktop-only values": "Odebrat hodnoty pouze pro desktop",
+  "yt-dlp updated": "yt-dlp aktualizován",
+  "yt-dlp is managed outside Prism": "yt-dlp je spravován mimo Prism",
+  "In prism-web, set the server URL and bearer token in the extension Options page; native messaging is not used.": "V prism-web nastavte URL serveru a nosný token na straně Možnosti rozšíření; nativní zasílání zpráv se nepoužívá.",
+  "Could not copy the links": "Nelze kopírovat odkazy"
+=======
   "Use server timestamp": "Použít časové razítko serveru",
   "Set downloaded file dates from the server when available": "Nastavit data stažených souborů podle serveru, jsou-li k dispozici",
   "Could not move the downloads": "Stahování se nepodařilo přesunout",
@@ -1277,4 +1299,5 @@
   "Fewer false stops": "Méně planých zastavení",
   "Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice.": "Stahování od Microsoftu se už nezastaví kvůli „změněnému“ souboru a velká stahování na Linuxu po obnovení nežádají o místo dvakrát.",
   "Quick speed limits, subtitles for every player and fewer false stops.": "Rychlé limity rychlosti, titulky pro každý přehrávač a méně planých zastavení."
+>>>>>>> origin/main
 }

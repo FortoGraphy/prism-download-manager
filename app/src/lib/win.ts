@@ -1,7 +1,11 @@
-// Current-window controls. All are no-ops outside Tauri (browser preview).
+// Current-window controls. Outside Tauri they are no-ops, except web-mode close returning to main.
 
+<<<<<<< HEAD
+import { inTauri, webMode } from "./api";
+=======
 import { inTauri } from "./api";
 import { demoHost } from "./demoHost";
+>>>>>>> origin/main
 
 async function current() {
   if (!inTauri) return null;
@@ -20,7 +24,14 @@ export const win = {
   /** Closes this window for good (dialogs are destroyed, not kept hidden); the main window
    * goes through the normal close request (to the tray, if enabled). */
   close: async () => {
+<<<<<<< HEAD
+    if (webMode) {
+      location.hash = "";
+      return;
+    }
+=======
     demoHost()?.close(window);
+>>>>>>> origin/main
     const w = await current();
     if (!w) return;
     if (w.label === "main") await w.close();

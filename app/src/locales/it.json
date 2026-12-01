@@ -4,6 +4,7 @@
   "Increase {label}": "Aumenta {label}",
   "Unlimited": "Illimitata",
   "Close": "Chiudi",
+  "Pick a finished download in the list to convert it.": "Seleziona un download completato nell'elenco per convertirlo.",
   "Dismiss": "Ignora",
   "{count} segments": {
     "one": "{count} segmento",
@@ -1182,6 +1183,27 @@
   "Packing… {percent}": "Compressione… {percent}",
   "Making it smaller… {percent}": "Riduzione… {percent}",
   "Converting… {percent}": "Conversione… {percent}",
+<<<<<<< HEAD
+  "Convert and make smaller, just a part of a video, and a look inside ZIP files.": "Converti e riduci, solo una parte di un video e uno sguardo dentro gli ZIP.",
+  "Convert and make smaller": "Converti e riduci",
+  "Tools in the sidebar, in a finished download's menu and in the “Download complete” window: turn pictures, music and videos into another format, or make them small enough for Discord, e-mail or WhatsApp.": "Strumenti nella barra laterale, nel menu di un download finito e nella finestra «Download completato»: converti immagini, musica e video in un altro formato, o riducili per Discord, l’e-mail o WhatsApp.",
+  "Just a part of a video": "Solo una parte di un video",
+  "Pick a quality with the Download button next to a video, or open the “Download video” window in Prism, and choose “Only a part”: where it starts and ends, or a chapter. Prism downloads only that part.": "Scegli una qualità con il pulsante Download accanto a un video, oppure apri la finestra «Scarica video» in Prism, e scegli «Solo una parte»: dove inizia e dove finisce, o un capitolo. Prism scarica solo quella parte.",
+  "What's inside a ZIP": "Cosa c’è in uno ZIP",
+  "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "La finestra «Scarica file» mostra i file di uno ZIP prima di scaricarlo e può scaricarne anche uno solo.",
+  "Finished means finished": "Finito vuol dire finito",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Un download finito con la finestra aperta a volte sembrava ancora in corso.",
+  "Other finish actions need the desktop app.": "Le altre azioni al termine richiedono l’app desktop.",
+  "Updates are available in the desktop app.": "Gli aggiornamenti sono disponibili nell’app desktop.",
+  "Desktop-only settings": "Impostazioni solo desktop",
+  "Settings from the desktop app": "Impostazioni dall’app desktop",
+  "These desktop-only values are hidden here, but prism-web cannot save any settings until they are removed. The scanner is reset to Automatic and the custom command, arguments and tool paths are cleared.": "Questi valori solo desktop sono nascosti qui, ma prism-web non può salvare alcuna impostazione finché non vengono rimossi. Lo scanner viene reimpostato su Automatico e il comando personalizzato, gli argomenti e i percorsi degli strumenti vengono cancellati.",
+  "Remove desktop-only values": "Rimuovi i valori solo desktop",
+  "yt-dlp updated": "yt-dlp aggiornato",
+  "yt-dlp is managed outside Prism": "yt-dlp è gestito al di fuori di Prism",
+  "In prism-web, set the server URL and bearer token in the extension Options page; native messaging is not used.": "In prism-web, imposta l’URL del server e il token bearer nella pagina Opzioni dell’estensione; la messaggistica nativa non viene usata.",
+  "Could not copy the links": "Impossibile copiare i link"
+=======
   "Use server timestamp": "Usa il timestamp del server",
   "Set downloaded file dates from the server when available": "Imposta le date dei file scaricati in base a quelle presenti sul server, quando disponibili",
   "Could not move the downloads": "Impossibile spostare i download",
@@ -1254,4 +1276,5 @@
   "Fewer false stops": "Meno falsi arresti",
   "Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice.": "I download da Microsoft non si fermano più come modificati, e i download grandi riprendono su Linux senza chiedere due volte il loro spazio.",
   "Quick speed limits, subtitles for every player and fewer false stops.": "Limiti di velocità rapidi, sottotitoli per ogni lettore e meno falsi arresti."
+>>>>>>> origin/main
 }

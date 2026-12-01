@@ -4,6 +4,7 @@
   "Increase {label}": "{label} erhöhen",
   "Unlimited": "Unbegrenzt",
   "Close": "Schließen",
+  "Pick a finished download in the list to convert it.": "Wählen Sie einen abgeschlossenen Download in der Liste aus, um ihn zu konvertieren.",
   "Dismiss": "Ausblenden",
   "{count} segments": {
     "one": "{count} Segment",
@@ -1162,6 +1163,27 @@
   "Packing… {percent}": "Wird gepackt… {percent}",
   "Making it smaller… {percent}": "Wird verkleinert… {percent}",
   "Converting… {percent}": "Wird umgewandelt… {percent}",
+<<<<<<< HEAD
+  "Convert and make smaller, just a part of a video, and a look inside ZIP files.": "Umwandeln und verkleinern, nur ein Teil eines Videos und ein Blick in ZIP-Dateien.",
+  "Convert and make smaller": "Umwandeln und verkleinern",
+  "Tools in the sidebar, in a finished download's menu and in the “Download complete” window: turn pictures, music and videos into another format, or make them small enough for Discord, e-mail or WhatsApp.": "Tools in der Seitenleiste, im Menü eines fertigen Downloads und im Fenster „Download abgeschlossen“: Bilder, Musik und Videos in ein anderes Format umwandeln oder so verkleinern, dass sie für Discord, E-Mail oder WhatsApp passen.",
+  "Just a part of a video": "Nur ein Teil eines Videos",
+  "Pick a quality with the Download button next to a video, or open the “Download video” window in Prism, and choose “Only a part”: where it starts and ends, or a chapter. Prism downloads only that part.": "Wählen Sie mit der Schaltfläche Download neben einem Video eine Qualität oder öffnen Sie in Prism das Fenster „Video herunterladen“, und wählen Sie „Nur ein Teil“: Anfang und Ende oder ein Kapitel. Prism lädt nur diesen Teil herunter.",
+  "What's inside a ZIP": "Was in einem ZIP steckt",
+  "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Das Fenster „Datei herunterladen“ zeigt die Dateien eines ZIP schon vor dem Download und kann auch nur eine davon herunterladen.",
+  "Finished means finished": "Fertig heißt fertig",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Ein Download, der bei geöffnetem Fenster fertig wurde, sah manchmal noch so aus, als würde er laufen.",
+  "Other finish actions need the desktop app.": "Andere Abschlussaktionen erfordern die Desktop-App.",
+  "Updates are available in the desktop app.": "Updates sind in der Desktop-App verfügbar.",
+  "Desktop-only settings": "Nur für Desktop",
+  "Settings from the desktop app": "Einstellungen aus der Desktop-App",
+  "These desktop-only values are hidden here, but prism-web cannot save any settings until they are removed. The scanner is reset to Automatic and the custom command, arguments and tool paths are cleared.": "Diese Desktop-Werte sind hier ausgeblendet, aber prism-web kann erst Einstellungen speichern, wenn sie entfernt wurden. Der Scanner wird auf Automatisch zurückgesetzt und der benutzerdefinierte Befehl, die Argumente und die Tool-Pfade werden gelöscht.",
+  "Remove desktop-only values": "Desktop-Werte entfernen",
+  "yt-dlp updated": "yt-dlp aktualisiert",
+  "yt-dlp is managed outside Prism": "yt-dlp wird außerhalb von Prism verwaltet",
+  "In prism-web, set the server URL and bearer token in the extension Options page; native messaging is not used.": "In prism-web legen Sie die Server-URL und den Bearer-Token auf der Optionsseite der Erweiterung fest; native Messaging wird nicht verwendet.",
+  "Could not copy the links": "Links konnten nicht kopiert werden"
+=======
   "Could not move the downloads": "Die Downloads konnten nicht verschoben werden",
   "{moved} moved, {kept} stayed": "{moved} verschoben, {kept} geblieben",
   "Running and partly downloaded downloads, and torrents, stay in their folder.": "Laufende und teilweise geladene Downloads sowie Torrents bleiben in ihrem Ordner.",
@@ -1231,4 +1253,5 @@
   "Fewer false stops": "Weniger falsche Abbrüche",
   "Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice.": "Downloads von Microsoft brechen nicht mehr als „geändert“ ab, und große Downloads fragen unter Linux beim Fortsetzen nicht zweimal nach ihrem Platz.",
   "Quick speed limits, subtitles for every player and fewer false stops.": "Schnelle Tempolimits, Untertitel für jeden Player und weniger falsche Abbrüche."
+>>>>>>> origin/main
 }

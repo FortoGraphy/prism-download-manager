@@ -3,6 +3,17 @@
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
 
+<<<<<<< HEAD
+## Unreleased
+
+* **Prism Web**: a standalone Linux x64 server (`prism-web-linux-x64.tar.gz`) serves the existing
+  Prism UI without a desktop shell. The browser extension can connect directly to it with a URL
+  and bearer token; native messaging stays the default. See the
+  [installation guide](guide/installation.md#prism-web-linux-x64-only) and
+  [BUILD.md](../BUILD.md#prism-web-standalone-linux-binary).
+
+---
+=======
 ## What's new in 1.2.13
 
 * **Quick speed limits.** Click **Limit** in the status bar to pick no limit or one of three
@@ -165,6 +176,7 @@ and video downloads.
 * Every file of a release comes with a build provenance attestation, which
   `gh attestation verify <file> -R FortoGraphy/prism-download-manager` checks, and the release
   workflows run pinned versions of their actions. Thanks to Illumye (PRs #147 and #148)!
+>>>>>>> origin/main
 
 ## What's new in 1.2.7
 

@@ -4,6 +4,7 @@
   "Increase {label}": "Tambah {label}",
   "Unlimited": "Tanpa batas",
   "Close": "Tutup",
+  "Pick a finished download in the list to convert it.": "Pilih unduhan yang selesai dalam daftar untuk mengonversinya.",
   "Dismiss": "Abaikan",
   "{count} segments": {
     "other": "{count} segmen"
@@ -1138,6 +1139,27 @@
   "Packing… {percent}": "Mengemas… {percent}",
   "Making it smaller… {percent}": "Memperkecil… {percent}",
   "Converting… {percent}": "Mengonversi… {percent}",
+<<<<<<< HEAD
+  "Convert and make smaller, just a part of a video, and a look inside ZIP files.": "Konversi dan perkecil, hanya sebagian video, dan melihat isi ZIP.",
+  "Convert and make smaller": "Konversi dan perkecil",
+  "Tools in the sidebar, in a finished download's menu and in the “Download complete” window: turn pictures, music and videos into another format, or make them small enough for Discord, e-mail or WhatsApp.": "Alat di bilah samping, di menu unduhan yang selesai, dan di jendela “Unduhan selesai”: ubah gambar, musik, dan video ke format lain, atau perkecil agar muat untuk Discord, e-mail, atau WhatsApp.",
+  "Just a part of a video": "Hanya sebagian video",
+  "Pick a quality with the Download button next to a video, or open the “Download video” window in Prism, and choose “Only a part”: where it starts and ends, or a chapter. Prism downloads only that part.": "Pilih kualitas dengan tombol Download di samping video, atau buka jendela “Unduh video” di Prism, lalu pilih “Hanya sebagian”: awal dan akhirnya, atau satu bab. Prism hanya mengunduh bagian itu.",
+  "What's inside a ZIP": "Isi sebuah ZIP",
+  "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "Jendela “Unduh file” menampilkan file di dalam ZIP sebelum diunduh dan bisa mengunduh satu file saja.",
+  "Finished means finished": "Selesai berarti selesai",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "Unduhan yang selesai saat jendela terbuka kadang masih terlihat seperti sedang diunduh.",
+  "Other finish actions need the desktop app.": "Tindakan selesai lainnya memerlukan aplikasi desktop.",
+  "Updates are available in the desktop app.": "Pembaruan tersedia di aplikasi desktop.",
+  "Desktop-only settings": "Pengaturan khusus desktop",
+  "Settings from the desktop app": "Pengaturan dari aplikasi desktop",
+  "These desktop-only values are hidden here, but prism-web cannot save any settings until they are removed. The scanner is reset to Automatic and the custom command, arguments and tool paths are cleared.": "Nilai khusus desktop ini disembunyikan di sini, tetapi prism-web tidak dapat menyimpan pengaturan apa pun sampai nilai tersebut dihapus. Pemindai direset ke Otomatis dan perintah kustom, argumen, serta jalur alat dihapus.",
+  "Remove desktop-only values": "Hapus nilai khusus desktop",
+  "yt-dlp updated": "yt-dlp diperbarui",
+  "yt-dlp is managed outside Prism": "yt-dlp dikelola di luar Prism",
+  "In prism-web, set the server URL and bearer token in the extension Options page; native messaging is not used.": "Di prism-web, atur URL server dan token bearer di halaman Opsi ekstensi; pesan native tidak digunakan.",
+  "Could not copy the links": "Tautan tidak dapat disalin"
+=======
   "Use server timestamp": "Gunakan stempel waktu server",
   "Set downloaded file dates from the server when available": "Atur tanggal file yang diunduh berdasarkan data dari server, jika tersedia",
   "Could not move the downloads": "Tidak dapat memindahkan unduhan",
@@ -1208,4 +1230,5 @@
   "Fewer false stops": "Lebih sedikit henti palsu",
   "Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice.": "Unduhan dari Microsoft tidak lagi berhenti karena dianggap berubah, dan unduhan besar di Linux dilanjutkan tanpa meminta ruangnya dua kali.",
   "Quick speed limits, subtitles for every player and fewer false stops.": "Batas kecepatan cepat, subtitel untuk semua pemutar, dan lebih sedikit henti palsu."
+>>>>>>> origin/main
 }

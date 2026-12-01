@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { IconButton } from "../components/IconButton";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
-import { api } from "../lib/api";
+import { api, webMode } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { canPause, canResume, displayName } from "../lib/present";
@@ -64,10 +64,16 @@ export function Toolbar() {
       <span className="spacer" data-tauri-drag-region />
       <SearchBox />
       {/* Without a tray icon its Quit is gone, so the window has one (#60). */}
+<<<<<<< HEAD
+      {!webMode && noTray && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
+      <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />
+      {!webMode && <Caption />}
+=======
       {noTray && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
       {/* Settings is the gear at the bottom of the sidebar; without the sidebar it's here. */}
       {compact && <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />}
       <Caption />
+>>>>>>> origin/main
     </header>
   );
 }

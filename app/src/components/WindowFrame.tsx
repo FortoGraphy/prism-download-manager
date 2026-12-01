@@ -1,7 +1,11 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Icon } from "../design/icons";
+<<<<<<< HEAD
+import { inTauri, webMode } from "../lib/api";
+=======
 import { inTauri } from "../lib/api";
 import { demoHost } from "../lib/demoHost";
+>>>>>>> origin/main
 import { t } from "../lib/i18n";
 import { win } from "../lib/win";
 
@@ -36,9 +40,14 @@ interface Props {
 /**
  * Frame for undecorated, transparent secondary windows: rounded glass shell, draggable
  * title bar and its own caption buttons. Shows the native window after the first paint.
- * Outside Tauri the window is staged at its real size on a wallpaper for previews.
+ * Outside Tauri and web mode the window is staged at its real size on a wallpaper for previews.
  */
 export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, children, className, bare }: Props) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Hash routes swap the whole view; move focus to the new dialog for keyboard and screen-reader users.
+    if (webMode) frameRef.current?.focus();
+  }, []);
   useEffect(() => {
     // After the first paint; the timer covers webviews that pause animation frames while hidden.
     let shown = false;
@@ -63,7 +72,13 @@ export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, 
   }, [close]);
 
   const frame = (
-    <div className={`wframe glass-strong ${className ?? ""}`}>
+    <div
+      ref={frameRef}
+      className={`wframe glass-strong ${className ?? ""}`}
+      tabIndex={-1}
+      role={webMode ? "dialog" : undefined}
+      aria-label={webMode ? (typeof title === "string" ? title : kind) : undefined}
+    >
       {!bare && (
         <header className="wtitle" data-tauri-drag-region>
           {icon}
@@ -71,24 +86,30 @@ export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, 
             {title}
           </span>
           {actions}
-          <div className="caption">
-            {minimizable && (
-              <button type="button" className="caption__btn" aria-label={t("Minimize")} onClick={() => void win.minimize()}>
-                <Icon name="minimize" size={16} strokeWidth={1.25} />
+          {!webMode && (
+            <div className="caption">
+              {minimizable && (
+                <button type="button" className="caption__btn" aria-label={t("Minimize")} onClick={() => void win.minimize()}>
+                  <Icon name="minimize" size={16} strokeWidth={1.25} />
+                </button>
+              )}
+              <button type="button" className="caption__btn caption__btn--close" aria-label={t("Close")} onClick={close}>
+                <Icon name="close" size={16} strokeWidth={1.4} />
               </button>
-            )}
-            <button type="button" className="caption__btn caption__btn--close" aria-label={t("Close")} onClick={close}>
-              <Icon name="close" size={16} strokeWidth={1.4} />
-            </button>
-          </div>
+            </div>
+          )}
         </header>
       )}
       {children}
     </div>
   );
 
+<<<<<<< HEAD
+  if (inTauri || webMode) return frame;
+=======
   // In the app and on the website's live demo, the window is the frame; elsewhere (dev preview) it sits on a pretend desktop.
   if (inTauri || demoHost()) return frame;
+>>>>>>> origin/main
   const [w, h] = WINDOW_SIZES[kind];
   return (
     <div className="preview-desktop">

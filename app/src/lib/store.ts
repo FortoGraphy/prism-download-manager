@@ -2,9 +2,16 @@
 // the 4 Hz progress stream only re-renders the rows that changed.
 
 import { create } from "zustand";
+<<<<<<< HEAD
+import { api, onCoreEvent, webMode } from "./api";
+import { hexEncode } from "./route";
+import { NATIVE_SOUNDS, soundFile } from "./sounds";
+import { useUi } from "./ui";
+=======
 import { api, onCoreEvent } from "./api";
 import { parseHex, setCustomAccent } from "./color";
 import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
+>>>>>>> origin/main
 import type {
   Bootstrap,
   Category,
@@ -109,10 +116,64 @@ export const useApp = create<AppState>((set, get) => ({
 
 export function handleEvent(e: CoreEvent) {
   const st = useApp.getState();
+  // Web mode has no shell to open windows, so dialog events select the matching hash route.
+  if (webMode) {
+    switch (e.type) {
+      case "captureRequested":
+        location.hash = `#/capture/${e.payload.id}`;
+        break;
+      case "batchRequested":
+        location.hash = `#/batch/${e.payload.id}`;
+        break;
+      case "videoRequested":
+        location.hash = `#/video/${e.payload.id}`;
+        break;
+      case "openModel":
+        location.hash = `#/model/${hexEncode(e.payload.source)}`;
+        break;
+      case "openTorrent":
+        location.hash = `#/torrent/${hexEncode(e.payload.source)}`;
+        break;
+      case "showMain":
+        location.hash = "";
+        break;
+      case "completed":
+        // No shell to open the dialog; don't hijack a dialog the user already has open.
+        if (
+          st.settings?.general.showCompletionDialog &&
+          !location.hash &&
+          !useUi.getState().dialog &&
+          !useUi.getState().sheet
+        ) {
+          location.hash = `#/complete/${e.payload.id}`;
+        }
+        break;
+    }
+  }
   switch (e.type) {
+    case "bootstrap": {
+      // A reconnect or a lagged stream replaces the stored state; merging would keep rows,
+      // queues and settings that another client removed while this one was disconnected.
+      const items: Record<string, DownloadItem> = {};
+      for (const i of e.payload.items) items[i.id] = i;
+      useApp.setState({
+        ready: true,
+        version: e.payload.version,
+        dataDir: e.payload.dataDir,
+        items,
+        progress: {},
+        categories: e.payload.categories,
+        queues: e.payload.queues,
+        settings: e.payload.settings,
+        grabberProjects: e.payload.grabberProjects,
+        selection: st.selection.filter((id) => items[id]),
+        anchor: st.anchor && items[st.anchor] ? st.anchor : null,
+      });
+      if (typeof document !== "undefined") applyAppearance(e.payload.settings);
+      break;
+    }
     case "itemsAdded": {
-      // Also the whole list again after the window missed events (see main.rs): live progress
-      // of a download that has stopped meanwhile goes.
+      // Incremental additions only; a full list now arrives as `bootstrap` after a resync.
       const items = { ...st.items };
       const progress = { ...st.progress };
       for (const i of e.payload) {

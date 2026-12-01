@@ -5,9 +5,14 @@ import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Swit
 import { ColorPicker } from "../../components/ColorPicker";
 import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
+<<<<<<< HEAD
+import { type DeepPartial, hasBlockedWebSettings, patchSettings, WEB_SETTINGS_RECOVERY_PATCH } from "../../lib/actions";
+import { api, webMode, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
+=======
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
+>>>>>>> origin/main
 import { formatDate } from "../../lib/format";
 import { LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
@@ -165,6 +170,18 @@ export function SettingsSheet({ section }: { section?: string }) {
       <section className="scontent" aria-label={t(meta.label)}>
         <div className="sbody" key={cur} ref={body}>
           <h1>{t(meta.label)}</h1>
+          {webMode && hasBlockedWebSettings(s) && (
+            <Group title={t("Desktop-only settings")}>
+              <Row
+                title={t("Settings from the desktop app")}
+                hint={t("These desktop-only values are hidden here, but prism-web cannot save any settings until they are removed. The scanner is reset to Automatic and the custom command, arguments and tool paths are cleared.")}
+              >
+                <button type="button" className="btn btn--primary" onClick={() => save(WEB_SETTINGS_RECOVERY_PATCH)}>
+                  {t("Remove desktop-only values")}
+                </button>
+              </Row>
+            </Group>
+          )}
           <SectionBody id={cur} s={s} />
         </div>
       </section>
@@ -242,6 +259,37 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               />
             </Row>
           </Group>
+<<<<<<< HEAD
+          {!webMode && (
+            <Group title={t("Startup")}>
+              <Toggle
+                title={t("Launch at startup")}
+                hint={t("Start with Windows, minimized to the tray")}
+                value={s.general.launchAtStartup}
+                onChange={async (v) => {
+                  await attempt(api.setAutostart(v), t("Could not change autostart"));
+                  save({ general: { launchAtStartup: v } });
+                }}
+              />
+              <Toggle title={t("Start minimized")} value={s.general.startMinimized} onChange={(v) => save({ general: { startMinimized: v } })} />
+              <Toggle
+                title={t("Close button hides to the tray")}
+                hint={noTray ? t("Downloads keep running; quit with the power button in the toolbar") : t("Downloads keep running; quit from the tray menu")}
+                value={s.general.closeToTray}
+                onChange={(v) => save({ general: { closeToTray: v } })}
+              />
+              <Toggle
+                title={mac ? t("Hide the menu bar icon") : t("Hide the tray icon")}
+                hint={mac ? t("No menu bar icon; start Prism again to open its window.") : t("No tray icon; start Prism again to open its window.")}
+                value={s.general.hideTrayIcon}
+                onChange={(v) => save({ general: { hideTrayIcon: v } })}
+              />
+              {mac && (
+                <Toggle title={t("Hide the Dock icon")} hint={t("While Prism waits in the menu bar. The icon is back while its window is open")} value={s.general.hideDockIcon} onChange={(v) => save({ general: { hideDockIcon: v } })} />
+              )}
+            </Group>
+          )}
+=======
           <Group title={t("Startup")}>
             <Toggle
               title={t("Launch at startup")}
@@ -272,6 +320,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           <Group title={t("Updates")}>
             <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />
           </Group>
+>>>>>>> origin/main
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
             {s.general.showCaptureDialog && (
@@ -296,11 +345,21 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 if (v) void api.removeDeletedFiles().catch(() => {});
               }}
             />
+<<<<<<< HEAD
+            {!webMode && <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />}
+=======
           </Group>
           <Group title={t("Clipboard")}>
             <Toggle title={t("Watch the clipboard for links")} value={s.clipboard.monitor} onChange={(v) => save({ clipboard: { monitor: v } })} />
             <Toggle title={t("Ask before adding copied links")} hint={t("Off = copied links go straight into the list, to start whenever you want")} value={s.clipboard.ask} onChange={(v) => save({ clipboard: { ask: v } })} />
+>>>>>>> origin/main
           </Group>
+          {!webMode && (
+            <Group title={t("Clipboard")}>
+              <Toggle title={t("Watch the clipboard for links")} value={s.clipboard.monitor} onChange={(v) => save({ clipboard: { monitor: v } })} />
+              <Toggle title={t("Ask before adding copied links")} hint={t("Off = copied links go straight into the list, to start whenever you want")} value={s.clipboard.ask} onChange={(v) => save({ clipboard: { ask: v } })} />
+            </Group>
+          )}
         </>
       );
     }
@@ -311,9 +370,11 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
         <>
           <Group title={t("Where files go")}>
             <Row title={t("Default folder")} hint={s.downloads.defaultDir}>
-              <button type="button" className="btn" onClick={() => void pickFolder(s.downloads.defaultDir).then((p) => p && save({ downloads: { defaultDir: p } }))}>
-                <Icon name="folder-open" size={15} /> {t("Change…")}
-              </button>
+              {!webMode && (
+                <button type="button" className="btn" onClick={() => void pickFolder(s.downloads.defaultDir).then((p) => p && save({ downloads: { defaultDir: p } }))}>
+                  <Icon name="folder-open" size={15} /> {t("Change…")}
+                </button>
+              )}
             </Row>
             <Toggle title={t("Sort into category folders")} hint={t("Video → Downloads\\Video, Programs → Downloads\\Programs …")} value={s.downloads.useCategoryFolders} onChange={(v) => save({ downloads: { useCategoryFolders: v } })} />
             <Row title={t("When the file already exists")}>
@@ -478,9 +539,11 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
     case "sounds":
       return (
         <>
-          <Group title={t("Notifications")}>
-            <Toggle title={t("System notifications")} hint={t("When downloads finish or fail while Prism is in the background")} value={s.general.notifications} onChange={(v) => save({ general: { notifications: v } })} />
-          </Group>
+          {!webMode && (
+            <Group title={t("Notifications")}>
+              <Toggle title={t("System notifications")} hint={t("When downloads finish or fail while Prism is in the background")} value={s.general.notifications} onChange={(v) => save({ general: { notifications: v } })} />
+            </Group>
+          )}
           <Group title={t("Sounds")}>
             <Toggle title={t("Play sounds")} value={s.sounds.enabled} onChange={(v) => save({ sounds: { enabled: v } })} />
             <Toggle title={t("Download complete")} value={s.sounds.onComplete} onChange={(v) => save({ sounds: { onComplete: v } })} />
@@ -526,12 +589,12 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 { value: "auto", label: t("Automatic") },
                 { value: "defender", label: "Microsoft Defender" },
                 { value: "clamav", label: "ClamAV" },
-                { value: "custom", label: t("Custom command") },
+                ...(webMode ? [] : [{ value: "custom" as const, label: t("Custom command") }]),
               ]}
               width={200}
             />
           </Row>
-          {s.antivirus.kind === "custom" && (
+          {!webMode && s.antivirus.kind === "custom" && (
             <>
               <Row title={t("Program")}>
                 <div className="withbtn">
@@ -735,7 +798,11 @@ function Appearance({ s }: { s: Settings }) {
       <div className="twocol">
         <Group title={t("Materials & motion")}>
           <Toggle title={t("Liquid glass")} hint={t("Frosted, translucent sidebar & toolbars")} value={!s.appearance.reduceTransparency} onChange={(v) => save({ appearance: { reduceTransparency: !v } })} />
+<<<<<<< HEAD
+          {!webMode && <Toggle title={t("Window material")} hint={t("Mica / vibrancy behind the window (restart window)")} value={s.appearance.windowMaterial} onChange={(v) => save({ appearance: { windowMaterial: v } })} />}
+=======
           <Toggle title={t("Window material")} hint={IS_MAC ? t("Vibrancy behind the window (restart window)") : t("Mica / vibrancy behind the window (restart window)")} value={s.appearance.windowMaterial} onChange={(v) => save({ appearance: { windowMaterial: v } })} />
+>>>>>>> origin/main
           <Row title={t("Motion")}>
             <Segmented
               size="sm"
@@ -899,7 +966,7 @@ function BrowserIntegration() {
   const live = useExtensionStatus();
   return (
     <>
-      <p className="lead">{t("The Prism extension hands downloads and videos to this app through a native messaging host.")}</p>
+      {!webMode && <p className="lead">{t("The Prism extension hands downloads and videos to this app through a native messaging host.")}</p>}
       <div className={`banner ${status?.extensionConnected && !status.extensionOutdated ? "banner--ok" : "banner--warn"}`}>
         <Icon name={status?.extensionConnected && !status.extensionOutdated ? "status-completed" : "warning"} size={18} />
         <div>
@@ -921,7 +988,7 @@ function BrowserIntegration() {
           </div>
         </div>
         <span className="spacer" />
-        {needsRepair(status) && (
+        {!webMode && needsRepair(status) && (
           <button type="button" className="btn btn--primary" disabled={busy} onClick={repair}>
             <Icon name="refresh-url" size={15} /> {busy ? t("Repairing…") : t("Repair")}
           </button>
@@ -931,10 +998,12 @@ function BrowserIntegration() {
         <div className="group__t">{t("Install the extension")}</div>
         <BrowserConnect status={live.status ?? status} connected={live.connected} hideOwnStatus />
       </div>
-      <div className="group">
-        <div className="group__t">{t("Browsers")}</div>
-        <IntegrationList status={status} />
-      </div>
+      {!webMode && (
+        <div className="group">
+          <div className="group__t">{t("Browsers")}</div>
+          <IntegrationList status={status} />
+        </div>
+      )}
     </>
   );
 }
@@ -1001,9 +1070,11 @@ function Models({ s }: { s: Settings }) {
               {t("Reset")}
             </button>
           )}
-          <button type="button" className="btn" onClick={() => void pickFolder(ctx?.folder ?? hf.folder).then((p) => p && save({ huggingFace: { folder: p } }))}>
-            <Icon name="folder-open" size={15} /> {t("Change…")}
-          </button>
+          {!webMode && (
+            <button type="button" className="btn" onClick={() => void pickFolder(ctx?.folder ?? hf.folder).then((p) => p && save({ huggingFace: { folder: p } }))}>
+              <Icon name="folder-open" size={15} /> {t("Change…")}
+            </button>
+          )}
         </Row>
       </Group>
     </>
@@ -1021,7 +1092,15 @@ function Video({ s }: { s: Settings }) {
     const r = kind === "ensure" ? await attempt(api.ensureTools(), t("Could not install the tools")) : await attempt(api.updateYtdlp(), t("Could not update yt-dlp"));
     setBusy("");
     if (r) {
-      toast(kind === "ensure" ? t("Video tools ready") : t("yt-dlp is up to date"), { kind: "success" });
+      const status = (r as { status?: string }).status;
+      const message = kind === "ensure"
+        ? t("Video tools ready")
+        : status === "updated"
+          ? t("yt-dlp updated")
+          : status === "notManaged"
+            ? t("yt-dlp is managed outside Prism")
+            : t("yt-dlp is up to date");
+      toast(message, { kind: "success" });
       void api.toolStatus().then(setTools);
     }
   };
@@ -1122,14 +1201,16 @@ function Video({ s }: { s: Settings }) {
         </Row>
         <Toggle title={t("Number playlist videos")} hint={t("Starts each file name with the video's position in the playlist: 01 - Title")} value={s.video.numberPlaylistVideos} onChange={(v) => save({ video: { numberPlaylistVideos: v } })} />
       </Group>
-      <Group title={t("Custom tool paths")}>
-        <Row title="yt-dlp" hint={t("Empty = managed by Prism")}>
-          <TextField value={s.video.ytdlpPath} onCommit={(v) => save({ video: { ytdlpPath: v } })} label={t("yt-dlp path")} mono placeholder={t("Managed")} />
-        </Row>
-        <Row title="ffmpeg" hint={t("Empty = managed / system")}>
-          <TextField value={s.video.ffmpegPath} onCommit={(v) => save({ video: { ffmpegPath: v } })} label={t("ffmpeg path")} mono placeholder={t("Managed")} />
-        </Row>
-      </Group>
+      {!webMode && (
+        <Group title={t("Custom tool paths")}>
+          <Row title="yt-dlp" hint={t("Empty = managed by Prism")}>
+            <TextField value={s.video.ytdlpPath} onCommit={(v) => save({ video: { ytdlpPath: v } })} label={t("yt-dlp path")} mono placeholder={t("Managed")} />
+          </Row>
+          <Row title="ffmpeg" hint={t("Empty = managed / system")}>
+            <TextField value={s.video.ffmpegPath} onCommit={(v) => save({ video: { ffmpegPath: v } })} label={t("ffmpeg path")} mono placeholder={t("Managed")} />
+          </Row>
+        </Group>
+      )}
     </>
   );
 }
@@ -1184,28 +1265,30 @@ function Advanced({ s }: { s: Settings }) {
   };
   return (
     <>
-      <Group title={t("Backup")}>
-        <Row title={t("Download list")} hint={t("All downloads with their state, as JSON")}>
-          <div className="inline">
-            <button type="button" className="btn btn--sm" onClick={() => exp("list")}>
-              <Icon name="export" size={14} /> {t("Export…")}
-            </button>
-            <button type="button" className="btn btn--sm" onClick={() => imp("list")}>
-              <Icon name="import" size={14} /> {t("Import…")}
-            </button>
-          </div>
-        </Row>
-        <Row title={t("Settings")}>
-          <div className="inline">
-            <button type="button" className="btn btn--sm" onClick={() => exp("settings")}>
-              <Icon name="export" size={14} /> {t("Export…")}
-            </button>
-            <button type="button" className="btn btn--sm" onClick={() => imp("settings")}>
-              <Icon name="import" size={14} /> {t("Import…")}
-            </button>
-          </div>
-        </Row>
-      </Group>
+      {!webMode && (
+        <Group title={t("Backup")}>
+          <Row title={t("Download list")} hint={t("All downloads with their state, as JSON")}>
+            <div className="inline">
+              <button type="button" className="btn btn--sm" onClick={() => exp("list")}>
+                <Icon name="export" size={14} /> {t("Export…")}
+              </button>
+              <button type="button" className="btn btn--sm" onClick={() => imp("list")}>
+                <Icon name="import" size={14} /> {t("Import…")}
+              </button>
+            </div>
+          </Row>
+          <Row title={t("Settings")}>
+            <div className="inline">
+              <button type="button" className="btn btn--sm" onClick={() => exp("settings")}>
+                <Icon name="export" size={14} /> {t("Export…")}
+              </button>
+              <button type="button" className="btn btn--sm" onClick={() => imp("settings")}>
+                <Icon name="import" size={14} /> {t("Import…")}
+              </button>
+            </div>
+          </Row>
+        </Group>
+      )}
       <Group title={t("Site grabber defaults")}>
         <Row title={t("Link depth")}>
           <NumberField value={s.grabber.defaultDepth} min={0} max={10} label={t("Default depth")} onCommit={(v) => save({ grabber: { defaultDepth: v } })} width={90} />
@@ -1220,15 +1303,19 @@ function Advanced({ s }: { s: Settings }) {
       </Group>
       <Group title={t("Troubleshooting")}>
         <Row title={t("Data folder")} hint={dataDir}>
-          <button type="button" className="btn btn--sm" onClick={() => void attempt(api.openPath(dataDir))}>
-            <Icon name="folder-open" size={14} /> {t("Open")}
-          </button>
+          {!webMode && (
+            <button type="button" className="btn btn--sm" onClick={() => void attempt(api.openPath(dataDir))}>
+              <Icon name="folder-open" size={14} /> {t("Open")}
+            </button>
+          )}
         </Row>
-        <Row title={t("Diagnostics")} hint={t("Logs, settings (passwords removed) and integration status in one zip")}>
-          <button type="button" className="btn btn--sm" onClick={() => exp("diagnostics")}>
-            <Icon name="export" size={14} /> {t("Export…")}
-          </button>
-        </Row>
+        {!webMode && (
+          <Row title={t("Diagnostics")} hint={t("Logs, settings (passwords removed) and integration status in one zip")}>
+            <button type="button" className="btn btn--sm" onClick={() => exp("diagnostics")}>
+              <Icon name="export" size={14} /> {t("Export…")}
+            </button>
+          </Row>
+        )}
         <Row title={t("Run the welcome guide again")}>
           <button type="button" className="btn btn--sm" onClick={() => save({ onboardingDone: false })}>
             {t("Start")}
@@ -1285,13 +1372,16 @@ function About() {
       <h2>Prism</h2>
       <p className="text-secondary">{t("Version {version}", { version })}</p>
       <div className="inline" style={{ justifyContent: "center" }}>
-        <button type="button" className="btn" onClick={() => void checkForUpdates(true)}>
-          <Icon name="refresh-url" size={15} /> {t("Check for updates")}
-        </button>
+        {!webMode && (
+          <button type="button" className="btn" onClick={() => void checkForUpdates(true)}>
+            <Icon name="refresh-url" size={15} /> {t("Check for updates")}
+          </button>
+        )}
         <button type="button" className="btn btn--ghost" onClick={() => useUi.getState().openSheet({ kind: "whatsnew" })}>
           <Icon name="star" size={15} /> {t("What's new")}
         </button>
       </div>
+      {webMode && <p className="t-small text-tertiary">{t("Updates are available in the desktop app.")}</p>}
       <p className="lead">{t("One beam, many rays. A fast multi-connection download manager with browser integration, video downloading, queues, a scheduler and a site grabber.")}</p>
       <button type="button" className="linkbtn about__star" onClick={() => void openUrl(REPO_URL)}>
         {t("Prism is open source. Star it on GitHub")}

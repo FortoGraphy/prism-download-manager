@@ -23,7 +23,12 @@ const WITH_ID = ["capture", "batch", "video", "complete", "details", "progress"]
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, "").replace(/^\/+/, "");
   const [kind = "", ...rest] = path.split("/");
-  const arg = decodeURIComponent(rest.join("/"));
+  let arg = "";
+  try {
+    arg = decodeURIComponent(rest.join("/"));
+  } catch {
+    return { name: "main" };
+  }
   switch (kind) {
     case "addurl":
     case "mini":
@@ -41,6 +46,12 @@ export function parseRoute(hash: string): Route {
       }
       return { name: "main" };
   }
+}
+
+/** Identity of a routed view, so a new request remounts it even on the same hash name. */
+export function routeKey(route: Route): string {
+  const arg = "id" in route ? route.id : "source" in route ? route.source : "request" in route ? JSON.stringify(route.request) : "";
+  return `${route.name}:${arg}`;
 }
 
 /** `#/tools/<tab>[/<hex of the request's JSON>]` (see `open_tools` in windows.rs). */

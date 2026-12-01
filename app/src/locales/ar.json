@@ -4,6 +4,7 @@
   "Increase {label}": "زيادة {label}",
   "Unlimited": "غير محدود",
   "Close": "إغلاق",
+  "Pick a finished download in the list to convert it.": "اختر تنزيلًا مكتملًا من القائمة لتحويله.",
   "Dismiss": "تجاهل",
   "{count} segments": {
     "zero": "{count} جزء",
@@ -1248,6 +1249,27 @@
   "Packing… {percent}": "جارٍ الضغط… {percent}",
   "Making it smaller… {percent}": "جارٍ التصغير… {percent}",
   "Converting… {percent}": "جارٍ التحويل… {percent}",
+<<<<<<< HEAD
+  "Convert and make smaller, just a part of a video, and a look inside ZIP files.": "التحويل والتصغير، وجزء فقط من الفيديو، ونظرة داخل ملفات ZIP.",
+  "Convert and make smaller": "التحويل والتصغير",
+  "Tools in the sidebar, in a finished download's menu and in the “Download complete” window: turn pictures, music and videos into another format, or make them small enough for Discord, e-mail or WhatsApp.": "أدوات في الشريط الجانبي وفي قائمة التنزيل المكتمل وفي نافذة «اكتمل التنزيل»: حوّل الصور والموسيقى والفيديو إلى صيغة أخرى، أو صغّرها لتناسب Discord أو البريد الإلكتروني أو WhatsApp.",
+  "Just a part of a video": "جزء فقط من الفيديو",
+  "Pick a quality with the Download button next to a video, or open the “Download video” window in Prism, and choose “Only a part”: where it starts and ends, or a chapter. Prism downloads only that part.": "اختر جودة بزر Download بجانب الفيديو، أو افتح نافذة «تنزيل فيديو» في Prism، ثم اختر «جزء فقط»: أين يبدأ وأين ينتهي، أو فصلاً. ينزّل Prism ذلك الجزء فقط.",
+  "What's inside a ZIP": "ما بداخل ملف ZIP",
+  "The “Download file” window shows the files in a ZIP before you download it, and can download just one of them.": "تعرض نافذة «تنزيل ملف» الملفات الموجودة في ZIP قبل تنزيله، ويمكنها تنزيل ملف واحد منها فقط.",
+  "Finished means finished": "المكتمل مكتمل",
+  "A download that finished while the window was open sometimes still looked like it was downloading.": "التنزيل الذي اكتمل والنافذة مفتوحة كان يبدو أحياناً كأنه ما زال قيد التنزيل.",
+  "Other finish actions need the desktop app.": "تحتاج إجراءات الإنهاء الأخرى إلى تطبيق سطح المكتب.",
+  "Updates are available in the desktop app.": "التحديثات متاحة في تطبيق سطح المكتب.",
+  "Desktop-only settings": "إعدادات سطح المكتب فقط",
+  "Settings from the desktop app": "إعدادات من تطبيق سطح المكتب",
+  "These desktop-only values are hidden here, but prism-web cannot save any settings until they are removed. The scanner is reset to Automatic and the custom command, arguments and tool paths are cleared.": "هذه القيم الخاصة بسطح المكتب مخفية هنا، لكن prism-web لا يمكنه حفظ أي إعدادات حتى تُزال. تتم إعادة ضبط الماسح إلى تلقائي ويتم مسح الأمر المخصص والوسائط ومسارات الأدوات.",
+  "Remove desktop-only values": "إزالة قيم سطح المكتب فقط",
+  "yt-dlp updated": "تم تحديث yt-dlp",
+  "yt-dlp is managed outside Prism": "yt-dlp مُدار خارج Prism",
+  "In prism-web, set the server URL and bearer token in the extension Options page; native messaging is not used.": "في prism-web، اضبط عنوان URL للخادم ورمز الحامل في صفحة خيارات الإضافة؛ لا يُستخدم المراسلة الأصلية.",
+  "Could not copy the links": "تعذر نسخ الروابط"
+=======
   "Use server timestamp": "استخدم الطابع الزمني للخادم",
   "Set downloaded file dates from the server when available": "اضبط تواريخ الملفات المُحمَّلة بناءً على بيانات الخادم، متى توفرت",
   "Could not move the downloads": "تعذّر نقل التنزيلات",
@@ -1323,4 +1345,5 @@
   "Fewer false stops": "توقفات خاطئة أقل",
   "Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice.": "لم تعد التنزيلات من Microsoft تتوقف بحجة أن الملف تغيّر، وتُستأنف التنزيلات الكبيرة على Linux دون طلب مساحتها مرتين.",
   "Quick speed limits, subtitles for every player and fewer false stops.": "حدود سرعة سريعة، وترجمات لكل مشغل، وتوقفات خاطئة أقل."
+>>>>>>> origin/main
 }
