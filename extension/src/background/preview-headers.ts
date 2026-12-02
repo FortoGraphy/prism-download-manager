@@ -9,13 +9,14 @@
  *   `previewsGone`, tab close releases that tab's rules, and the table caps at MAX_HEADER_RULES = 20
  *   live rules with LRU eviction (well inside Chrome's dynamic-rule budgets, which count add/remove
  *   operations over sliding windows). Nothing about these rules is persisted anywhere.
- * - Firefox: same effect on `webRequestBlocking`'s `onBeforeSendHeaders` from an in-memory host map,
- *   cleared the same ways; event-page death wipes it too, which is exactly what we want.
+ * - Both engines use the identical declarativeNetRequest dynamic-rule path (Firefox supports it well above
+ *   its `strict_min_version: 140`). No blocking-webRequest mutation is built, so no extra privilege is asked
+ *   for and Chromium automation exercises the same code Firefox runs.
  * - A rule exists only when the sniffer recorded a Referer/Origin for that stream (`sniffer.ts`);
  *   image tiles ride on ordinary referrer policy. `ensurePreviewHeader` is idempotent per asset host +
  *   header pair: repeat calls return the live rule id instead of adding another one.
  */
-import { IS_FIREFOX, api } from '../shared/api';
+import { api } from '../shared/api';
 
 export const MAX_HEADER_RULES = 20;
 const RULE_TYPES = ['image', 'media', 'xmlhttprequest', 'object'] as chrome.declarativeNetRequest.ResourceType[];
@@ -70,12 +71,11 @@ interface Entry {
   tabIds: Set<number>;
 }
 
-/** Runtime manager: DNR dynamic rules on Chromium, blocking webRequest mutation on Firefox. */
+/** Runtime manager: declarativeNetRequest dynamic rules, mirrored in memory so release/teardown are exact. */
 class PreviewHeaderManager {
   private order: number[] = [];
   private live = new Map<number, Entry>();
   private nextId = 1;
-  private ffRegistered = false;
 
   /** Returns the live rule id, or 0 when no override is needed/possible. Idempotent per asset+headers. */
   async ensure(tabId: number | undefined, url: string, headers: Record<string, string> | undefined): Promise<number> {
@@ -125,14 +125,11 @@ class PreviewHeaderManager {
     const ids = [...this.live.keys()];
     this.live.clear();
     this.order = [];
-    if (!IS_FIREFOX && ids.length) {
-      await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: ids }).catch(() => {});
-    }
+    if (ids.length) await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: ids }).catch(() => {});
   }
 
   /** Worker start cleanup: dynamic rules outlive the worker, so drop every one this extension owns. */
   async clearStaleOnStartup(): Promise<void> {
-    if (IS_FIREFOX) return;
     try {
       const ids = (await api.declarativeNetRequest.getDynamicRules()).map((r) => r.id);
       if (ids.length) await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: ids });
@@ -144,10 +141,6 @@ class PreviewHeaderManager {
   }
 
   private async install(id: number, url: string, referer: string, origin?: string): Promise<void> {
-    if (IS_FIREFOX) {
-      this.registerFirefox();
-      return;
-    }
     const rule = buildModifyHeadersRule(id, url, referer, origin);
     await api.declarativeNetRequest.updateDynamicRules({ addRules: [rule] }).catch(() => {});
   }
@@ -155,40 +148,11 @@ class PreviewHeaderManager {
   private async remove(id: number): Promise<void> {
     this.live.delete(id);
     this.order = tableDrop(this.order, new Set(this.liveKeysSnapshot()), id).order;
-    if (!IS_FIREFOX) await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [id] }).catch(() => {});
+    await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [id] }).catch(() => {});
   }
 
   private liveKeysSnapshot(): number[] {
     return [...this.live.keys()];
-  }
-
-  private registerFirefox(): void {
-    if (this.ffRegistered || !api.webRequest?.onBeforeSendHeaders) return;
-    this.ffRegistered = true;
-    api.webRequest.onBeforeSendHeaders.addListener(
-      (d) => {
-        let host = '';
-        try {
-          host = new URL(d.url).host;
-        } catch {
-          return;
-        }
-        for (const e of this.live.values()) {
-          if (e.host !== host) continue;
-          const headers = (d.requestHeaders ??= []);
-          const set = (name: string, value: string) => {
-            const at = headers.findIndex((h) => h.name.toLowerCase() === name);
-            if (at >= 0) headers[at]!.value = value;
-            else headers.push({ name, value });
-          };
-          set('referer', e.referer);
-          if (e.origin) set('origin', e.origin);
-          return;
-        }
-      },
-      { urls: ['<all_urls>'], types: ['image', 'media', 'xmlhttprequest', 'object'] },
-      ['requestHeaders', 'extraHeaders'],
-    );
   }
 }
 
