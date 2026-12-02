@@ -182,6 +182,11 @@
 /* Kept in the list (#217): a small lock before the name. */
 .name__pin { display: inline-block; vertical-align: -1px; margin-inline-end: 5px; color: var(--accent); }
 .name__m { font-size: 11.5px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A finished download whose file is gone (#225): a quiet word before the meta line, or a dot on
+   the file's icon in compact rows. */
+.name__missing { color: rgb(var(--warning-rgb) / 0.8); }
+.row-lead--missing { position: relative; }
+.row-lead--missing::after { content: ""; position: absolute; inset-inline-end: 1px; bottom: -1px; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--warning-rgb) / 0.85); box-shadow: 0 0 0 2px var(--surface-base); }
 .num { text-align: end; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
 .cell-date { font-size: 12px; }
 .path { font-size: 11px; }
@@ -198,10 +203,6 @@
 .st--danger { color: var(--danger); }
 .st--info { color: var(--info); }
 .st--neutral { color: var(--text-tertiary); }
-/* "Completed" with a quiet "File missing" under it (#225): the icon, then two lines. */
-.st--noted { display: inline-grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; row-gap: 1px; }
-.st--noted .st__note { grid-column: 2; }
-.st__note { font-size: 11.5px; color: rgb(var(--warning-rgb) / 0.78); }
 .st--success { color: var(--text-tertiary); }
 .st--success .icon { color: var(--success); }
 .more { display: grid; place-items: center; }

@@ -906,6 +906,16 @@ impl Core {
         }
     }
 
+    /// Settings › Statistics: totals of the downloads finished so far.
+    pub fn statistics(&self) -> Result<crate::stats::Statistics> {
+        Ok(self.0.db.statistics()?)
+    }
+
+    /// Settings › Statistics › Clear.
+    pub fn clear_statistics(&self) -> Result<()> {
+        Ok(self.0.db.clear_stats()?)
+    }
+
     /// Download again from scratch (keeps settings, discards data).
     pub fn redownload(&self, id: &str) -> Result<()> {
         let _rt = crate::rt::enter();
@@ -1109,6 +1119,10 @@ impl Core {
                 if let Some(item) = item {
                     let s = self.settings();
                     if item.status == Status::Completed {
+                        // Settings › Statistics.
+                        if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
+                            tracing::warn!("statistics: {e}");
+                        }
                         if s.sounds.enabled && s.sounds.on_complete {
                             self.emit(CoreEvent::PlaySound {
                                 kind: "complete".into(),

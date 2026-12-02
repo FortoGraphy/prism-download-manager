@@ -9,6 +9,7 @@ import { t } from "../lib/i18n";
 import { formatPct, progressOf, statusView } from "../lib/present";
 import { isActive, useApp } from "../lib/store";
 import { attempt } from "../lib/ui";
+import { uiZoom } from "../lib/zoom";
 
 /** Always-on-top glass strip with the active downloads; click opens the main window. */
 export default function MiniWindow() {
@@ -61,8 +62,14 @@ function MiniRow({ id, onOpen }: { id: string; onOpen: () => void }) {
   );
 }
 
-/** Shrink/grow the window to its content, keeping the bottom edge in place (it sits above the taskbar). */
+/** The mini window's width at 100 %, as `spec("mini")` in windows.rs. */
+const MINI_WIDTH = 360;
+
+/** Shrink/grow the window to its content, keeping the bottom edge in place (it sits above the
+ *  taskbar), and its right edge when the interface size changes its width (#86). */
 function useFitHeight(rows: number) {
+  // The page may be zoomed (#86): the window is taller by as much.
+  const zoom = useApp((s) => uiZoom(s.settings));
   useLayoutEffect(() => {
     if (!inTauri) return;
     // The frame fills the window, so measure its parts instead of the frame itself.
@@ -70,15 +77,17 @@ function useFitHeight(rows: number) {
     const list = document.querySelector<HTMLElement>(".mini__list");
     if (!title || !list) return;
     const listStyle = getComputedStyle(list);
-    const height = Math.ceil(title.offsetHeight + list.scrollHeight + parseFloat(listStyle.marginTop) + parseFloat(listStyle.marginBottom) + 2);
+    const height = Math.ceil((title.offsetHeight + list.scrollHeight + parseFloat(listStyle.marginTop) + parseFloat(listStyle.marginBottom) + 2) * zoom);
     void (async () => {
       const { getCurrentWindow, LogicalSize, PhysicalPosition } = await import("@tauri-apps/api/window");
       const win = getCurrentWindow();
-      const [scale, pos, size] = await Promise.all([win.scaleFactor(), win.outerPosition(), win.outerSize()]);
+      const [scale, pos, size, inner] = await Promise.all([win.scaleFactor(), win.outerPosition(), win.outerSize(), win.innerSize()]);
+      const width = Math.round(MINI_WIDTH * zoom);
       const target = Math.round(height * scale);
-      if (Math.abs(target - size.height) < 2) return;
-      await win.setSize(new LogicalSize(size.width / scale, height));
-      await win.setPosition(new PhysicalPosition(pos.x, pos.y + size.height - target));
+      const wider = Math.round(width * scale) - inner.width;
+      if (Math.abs(target - size.height) < 2 && Math.abs(wider) < 2) return;
+      await win.setSize(new LogicalSize(Math.abs(wider) < 2 ? inner.width / scale : width, height));
+      await win.setPosition(new PhysicalPosition(Math.abs(wider) < 2 ? pos.x : pos.x - wider, pos.y + size.height - target));
     })().catch(() => undefined);
-  }, [rows]);
+  }, [rows, zoom]);
 }

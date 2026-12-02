@@ -206,20 +206,23 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
   const progress = useApp((s) => s.progress[id]);
   const categories = useApp((s) => s.categories);
   const showCats = useCategoriesShown();
-  const missing = useApp((s) => !!s.missing[id]);
+  const gone = useApp((s) => !!s.missing[id]);
   if (!item) return null;
-  const sv = statusView(item, progress, missing);
+  const sv = statusView(item, progress);
   const p = progressOf(item, progress);
   const statusShown = cols.some((c) => c.key === "status");
   const status = progress?.status ?? item.status;
   const live = status === "downloading";
+  // Finished, but the file is no longer where it was saved (#225): a quiet word under the name
+  // (a dot on the file's icon in compact rows); the status stays Completed.
+  const missing = gone && status === "completed";
 
   const cell = (c: ColumnDef) => {
     switch (c.key) {
       case "name":
         return (
           <div className="namecell" key="name">
-            <span className="row-lead">
+            <span className={`row-lead${missing && compact ? " row-lead--missing" : ""}`} data-tip={missing && compact ? t("Moved or deleted since it was downloaded.") : undefined}>
               <FileTile item={item} size={compact ? 20 : 28} thumbWidth={compact ? 28 : 44} />
             </span>
             <div className="name">
@@ -227,7 +230,17 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
                 {item.pinned && <Icon name="lock-closed" size={12} className="name__pin" title={t("Kept in list")} />}
                 {item.fileName}
               </div>
-              {!compact && <div className="name__m">{metaLine(item, showCats ? categories : [])}</div>}
+              {!compact && (
+                <div className="name__m">
+                  {missing && (
+                    <span className="name__missing" data-tip={t("Moved or deleted since it was downloaded.")}>
+                      {t("File missing")}
+                      {" · "}
+                    </span>
+                  )}
+                  {metaLine(item, showCats ? categories : [])}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -239,23 +252,16 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
         );
       case "status":
         return (
-          <div key="status" className={`st st--${sv.tone}${sv.note && !compact ? " st--noted" : ""}`} data-tip={sv.detail !== sv.label ? sv.detail : undefined}>
+          <div key="status" className={`st st--${sv.tone}`} data-tip={sv.detail !== sv.label ? sv.detail : undefined}>
             <Icon name={sv.icon} size={13} strokeWidth={2} />
-            {/* A finished download whose file is gone: "Completed" with a quiet "File missing" under it
-                (one line, just the note, in compact rows). */}
-            {sv.note && compact ? null : <span>{status === "failed" || status === "processing" ? sv.detail : sv.label}</span>}
-            {sv.note && <span className="st__note">{sv.note}</span>}
+            <span>{status === "failed" || status === "processing" ? sv.detail : sv.label}</span>
           </div>
         );
       case "progress": {
         const left = !statusShown && !live ? (
-          <span className={`st st--${sv.tone}`} data-tip={sv.note ? sv.detail : undefined}>
+          <span className={`st st--${sv.tone}`}>
             <Icon name={sv.icon} size={12} strokeWidth={2} />
-            {sv.note ? (
-              <span className="st__note">{sv.note}</span>
-            ) : (
-              <span>{status === "paused" && p.pct != null ? t("Paused · {percent}", { percent: formatPct(p.pct) }) : sv.detail}</span>
-            )}
+            <span>{status === "paused" && p.pct != null ? t("Paused · {percent}", { percent: formatPct(p.pct) }) : sv.detail}</span>
           </span>
         ) : (
           <b className={live ? undefined : "muted"}>{formatPct(p.pct)}</b>

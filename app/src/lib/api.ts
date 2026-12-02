@@ -15,6 +15,7 @@ import type {
   ItemDetails,
   Queue,
   Settings,
+  Statistics,
   SniffedStream,
   StartMode,
   VideoCapture,
@@ -258,6 +259,8 @@ export const api = {
   setPinned: (ids: string[], pinned: boolean) => invoke<void>("set_pinned", { ids, pinned }),
   /** Finished downloads whose file is gone from its folder (#225). */
   missingFiles: () => invoke<string[]>("missing_files"),
+  statistics: () => invoke<Statistics>("statistics"),
+  clearStatistics: () => invoke<void>("clear_statistics"),
   redownload: (id: string) => invoke<void>("redownload", { id }),
   updateItem: (id: string, patch: ItemPatch) => invoke<DownloadItem>("update_item", { id, patch }),
   itemDetails: (id: string) => invoke<ItemDetails | null>("item_details", { id }),

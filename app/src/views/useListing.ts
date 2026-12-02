@@ -7,7 +7,14 @@ import { type StatusFilter, useUi } from "../lib/ui";
 /** Ordered ids for the sidebar view + title-row status filter + search. */
 export function listIds(s: AppState, filter: StatusFilter): string[] {
   const list = visibleItems(s);
+  if (filter === "missing") return list.filter((i) => isMissing(s, i.id)).map((i) => i.id);
   return (filter === "all" ? list : list.filter((i) => matchesFilter(s.progress[i.id]?.status ?? i.status, filter))).map((i) => i.id);
+}
+
+/** A finished download whose file is no longer where it was saved (#225). */
+export function isMissing(s: Pick<AppState, "missing" | "items" | "progress">, id: string): boolean {
+  const item = s.items[id];
+  return !!s.missing[id] && !!item && (s.progress[id]?.status ?? item.status) === "completed";
 }
 
 /** Same as listIds, re-rendering only when the ordered list actually changes. */

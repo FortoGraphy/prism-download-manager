@@ -6,9 +6,11 @@ import { TooltipHost } from "./components/TooltipHost";
 import { setLanguage, t } from "./lib/i18n";
 import { applyPreviewParams } from "./lib/previewParams";
 import { type Route, parseRoute } from "./lib/route";
+import { patchSettings } from "./lib/actions";
 import { api } from "./lib/api";
 import { useApp } from "./lib/store";
 import { attempt } from "./lib/ui";
+import { stepScale } from "./lib/zoom";
 import { MainWindow } from "./views/MainWindow";
 
 // Secondary windows are separate webviews; each only loads its own chunk.
@@ -55,12 +57,39 @@ function View({ route }: { route: Route }) {
   }
 }
 
+/** Ctrl+plus, Ctrl+minus and Ctrl+0 change the interface size (#86) from any window, as they
+ *  zoom a page in a browser. The keys' place counts too: on a Czech keyboard Ctrl+0 types "é". */
+function useZoomKeys() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const dir =
+        e.key === "+" || e.key === "=" || e.code === "NumpadAdd"
+          ? 1
+          : e.key === "-" || e.code === "NumpadSubtract"
+            ? -1
+            : e.key === "0" || e.code === "Digit0" || e.code === "Numpad0"
+              ? 0
+              : null;
+      const settings = useApp.getState().settings;
+      if (dir === null || !settings) return;
+      e.preventDefault();
+      const now = settings.appearance.uiScale ?? 100;
+      const next = stepScale(now, dir);
+      if (next !== now) void patchSettings({ appearance: { uiScale: next } });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
 export function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const ready = useApp((s) => s.ready);
   const reduced = useApp((s) => s.settings?.appearance.motion);
   // Set before the views render; changing the language remounts them in the new one.
   const lang = setLanguage(useApp((s) => s.settings?.general.language));
+  useZoomKeys();
 
   useEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));

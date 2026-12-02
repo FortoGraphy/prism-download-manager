@@ -60,7 +60,10 @@ export const actions = {
   open: (id: string) => void attempt(api.openItem(id), t("Could not open the file")),
   reveal: (id: string) => void attempt(api.revealItem(id), t("Could not open the folder")),
   details: (id: string) => void attempt(api.openDetails(id), t("Could not open details")),
-  redownload: (id: string) => void attempt(api.redownload(id), t("Could not restart the download")),
+  /** "Download again": each selected download starts over from the beginning. */
+  redownload: (ids: string[]) => {
+    for (const id of ids) void attempt(api.redownload(id), t("Could not restart the download"));
+  },
   copyLinks: async (ids: string[]) => {
     const urls = items(ids).map((i) => i.url);
     if (await copyText(urls.join("\n"))) toast(urls.length > 1 ? t("{count} links copied", { count: urls.length }) : t("Link copied"), { kind: "success", ms: 2200 });

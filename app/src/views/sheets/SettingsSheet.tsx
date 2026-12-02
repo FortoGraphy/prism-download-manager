@@ -10,7 +10,7 @@ import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatDate } from "../../lib/format";
-import { LANGUAGES, t, tk } from "../../lib/i18n";
+import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
@@ -20,9 +20,11 @@ import type { Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
+import { StatisticsSection } from "./StatisticsSection";
 import { IS_MAC, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
 import { versionNewer } from "../../lib/version";
+import { UI_SCALES } from "../../lib/zoom";
 
 type Section = { id: string; label: string; icon: IconName; group?: boolean };
 export const SECTIONS: Section[] = (
@@ -43,6 +45,7 @@ export const SECTIONS: Section[] = (
     { id: "security", label: tk("Security & antivirus"), icon: "shield" },
     { id: "advanced", label: tk("Advanced"), icon: "options" },
     { id: "shortcuts", label: tk("Keyboard shortcuts"), icon: "list" },
+    { id: "statistics", label: tk("Statistics"), icon: "stats" },
     { id: "about", label: tk("About Prism"), icon: "info" },
   ] as Section[]
 ).filter((x) => !(x.id === "browser" && demoHost())); // the website's live demo has no browser to connect
@@ -592,6 +595,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       return <Advanced s={s} />;
     case "shortcuts":
       return <Shortcuts />;
+    case "statistics":
+      return <StatisticsSection />;
     case "about":
       return <About />;
     default:
@@ -843,6 +848,15 @@ function Appearance({ s }: { s: Settings }) {
           </Row>
         </Group>
         <Group title={t("Layout")}>
+          <Row title={t("Interface size")} hint={t("Zooms all of Prism's windows, apart from the system's display scaling")}>
+            <Select
+              label={t("Interface size")}
+              value={s.appearance.uiScale ?? 100}
+              onChange={(v) => save({ appearance: { uiScale: v } })}
+              options={UI_SCALES.map((n) => ({ value: n as number, label: new Intl.NumberFormat(getLocale(), { style: "percent" }).format(n / 100) }))}
+              width={110}
+            />
+          </Row>
           <Toggle title={t("Compact view")} hint={t("Just the download list, without the sidebar, details pane and tips")} value={s.appearance.compactView} onChange={(v) => save({ appearance: { compactView: v } })} />
           <Toggle title={t("Show categories")} hint={t("In the sidebar, the download windows and the list. To save everything into one folder, also turn off Sort into category folders in Downloads.")} value={s.appearance.showCategories} onChange={(v) => save({ appearance: { showCategories: v } })} />
           <Row title={t("Row density")} hint={t("Compact fits ~45% more rows")}>
@@ -1356,6 +1370,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl L", tk("Toggle speed limiter")],
   ["Ctrl ,", tk("Settings")],
   ["Ctrl Shift M", tk("Mini window")],
+  ["Ctrl + / Ctrl - / Ctrl 0", tk("Bigger / smaller interface / back to its size")],
   ["↑ ↓ Home End", tk("Move selection (Shift extends)")],
   ["Esc", tk("Close dialog / clear search")],
 ];

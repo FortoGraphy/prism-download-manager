@@ -101,6 +101,7 @@ fn main() {
             let settings = core.settings();
             if let Some(main) = app.get_webview_window("main") {
                 apply_window_material(&main, &settings);
+                windows::apply_zoom(&handle, settings.appearance.ui_zoom());
                 windows::restore_main(&handle, &main);
                 // Without a tray icon the window is the only way back to Prism, so it opens.
                 let show = settings.general.hide_tray_icon
@@ -200,6 +201,8 @@ fn main() {
             commands::confirm_video,
             commands::video_file_exists,
             commands::set_pinned,
+            commands::statistics,
+            commands::clear_statistics,
             commands::missing_files,
             commands::remove_old_finished,
             commands::cancel_video,
@@ -367,6 +370,7 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
     if let Some(main) = app.get_webview_window("main") {
         apply_window_material(&main, settings);
     }
+    windows::apply_zoom(app, settings.appearance.ui_zoom());
     windows::update_dock(app, windows::main_is_open(app));
     tray::refresh(app);
     tray::sync_visibility(app, settings.general.hide_tray_icon);

@@ -177,6 +177,17 @@ pub async fn missing_files(core: State<'_, Core>) -> CmdResult<Vec<String>> {
         .map_err(|e| e.to_string())
 }
 
+/// Settings › Statistics.
+#[tauri::command]
+pub async fn statistics(core: State<'_, Core>) -> CmdResult<prism_core::stats::Statistics> {
+    core.statistics().map_err(err)
+}
+
+#[tauri::command]
+pub async fn clear_statistics(core: State<'_, Core>) -> CmdResult<()> {
+    core.clear_statistics().map_err(err)
+}
+
 #[tauri::command]
 pub async fn set_pinned(core: State<'_, Core>, ids: Vec<String>, pinned: bool) -> CmdResult<()> {
     core.set_pinned(&ids, pinned);

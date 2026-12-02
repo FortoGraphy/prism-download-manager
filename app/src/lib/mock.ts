@@ -638,6 +638,33 @@ function runDemoJob(j: MediaJob, estimate: number) {
 
 const CONVERT_RATIO: Record<string, number> = { mp3: 0.04, m4a: 0.035, wav: 0.3, flac: 0.15, ogg: 0.03, jpg: 0.6, png: 3, webp: 0.35, mp4: 0.8, webm: 0.6, gif: 1.5 };
 
+let statsCleared = false;
+
+function demoStatistics() {
+  if (statsCleared) return { days: [], hosts: [], categories: [], total: { key: "", files: 0, bytes: 0 } };
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const now = new Date();
+  const days = [];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 44; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const quiet = rnd() < 0.22;
+    const files = quiet ? 0 : 1 + Math.floor(rnd() * 9);
+    const bytes = files ? Math.round((0.15 + rnd() * rnd() * 7.5) * 1024 ** 3) : 0;
+    if (files) days.push({ key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, files, bytes });
+  }
+  const files = days.reduce((a, d) => a + d.files, 0);
+  const bytes = days.reduce((a, d) => a + d.bytes, 0);
+  const split = (shares: [string, number][]) => shares.map(([key, share]) => ({ key, files: Math.max(1, Math.round(files * share)), bytes: Math.round(bytes * share) }));
+  return {
+    days,
+    hosts: split([["huggingface.co", 0.34], ["YouTube", 0.21], ["releases.ubuntu.com", 0.16], ["BitTorrent", 0.11], ["github.com", 0.08], ["store.steampowered.com", 0.05], ["archive.org", 0.03], ["vimeo.com", 0.02]]),
+    categories: split([["programs", 0.38], ["video", 0.33], ["compressed", 0.17], ["music", 0.07], ["documents", 0.03], ["images", 0.02]]),
+    total: { key: "", files, bytes },
+  };
+}
+
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   bootstrap: (): Bootstrap => ({
     version: "1.2.11",
@@ -914,6 +941,11 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   extract_item: () => undefined,
   video_file_exists: () => false,
   missing_files: () => [],
+  // Settings › Statistics: thirty days of made-up history, the same on every visit.
+  statistics: () => demoStatistics(),
+  clear_statistics: () => {
+    statsCleared = true;
+  },
   remove_old_finished: () => 0,
   move_to_folder: ({ ids, dir }) => {
     let moved = 0;

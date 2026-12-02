@@ -7,13 +7,14 @@
 //! transactions so a power loss leaves either the old or the new state.
 
 use crate::model::*;
+use crate::stats::{StatEntry, Statistics, TOP_HOSTS, Total};
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::{Path, PathBuf};
 
 pub type DbResult<T> = Result<T, rusqlite::Error>;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -47,11 +48,25 @@ impl Db {
         let db = Self {
             conn: Mutex::new(conn),
         };
-        db.migrate()?;
+        if db.migrate()? {
+            db.count_finished_downloads()?;
+        }
         Ok(db)
     }
 
-    fn migrate(&self) -> DbResult<()> {
+    /// New statistics start with the finished downloads that are in the list (and the trash).
+    fn count_finished_downloads(&self) -> DbResult<()> {
+        let entries: Vec<StatEntry> = self
+            .downloads()?
+            .iter()
+            .filter(|d| d.status == Status::Completed)
+            .map(StatEntry::of)
+            .collect();
+        self.add_stats(&entries)
+    }
+
+    /// Updates the tables to this version. True when the statistics table is new.
+    fn migrate(&self) -> DbResult<bool> {
         let conn = self.conn.lock();
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
@@ -105,10 +120,84 @@ impl Db {
                 "ALTER TABLE downloads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
+        // 3: download statistics, totals per day, site and category (Settings › Statistics).
+        let has_stats = conn
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stats'")?
+            .exists([])?;
+        if !has_stats {
+            conn.execute_batch(
+                "CREATE TABLE stats (
+                    day TEXT NOT NULL, host TEXT NOT NULL, category TEXT NOT NULL,
+                    files INTEGER NOT NULL, bytes INTEGER NOT NULL,
+                    PRIMARY KEY (day, host, category));",
+            )?;
+        }
         conn.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?1)",
             params![SCHEMA_VERSION.to_string()],
         )?;
+        Ok(!has_stats)
+    }
+
+    // ----- statistics -----------------------------------------------------------------------
+
+    /// Counts finished downloads into the statistics.
+    pub fn add_stats(&self, entries: &[StatEntry]) -> DbResult<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut add = tx.prepare(
+                "INSERT INTO stats(day, host, category, files, bytes) VALUES (?1, ?2, ?3, 1, ?4)
+                 ON CONFLICT(day, host, category)
+                 DO UPDATE SET files = files + 1, bytes = bytes + excluded.bytes",
+            )?;
+            for e in entries {
+                let bytes = i64::try_from(e.bytes).unwrap_or(i64::MAX);
+                add.execute(params![e.day, e.host, e.category, bytes])?;
+            }
+        }
+        tx.commit()
+    }
+
+    pub fn statistics(&self) -> DbResult<Statistics> {
+        let conn = self.conn.lock();
+        let totals = |sql: &str| -> DbResult<Vec<Total>> {
+            let mut stmt = conn.prepare(sql)?;
+            stmt.query_map([], |r| {
+                Ok(Total {
+                    key: r.get(0)?,
+                    files: r.get::<_, i64>(1)?.max(0) as u64,
+                    bytes: r.get::<_, i64>(2)?.max(0) as u64,
+                })
+            })?
+            .collect()
+        };
+        let days =
+            totals("SELECT day, SUM(files), SUM(bytes) FROM stats GROUP BY day ORDER BY day")?;
+        let hosts = totals(&format!(
+            "SELECT host, SUM(files), SUM(bytes) FROM stats GROUP BY host
+             ORDER BY SUM(bytes) DESC, host LIMIT {TOP_HOSTS}"
+        ))?;
+        let categories = totals(
+            "SELECT category, SUM(files), SUM(bytes) FROM stats GROUP BY category
+             ORDER BY SUM(bytes) DESC, category",
+        )?;
+        let total = Total {
+            key: String::new(),
+            files: days.iter().map(|d| d.files).sum(),
+            bytes: days.iter().map(|d| d.bytes).sum(),
+        };
+        Ok(Statistics {
+            days,
+            hosts,
+            categories,
+            total,
+        })
+    }
+
+    /// Settings › Statistics › Clear: they count again from now on.
+    pub fn clear_stats(&self) -> DbResult<()> {
+        self.conn.lock().execute("DELETE FROM stats", [])?;
         Ok(())
     }
 
@@ -499,6 +588,65 @@ mod tests {
         }
         let db = Db::open(&path).unwrap();
         assert!(db.download("a").unwrap().unwrap().pinned);
+    }
+
+    #[test]
+    fn statistics_count_finished_downloads_and_keep_them() {
+        // A database from before the statistics starts them with the finished downloads it has.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prism.db");
+        let finished = |id: &str, url: &str, size: u64, category: &str| DownloadItem {
+            id: id.into(),
+            url: url.into(),
+            file_name: format!("{id}.bin"),
+            category: category.into(),
+            size: Some(size),
+            downloaded: size,
+            status: Status::Completed,
+            finished_at: Some(now_ms()),
+            ..Default::default()
+        };
+        {
+            let db = Db::open(&path).unwrap();
+            db.upsert_download(&finished("a", "https://www.example.com/a", 100, "video"))
+                .unwrap();
+            db.upsert_download(&finished("b", "https://example.com/b", 50, "music"))
+                .unwrap();
+            db.upsert_download(&DownloadItem {
+                status: Status::Paused,
+                ..finished("c", "https://other.org/c", 70, "video")
+            })
+            .unwrap();
+            db.conn
+                .lock()
+                .execute_batch(
+                    "DROP TABLE stats; UPDATE meta SET value='2' WHERE key='schema_version';",
+                )
+                .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let s = db.statistics().unwrap();
+        assert_eq!((s.total.files, s.total.bytes), (2, 150));
+        assert_eq!(s.days.len(), 1);
+        assert_eq!(s.hosts[0].key, "example.com");
+        assert_eq!(s.categories[0].key, "video");
+
+        // Counted once: opening it again doesn't add them again, removing them keeps them.
+        drop(db);
+        let db = Db::open(&path).unwrap();
+        db.delete_download("a").unwrap();
+        db.add_stats(&[StatEntry::of(&finished(
+            "d",
+            "https://other.org/d",
+            25,
+            "video",
+        ))])
+        .unwrap();
+        let s = db.statistics().unwrap();
+        assert_eq!((s.total.files, s.total.bytes), (3, 175));
+        assert_eq!(s.hosts.len(), 2);
+        db.clear_stats().unwrap();
+        assert_eq!(db.statistics().unwrap(), Statistics::default());
     }
 
     #[test]

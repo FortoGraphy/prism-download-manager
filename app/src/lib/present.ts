@@ -13,8 +13,6 @@ export interface StatusView {
   label: string;
   /** Longer text for tooltips / the status column (error message, queue position…). */
   detail: string;
-  /** A quieter word under the label: "File missing" for a finished download whose file is gone. */
-  note?: string;
   tone: Tone;
   icon: IconName;
   bar: ProgressState;
@@ -32,18 +30,8 @@ const STATUS: Record<Status, Omit<StatusView, "detail">> = {
   failed: { label: tk("Failed"), tone: "danger", icon: "status-error", bar: "error" },
 };
 
-export function statusView(item: DownloadItem, progress?: Progress | null, missing = false): StatusView {
+export function statusView(item: DownloadItem, progress?: Progress | null): StatusView {
   const status = progress?.status ?? item.status;
-  // Downloaded, but the file is no longer at its saved location (#225): still Completed, with a
-  // quiet "File missing" note rather than a warning (most of these files were moved on purpose).
-  if (status === "completed" && missing) {
-    return {
-      ...STATUS.completed,
-      label: t(STATUS.completed.label),
-      note: t("File missing"),
-      detail: t("Downloaded, but the file isn't at its saved location any more: it was moved, renamed or deleted."),
-    };
-  }
   const base = STATUS[status] ?? STATUS.idle;
   const label = t(base.label);
   let detail = label;
@@ -55,8 +43,11 @@ export function statusView(item: DownloadItem, progress?: Progress | null, missi
 }
 
 /** Title-row status filter, applied on top of the sidebar view. */
-export function matchesFilter(status: Status, filter: "all" | "active" | "queued" | "completed" | "failed"): boolean {
+export function matchesFilter(status: Status, filter: "all" | "active" | "queued" | "completed" | "failed" | "missing"): boolean {
   switch (filter) {
+    case "missing":
+      // Finished downloads whose file is gone (#225): decided by the file check, see `listIds`.
+      return false;
     case "all":
       return true;
     case "active":

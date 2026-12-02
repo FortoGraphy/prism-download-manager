@@ -90,5 +90,9 @@
   "{count} downloads moved": {
     "one": "{count} download moved",
     "other": "{count} downloads moved"
+  },
+  "{count} downloads start again from the beginning, and the new files replace the ones on disk.": {
+    "one": "{count} download starts again from the beginning, and the new file replaces the one on disk.",
+    "other": "{count} downloads start again from the beginning, and the new files replace the ones on disk."
   }
 }

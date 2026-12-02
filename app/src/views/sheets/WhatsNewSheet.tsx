@@ -11,7 +11,7 @@ import { useUi } from "../../lib/ui";
 import { versionNewer } from "../../lib/version";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 
-type Change = { since: string; icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" };
+type Change = { since: string; icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" };
 
 /**
  * What this version brings (shown once after an update, and from About Prism), then what the
@@ -20,11 +20,32 @@ type Change = { since: string; icon: IconName; title: string; body: string; cred
  */
 const CHANGES: Change[] = [
   {
-    since: "1.2.15",
-    icon: "warning",
-    title: tk("File missing"),
-    body: tk("A finished download whose file was moved or deleted outside Prism is marked in the list."),
+    since: "1.2.17",
+    icon: "stats",
+    title: tk("Statistics"),
+    body: tk("Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only."),
+    action: "statistics",
   },
+  {
+    since: "1.2.17",
+    icon: "search",
+    title: tk("Interface size"),
+    body: tk("Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too."),
+    action: "appearance",
+  },
+  {
+    since: "1.2.17",
+    icon: "download-again",
+    title: tk("Download again"),
+    body: tk("Right-click any download › Download again starts it over from the beginning."),
+  },
+  {
+    since: "1.2.17",
+    icon: "filter",
+    title: tk("Missing files at a glance"),
+    body: tk("Missing above the list shows the finished downloads whose file was moved or deleted."),
+  },
+  // 1.2.15
   {
     since: "1.2.15",
     icon: "copy",
@@ -42,31 +63,6 @@ const CHANGES: Change[] = [
     icon: "delete-completed",
     title: tk("A list that tidies itself"),
     body: tk("Finished downloads can leave the list after a day, a week or a month. Their files stay."),
-  },
-  // 1.2.14
-  {
-    since: "1.2.14",
-    icon: "history",
-    title: tk("Recent folders"),
-    body: tk("The clock next to Browse… lists the folders you saved to lately."),
-  },
-  {
-    since: "1.2.14",
-    icon: "lock-closed",
-    title: tk("Keep in list"),
-    body: tk("Right-click a download › Keep in list, and Remove completed leaves it there."),
-  },
-  {
-    since: "1.2.14",
-    icon: "resume",
-    title: tk("Downloads that pick up again"),
-    body: tk("Settings › General can continue what was downloading when Prism closed, and open on your unfinished downloads."),
-  },
-  {
-    since: "1.2.14",
-    icon: "video",
-    title: tk("No more overwritten videos"),
-    body: tk("Saving a video that's already in the folder asks whether to keep both or replace it."),
   },
 ];
 
@@ -92,7 +88,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Missing files marked, repeats caught and a toolbar of your own.")}</p>
+          <p className="text-secondary">{t("Download statistics, an interface size of your own and Download again.")}</p>
         </div>
       </header>
 
@@ -162,6 +158,11 @@ function ChangeList({ changes }: { changes: Change[] }) {
               {c.action === "appearance" && (
                 <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "settings", section: "appearance" })}>
                   {t("Try it")}
+                </button>
+              )}
+              {c.action === "statistics" && (
+                <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "settings", section: "statistics" })}>
+                  {t("Take a look")}
                 </button>
               )}
               {c.action === "model" && (

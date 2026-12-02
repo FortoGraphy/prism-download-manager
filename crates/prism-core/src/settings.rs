@@ -158,6 +158,16 @@ pub struct Appearance {
     pub start_view: String,
     /// Toolbar buttons hidden in Settings › Appearance (#224, #222), by id ("model", "mini"…).
     pub hidden_tools: Vec<String>,
+    /// Interface size in percent (#86): every window's page is zoomed by it, apart from the
+    /// system's display scaling. See [`Self::ui_zoom`].
+    pub ui_scale: u32,
+}
+
+impl Appearance {
+    /// The zoom of every window's page (#86): `ui_scale` as a factor, kept to 80–200 %.
+    pub fn ui_zoom(&self) -> f64 {
+        f64::from(self.ui_scale.clamp(80, 200)) / 100.0
+    }
 }
 
 impl Default for Appearance {
@@ -181,6 +191,7 @@ impl Default for Appearance {
             show_categories: true,
             start_view: "all".into(),
             hidden_tools: Vec::new(),
+            ui_scale: 100,
         }
     }
 }
@@ -633,6 +644,21 @@ mod tests {
         assert_eq!(s.appearance.theme, Theme::Light);
         assert!(s.downloads.speed_limiter_enabled);
         assert_eq!(s.appearance.accent, "prism");
+    }
+
+    #[test]
+    fn interface_size_defaults_and_stays_in_range() {
+        // Settings saved before 1.2.17 open at 100 %; a hand-edited value can't make it unusable.
+        let mut s: Settings = serde_json::from_str(r#"{"appearance":{"theme":"dark"}}"#).unwrap();
+        assert_eq!(s.appearance.ui_scale, 100);
+        assert_eq!(s.appearance.ui_zoom(), 1.0);
+        s.apply_patch(&serde_json::json!({"appearance": {"uiScale": 125}}))
+            .unwrap();
+        assert_eq!(s.appearance.ui_zoom(), 1.25);
+        s.appearance.ui_scale = 10;
+        assert_eq!(s.appearance.ui_zoom(), 0.8);
+        s.appearance.ui_scale = 900;
+        assert_eq!(s.appearance.ui_zoom(), 2.0);
     }
 
     #[test]

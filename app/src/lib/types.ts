@@ -244,6 +244,8 @@ export interface Settings {
     startView?: "all" | "unfinished";
     /** Toolbar buttons hidden in Settings › Appearance (ids from `TOOLBAR_TOOLS`). */
     hiddenTools?: string[];
+    /** Interface size in percent (#86), see `lib/zoom.ts`. */
+    uiScale?: number;
   };
   downloads: {
     defaultDir: string;
@@ -426,6 +428,21 @@ export interface VideoCapture {
 }
 
 export type StartMode = { type: "now" } | { type: "later" } | { type: "queue"; queueId: string };
+
+/** Files and bytes of one day (`2026-12-02`), site or category (stats.rs). */
+export interface StatTotal {
+  key: string;
+  files: number;
+  bytes: number;
+}
+
+/** Settings › Statistics: days oldest first, the top sites and every category most first. */
+export interface Statistics {
+  days: StatTotal[];
+  hosts: StatTotal[];
+  categories: StatTotal[];
+  total: StatTotal;
+}
 
 export interface Bootstrap {
   version: string;

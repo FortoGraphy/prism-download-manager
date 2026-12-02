@@ -11,12 +11,13 @@ import { t } from "../lib/i18n";
 import { isActive, useApp } from "../lib/store";
 import { matchesFilter } from "../lib/present";
 import { attempt, type StatusFilter, useUi } from "../lib/ui";
-import { useViewTitle } from "./useListing";
+import { isMissing, useViewTitle } from "./useListing";
 
 export function TitleRow() {
   const title = useViewTitle();
   const view = useApp((s) => s.view);
   const items = useApp((s) => s.items);
+  const missing = useApp((s) => s.missing);
   const filter = useUi((s) => s.filter);
   const queues = useApp((s) => s.queues);
   const density = useApp((s) => s.settings?.appearance.density ?? "comfortable");
@@ -38,9 +39,16 @@ export function TitleRow() {
       total: scoped.length,
       active: scoped.filter((i) => isActive(i.status)).length,
       bytes: scoped.reduce((sum, i) => sum + (i.size ?? 0), 0),
-      byFilter: { all: scoped.length, active: f("active"), queued: f("queued"), completed: f("completed"), failed: f("failed") },
+      byFilter: {
+        all: scoped.length,
+        active: f("active"),
+        queued: f("queued"),
+        completed: f("completed"),
+        failed: f("failed"),
+        missing: scoped.filter((i) => isMissing({ ...st, missing }, i.id)).length,
+      },
     };
-  }, [items, view]);
+  }, [items, view, missing]);
 
   const queue = view.kind === "queue" ? queues.find((q) => q.id === view.id) : undefined;
   const columns = () => {
@@ -99,6 +107,8 @@ export function TitleRow() {
           { value: "queued", label: t("Waiting"), count: stats.byFilter.queued },
           { value: "completed", label: t("Completed"), count: stats.byFilter.completed },
           { value: "failed", label: t("Failed"), count: stats.byFilter.failed },
+          // Only while some finished file is gone (or the filter is on), so it never just sits there.
+          ...(stats.byFilter.missing > 0 || filter === "missing" ? [{ value: "missing" as const, label: t("Missing"), count: stats.byFilter.missing }] : []),
         ]}
       />
       <IconButton

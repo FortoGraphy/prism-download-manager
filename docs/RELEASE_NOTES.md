@@ -1,7 +1,24 @@
-# Prism 1.2.16 — One beam. Many rays.
+# Prism 1.2.17 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.17
+
+* **Statistics.** Settings → *Statistics* shows how much you downloaded today, in the last 7 and
+  30 days and in all, a column for each of the last 30 days, the sites you download from most
+  and your categories. It's counted on this computer only, downloads you remove from the list
+  stay counted, and *Clear statistics* starts it again from zero. Downloads finished before
+  this version count too, as far as the list goes back.
+* **Interface size** ([#86](https://github.com/FortoGraphy/prism-download-manager/issues/86)). Settings → Appearance → *Interface size* makes
+  every Prism window bigger or smaller, from 80 % to 200 %, apart from the system's display
+  scaling. Ctrl+plus, Ctrl+minus and Ctrl+0 do it from any window.
+* **Download again.** Right-click any download, or several → *Download again* starts it over
+  from the beginning. When a finished file is still on disk, Prism asks first: the new one
+  replaces it.
+* **File missing, quieter** ([#225](https://github.com/FortoGraphy/prism-download-manager/issues/225)). It's a small word in front of the site
+  under the file's name now, and a dot on the file's icon in compact rows; the status stays
+  *Completed*. *Missing* above the list shows just those downloads.
 
 ## What's new in 1.2.16
 

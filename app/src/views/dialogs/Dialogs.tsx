@@ -26,6 +26,7 @@ export function Dialogs() {
       <BatchDialog open={dialog?.kind === "batch"} onClose={close} />
       <SpeedLimitDialog ids={dialog?.kind === "speedLimit" ? dialog.ids : null} onClose={close} />
       <RefreshUrlDialog id={dialog?.kind === "refreshUrl" ? dialog.id : null} onClose={close} />
+      <RedownloadDialog ids={dialog?.kind === "redownload" ? dialog.ids : null} onClose={close} />
     </>
   );
 }
@@ -237,6 +238,45 @@ function PropertiesDialog({ id, onClose }: { id: string | null; onClose: () => v
 }
 
 // ---------------------------------------------------------------------------------------
+
+/** "Download again" for finished downloads whose file is still on disk: the new download replaces it. */
+function RedownloadDialog({ ids, onClose }: { ids: string[] | null; onClose: () => void }) {
+  const first = useApp((s) => (ids ? s.items[ids[0]] : undefined));
+  const n = ids?.length ?? 0;
+  const run = () => {
+    if (!ids) return;
+    onClose();
+    actions.redownload(ids);
+  };
+  return (
+    <Modal
+      open={!!ids}
+      onClose={onClose}
+      width={440}
+      title={t("Download again?")}
+      icon={<Icon name="download-again" size={18} className="text-accent" />}
+      initialFocus="[data-autofocus]"
+      footer={
+        <>
+          <span className="spacer" />
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="btn btn--primary" data-autofocus onClick={run}>
+            <Icon name="download-again" size={15} />
+            {t("Download again")}
+          </button>
+        </>
+      }
+    >
+      <p className="dialog-text">
+        {n === 1
+          ? t("“{name}” downloads again from the start, and the new file replaces the one on disk.", { name: first?.fileName ?? "" })
+          : t("{count} downloads start again from the beginning, and the new files replace the ones on disk.", { count: n })}
+      </p>
+    </Modal>
+  );
+}
 
 function DeleteDialog({ state, onClose }: { state: { ids: string[]; trash: boolean; withFiles?: boolean } | null; onClose: () => void }) {
   const useTrash = useApp((s) => s.settings?.general.useTrash ?? true);

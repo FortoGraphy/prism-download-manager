@@ -21,6 +21,7 @@ pub mod platform;
 mod rt;
 pub mod scheduler;
 pub mod settings;
+pub mod stats;
 pub mod unzip;
 mod zipdir;
 

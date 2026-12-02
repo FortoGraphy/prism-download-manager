@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { byteTicks, dayKey, lastDays, sumDays } from "./StatisticsSection";
+
+describe("statistics page", () => {
+  it("counts the days on this computer's calendar", () => {
+    const now = new Date(2026, 2, 2, 0, 30); // 2 March, just after midnight
+    expect(dayKey(now)).toBe("2026-03-02");
+    expect(lastDays(3, now)).toEqual(["2026-02-28", "2026-03-01", "2026-03-02"]);
+    const days = [
+      { key: "2026-02-27", files: 9, bytes: 900 },
+      { key: "2026-03-01", files: 2, bytes: 20 },
+      { key: "2026-03-02", files: 1, bytes: 5 },
+    ];
+    expect(sumDays(days, lastDays(1, now))).toEqual({ files: 1, bytes: 5 });
+    expect(sumDays(days, lastDays(3, now))).toEqual({ files: 3, bytes: 25 });
+  });
+  it("puts gridlines on round amounts", () => {
+    const GB = 1024 ** 3;
+    expect(byteTicks(0)).toEqual([0]);
+    expect(byteTicks(3.2 * GB)).toEqual([0, GB, 2 * GB, 3 * GB, 4 * GB]);
+    expect(byteTicks(7.5 * GB)).toEqual([0, 2 * GB, 4 * GB, 6 * GB, 8 * GB]);
+    expect(byteTicks(700 * 1024 ** 2)).toEqual([0, 200, 400, 600, 800].map((x) => x * 1024 ** 2));
+    expect(byteTicks(500)).toEqual([0, 200, 400, 600]);
+  });
+});

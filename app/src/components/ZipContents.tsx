@@ -5,11 +5,13 @@ import { api, inTauri, onCoreEvent } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { fileVisual, formatPct } from "../lib/present";
+import { useApp } from "../lib/store";
 import { buildTree, type TreeNode } from "../lib/tree";
 import type { ZipFile } from "../lib/types";
 import { attempt } from "../lib/ui";
 import { ProgressBar } from "./Visuals";
 import { showInFolderLabel } from "../lib/platform";
+import { uiZoom } from "../lib/zoom";
 
 /** A file downloaded on its own: on its way, saved, or not saved (with the reason's code). */
 type Save = { state: "saving"; done: number } | { state: "saved"; path: string } | { state: "failed"; problem: string };
@@ -106,9 +108,11 @@ function useWindowFitsBody(ref: RefObject<HTMLElement | null>, open: boolean) {
     const fit = async () => {
       const last = body.lastElementChild;
       if (!last) return;
-      // How much taller the body's content is than the body (negative: room to spare).
+      // How much taller the body's content is than the body (negative: room to spare), in the
+      // window's units: the page may be zoomed (#86).
       const content = last.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop;
-      const need = Math.ceil(content + parseFloat(getComputedStyle(body).paddingBottom) - body.clientHeight);
+      const zoom = inTauri ? uiZoom(useApp.getState().settings) : 1;
+      const need = Math.ceil((content + parseFloat(getComputedStyle(body).paddingBottom) - body.clientHeight) * zoom);
       const fitted = (height: number) => (opened.current ? Math.max(base ?? height, height + need) : (base ?? height));
       if (!inTauri) {
         const staged = body.closest<HTMLElement>(".preview-window");

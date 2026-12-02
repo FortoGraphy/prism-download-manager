@@ -4,7 +4,7 @@
 
 use prism_core::manager::Core;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -209,6 +209,73 @@ pub fn open_tools(app: &AppHandle, request: &serde_json::Value) -> tauri::Result
     create(app, "tools", "tools", &route)
 }
 
+/// Interface size (#86): the zoom every window's page has now, as `f64` bits.
+static ZOOM: AtomicU64 = AtomicU64::new(1.0f64.to_bits());
+
+fn zoom() -> f64 {
+    f64::from_bits(ZOOM.load(Ordering::SeqCst))
+}
+
+/// The smallest a kind of window can be resized to, at 100 %.
+fn min_size(sp: &Spec) -> (f64, f64) {
+    sp.min_size
+        .unwrap_or((sp.width.min(420.0), sp.height.min(240.0)))
+}
+
+/// A window's size at the interface size (#86): bigger by as much as its page is zoomed, but not
+/// past the screen (its content scrolls then).
+fn zoomed(app: &AppHandle, (width, height): (f64, f64), zoom: f64) -> (f64, f64) {
+    let (w, h) = (width * zoom, height * zoom);
+    if zoom <= 1.0 {
+        return (w, h);
+    }
+    match app.primary_monitor() {
+        Ok(Some(m)) => {
+            let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
+            (
+                w.min(area.width - 40.0).max(width),
+                h.min(area.height - 40.0).max(height),
+            )
+        }
+        _ => (w, h),
+    }
+}
+
+/// Settings › Appearance › Interface size (#86): zooms every window's page, as Ctrl+plus does in
+/// a browser. Dialogs open bigger by as much (see `create`), and those open now grow or shrink
+/// with it; the main window keeps its size, its layout fits whatever it has.
+pub fn apply_zoom(app: &AppHandle, zoom: f64) {
+    let before = f64::from_bits(ZOOM.swap(zoom.to_bits(), Ordering::SeqCst));
+    if (zoom - before).abs() < 1e-6 {
+        return;
+    }
+    for (label, w) in app.webview_windows() {
+        let _ = w.set_zoom(zoom);
+        // Prism Mini fits itself to its rows (MiniWindow.tsx).
+        if label == "main" || label == "mini" {
+            continue;
+        }
+        let kind = label
+            .split_once('-')
+            .map_or(label.as_str(), |(kind, _)| kind);
+        let (min_w, min_h) = min_size(&spec(kind));
+        let _ = w.set_min_size(Some(tauri::LogicalSize::new(min_w * zoom, min_h * zoom)));
+        if let (Ok(size), Ok(pos)) = (w.inner_size(), w.outer_position()) {
+            let k = zoom / before;
+            let (width, height) = (f64::from(size.width) * k, f64::from(size.height) * k);
+            let _ = w.set_size(tauri::PhysicalSize::new(
+                width.round() as u32,
+                height.round() as u32,
+            ));
+            // Around its middle, so it stays where it was.
+            let _ = w.set_position(PhysicalPosition::new(
+                pos.x - ((width - f64::from(size.width)) / 2.0).round() as i32,
+                pos.y - ((height - f64::from(size.height)) / 2.0).round() as i32,
+            ));
+        }
+    }
+}
+
 /// A dialog that comes back maximized, or as big as its screen, opens at its own size again: the
 /// progress window, once maximized, opened full screen every time after (#224).
 fn back_to_own_size(w: &WebviewWindow, width: f64, height: f64) {
@@ -227,14 +294,16 @@ fn back_to_own_size(w: &WebviewWindow, width: f64, height: f64) {
 
 fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Result<()> {
     let sp = spec(kind);
-    let (min_w, min_h) = sp
-        .min_size
-        .unwrap_or((sp.width.min(420.0), sp.height.min(240.0)));
+    // Interface size (#86): the page is zoomed, so the window is bigger by as much.
+    let zoom = zoom();
+    let (width, height) = zoomed(app, (sp.width, sp.height), zoom);
+    let (min_w, min_h) = min_size(&sp);
+    let (min_w, min_h) = ((min_w * zoom).min(width), (min_h * zoom).min(height));
     let init = format!("if (!location.hash) history.replaceState(null, '', '#{route}');");
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .initialization_script(&init)
         .title(sp.title)
-        .inner_size(sp.width, sp.height)
+        .inner_size(width, height)
         .min_inner_size(min_w, min_h)
         .resizable(sp.resizable)
         .decorations(false)
@@ -259,6 +328,9 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         builder.center()
     };
     let window = builder.build()?;
+    if zoom != 1.0 {
+        let _ = window.set_zoom(zoom);
+    }
     if TOP_UNTIL_FOCUSED.contains(&kind) {
         let w = window.clone();
         window.on_window_event(move |e| {
@@ -273,7 +345,6 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         // handlers take that lock on the main thread, so from here the two waited on each other.
         let w = window.clone();
         let size = REMEMBER_SIZE.contains(&kind);
-        let (width, height) = (sp.width, sp.height);
         let _ = app.run_on_main_thread(move || {
             use tauri_plugin_window_state::{StateFlags, WindowExt};
             let flags = if size {
@@ -589,6 +660,9 @@ fn create_main(app: &AppHandle) {
             Ok(window) => {
                 tracing::info!("opened the main window again");
                 crate::apply_window_material(&window, &app.state::<Core>().settings());
+                if zoom() != 1.0 {
+                    let _ = window.set_zoom(zoom());
+                }
                 restore_main(&app, &window);
                 // macOS and Linux show it now (see `SHOW_ON_CREATE`).
                 if SHOW_ON_CREATE {

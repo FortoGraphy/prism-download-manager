@@ -37,7 +37,8 @@ export function TooltipHost() {
     };
     const over = (e: Event) => {
       const el = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-tip]");
-      if (el && el.dataset.tip) show(el, 500);
+      // `data-tip-now`: right away, for a chart's columns.
+      if (el && el.dataset.tip) show(el, el.dataset.tipNow != null ? 40 : 500);
       else hide();
     };
     const focus = (e: FocusEvent) => {

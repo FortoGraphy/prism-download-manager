@@ -18,7 +18,8 @@ export type Dialog =
   | { kind: "delete"; ids: string[]; trash: boolean; withFiles?: boolean }
   | { kind: "batch" }
   | { kind: "speedLimit"; ids: string[] }
-  | { kind: "refreshUrl"; id: string };
+  | { kind: "refreshUrl"; id: string }
+  | { kind: "redownload"; ids: string[] };
 
 export type MenuEntry =
   | {
@@ -77,7 +78,8 @@ function save(p: Persisted) {
   }
 }
 
-export type StatusFilter = "all" | "active" | "queued" | "completed" | "failed";
+/** `missing`: finished downloads whose file is gone (#225), shown only while there are some. */
+export type StatusFilter = "all" | "active" | "queued" | "completed" | "failed" | "missing";
 
 interface UiState extends Persisted {
   filter: StatusFilter;
