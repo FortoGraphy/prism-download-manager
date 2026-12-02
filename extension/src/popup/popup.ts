@@ -3,11 +3,22 @@ import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
 import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
 import type { BatchKind } from '../shared/protocol';
+import { type TabPreviews } from '../background/previews';
+import {
+  renderAudioRowControls,
+  renderImagesBand,
+  renderPreviewOff,
+  renderVideoCell,
+  startPreviewLoading,
+} from './preview-view';
+import { activePlaybackKey, mountCell, shutdownPlayback } from './playback';
 
 const app = document.getElementById('app')!;
 let tabId = -1;
 let state: PopupState | null = null;
+let previews: TabPreviews | null = null;
 let busy = false;
+let stopLoading: (() => void) | null = null;
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -62,6 +73,31 @@ function mediaMeta(m: MediaItem): string {
   return [kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
 }
 
+/** Preview affordances for one row: video cell for videos, seek controls for audio, nothing for refusals. */
+function previewFor(m: MediaItem): string {
+  if (!previews || previews.offSite) return '';
+  mountCell(m.key, m.kind);
+  if (m.kind === 'audio') return renderAudioRowControls(!!previews.ranges[m.key]);
+  if (m.kind === 'segment') return '';
+  return renderVideoCell(m, previews.posters[m.key]);
+}
+
+function mediaRow(m: MediaItem): string {
+  return `<div class="media" data-key="${esc(m.key)}">
+    ${previewFor(m)}
+    <span class="kind">${kindIcon(m)}</span>
+    <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta">${esc(mediaMeta(m))}</span></span>
+    <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>
+  </div>`;
+}
+
+function imagesHtml(): string {
+  if (!previews) return '';
+  if (previews.offSite) return renderPreviewOff(previews.offSite);
+  if (state?.prefs?.showImages === false) return '';
+  return renderImagesBand(previews.images);
+}
+
 function render(): void {
   if (!state) return;
   const { connection, media, state: st } = state;
@@ -70,9 +106,9 @@ function render(): void {
     <header class="top">
       <span class="tile">${prismMark(24)}</span>
       <div class="brand"><b>Prism</b><span class="muted">Download manager</span></div>
-      ${chip(connection)}
+      <span id="conn-slot">${chip(connection)}</span>
     </header>
-    ${alertCard(connection)}
+    <div id="alert-slot">${alertCard(connection)}</div>
     <section class="row glass">
       <div class="tx"><b>Capture downloads</b><span>${
         !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : 'Matching files open in Prism'
@@ -85,17 +121,10 @@ function render(): void {
       <h2>Media on this page <span class="count" id="media-count">${media.length}</span></h2>
       <div class="list" id="media">${
         media.length
-          ? media
-              .map(
-                (m) => `<div class="media" data-key="${esc(m.key)}">
-                  <span class="kind">${kindIcon(m)}</span>
-                  <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta">${esc(mediaMeta(m))}</span></span>
-                  <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>
-                </div>`,
-              )
-              .join('')
+          ? media.map(mediaRow).join('')
           : `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`
       }</div>
+      <div id="imgs-slot">${imagesHtml()}</div>
     </section>
     <section class="grab">
       <button class="btn" data-act="collect" data-mode="links">${icons.link(18)}All links</button>
@@ -107,6 +136,51 @@ function render(): void {
       <span class="spacer"></span>
       <button class="btn ghost icon" data-act="options" title="Options" aria-label="Options">${icons.gear(16)}</button>
     </footer>`;
+  startLazyLoading();
+}
+
+/** Map of every preview URL we own (tiles + posters) for the lazy loader. */
+function previewUrls(): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!previews || previews.offSite) return map;
+  if (state?.prefs?.showImages !== false) for (const t of previews.images) map.set(t.key, t.url);
+  return map;
+}
+
+function startLazyLoading(): void {
+  stopLoading?.();
+  const urls = previewUrls();
+  const band = document.getElementById('imgs-slot');
+  stopLoading = band ? startPreviewLoading(band, urls) : null;
+  // Poster thumbnails live inside media rows: observe them from the list container too.
+  const list = document.getElementById('media');
+  if (list && previews && !previews.offSite) {
+    const posters = new Map(Object.entries(previews.posters));
+    const stop = startPreviewLoading(list, posters);
+    const prev = stopLoading;
+    stopLoading = () => {
+      stop();
+      prev?.();
+    };
+  }
+}
+
+/**
+ * Refresh while a preview is playing must NOT replace markup (that would destroy the live element):
+ * only chips, counts, the alert card and the images band get patched. Rule enforced here because it is
+ * the only thing keeping `<video>`/`<audio>` alive across a status refresh (`playback.ts` registry).
+ */
+async function softRefresh(): Promise<void> {
+  if (!state) return;
+  const conn = document.getElementById('conn-slot');
+  if (conn) conn.innerHTML = chip(state.connection);
+  const alert = document.getElementById('alert-slot');
+  if (alert) alert.innerHTML = alertCard(state.connection);
+  const count = document.getElementById('media-count');
+  if (count) count.textContent = String(state.media.length);
+  const slot = document.getElementById('imgs-slot');
+  if (slot) slot.innerHTML = imagesHtml();
+  startLazyLoading();
 }
 
 async function load(): Promise<void> {
@@ -114,15 +188,20 @@ async function load(): Promise<void> {
   if (s) {
     state = s;
     render();
+    const scan = await sendInternal<TabPreviews>({ kind: 'scanPreviews', tabId });
+    if (scan && (scan.images.length || Object.keys(scan.posters).length || scan.offSite)) {
+      previews = scan;
+      render();
+    }
   }
 }
 
 async function refreshStatus(): Promise<void> {
   const c = await sendInternal<ConnectionInfo>({ kind: 'refreshStatus' });
-  if (c && state) {
-    state.connection = c;
-    render();
-  }
+  if (!c || !state) return;
+  state.connection = c;
+  if (activePlaybackKey()) await softRefresh();
+  else render();
 }
 
 async function act(el: HTMLElement): Promise<void> {
@@ -139,6 +218,10 @@ async function act(el: HTMLElement): Promise<void> {
     switch (a) {
       case 'media':
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
+        if (r?.ok) toast('Sent to Prism');
+        break;
+      case 'tile':
+        r = await sendInternal<ActionResult>({ kind: 'downloadImage', tabId, url: el.dataset.url!, text: el.querySelector('.nm')?.textContent ?? undefined });
         if (r?.ok) toast('Sent to Prism');
         break;
       case 'collect':
@@ -178,6 +261,8 @@ app.addEventListener('change', async (e) => {
     await load();
   }
 });
+// Closing the popup ends previews: stop the media we own and drop every preview header rule.
+window.addEventListener('pagehide', () => void shutdownPlayback(async () => sendInternal({ kind: 'previewsGone' })));
 
 (async () => {
   const q = new URLSearchParams(location.search).get('tabId');
