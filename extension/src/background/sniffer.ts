@@ -6,6 +6,7 @@
  */
 import { api } from '../shared/api';
 import { type MediaItem, addMedia, classifyMedia, isIgnoredMediaUrl, mediaKey, mediaName, qualityFromUrl, totalSize, visibleMedia } from '../shared/media';
+import { parseAcceptRanges } from '../shared/preview-policy';
 import { setTabCount } from './badge';
 import { requestById } from './requests';
 
@@ -88,6 +89,12 @@ export function initSniffer(): void {
       const headers: Record<string, string> = {};
       if (req?.referer) headers.Referer = req.referer;
       if (req?.origin) headers.Origin = req.origin;
+      // Byte-range support is read off the response the page already made (206 or Accept-Ranges): an active
+      // probe from us would need a CORS preflight that media CDNs do not answer.
+      const ranged = parseAcceptRanges(
+        d.statusCode,
+        Object.fromEntries((d.responseHeaders ?? []).map((h) => [h.name.toLowerCase(), h.value ?? ''])),
+      );
       const item: MediaItem = {
         key: mediaKey(d.url),
         url: d.url,
@@ -99,6 +106,7 @@ export function initSniffer(): void {
         ...(size !== undefined && cls.kind !== 'hls' && cls.kind !== 'dash' ? { size } : {}),
         ...(qualityFromUrl(d.url) ? { quality: qualityFromUrl(d.url)! } : {}),
         ...(Object.keys(headers).length ? { headers } : {}),
+        ...(ranged && cls.kind !== 'hls' && cls.kind !== 'dash' ? { ranged: true } : {}),
         ...((d as { documentUrl?: string }).documentUrl || (d as { initiator?: string }).initiator
           ? { frameUrl: (d as { documentUrl?: string }).documentUrl ?? (d as { initiator?: string }).initiator! }
           : {}),

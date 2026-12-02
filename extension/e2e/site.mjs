@@ -315,7 +315,9 @@ export async function startSite() {
       const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
       const headers = { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' };
       if (!wav || !range) {
-        // `norange.wav` never advertises ranges and ignores the requested one: seek stays unavailable for it.
+        // Plain GETs carry the `Accept-Ranges` advertisement on servers that support partial content - that
+        // is what the sniffer records and what unlocks the popup seek slider. `norange.wav` never advertises.
+        if (wav) headers['Accept-Ranges'] = 'bytes';
         headers['Content-Length'] = String(WAV_SIZE);
         res.writeHead(200, headers);
         return res.end(wavBody());

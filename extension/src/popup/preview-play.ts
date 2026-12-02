@@ -1,13 +1,17 @@
 /**
  * Thin playback engine for popup previews. All decisions come from `playback-policy.ts`; all node
- * identity lives in `playback.ts`. Everything here is best effort: any failure ends by replacing the
- * cell contents with the plain kind glyph and stopping — never a retry loop, never a blocked list.
+ * identity lives in `playback.ts`. Everything here is best effort: any failure ends with the plain kind
+ * glyph and a stop — never a retry loop, never a blocked list, never a blocked popup control.
+ *
+ * Nothing here sends bytes through Prism and nothing here probes servers: byte-range knowledge comes
+ * from sniffed responses (`probeRange` is a lookup of recorded observations), and the Referer replay
+ * rule for a row is created only when that row's preview starts.
  */
 import { sendInternal } from '../shared/api';
 import { icons } from '../shared/icons';
 import type { MediaItem } from '../shared/media';
 import { activePlaybackKey, getMedia, setActivePlaybackKey, storeMedia } from './playback';
-import { applyPlayback, hoverPlayable } from './playback-policy';
+import { applyPlayback, canSeek, hoverPlayable } from './playback-policy';
 
 const mmss = (t: number): string => {
   if (!isFinite(t) || t < 0) return '0:00';
@@ -32,7 +36,7 @@ function stopNode(key: string): void {
   try {
     el.pause();
   } catch {
-    /* already gone */
+    /* already detached */
   }
 }
 
@@ -44,48 +48,100 @@ function transition(event: Parameters<typeof applyPlayback>[1]): string | null {
   return res.state.active;
 }
 
+/**
+ * One failure is enough (signed/expiring/404 assets): swap in the glyph and stop. `stalled` only counts
+ * when nothing has ever decoded — progressive streams stall routinely while buffering.
+ */
 function wireCommon(el: HTMLMediaElement, key: string, m: MediaItem, onFail: () => void): void {
   el.dataset.key = key;
   el.preload = 'metadata';
-  el.src = m.url;
-  // One failure is enough: signed/expiring/404 assets fall back to the kind glyph (spec anti-goal).
-  el.addEventListener('error', () => {
+  const fail = (): void => {
     const row = rowOf(key);
     if (row) showGlyphFallback(row, m);
     onFail();
-  });
+  };
+  el.addEventListener('error', fail);
   el.addEventListener('stalled', () => {
-    const row = rowOf(key);
-    if (row) showGlyphFallback(row, m);
-    onFail();
+    if (el.readyState === 0 && !el.currentTime) fail();
   });
 }
 
-/** Lazy Range probe (background does the fetch and remembers the answer for this tab). */
-async function probeRanged(
-  tabId: number,
-  m: MediaItem,
-  slider: HTMLInputElement | null,
-  onResult?: (key: string, ok: boolean) => void,
-): Promise<boolean> {
-  const r = await sendInternal<{ ok?: boolean; acceptRanges?: boolean }>({
-    kind: 'probeRange',
-    tabId,
-    key: m.key,
-    url: m.url,
-    ...(m.headers?.Referer ? { referer: m.headers.Referer } : {}),
+/** Replay this row's recorded Referer/Origin only while its preview can use it. Never awaited by a click. */
+function armStreamRule(tabId: number, m: MediaItem): void {
+  if (!m.headers?.Referer && !m.headers?.referer) return;
+  void sendInternal({ kind: 'streamRule', tabId, key: m.key });
+}
+
+/** Poll recorded observations until byte-range support shows up, then enable the slider on that row. */
+export function armSeekPolling(tabId: number, m: MediaItem, makeSlider: () => HTMLInputElement | null): void {
+  let tries = 0;
+  const tick = async (): Promise<void> => {
+    const slider = makeSlider();
+    if (!slider || !slider.isConnected) return; // row re-rendered away: polling ends with it
+    const r = await sendInternal<{ ok?: boolean; acceptRanges?: boolean }>({ kind: 'probeRange', tabId, key: m.key });
+    if (r?.acceptRanges) {
+      slider.disabled = false;
+      slider.removeAttribute('aria-disabled');
+      return;
+    }
+    if (++tries < 6) setTimeout(tick, 800);
+  };
+  void tick();
+}
+
+/** Seek bar inside a progressive video cell; enabled once ranges were observed for that asset. */
+function ensureVideoSeek(tabId: number, m: MediaItem, row: HTMLElement, rangedKnown: boolean): void {
+  if (row.querySelector('.pv-vseek')) return;
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.className = 'pv-seek pv-vseek';
+  slider.min = '0';
+  slider.max = '0';
+  slider.step = '1';
+  slider.value = '0';
+  slider.setAttribute('aria-label', 'Seek in preview');
+  const seekable = canSeek(rangedKnown);
+  slider.disabled = !seekable;
+  if (!seekable) slider.setAttribute('aria-disabled', 'true');
+  row.append(slider);
+  if (!seekable) armSeekPolling(tabId, m, () => slider);
+
+  const el = getMedia(m.key);
+  const time = timeOf(row);
+  if (!el || slider.dataset.wired) return;
+  slider.dataset.wired = '1';
+  const sync = (): void => {
+    slider.max = String(Math.floor(el.duration || 0));
+    if (document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
+    if (time) time.textContent = mmss(el.currentTime);
+  };
+  el.addEventListener('timeupdate', sync);
+  slider.addEventListener('input', () => {
+    if (!slider.disabled) el.currentTime = Number(slider.value) || 0;
   });
-  const ok = !!r?.acceptRanges;
-  onResult?.(m.key, ok);
-  if (slider && ok) {
-    slider.disabled = false;
-    slider.removeAttribute('aria-disabled');
-  }
-  return ok;
+  sync();
+}
+
+function wireAudioSeek(tabId: number, m: MediaItem, row: HTMLElement, el: HTMLMediaElement): void {
+  const slider = row.querySelector<HTMLInputElement>('.pv-seek');
+  const time = timeOf(row);
+  if (!slider || slider.dataset.wired) return;
+  slider.dataset.wired = '1';
+  if (slider.disabled) armSeekPolling(tabId, m, () => slider);
+  const sync = (): void => {
+    slider.max = String(Math.floor(el.duration || 0));
+    if (document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
+    if (time) time.textContent = mmss(el.currentTime);
+  };
+  el.addEventListener('timeupdate', sync);
+  slider.addEventListener('input', () => {
+    if (!slider.disabled) el.currentTime = Number(slider.value) || 0;
+  });
+  sync();
 }
 
 /** Video cell preview: muted loop from hover, unmuted + controls from a click. */
-export async function playVideoPreview(tabId: number, m: MediaItem, opts: { muted: boolean; onRange?: (key: string, ok: boolean) => void }): Promise<void> {
+export async function playVideoPreview(tabId: number, m: MediaItem, opts: { muted: boolean; ranged?: boolean }): Promise<void> {
   const row = rowOf(m.key);
   const body = row ? cellBodyOf(row) : null;
   if (!row || !body || !hoverPlayable(m)) return;
@@ -98,20 +154,27 @@ export async function playVideoPreview(tabId: number, m: MediaItem, opts: { mute
     el.loop = true;
     wireCommon(el, m.key, m, () => stopVideo(m.key));
     storeMedia(m.key, el);
-    body.replaceChildren(el);
   }
+  // A status refresh can replace the row markup while the registry keeps the element: re-attach it into
+  // the current cell, otherwise playback continues invisibly with no way to see or stop it.
+  if (el.parentElement !== body) body.replaceChildren(el);
+
   transition({ type: 'play', key: m.key });
+  armStreamRule(tabId, m);
   el.muted = opts.muted;
   el.controls = !opts.muted;
   el.loop = opts.muted;
+  if (!el.src) el.src = m.url;
   try {
     await el.play();
-    row.classList.toggle('live', true);
+    row.classList.add('live');
   } catch {
     showGlyphFallback(row, m);
     setActivePlaybackKey(null);
+    return;
   }
-  if (opts.muted) void ensureVideoSeek(tabId, m, row, opts.onRange);
+  // Fire-and-forget: enabling seek must never block this click path.
+  ensureVideoSeek(tabId, m, row, opts.ranged === true);
 }
 
 function stopVideo(key: string): void {
@@ -121,41 +184,8 @@ function stopVideo(key: string): void {
   if (activePlaybackKey() === key) setActivePlaybackKey(null);
 }
 
-/** Seek bar inside a progressive video cell; enabled only after the Range probe says yes. */
-async function ensureVideoSeek(tabId: number, m: MediaItem, row: HTMLElement, onResult?: (key: string, ok: boolean) => void): Promise<void> {
-  if (row.querySelector('.pv-vseek')) return;
-  const slider = document.createElement('input');
-  slider.type = 'range';
-  slider.className = 'pv-seek pv-vseek';
-  slider.min = '0';
-  slider.max = '0';
-  slider.step = '1';
-  slider.value = '0';
-  slider.disabled = true;
-  slider.setAttribute('aria-disabled', 'true');
-  slider.setAttribute('aria-label', 'Seek in preview');
-  row.append(slider);
-  const ok = await probeRanged(tabId, m, slider, onResult);
-  const el = getMedia(m.key);
-  if (!ok || !el) {
-    slider.remove();
-    return;
-  }
-  const time = timeOf(row);
-  const sync = (): void => {
-    slider.max = String(Math.floor(el.duration || 0));
-    if (!slider.matches(':active') && document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
-    if (time) time.textContent = mmss(el.currentTime);
-  };
-  el.addEventListener('timeupdate', sync);
-  slider.addEventListener('input', () => {
-    el.currentTime = Number(slider.value) || 0;
-  });
-  sync();
-}
-
-/** Audio row preview: play/pause toggle with a disabled seek until Range is observed. */
-export async function playAudioPreview(tabId: number, m: MediaItem, opts: { onRange?: (key: string, ok: boolean) => void } = {}): Promise<void> {
+/** Audio row preview: play/pause toggle; the seek slider follows observed Range support. */
+export async function playAudioPreview(tabId: number, m: MediaItem): Promise<void> {
   const row = rowOf(m.key);
   if (!row || m.kind !== 'audio') return;
   const button = row.querySelector<HTMLButtonElement>('button[data-act="play-audio"]');
@@ -165,10 +195,8 @@ export async function playAudioPreview(tabId: number, m: MediaItem, opts: { onRa
     el = document.createElement('audio');
     wireCommon(el, m.key, m, () => pauseAudio(m.key, button));
     storeMedia(m.key, el);
-    // No visible media box for audio: the engine element rides unattached, playback continues via registry.
+    // No visible box for audio: the engine element lives in the registry, unattached by design.
   }
-  const slider = row.querySelector<HTMLInputElement>('.pv-seek');
-  const time = timeOf(row);
 
   if (!el.paused) {
     transition({ type: 'pause', key: m.key });
@@ -179,6 +207,8 @@ export async function playAudioPreview(tabId: number, m: MediaItem, opts: { onRa
   }
 
   transition({ type: 'play', key: m.key });
+  armStreamRule(tabId, m);
+  if (!el.src) el.src = m.url;
   try {
     await el.play();
     row.classList.add('live');
@@ -188,24 +218,7 @@ export async function playAudioPreview(tabId: number, m: MediaItem, opts: { onRa
     setActivePlaybackKey(null);
     return;
   }
-
-  const ok = slider ? (slider.disabled ? await probeRanged(tabId, m, slider, opts.onRange) : true) : false;
-  const sync = (): void => {
-    if (slider) {
-      slider.max = String(Math.floor(el.duration || 0));
-      if (document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
-    }
-    if (time) time.textContent = mmss(el.currentTime);
-  };
-  el.addEventListener('timeupdate', sync, { once: !ok });
-  if (ok && slider && !slider.dataset.wired) {
-    slider.dataset.wired = '1';
-    slider.addEventListener('input', () => {
-      el.currentTime = Number(slider.value) || 0;
-    });
-    el.addEventListener('timeupdate', sync);
-  }
-  sync();
+  wireAudioSeek(tabId, m, row, el);
 }
 
 function pauseAudio(key: string, button: HTMLButtonElement | null): void {
@@ -228,7 +241,7 @@ export function endHoverPreview(key: string): void {
   const el = getMedia(key);
   if (!el || !el.muted) return;
   stopNode(key);
-  const row = document.querySelector<HTMLElement>(`.media[data-key="${CSS.escape(key)}"]`);
+  const row = rowOf(key);
   if (row) row.classList.remove('live');
   if (activePlaybackKey() === key) setActivePlaybackKey(null);
 }

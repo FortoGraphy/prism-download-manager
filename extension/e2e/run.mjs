@@ -807,7 +807,7 @@ try {
       );
       popup = await openPopupOn(pvTab);
       await until(() => popup.locator('.media:has(.pv-audio)').count().then((c) => (c === 2 ? c : null)), 5000, 'both audio rows');
-      // The WAV fixture decodes, so playback reports duration and the Range probe answers from headers.
+      // Seek is locked until the sniffed response says byte ranges; both rows start locked, like any fresh page.
       assert.equal(await popup.locator(`.media[data-key="${ranged}"] .pv-seek[disabled], .media[data-key="${plain}"] .pv-seek[disabled]`).count(), 2);
       await popup.click(`.media[data-key="${ranged}"] [data-act="play-audio"]`);
       await until(

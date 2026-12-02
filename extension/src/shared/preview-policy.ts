@@ -22,3 +22,17 @@ export function parseAcceptRanges(status: number, headers: Record<string, string
   const raw = headers ? Object.entries(headers).find(([k]) => k.toLowerCase() === 'accept-ranges')?.[1] : undefined;
   return !!raw && raw.trim().toLowerCase() === 'bytes';
 }
+
+/**
+ * Seek flags from what the sniffer already observed (`sniffer.ts` records `parseAcceptRanges` per response).
+ * There is deliberately **no** active probe: a ranged GET from the extension would need a CORS preflight that
+ * media CDNs don't answer, and `Accept-Ranges` isn't a CORS-exposed header, so cross-origin probes can only ever
+ * fail. Manifests are excluded — they are never played in the popup.
+ */
+export function recordedRanges(items: Array<{ key: string; url: string; kind: string; ranged?: boolean }>): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const m of items) {
+    if (m.ranged === true && (m.kind === 'audio' || m.kind === 'video')) out[m.key] = true;
+  }
+  return out;
+}

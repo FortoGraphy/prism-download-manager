@@ -2,7 +2,7 @@
 import type { ElementSource, MediaItem } from './media';
 import type { BatchKind, VideoStream } from './protocol';
 import type { PreviewPrefs } from './preview-prefs';
-import type { TabPreviews } from '../background/previews';
+import type { TabPreviews } from './preview-types';
 import type { StoredState } from './settings';
 
 export type ConnectionState = 'unknown' | 'connected' | 'app_down' | 'host_missing' | 'error';
@@ -51,7 +51,10 @@ export type InternalMessage =
   | { kind: 'savePreviewPrefs'; showImages: boolean }
   | { kind: 'scanPreviews'; tabId: number }
   | { kind: 'downloadImage'; tabId: number; url: string; text?: string }
-  | { kind: 'probeRange'; tabId: number; key: string; url: string; referer?: string }
+  /** Range support observed on this asset's responses (no network probe happens here). */
+  | { kind: 'probeRange'; tabId: number; key: string }
+  /** Create the scoped Referer/Origin rule for one row's stream when its preview starts. */
+  | { kind: 'streamRule'; tabId: number; key: string }
   | { kind: 'previewsGone' };
 
 export interface PopupState {

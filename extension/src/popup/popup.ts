@@ -3,7 +3,7 @@ import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
 import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
 import type { BatchKind } from '../shared/protocol';
-import { type TabPreviews } from '../background/previews';
+import type { TabPreviews } from '../shared/preview-types';
 import {
   renderAudioRowControls,
   renderImagesBand,
@@ -22,10 +22,6 @@ let busy = false;
 let stopLoading: (() => void) | null = null;
 
 const mediaByKey = (key: string): MediaItem | undefined => state?.media.find((m) => m.key === key);
-/** Seek stays disabled until the probe says this exact asset serves byte ranges. */
-function rememberRangeFlag(key: string, ok: boolean): void {
-  if (previews) previews.ranges[key] = ok;
-}
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -190,6 +186,7 @@ async function softRefresh(): Promise<void> {
   const list = document.querySelector<HTMLElement>('[data-media-list]');
   const active = activePlaybackKey();
   if (list && active) {
+    const live = new Set(state.media.map((m) => m.key));
     for (const m of state.media) {
       if (m.key === active) continue;
       const row = list.querySelector<HTMLElement>(`.media[data-key="${CSS.escape(m.key)}"]`);
@@ -197,6 +194,10 @@ async function softRefresh(): Promise<void> {
       fresh.innerHTML = mediaRow(m);
       if (row) row.replaceWith(fresh.firstElementChild!);
       else list.append(fresh.firstElementChild!);
+    }
+    // Rows whose media disappeared (segments pruned when a manifest arrives): no stale Download buttons.
+    for (const row of [...list.querySelectorAll<HTMLElement>('.media')]) {
+      if (!live.has(row.dataset.key ?? '')) row.remove();
     }
   } else if (list) {
     list.innerHTML = state.media.map(mediaRow).join('') || `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`;
@@ -212,7 +213,9 @@ async function load(): Promise<void> {
     state = s;
     render();
     const scan = await sendInternal<TabPreviews>({ kind: 'scanPreviews', tabId });
-    if (scan && (scan.images.length || Object.keys(scan.posters).length || scan.offSite)) {
+    // Assign whenever the background answers: a pure-audio page (no images, no posters) must still get its
+    // play buttons and sliders, and a refusal must show even with an empty media list.
+    if (scan) {
       previews = scan;
       render();
     }
@@ -252,14 +255,14 @@ async function act(el: HTMLElement): Promise<void> {
             live.pause();
             live.muted = true;
             live.controls = false;
-          } else await playVideoPreview(tabId, m, { muted: false, onRange: rememberRangeFlag });
+          } else await playVideoPreview(tabId, m, { muted: false, ranged: !!previews?.ranges[m.key] });
         }
         r = { ok: true };
         break;
       }
       case 'play-audio': {
         const m = mediaByKey(el.dataset.key ?? '');
-        if (m) await playAudioPreview(tabId, m, { onRange: rememberRangeFlag });
+        if (m) await playAudioPreview(tabId, m);
         r = { ok: true };
         break;
       }
@@ -305,7 +308,7 @@ app.addEventListener('pointerover', (e) => {
   if (!m || m.kind !== 'video' || m.streamKind !== 'direct') return;
   const live = getMedia(m.key);
   if (live && !live.paused && !live.muted) return; // a clicked preview outranks the hover loop
-  void playVideoPreview(tabId, m, { muted: true, onRange: rememberRangeFlag });
+  void playVideoPreview(tabId, m, { muted: true, ranged: !!previews?.ranges[m.key] });
 });
 app.addEventListener('pointerout', (e) => {
   const cell = (e.target as HTMLElement).closest<HTMLElement>('.pv-cell[data-key]');
@@ -321,8 +324,19 @@ app.addEventListener('change', async (e) => {
     await load();
   }
 });
-// Closing the popup ends previews: stop the media we own and drop every preview header rule.
-window.addEventListener('pagehide', () => void shutdownPlayback(async () => sendInternal({ kind: 'previewsGone' })));
+/**
+ * Closing the popup ends previews: pause what we own and ask the background to drop header rules.
+ * Async messages sent during unload can be dropped by the browser, so both `visibilitychange` (hidden —
+ * the reliable one) and `pagehide` fire, and the worker-start sweep (`clearStalePreviewHeaders`) is the
+ * backstop for anything that never arrived.
+ */
+function teardownPreviews(): void {
+  void shutdownPlayback(async () => sendInternal({ kind: 'previewsGone' }));
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') teardownPreviews();
+});
+window.addEventListener('pagehide', teardownPreviews);
 
 (async () => {
   const q = new URLSearchParams(location.search).get('tabId');

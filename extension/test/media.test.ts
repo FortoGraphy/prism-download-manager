@@ -94,6 +94,17 @@ describe('addMedia', () => {
     expect(addMedia(list, item({ url: 's2.ts', key: 's2', kind: 'segment', size: 500_000 })).changed).toBe(false);
     expect(visibleMedia(list)).toHaveLength(2);
   });
+  it('upgrades a known row when a later response advertises byte ranges', () => {
+    let list: MediaItem[] = [item({ url: 'v.mp4', key: 'v', size: 100_000 })];
+    const same = addMedia(list, item({ url: 'v.mp4', key: 'v', size: 100_000 }));
+    expect(same.changed).toBe(false);
+    const ranged = addMedia(list, item({ url: 'v.mp4', key: 'v', size: 100_000, ranged: true }));
+    expect(ranged.changed).toBe(true);
+    expect(ranged.list.find((m) => m.key === 'v')?.ranged).toBe(true);
+    // The flag is sticky: a plain 200 response later must not clear it.
+    expect(addMedia(ranged.list, item({ url: 'v.mp4', key: 'v', size: 100_000 })).list.find((m) => m.key === 'v')?.ranged).toBe(true);
+  });
+
   it('drops tiny progressive files and caps the list', () => {
     expect(addMedia([], item({ size: 1000 })).changed).toBe(false);
     let list: MediaItem[] = [];

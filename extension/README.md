@@ -228,7 +228,9 @@ App/host codes are shown to the user; these drive the connection indicator:
 ```
 build.mjs                 esbuild bundling, per-browser manifests, zips
 src/background/           index (router), native (port + correlation), capture, requests (header map),
-                          sniffer, video, collect, menus, state, badge, context
+                          sniffer, video, collect, menus, state, badge, context,
+                           previews (scan + site gate), preview-headers (scoped DNR Referer rules),
+                           posters, send-image
 src/content/              index, bypass (modifier tracking), video-button (+ styles)
 src/popup/, src/options/  vanilla TS + CSS (shared tokens in src/shared/ui.css)
 src/shared/               protocol types, settings, rules, media, cookies, correlator, bypass, icons, api shim
@@ -252,8 +254,8 @@ popup connected state, media list and "All videos"; app down → fail-open + `!`
 Preview scenarios run right after the media-list step: `(4i)` tiles settle (real PNG fixtures, a 40 px
 avatar culled by decoded size) and a tile click yields a one-item `images` batch; `(4r)` row markup
 (progressive cell with play affordance + poster, HLS cell with poster and no player, audio sliders
-disabled before probing); `(4o)` an excluded host shows the refusal panel and clicks produce no batch;
-`(4l)` Range probing enables only the range-capable audio slider, the playing preview survives an
+disabled until byte ranges are observed); `(4o)` an excluded host shows the refusal panel and clicks produce no batch;
+`(4l)` observed byte-range support unlocks only the range-capable audio slider, the playing preview survives an
 action-triggered refresh (`__pvDebug()` tokens equal before/after), and screenshots are captured after
 `__pvDebug.stopAll()` so frames are settled (`popup-previews.png`, dark pair).
 

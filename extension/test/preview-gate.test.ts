@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CaptureSettings } from '../src/shared/protocol';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import { PREVIEW_OFF, parseAcceptRanges, previewGate } from '../src/background/previews';
+import { recordedRanges } from '../src/shared/preview-policy';
 
 const s = (over: Partial<CaptureSettings>): CaptureSettings => ({ ...DEFAULT_SETTINGS, ...over });
 
@@ -54,5 +55,16 @@ describe('parseAcceptRanges', () => {
     expect(parseAcceptRanges(200, { 'content-type': 'image/png' })).toBe(false);
     expect(parseAcceptRanges(200, { 'accept-ranges': '' })).toBe(false);
     expect(parseAcceptRanges(500, { 'accept-ranges': 'none-ish' })).toBe(false);
+  });
+});
+
+describe('recordedRanges', () => {
+  it('maps media keys to observed Range support, skipping items that never answered with ranges', () => {
+    const map = recordedRanges([
+      { key: 'a', kind: 'audio', url: 'u1', ranged: true },
+      { key: 'b', kind: 'video', url: 'u2' },
+      { key: 'c', kind: 'hls', url: 'u3', ranged: true },
+    ]);
+    expect(map).toEqual({ a: true });
   });
 });

@@ -9,7 +9,7 @@ import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
 import { loadPreviewPrefs, savePreviewPrefs } from '../shared/preview-prefs';
-import { configurePreviewHeaderCleanup, probeRange, runPreviewTeardown, scanForPopup } from './previews';
+import { configurePreviewHeaderCleanup, ensureStreamRule, observedRange, previewGate, runPreviewTeardown, scanForPopup, PREVIEW_OFF } from './previews';
 import { sendSingleImage } from './send-image';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
@@ -142,13 +142,20 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
     case 'scanPreviews':
       return await scanForPopup(msg.tabId);
     case 'probeRange':
-      // One tiny ranged GET tells us whether this asset supports seeking; cached per tab so later scans
-      // render the slider enabled without re-probing.
-      return { ok: true, acceptRanges: await probeRange(msg.tabId, msg.key, msg.url, msg.referer) } satisfies ActionResult & { acceptRanges: boolean };
+      // Pure lookup of what the sniffer already saw on this asset's responses (206 / Accept-Ranges).
+      return { ok: true, acceptRanges: await observedRange(msg.tabId, msg.key) } satisfies ActionResult & { acceptRanges: boolean };
+    case 'streamRule':
+      // Referer replay for one row's stream only, scoped by initiator domain; released at teardown/tab close.
+      return { ok: true, id: await ensureStreamRule(msg.tabId, msg.key) } satisfies ActionResult & { id?: number };
     case 'previewsGone':
       await runPreviewTeardown();
       return { ok: true } satisfies ActionResult;
     case 'downloadImage': {
+      // Site policy is checked again at send time: settings can change while the popup is open.
+      const st = await getState();
+      const pageUrl = (await tabInfo(msg.tabId))?.url;
+      const gate = previewGate(pageUrl, [msg.url], st.settings);
+      if (!gate.allowed) return { ok: false, error: PREVIEW_OFF } satisfies ActionResult;
       const count = await sendSingleImage(msg.tabId, msg.url, msg.text);
       return { ok: true, count } satisfies ActionResult;
     }

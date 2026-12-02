@@ -2,45 +2,32 @@
  * Preview orchestration for the popup media section.
  *
  * Invariants enforced here:
- * - Zero cookies: nothing in this file reads stored cookies or attaches a Cookie header to any
- *   preview request. Only Referrer/Origin values the sniffer already recorded (`sniffer.ts`) are
- *   replayed, and only by user-initiated preview actions on non-excluded domains.
+ * - Zero cookies: nothing in this file reads stored cookies or attaches a Cookie header to any preview
+ *   request. Only Referrer/Origin values the sniffer already recorded (`sniffer.ts`) are replayed, on
+ *   non-excluded domains only.
  * - Named refusal: pages/assets covered by user-excluded sites (`videoOptions.excludedSites`) or the
- *   account-lock list are refused with the exact copy `PREVIEW_OFF`, and no tiles, posters, scans,
- *   header rules, plays or clicks happen for them.
- * - Lazy work only: scanning runs when the popup asks (`scanPreviews`), never as a page observer.
+ *   account-lock list are refused with the exact copy `PREVIEW_OFF`; no tiles, posters, scans, header
+ *   rules, plays or clicks happen for them.
+ * - Lazy work only: scanning runs when the popup asks; nothing observes pages in the background for
+ *   preview purposes beyond the sniffer that already exists for downloads.
+ * - Byte-range knowledge comes from sniffed responses (`parseAcceptRanges` in `sniffer.ts`). There is no
+ *   active Range probe: a custom-header ranged GET from an extension origin forces a CORS preflight media
+ *   CDNs don't answer, and `Accept-Ranges` isn't CORS-exposed — observation is the only path that works.
  *
- * Site policy and response parsing live in `shared/preview-policy.ts` (re-exported below) so the pure
- * decision stays unit-testable without extension globals; API-bound modules load on demand.
+ * Site policy and response parsing live in `shared/preview-policy.ts` so the pure decisions stay
+ * unit-testable without extension globals; API-bound modules load on demand.
  */
 import { api } from '../shared/api';
-import { type MediaItem, visibleMedia } from '../shared/media';
-import type { ImageTile } from '../shared/media-preview';
+import { visibleMedia } from '../shared/media';
 import { normalizeTiles } from '../shared/media-preview';
-import { PREVIEW_OFF, parseAcceptRanges, previewGate } from '../shared/preview-policy';
+import { PREVIEW_OFF, parseAcceptRanges, previewGate, recordedRanges } from '../shared/preview-policy';
+import type { TabPreviews } from '../shared/preview-types';
 import { ensurePreviewHeader } from './preview-headers';
 
 export { PREVIEW_OFF, parseAcceptRanges, previewGate };
+export type { TabPreviews };
 
-export interface TabPreviews {
-  images: ImageTile[];
-  /** media.key → poster URL declared by the page. */
-  posters: Record<string, string>;
-  /** Populated when the tab is refused; carries `PREVIEW_OFF`. */
-  offSite?: string;
-  /** media.key → the asset advertised HTTP Range support (seek enabled). */
-  ranges: Record<string, boolean>;
-  /** media.key → live header-rule id for streams whose player sent a Referer; absent key = plain load. */
-  headerRules: Record<string, number>;
-}
-
-const RANGES_KEY = (tabId: number) => `ranges:${tabId}`;
-
-/** `storage.session` exists on both targets at our floors; guarded so unit tests keep importing this module. */
-const sessionArea = (): chrome.storage.StorageArea | undefined =>
-  (api.storage as typeof api.storage & { session?: chrome.storage.StorageArea }).session;
-
-// The declarativeNetRequest teardown seam Task 6 fills in; preview code clears rules at worker start / popup close.
+// The declarativeNetRequest teardown seam; preview code clears rules at worker start / popup close.
 let clearHeaderRules: (() => Promise<void>) | undefined;
 export function configurePreviewHeaderCleanup(fn: () => Promise<void>): void {
   clearHeaderRules = fn;
@@ -49,74 +36,33 @@ export async function runPreviewTeardown(): Promise<void> {
   await clearHeaderRules?.();
 }
 
-async function loadRanges(tabId: number): Promise<Record<string, boolean>> {
-  const area = sessionArea();
-  if (!area) return {};
-  try {
-    const r = await area.get(RANGES_KEY(tabId));
-    return (r[RANGES_KEY(tabId)] as Record<string, boolean> | undefined) ?? {};
-  } catch {
-    return {};
-  }
+/** Range support observed so far for one row (the popup polls this while its own preview streams). */
+export async function observedRange(tabId: number, key: string): Promise<boolean> {
+  const { getTabMedia } = await import('./sniffer');
+  const item = (await getTabMedia(tabId)).find((m) => m.key === key);
+  return !!item?.ranged;
 }
 
-/**
- * Does this asset support byte ranges? One small ranged GET (2 bytes), answered from the response itself.
- * Cookies are never added here: a service-worker fetch carries only what the popup's own preview load
- * would carry (`previewGate` already refused excluded sites before we get here).
- */
-export async function probeRange(tabId: number, key: string, url: string, referer?: string): Promise<boolean> {
-  const { getState } = await import('./state');
-  const state = await getState();
-  if (!previewGate(undefined, [url], state.settings).allowed) {
-    await rememberRange(tabId, key, false);
-    return false;
-  }
-  let ok = false;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: { Range: 'bytes=0-1', ...(referer ? { Referer: referer } : {}) },
-      signal: controller.signal,
-      credentials: 'omit',
-      redirect: 'follow',
-    });
-    const headers: Record<string, string> = {};
-    res.headers.forEach((value, name) => (headers[name] = value));
-    ok = parseAcceptRanges(res.status, headers);
-    clearTimeout(timer);
-  } catch {
-    ok = false;
-  }
-  await rememberRange(tabId, key, ok);
-  return ok;
-}
-/** Record a probed result so later scans can enable seek on that row. */
-export async function rememberRange(tabId: number, key: string, ok: boolean): Promise<void> {
-  const area = sessionArea();
-  if (!area) return;
-  const cur = await loadRanges(tabId);
-  cur[key] = ok;
-  try {
-    await area.set({ [RANGES_KEY(tabId)]: cur });
-  } catch {
-    /* best effort */
-  }
+/** Header rule for exactly one row's stream, created when that row's preview starts. */
+export async function ensureStreamRule(tabId: number, key: string): Promise<number> {
+  const { getTabMedia } = await import('./sniffer');
+  const item = (await getTabMedia(tabId)).find((m) => m.key === key);
+  if (!item) return 0;
+  return ensurePreviewHeader(tabId, item.url, item.headers);
 }
 
-/** One lazy scan for the popup: tiles + posters + range flags + header rules, gated by site policy. */
+/** One lazy scan for the popup: tiles + posters + observed range flags, gated by site policy. */
 export async function scanForPopup(tabId: number): Promise<TabPreviews> {
-  const [{ getState }, { collectFromTab }, { getTabMedia }, { matchPosters, scanPosters }] = await Promise.all([
+  const [{ getState }, { collectFromTab }, { getTabMedia }, { matchPosters, scanPosters }, { loadPreviewPrefs }] = await Promise.all([
     import('./state'),
     import('./collect'),
     import('./sniffer'),
     import('./posters'),
+    import('../shared/preview-prefs'),
   ]);
-  const state = await getState();
+  const [state, prefs] = await Promise.all([getState(), loadPreviewPrefs()]);
   const media = visibleMedia(await getTabMedia(tabId));
-  const ranges = await loadRanges(tabId);
+  const ranges = recordedRanges(media);
   let pageUrl: string | undefined;
   try {
     pageUrl = (await api.tabs.get(tabId)).url;
@@ -124,15 +70,18 @@ export async function scanForPopup(tabId: number): Promise<TabPreviews> {
     pageUrl = undefined;
   }
 
-  const gateOff = (reason: string): TabPreviews => ({ images: [], posters: {}, headerRules: {}, ranges, offSite: reason });
+  const gateOff = (reason: string): TabPreviews => ({ images: [], posters: {}, ranges, offSite: reason });
   const firstGate = previewGate(pageUrl, [], state.settings);
   if (!firstGate.allowed) return gateOff(firstGate.reason);
 
-  let images: ImageTile[] = [];
-  try {
-    images = normalizeTiles((await collectFromTab(tabId, 'images')).items);
-  } catch {
-    images = [];
+  // Users who turned the images band off don't pay for a DOM image scan on every popup open.
+  let images: ReturnType<typeof normalizeTiles> = [];
+  if (prefs.showImages) {
+    try {
+      images = normalizeTiles((await collectFromTab(tabId, 'images')).items);
+    } catch {
+      images = [];
+    }
   }
   const posters = matchPosters(await scanPosters(tabId), media);
 
@@ -140,13 +89,7 @@ export async function scanForPopup(tabId: number): Promise<TabPreviews> {
   const finalGate = previewGate(pageUrl, assetUrls, state.settings);
   if (!finalGate.allowed) return gateOff(finalGate.reason);
 
-  // Streams whose player sent a Referer/Origin need it replayed in the popup's own loads. Rules live
-  // until popup unload (`previewsGone`) or tab close; nothing is persisted about them.
-  const headerRules: Record<string, number> = {};
-  for (const m of media) {
-    const id = await ensurePreviewHeader(tabId, m.url, m.headers);
-    if (id > 0) headerRules[m.key] = id;
-  }
-
-  return { images, posters, ranges, headerRules };
+  // Referer-bound streams get their header rule when that row's preview starts (`ensureStreamRule`), not
+  // here: rules are browser-global and an eager per-scan set would touch unrelated tabs.
+  return { images, posters, ranges };
 }

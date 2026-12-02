@@ -331,6 +331,8 @@ export interface MediaItem {
   /** Referer / Origin used by the player. */
   headers?: Record<string, string>;
   frameUrl?: string;
+  /** Observed on the sniffed response: 206 partial content or an advertised Accept-Ranges header. */
+  ranged?: boolean;
   ts: number;
 }
 
@@ -348,12 +350,13 @@ export function addMedia(list: MediaItem[], item: MediaItem, maxItems = 100): { 
   const idx = list.findIndex((m) => m.key === item.key);
   if (idx >= 0) {
     const prev = list[idx]!;
-    if ((item.size ?? 0) > (prev.size ?? 0)) {
-      const next = list.slice();
-      next[idx] = { ...prev, size: item.size };
-      return { list: next, changed: true };
-    }
-    return { list, changed: false };
+    const biggerSize = (item.size ?? 0) > (prev.size ?? 0);
+    // Byte-range support observed once stays known for the row (seek never flickers off).
+    const gainedRange = item.ranged === true && prev.ranged !== true;
+    if (!biggerSize && !gainedRange) return { list, changed: false };
+    const next = list.slice();
+    next[idx] = { ...prev, ...(biggerSize ? { size: item.size } : {}), ...(prev.ranged || item.ranged === true ? { ranged: true } : {}) };
+    return { list: next, changed: true };
   }
   let next = list.concat(item);
   if (item.kind === 'hls' || item.kind === 'dash') next = next.filter((m) => m.kind !== 'segment');
