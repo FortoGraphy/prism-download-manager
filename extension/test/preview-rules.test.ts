@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_HEADER_RULES, buildModifyHeadersRule, lruPlace, tableClear, tableDrop } from '../src/background/preview-headers';
+import { MAX_HEADER_RULES, buildModifyHeadersRule, lruPlace, nextRuleId, tableDrop } from '../src/background/preview-headers';
 
 describe('buildModifyHeadersRule', () => {
   it('scopes an https asset to its request domain with a referer override', () => {
@@ -8,6 +8,10 @@ describe('buildModifyHeadersRule', () => {
     expect(r.action.type).toBe('modifyHeaders');
     expect(r.action.requestHeaders).toEqual([{ header: 'Referer', operation: 'set', value: 'https://gallery.test/album/42' }]);
     expect(r.condition.requestDomains).toEqual(['cdn.gallery.test']);
+    // Scope by initiator too: the rule must never rewrite Referer for unrelated tabs on the same CDN.
+    expect(r.condition.initiatorDomains).toEqual(['gallery.test']);
+    const nested = buildModifyHeadersRule(8, 'https://cdn.corp.test/a.png', 'https://intranet.corp.test/page');
+    expect(nested.condition.initiatorDomains).toEqual(['intranet.corp.test']);
     expect(r.condition.regexFilter).toBe('^https?://cdn\\.gallery\\.test/.*');
     expect(r.condition.resourceTypes).toContain('image');
     expect(r.priority).toBe(1);
@@ -25,6 +29,19 @@ describe('buildModifyHeadersRule', () => {
 
   it('rejects unparseable urls without throwing into the caller', () => {
     expect(() => buildModifyHeadersRule(9, 'not a url', 'https://x.test/')).toThrow(/url/i);
+  });
+});
+
+describe('nextRuleId', () => {
+  it('picks the lowest free id inside the cap', () => {
+    expect(nextRuleId([])).toBe(1);
+    expect(nextRuleId([1, 2, 5])).toBe(3);
+    expect(nextRuleId([2, 3, 4], 4)).toBe(1);
+  });
+
+  it('says no when every id in the cap is live - callers must evict explicitly, never spin', () => {
+    const full = Array.from({ length: MAX_HEADER_RULES }, (_, i) => i + 1);
+    expect(nextRuleId(full)).toBeNull();
   });
 });
 
@@ -55,11 +72,30 @@ describe('table bookkeeping', () => {
     expect(r.live.has(3)).toBe(false);
   });
 
-  it('reports nothing when releasing an unknown id, and clears everything on teardown', () => {
+  it('reports nothing when releasing an unknown id', () => {
     const noop = tableDrop([2], new Set([2]), 99);
     expect(noop.order).toEqual([2]);
-    const cleared = tableClear();
-    expect(cleared.order).toEqual([]);
-    expect([...cleared.live]).toEqual([]);
+    expect([...noop.live]).toEqual([2]);
+  });
+
+  it('allocates far more rules than the cap allows by evicting - the manager loop must never spin', () => {
+    let order: number[] = [];
+    let live = new Set<number>();
+    for (let i = 0; i < 25 * MAX_HEADER_RULES; i++) {
+      let id = nextRuleId([...live]);
+      if (id === null) {
+        // Full table: the manager drops the least recently used rule and reuses its id.
+        const victim = order[0];
+        if (victim === undefined) throw new Error('full LRU table without an eviction candidate');
+        const dropped = tableDrop(order, live, victim);
+        order = dropped.order;
+        live = dropped.live;
+        id = victim;
+      }
+      order = lruPlace(order, id).ids;
+      live.add(id);
+      expect(live.size).toBeLessThanOrEqual(MAX_HEADER_RULES);
+    }
+    expect(order.length).toBe(MAX_HEADER_RULES);
   });
 });

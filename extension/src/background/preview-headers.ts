@@ -2,19 +2,19 @@
  * Preview request headers (Referer / Origin) injected for sniffed assets whose player sent them.
  *
  * Mechanism and its limits, stated loudly because they are the fragile part of this feature:
- * - Chromium: declarativeNetRequest **dynamic** rules (`updateDynamicRules`) — legal at the manifest's
+ * - declarativeNetRequest **dynamic** rules (`updateDynamicRules`) — legal at the manifest's
  *   `minimum_chrome_version: 116`. Session-scoped rule APIs landed in Chrome 128 and stay unused.
  *   Dynamic rules PERSIST across service-worker restarts, so a worker killed mid-preview would keep
  *   mutating requests forever: every worker start runs teardown first, the popup unload sends
  *   `previewsGone`, tab close releases that tab's rules, and the table caps at MAX_HEADER_RULES = 20
- *   live rules with LRU eviction (well inside Chrome's dynamic-rule budgets, which count add/remove
- *   operations over sliding windows). Nothing about these rules is persisted anywhere.
- * - Both engines use the identical declarativeNetRequest dynamic-rule path (Firefox supports it well above
- *   its `strict_min_version: 140`). No blocking-webRequest mutation is built, so no extra privilege is asked
- *   for and Chromium automation exercises the same code Firefox runs.
- * - A rule exists only when the sniffer recorded a Referer/Origin for that stream (`sniffer.ts`);
- *   image tiles ride on ordinary referrer policy. `ensurePreviewHeader` is idempotent per asset host +
- *   header pair: repeat calls return the live rule id instead of adding another one.
+ *   live rules with LRU eviction. Nothing about these rules is persisted anywhere.
+ * - Scope is deliberately narrow: `requestDomains` (the asset host) **and** `initiatorDomains` (the page
+ *   that plays it), so an unrelated tab loading anything from the same CDN never has its Referer rewritten.
+ *   A rule without a parsable initiator gets no rule at all (previews fall back to the plain load).
+ * - Both engines use this identical path (Firefox supports DNR dynamic rules above its `strict_min_version: 140`);
+ *   no blocking-webRequest mutation is built, so Chromium automation exercises the code Firefox runs.
+ * - Id allocation is bounded: ids come from `nextRuleId`, which returns `null` when the cap is full and the
+ *   manager evicts explicitly. A cyclic counter here once hung the whole MV3 worker thread.
  */
 import { api } from '../shared/api';
 
@@ -23,7 +23,22 @@ const RULE_TYPES = ['image', 'media', 'xmlhttprequest', 'object'] as chrome.decl
 
 const escapeRe = (host: string): string => host.replace(/\./g, '\\.');
 
-/** Pure builder: modifyHeaders rule scoped to one asset host via regexFilter + requestDomains. */
+/** Lowest free id inside the cap, or `null` when all are taken (caller must evict, never spin). */
+export function nextRuleId(liveIds: number[], cap: number = MAX_HEADER_RULES): number | null {
+  const taken = new Set(liveIds);
+  for (let id = 1; id <= cap; id++) if (!taken.has(id)) return id;
+  return null;
+}
+
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    throw new Error('bad preview referer for header rule');
+  }
+};
+
+/** Pure builder: modifyHeaders rule scoped to one asset host + the playing page's domain. */
 export function buildModifyHeadersRule(id: number, url: string, referer: string, origin?: string): chrome.declarativeNetRequest.Rule {
   let u: URL;
   try {
@@ -32,6 +47,7 @@ export function buildModifyHeadersRule(id: number, url: string, referer: string,
     throw new Error(`bad preview asset url for header rule ${id}`);
   }
   if (!/^https?:$/i.test(u.protocol)) throw new Error(`bad preview asset url for header rule ${id}`);
+  const initiatorDomain = hostOf(referer); // no scoping is worse than no rule
   const headers: chrome.declarativeNetRequest.ModifyHeaderInfo[] = [{ header: 'Referer', operation: 'set', value: referer }];
   if (origin) headers.push({ header: 'Origin', operation: 'set', value: origin });
   return {
@@ -41,6 +57,7 @@ export function buildModifyHeadersRule(id: number, url: string, referer: string,
     condition: {
       regexFilter: `^https?://${escapeRe(u.hostname)}/.*`,
       requestDomains: [u.hostname],
+      initiatorDomains: [initiatorDomain],
       resourceTypes: RULE_TYPES,
     },
   };
@@ -59,13 +76,8 @@ export function tableDrop(order: number[], live: Set<number>, id: number): { ord
   return { order: order.filter((x) => x !== id), live: new Set([...live].filter((x) => x !== id)) };
 }
 
-export function tableClear(): { order: number[]; live: Set<number> } {
-  return { order: [], live: new Set<number>() };
-}
-
 interface Entry {
   key: string;
-  host: string;
   referer: string;
   origin?: string;
   tabIds: Set<number>;
@@ -75,7 +87,6 @@ interface Entry {
 class PreviewHeaderManager {
   private order: number[] = [];
   private live = new Map<number, Entry>();
-  private nextId = 1;
 
   /** Returns the live rule id, or 0 when no override is needed/possible. Idempotent per asset+headers. */
   async ensure(tabId: number | undefined, url: string, headers: Record<string, string> | undefined): Promise<number> {
@@ -84,6 +95,7 @@ class PreviewHeaderManager {
     let u: URL;
     try {
       u = new URL(url);
+      new URL(referer); // unscoped rules are worse than no rule: validate the initiator before installing
     } catch {
       return 0;
     }
@@ -96,23 +108,32 @@ class PreviewHeaderManager {
         return id;
       }
     }
-    let id = 0;
-    while (this.live.has(this.nextId)) this.nextId = (this.nextId % MAX_HEADER_RULES) + 1;
-    id = this.nextId;
-    this.nextId = (id % MAX_HEADER_RULES) + 1;
 
-    const placed = lruPlace(this.order, id);
-    if (placed.evict !== null) await this.remove(placed.evict);
-    this.order = placed.ids;
-    const entry: Entry = { key, host: u.host, referer, ...(origin ? { origin } : {}), tabIds: new Set(tabId !== undefined ? [tabId] : []) };
-    this.live.set(id, entry);
-    await this.install(id, url, referer, origin);
+    // Bounded allocation: free id first, otherwise evict the least recently used one and reuse its id.
+    const liveIds = [...this.live.keys()];
+    let id = nextRuleId(liveIds);
+    if (id === null) {
+      const victim = this.order[0];
+      if (victim === undefined) {
+        this.order = [];
+        this.live.clear();
+        id = 1;
+      } else {
+        await this.remove(victim);
+        id = victim;
+      }
+    }
+
+    this.order = lruPlace(this.order, id).ids;
+    this.live.set(id, { key, referer, ...(origin ? { origin } : {}), tabIds: new Set(tabId !== undefined ? [tabId] : []) });
+    try {
+      const rule = buildModifyHeadersRule(id, url, referer, origin);
+      await api.declarativeNetRequest.updateDynamicRules({ addRules: [rule] }).catch(() => {});
+    } catch {
+      await this.remove(id);
+      return 0;
+    }
     return id;
-  }
-
-  async release(id: number): Promise<void> {
-    if (!this.live.has(id)) return;
-    await this.remove(id);
   }
 
   async releaseTab(tabId: number): Promise<void> {
@@ -140,28 +161,17 @@ class PreviewHeaderManager {
     this.order = [];
   }
 
-  private async install(id: number, url: string, referer: string, origin?: string): Promise<void> {
-    const rule = buildModifyHeadersRule(id, url, referer, origin);
-    await api.declarativeNetRequest.updateDynamicRules({ addRules: [rule] }).catch(() => {});
-  }
-
   private async remove(id: number): Promise<void> {
+    const dropped = tableDrop(this.order, new Set(this.live.keys()), id);
+    this.order = dropped.order;
     this.live.delete(id);
-    this.order = tableDrop(this.order, new Set(this.liveKeysSnapshot()), id).order;
     await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [id] }).catch(() => {});
-  }
-
-  private liveKeysSnapshot(): number[] {
-    return [...this.live.keys()];
   }
 }
 
 export const previewHeaders = new PreviewHeaderManager();
 export function ensurePreviewHeader(tabId: number | undefined, url: string, headers: Record<string, string> | undefined): Promise<number> {
   return previewHeaders.ensure(tabId, url, headers);
-}
-export function releasePreviewHeader(id: number): Promise<void> {
-  return previewHeaders.release(id);
 }
 export function clearAllPreviewHeaders(): Promise<void> {
   return previewHeaders.clearAll();
