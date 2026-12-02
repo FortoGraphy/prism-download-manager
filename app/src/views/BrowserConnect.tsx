@@ -8,7 +8,7 @@ import { toast } from "../lib/ui";
 import { copyText } from "../lib/win";
 
 /** Browsers the guide offers, in display order (ids match `prism_native_host::Browser::id`). */
-const ORDER = ["chrome", "edge", "brave", "opera", "vivaldi", "helium", "chromium", "firefox", "zen", "waterfox"] as const;
+const ORDER = ["chrome", "edge", "brave", "opera", "vivaldi", "helium", "thorium", "chromium", "firefox", "zen", "waterfox"] as const;
 const SHORT: Record<string, string> = {
   chrome: "Chrome",
   edge: "Edge",
@@ -16,6 +16,7 @@ const SHORT: Record<string, string> = {
   opera: "Opera",
   vivaldi: "Vivaldi",
   helium: "Helium",
+  thorium: "Thorium",
   chromium: "Chromium",
   firefox: "Firefox",
   zen: "Zen",
@@ -28,6 +29,7 @@ const PAGE: Record<string, string> = {
   opera: "opera://extensions",
   vivaldi: "vivaldi://extensions",
   helium: "chrome://extensions",
+  thorium: "chrome://extensions",
   chromium: "chrome://extensions",
   firefox: "about:debugging#/runtime/this-firefox",
   zen: "about:debugging#/runtime/this-firefox",

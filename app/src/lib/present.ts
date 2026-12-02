@@ -30,8 +30,12 @@ const STATUS: Record<Status, Omit<StatusView, "detail">> = {
   failed: { label: tk("Failed"), tone: "danger", icon: "status-error", bar: "error" },
 };
 
-export function statusView(item: DownloadItem, progress?: Progress | null): StatusView {
+export function statusView(item: DownloadItem, progress?: Progress | null, missing = false): StatusView {
   const status = progress?.status ?? item.status;
+  // Downloaded, but the file is no longer at its saved location (#225).
+  if (status === "completed" && missing) {
+    return { ...STATUS.completed, tone: "warning", icon: "warning", label: t("File missing"), detail: t("Downloaded, but the file isn't at its saved location any more: it was moved, renamed or deleted.") };
+  }
   const base = STATUS[status] ?? STATUS.idle;
   const label = t(base.label);
   let detail = label;

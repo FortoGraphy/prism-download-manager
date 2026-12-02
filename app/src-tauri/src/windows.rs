@@ -209,6 +209,22 @@ pub fn open_tools(app: &AppHandle, request: &serde_json::Value) -> tauri::Result
     create(app, "tools", "tools", &route)
 }
 
+/// A dialog that comes back maximized, or as big as its screen, opens at its own size again: the
+/// progress window, once maximized, opened full screen every time after (#224).
+fn back_to_own_size(w: &WebviewWindow, width: f64, height: f64) {
+    if w.is_maximized().unwrap_or(false) {
+        let _ = w.unmaximize();
+    }
+    let (Ok(size), Ok(Some(monitor))) = (w.outer_size(), w.current_monitor()) else {
+        return;
+    };
+    let area = monitor.work_area().size;
+    if size.width >= area.width / 10 * 9 && size.height >= area.height / 10 * 9 {
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+        let _ = w.center();
+    }
+}
+
 fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Result<()> {
     let sp = spec(kind);
     let (min_w, min_h) = sp
@@ -257,6 +273,7 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         // handlers take that lock on the main thread, so from here the two waited on each other.
         let w = window.clone();
         let size = REMEMBER_SIZE.contains(&kind);
+        let (width, height) = (sp.width, sp.height);
         let _ = app.run_on_main_thread(move || {
             use tauri_plugin_window_state::{StateFlags, WindowExt};
             let flags = if size {
@@ -265,6 +282,7 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
                 StateFlags::POSITION
             };
             let _ = w.restore_state(flags);
+            back_to_own_size(&w, width, height);
         });
     }
     if matches!(kind, "mini" | "dropzone") {

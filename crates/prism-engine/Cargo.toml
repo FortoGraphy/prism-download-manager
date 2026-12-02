@@ -10,6 +10,8 @@ description = "Prism download engine: dynamic multi-segment HTTP(S)/FTP(S) downl
 default = []
 ## Experimental HTTP/3 (QUIC) support via reqwest. Requires `RUSTFLAGS="--cfg reqwest_unstable"`.
 http3 = ["reqwest/http3"]
+## Entry points for the fuzz targets in `fuzz/`. Not part of the public API.
+fuzzing = []
 
 [dependencies]
 tokio = { workspace = true }

@@ -20,6 +20,27 @@ type Change = { icon: IconName; title: string; body: string; credit?: string; ac
  */
 const CHANGES: Change[] = [
   {
+    icon: "warning",
+    title: tk("File missing"),
+    body: tk("A finished download whose file was moved or deleted outside Prism is marked in the list."),
+  },
+  {
+    icon: "copy",
+    title: tk("Already in your list"),
+    body: tk("The download window tells you when you've downloaded that address before, and shows you where."),
+  },
+  {
+    icon: "options",
+    title: tk("Toolbar buttons"),
+    body: tk("Settings › Appearance hides the buttons you don't use, and Show categories hides categories everywhere."),
+  },
+  {
+    icon: "delete-completed",
+    title: tk("A list that tidies itself"),
+    body: tk("Finished downloads can leave the list after a day, a week or a month. Their files stay."),
+  },
+  // 1.2.14
+  {
     icon: "history",
     title: tk("Recent folders"),
     body: tk("The clock next to Browse… lists the folders you saved to lately."),
@@ -38,27 +59,6 @@ const CHANGES: Change[] = [
     icon: "video",
     title: tk("No more overwritten videos"),
     body: tk("Saving a video that's already in the folder asks whether to keep both or replace it."),
-  },
-  // 1.2.13
-  {
-    icon: "speed-limiter",
-    title: tk("Quick speed limits"),
-    body: tk("Click Limit in the status bar to pick one of three limits. The slowest keeps downloads going quietly in the background."),
-  },
-  {
-    icon: "subtitle",
-    title: tk("Subtitles as files"),
-    body: tk("Saved next to the video as SRT, which almost every player reads. The video window can save them for one video too."),
-  },
-  {
-    icon: "globe",
-    title: tk("Shortcuts on every keyboard"),
-    body: tk("Shortcuts work on Russian, Ukrainian, Armenian and other keyboard layouts."),
-  },
-  {
-    icon: "resume",
-    title: tk("Fewer false stops"),
-    body: tk("Downloads from Microsoft no longer stop as changed, and big downloads resume on Linux without asking for their space twice."),
   },
 ];
 
@@ -79,7 +79,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Recent folders, Keep in list and downloads that pick up where they stopped.")}</p>
+          <p className="text-secondary">{t("Missing files marked, repeats caught and a toolbar of your own.")}</p>
         </div>
       </header>
 

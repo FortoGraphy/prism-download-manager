@@ -157,7 +157,8 @@ function MenuPanel({
             }}
             onClick={() => run(e, i)}
           >
-            {e.checked !== undefined ? (
+            {/* A checkable entry with an icon ("Keep in list") shows the icon until it's checked. */}
+            {e.checked !== undefined && (e.checked || !e.icon) ? (
               <span className="menu__check">{e.checked && <Icon name="check" size={14} strokeWidth={2.2} />}</span>
             ) : e.icon ? (
               <Icon name={e.icon} size={15} />

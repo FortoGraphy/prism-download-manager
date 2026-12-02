@@ -139,6 +139,17 @@ describe("present", () => {
   });
 });
 
+describe("own folder for a download (#223)", () => {
+  it("names it after the file, without the extension", async () => {
+    const { ownFolderName } = await import("./paths");
+    expect(ownFolderName("Example.zip")).toBe("Example");
+    expect(ownFolderName("archive.tar.gz")).toBe("archive.tar");
+    expect(ownFolderName("README")).toBe("README");
+    expect(ownFolderName("Notes. .txt")).toBe("Notes");
+    expect(ownFolderName(".zip")).toBe(".zip");
+  });
+});
+
 describe("ring buffer & paths", () => {
   it("keeps the newest samples in order", () => {
     const r = new Ring(3);

@@ -30,6 +30,9 @@ mod engine;
 mod error;
 pub mod filename;
 mod ftp;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 mod hostlimits;
 mod http;
 mod job;

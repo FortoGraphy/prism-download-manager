@@ -1,7 +1,34 @@
-# Prism 1.2.14 — One beam. Many rays.
+# Prism 1.2.15 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.15
+
+* **File missing** ([#225](https://github.com/FortoGraphy/prism-download-manager/issues/225)). A finished download whose file was moved, renamed or deleted
+  outside Prism shows *File missing* in the list instead of looking finished. A folder that's
+  away (an unplugged drive) doesn't count.
+* **Already in your list** ([#221](https://github.com/FortoGraphy/prism-download-manager/issues/221)). When the address of a new download is already in the list,
+  the download window says so, with a way to its file or its details.
+* **Your toolbar** ([#224](https://github.com/FortoGraphy/prism-download-manager/issues/224)). Settings → Appearance → *Toolbar buttons* hides the ones you
+  don't use.
+* **Categories off means off** ([#216](https://github.com/FortoGraphy/prism-download-manager/issues/216)). With *Show categories* off, the download windows, the
+  details and the list no longer show them either.
+* **A list that tidies itself** ([#224](https://github.com/FortoGraphy/prism-download-manager/issues/224)). Settings → General can remove finished downloads from the
+  list after a day, a week or a month. Their files stay, and so do downloads kept with *Keep in
+  list*.
+* **In its own folder** ([#223](https://github.com/FortoGraphy/prism-download-manager/issues/223)). The download window can put a file in a folder of its own name
+  (`Downloads/Example/Example.zip`).
+* **Source page** ([#224](https://github.com/FortoGraphy/prism-download-manager/issues/224)). The details show the page a download came from.
+* **Quick proxy switch** ([discussion #222](https://github.com/FortoGraphy/prism-download-manager/discussions/222)). Once a proxy is set up, the status bar switches
+  between no proxy, the system's and yours.
+* **Thorium** ([#219](https://github.com/FortoGraphy/prism-download-manager/issues/219)). Prism connects the browser extension in Thorium too.
+* **Fixes.** The progress window no longer opens maximized after it was maximized once
+  ([#224](https://github.com/FortoGraphy/prism-download-manager/issues/224)). On a Mac, Prism comes back with its window after an update, also when it had
+  started at login. *Keep in list* has its icon in the menu. Batch download shows category names
+  in your language.
+* **Fuzz tests** for the HLS and DASH playlist readers, thanks to Illumye
+  ([#218](https://github.com/FortoGraphy/prism-download-manager/pull/218)).
 
 ## What's new in 1.2.14
 

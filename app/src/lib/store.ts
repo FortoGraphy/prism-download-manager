@@ -44,8 +44,11 @@ export interface AppState {
   search: string;
   sort: { key: SortKey; dir: 1 | -1 };
   postAction: { action: string; deadline: number } | null;
+  /** Finished downloads whose file is gone from its folder (#225), checked by `refreshMissing`. */
+  missing: Record<string, true>;
 
   init: () => Promise<void>;
+  refreshMissing: () => Promise<void>;
   setView: (v: View) => void;
   select: (ids: string[], anchor?: string | null) => void;
   setSearch: (s: string) => void;
@@ -56,6 +59,10 @@ export interface AppState {
 const ACTIVE: Status[] = ["connecting", "downloading", "retrying", "processing"];
 
 export const isActive = (s: Status) => ACTIVE.includes(s);
+
+/** Categories shown in the UI (#216): off hides them in the sidebar, the download windows, the
+ * details and under file names. Downloads still get one, for their folder. */
+export const useCategoriesShown = (): boolean => useApp((s) => s.settings?.appearance.showCategories ?? true);
 
 export const useApp = create<AppState>((set, get) => ({
   ready: false,
@@ -73,6 +80,15 @@ export const useApp = create<AppState>((set, get) => ({
   search: "",
   sort: { key: "added", dir: -1 },
   postAction: null,
+  missing: {},
+
+  refreshMissing: async () => {
+    const ids = await api.missingFiles().catch(() => null);
+    if (!ids) return;
+    const before = get().missing;
+    const same = ids.length === Object.keys(before).length && ids.every((id) => before[id]);
+    if (!same) set({ missing: Object.fromEntries(ids.map((id) => [id, true as const])) });
+  },
 
   init: async () => {
     if (get().ready) return;

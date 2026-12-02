@@ -219,6 +219,8 @@ export interface Settings {
     language: string;
     /** Finished downloads whose file was deleted from the computer leave the list. */
     removeDeletedFiles: boolean;
+    /** Finished downloads leave the list after this many days (0 = never, #224). */
+    removeFinishedAfterDays?: number;
     /** macOS: no Dock icon while Prism waits in the menu bar. */
     hideDockIcon: boolean;
   };
@@ -240,6 +242,8 @@ export interface Settings {
     showCategories: boolean;
     /** The list Prism opens on (#213). */
     startView?: "all" | "unfinished";
+    /** Toolbar buttons hidden in Settings › Appearance (ids from `TOOLBAR_TOOLS`). */
+    hiddenTools?: string[];
   };
   downloads: {
     defaultDir: string;
@@ -371,6 +375,8 @@ export interface CaptureInfo {
   probeError?: string | null;
   exists: boolean;
   needsAuth: boolean;
+  /** A download of the same address already in the list (#221). */
+  already?: string | null;
 }
 
 /** A file in the ZIP a Download File window is about to download ("What’s inside"). */

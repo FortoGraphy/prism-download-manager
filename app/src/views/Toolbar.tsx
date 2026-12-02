@@ -5,12 +5,27 @@ import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
 import { api } from "../lib/api";
 import { formatBytes } from "../lib/format";
-import { t } from "../lib/i18n";
+import { t, tk } from "../lib/i18n";
 import { canPause, canResume, displayName } from "../lib/present";
 import { useApp } from "../lib/store";
 import { attempt, useUi } from "../lib/ui";
 import { win } from "../lib/win";
 import { keyLabel } from "../lib/platform";
+
+/** Toolbar buttons Settings › Appearance can hide (#224, #222); Add URL, Resume, Pause and Delete
+ *  always stay. */
+export const TOOLBAR_TOOLS = [
+  ["stop-all", tk("Stop all")],
+  ["remove-completed", tk("Remove completed from the list")],
+  ["queue", tk("Start and stop queue")],
+  ["scheduler", tk("Scheduler")],
+  ["grabber", tk("Site grabber")],
+  ["batch", tk("Batch download")],
+  ["model", tk("Download a model from Hugging Face")],
+  ["limiter", tk("Speed limit")],
+  ["mini", tk("Mini window")],
+] as const;
+export type ToolbarTool = (typeof TOOLBAR_TOOLS)[number][0];
 
 export function Toolbar() {
   const selection = useApp((s) => s.selection);
@@ -20,6 +35,7 @@ export function Toolbar() {
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
   const noTray = useApp((s) => s.settings?.general.hideTrayIcon ?? false);
+  const hiddenTools = useApp((s) => s.settings?.appearance.hiddenTools);
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const hasFinished = useApp((s) => Object.values(s.items).some((i) => i.status === "completed" && !i.trashed));
   const ui = useUi.getState;
@@ -27,6 +43,9 @@ export function Toolbar() {
   const queue = queues.find((q) => q.id === (view.kind === "queue" ? view.id : "main")) ?? queues[0];
   const anyResumable = sel.some((i) => canResume(i.status) || i.status === "queued");
   const anyPausable = sel.some((i) => canPause(i.status));
+  // Buttons hidden in Settings › Appearance › Toolbar buttons (#224).
+  const hidden = new Set(hiddenTools ?? []);
+  const show = (id: ToolbarTool) => !hidden.has(id);
 
   return (
     <header className="toolbar" data-tauri-drag-region role="toolbar" aria-label={t("Download actions")}>
@@ -39,27 +58,35 @@ export function Toolbar() {
       </button>
       <IconButton icon="resume" label={t("Resume")} kbd="Space" disabled={!anyResumable} onClick={() => actions.resume(selection)} />
       <IconButton icon="pause" label={t("Pause")} kbd="Space" disabled={!anyPausable} onClick={() => actions.pause(selection)} />
-      <IconButton icon="stop-all" label={t("Stop all")} onClick={actions.pauseAll} />
+      {show("stop-all") && <IconButton icon="stop-all" label={t("Stop all")} onClick={actions.pauseAll} />}
       <span className="tb-sep" />
       <IconButton icon="delete" label={t("Delete")} kbd="Del" disabled={!selection.length} onClick={() => actions.requestDelete(selection)} />
-      <IconButton icon="delete-completed" label={t("Remove completed from the list")} disabled={!hasFinished} onClick={() => void attempt(api.removeCompleted(), t("Could not remove completed downloads"))} />
-      <span className="tb-sep" />
-      <IconButton icon="start-queue" label={queue ? t("Start {name}", { name: displayName(queue.name) }) : t("Start queue")} disabled={!queue || queue.running} onClick={() => queue && void attempt(api.startQueue(queue.id))} />
-      <IconButton icon="stop-queue" label={queue ? t("Stop {name}", { name: displayName(queue.name) }) : t("Stop queue")} disabled={!queue || !queue.running} onClick={() => queue && void attempt(api.stopQueue(queue.id))} />
-      <IconButton icon="scheduler" label={t("Scheduler")} onClick={() => ui().openSheet({ kind: "scheduler", queueId: queue?.id })} />
-      <span className="tb-sep toolbar-wide-only" />
-      <IconButton icon="grabber" label={t("Site grabber")} onClick={() => ui().openSheet({ kind: "grabber" })} />
-      <IconButton icon="batch" className="toolbar-wide-only" label={t("Batch download")} onClick={() => ui().openDialog({ kind: "batch" })} />
-      <IconButton icon="model" label={t("Download a model from Hugging Face")} onClick={() => void attempt(api.openWindow("model"))} />
-      <IconButton
-        icon="speed-limiter"
-        className="toolbar-wide-only"
-        label={limiter ? t("Speed limiter on · {limit}", { limit: `${formatBytes(limit)}/s` }) : t("Speed limiter off")}
-        kbd="Ctrl L"
-        pressed={limiter}
-        onClick={() => void actions.toggleLimiter()}
-      />
-      <IconButton icon="mini-mode" className="toolbar-wide-only" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />
+      {show("remove-completed") && (
+        <IconButton icon="delete-completed" label={t("Remove completed from the list")} disabled={!hasFinished} onClick={() => void attempt(api.removeCompleted(), t("Could not remove completed downloads"))} />
+      )}
+      {(show("queue") || show("scheduler")) && <span className="tb-sep" />}
+      {show("queue") && (
+        <>
+          <IconButton icon="start-queue" label={queue ? t("Start {name}", { name: displayName(queue.name) }) : t("Start queue")} disabled={!queue || queue.running} onClick={() => queue && void attempt(api.startQueue(queue.id))} />
+          <IconButton icon="stop-queue" label={queue ? t("Stop {name}", { name: displayName(queue.name) }) : t("Stop queue")} disabled={!queue || !queue.running} onClick={() => queue && void attempt(api.stopQueue(queue.id))} />
+        </>
+      )}
+      {show("scheduler") && <IconButton icon="scheduler" label={t("Scheduler")} onClick={() => ui().openSheet({ kind: "scheduler", queueId: queue?.id })} />}
+      {["grabber", "batch", "model", "limiter", "mini"].some((id) => show(id as ToolbarTool)) && <span className="tb-sep toolbar-wide-only" />}
+      {show("grabber") && <IconButton icon="grabber" label={t("Site grabber")} onClick={() => ui().openSheet({ kind: "grabber" })} />}
+      {show("batch") && <IconButton icon="batch" className="toolbar-wide-only" label={t("Batch download")} onClick={() => ui().openDialog({ kind: "batch" })} />}
+      {show("model") && <IconButton icon="model" label={t("Download a model from Hugging Face")} onClick={() => void attempt(api.openWindow("model"))} />}
+      {show("limiter") && (
+        <IconButton
+          icon="speed-limiter"
+          className="toolbar-wide-only"
+          label={limiter ? t("Speed limiter on · {limit}", { limit: `${formatBytes(limit)}/s` }) : t("Speed limiter off")}
+          kbd="Ctrl L"
+          pressed={limiter}
+          onClick={() => void actions.toggleLimiter()}
+        />
+      )}
+      {show("mini") && <IconButton icon="mini-mode" className="toolbar-wide-only" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />}
       </div>
       <span className="spacer" data-tauri-drag-region />
       <SearchBox />

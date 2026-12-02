@@ -520,6 +520,7 @@ impl Core {
             probing: matches!(kind, ItemKind::Http | ItemKind::Ftp),
             probe_error: None,
             needs_auth: false,
+            already: self.already_listed(&n.url),
         };
         {
             let mut st = self.0.state.lock();
@@ -1085,6 +1086,21 @@ impl Core {
             return Ok(items);
         }
         self.add_items(entries, d.mode)
+    }
+
+    /// The newest download in the list (not in Trash) for this address, as given or after its
+    /// redirects, so the dialog can point to it before a second copy starts (#221).
+    pub fn already_listed(&self, url: &str) -> Option<String> {
+        let url = url.trim();
+        if url.is_empty() {
+            return None;
+        }
+        let st = self.0.state.lock();
+        st.items
+            .values()
+            .filter(|i| !i.trashed && (i.url == url || i.final_url.as_deref() == Some(url)))
+            .max_by_key(|i| i.added_at)
+            .map(|i| i.id.clone())
     }
 
     /// The folders picked lately, newest first, for the save-folder menus (#212).
@@ -2650,6 +2666,30 @@ mod file_name_tests {
         assert_eq!(
             name(json!({"fileName": "Saved", "conflict": "overwrite"})),
             "Saved.mp4"
+        );
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_dialog_points_to_the_same_address_in_the_list() {
+        // #221: a second copy of an address already in the list.
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let url = "https://example.invalid/big.iso";
+        assert_eq!(core.already_listed(url), None);
+        let first = core
+            .add_items(
+                vec![NewItem {
+                    url: url.into(),
+                    ..Default::default()
+                }],
+                StartMode::Later,
+            )
+            .unwrap();
+        assert_eq!(core.already_listed(url), Some(first[0].id.clone()));
+        assert_eq!(
+            core.already_listed("https://example.invalid/other.iso"),
+            None
         );
         core.shutdown().await;
     }

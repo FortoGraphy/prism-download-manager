@@ -9,7 +9,7 @@ import { api } from "../lib/api";
 import { fileExtension, formatBytes, hostOf } from "../lib/format";
 import { t, tk, tr } from "../lib/i18n";
 import { categoryIcon, displayName } from "../lib/present";
-import { useApp } from "../lib/store";
+import { useApp, useCategoriesShown } from "../lib/store";
 import type { BatchInfo, StartMode } from "../lib/types";
 import { attempt } from "../lib/ui";
 import { pickFolder, win } from "../lib/win";
@@ -61,6 +61,7 @@ export default function BatchWindow({ id }: { id: string }) {
   const [names, setNames] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const categories = useApp((s) => s.categories);
+  const showCats = useCategoriesShown();
   const queues = useApp((s) => s.queues);
 
   useEffect(() => {
@@ -116,12 +117,12 @@ export default function BatchWindow({ id }: { id: string }) {
         </div>
         <TextField value={ext} onChange={setExt} label={t("Filter by extension")} icon="filter" placeholder={t("Extensions: zip pdf")} />
       </div>
-      <div className="gtable batch__table">
+      <div className={`gtable batch__table${showCats ? "" : " nocat"}`}>
         <div className="grow2 h">
           <Checkbox checked={allShown} indeterminate={!allShown && shown.some((e) => checked.has(e.url))} label={t("Select all shown")} onChange={(v) => setAll(v)} />
           <span />
           <span>{t("File")}</span>
-          <span>{t("Category")}</span>
+          {showCats ? <span>{t("Category")}</span> : <span />}
           <span className="r">{t("Size")}</span>
         </div>
         <div className="gtable__rows">
@@ -158,7 +159,7 @@ export default function BatchWindow({ id }: { id: string }) {
                     <Icon name="rename" size={14} />
                   </button>
                 )}
-                <span className="dim">{categories.find((c) => c.id === e.category)?.name ?? "—"}</span>
+                {showCats && <span className="dim">{displayName(categories.find((c) => c.id === e.category)?.name ?? "—")}</span>}
                 <span className="r tnum">{formatBytes(e.size)}</span>
               </div>
             );

@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-prism-engine = { path = "../crates/prism-engine" }
+prism-engine = { path = "../crates/prism-engine", features = ["fuzzing"] }
 prism-video = { path = "../crates/prism-video" }
 
 # Its own workspace: the targets build with nightly and sanitizers, apart from the app.
@@ -26,6 +26,27 @@ bench = false
 [[bin]]
 name = "file_name"
 path = "fuzz_targets/file_name.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dash_manifest"
+path = "fuzz_targets/dash_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dash_template"
+path = "fuzz_targets/dash_template.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hls_playlist"
+path = "fuzz_targets/hls_playlist.rs"
 test = false
 doc = false
 bench = false

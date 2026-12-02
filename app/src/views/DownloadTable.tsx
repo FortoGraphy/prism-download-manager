@@ -12,7 +12,7 @@ import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
 import { shortcutKey } from "../lib/platform";
 import { clickSelect, type MoveKey, moveSelect } from "../lib/selection";
-import { useApp } from "../lib/store";
+import { useApp, useCategoriesShown } from "../lib/store";
 import { useUi } from "../lib/ui";
 import { EmptyState } from "./EmptyState";
 import { itemMenu } from "./itemMenu";
@@ -205,8 +205,10 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
   const item = useApp((s) => s.items[id]);
   const progress = useApp((s) => s.progress[id]);
   const categories = useApp((s) => s.categories);
+  const showCats = useCategoriesShown();
+  const missing = useApp((s) => !!s.missing[id]);
   if (!item) return null;
-  const sv = statusView(item, progress);
+  const sv = statusView(item, progress, missing);
   const p = progressOf(item, progress);
   const statusShown = cols.some((c) => c.key === "status");
   const status = progress?.status ?? item.status;
@@ -225,7 +227,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
                 {item.pinned && <Icon name="lock-closed" size={12} className="name__pin" title={t("Kept in list")} />}
                 {item.fileName}
               </div>
-              {!compact && <div className="name__m">{metaLine(item, categories)}</div>}
+              {!compact && <div className="name__m">{metaLine(item, showCats ? categories : [])}</div>}
             </div>
           </div>
         );

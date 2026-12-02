@@ -295,6 +295,14 @@ impl Core {
         tokio::spawn(async move { c.sync_ffmpeg_path().await });
         let c = core.clone();
         tokio::spawn(async move { c.remove_deleted_files().await });
+        // "Remove finished downloads from the list after…" (#224): now and every hour.
+        let weak = Arc::downgrade(&core.0);
+        tokio::spawn(async move {
+            while let Some(inner) = weak.upgrade() {
+                Core(inner).remove_old_finished().await;
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
+        });
         Ok(core)
     }
 
@@ -713,24 +721,7 @@ impl Core {
         if !self.settings().general.remove_deleted_files {
             return 0;
         }
-        let finished: Vec<(String, PathBuf, PathBuf)> = {
-            let st = self.0.state.lock();
-            st.items
-                .values()
-                .filter(|i| {
-                    i.status == Status::Completed
-                        && !i.trashed
-                        && i.kind != ItemKind::Torrent
-                        && !i.file_name.is_empty()
-                })
-                .map(|i| (i.id.clone(), i.save_dir.clone(), i.path()))
-                .collect()
-        };
-        let gone: Vec<String> = finished
-            .into_iter()
-            .filter(|(_, dir, path)| dir.is_dir() && !path.exists())
-            .map(|(id, _, _)| id)
-            .collect();
+        let gone = self.missing_files();
         if gone.is_empty() {
             return 0;
         }
@@ -744,6 +735,71 @@ impl Core {
                 0
             }
         }
+    }
+
+    /// "Remove finished downloads from the list after…" (#224): finished downloads that finished
+    /// longer ago leave the list. Their files stay, and so do downloads kept with "Keep in list".
+    /// Returns how many left.
+    pub async fn remove_old_finished(&self) -> usize {
+        let days = self.settings().general.remove_finished_after_days;
+        if days == 0 {
+            return 0;
+        }
+        let cutoff = now_ms() - i64::from(days) * 86_400_000;
+        let old: Vec<String> = {
+            let st = self.0.state.lock();
+            st.items
+                .values()
+                .filter(|i| {
+                    i.status == Status::Completed
+                        && !i.trashed
+                        && !i.pinned
+                        && i.finished_at.is_some_and(|f| f < cutoff)
+                })
+                .map(|i| i.id.clone())
+                .collect()
+        };
+        if old.is_empty() {
+            return 0;
+        }
+        match self.delete_items(&old, false, true).await {
+            Ok(()) => {
+                tracing::info!(
+                    "removed {} finished downloads older than {days} days",
+                    old.len()
+                );
+                old.len()
+            }
+            Err(e) => {
+                tracing::warn!("could not remove old finished downloads: {e:#}");
+                0
+            }
+        }
+    }
+
+    /// Finished downloads whose file is no longer where Prism saved it: moved, renamed or
+    /// deleted outside Prism (#225). Only where the folder itself is there, so an unplugged drive
+    /// or a network share that's away doesn't count as missing. Torrents (folders of files) aren't
+    /// checked.
+    pub fn missing_files(&self) -> Vec<String> {
+        let finished: Vec<(String, PathBuf, PathBuf)> = {
+            let st = self.0.state.lock();
+            st.items
+                .values()
+                .filter(|i| {
+                    i.status == Status::Completed
+                        && !i.trashed
+                        && i.kind != ItemKind::Torrent
+                        && !i.file_name.is_empty()
+                })
+                .map(|i| (i.id.clone(), i.save_dir.clone(), i.path()))
+                .collect()
+        };
+        finished
+            .into_iter()
+            .filter(|(_, dir, path)| dir.is_dir() && !path.exists())
+            .map(|(id, _, _)| id)
+            .collect()
     }
 
     /// Delete items. With `use_trash` (and not `permanent`) they move to Trash and can be
@@ -1513,6 +1569,58 @@ fn remove_partial_files(item: &DownloadItem) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #224: finished downloads leave the list after the chosen days; newer ones, unfinished ones
+    /// and kept ones ("Keep in list") stay.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn old_finished_downloads_leave_the_list_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::start(CoreOptions {
+            data_dir: dir.path().join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        let ids: Vec<String> = core
+            .add_items(
+                (0..4)
+                    .map(|i| NewItem {
+                        url: format!("https://example.invalid/f{i}.zip"),
+                        save_dir: Some(dir.path().join("dl")),
+                        ..Default::default()
+                    })
+                    .collect(),
+                StartMode::Later,
+            )
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        let day = 86_400_000;
+        let set = |id: &str, finished: Option<i64>, pinned: bool| {
+            core.with_item(id, |i| {
+                i.status = if finished.is_some() {
+                    Status::Completed
+                } else {
+                    Status::Paused
+                };
+                i.finished_at = finished;
+                i.pinned = pinned;
+            });
+        };
+        set(&ids[0], Some(now_ms() - 10 * day), false); // old: goes
+        set(&ids[1], Some(now_ms() - day / 2), false); // today: stays
+        set(&ids[2], Some(now_ms() - 10 * day), true); // kept: stays
+        set(&ids[3], None, false); // unfinished: stays
+        assert_eq!(core.remove_old_finished().await, 0, "off by default");
+        core.update_settings(&serde_json::json!({"general": {"removeFinishedAfterDays": 7}}))
+            .unwrap();
+        assert_eq!(core.remove_old_finished().await, 1);
+        assert!(core.item(&ids[0]).is_none());
+        assert!(ids[1..].iter().all(|id| core.item(id).is_some()));
+        core.shutdown().await;
+    }
 
     /// GHSA-p4jr-mgjh-7vfr: deleting a download with its files removes only what is in its
     /// folder, whatever its name says.

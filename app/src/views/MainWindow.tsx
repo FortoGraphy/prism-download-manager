@@ -70,6 +70,7 @@ export function MainWindow() {
 
   useGlobalShortcuts();
   useCoreNotifications();
+  useMissingFiles();
   useWhatsNew();
 
   // ---- drag & drop of links / .torrent files anywhere on the window -------------------
@@ -123,6 +124,27 @@ export function MainWindow() {
       <Onboarding />
     </div>
   );
+}
+
+/** Marks finished downloads whose file was moved or deleted outside Prism (#225): checked soon
+ * after opening, when the window comes back to the front, and every minute while it's shown. */
+function useMissingFiles() {
+  useEffect(() => {
+    let last = 0;
+    const check = () => {
+      if (Date.now() - last < 5000) return;
+      last = Date.now();
+      void useApp.getState().refreshMissing();
+    };
+    const first = window.setTimeout(check, 1500);
+    const every = window.setInterval(() => document.visibilityState === "visible" && check(), 60_000);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+      window.removeEventListener("focus", check);
+    };
+  }, []);
 }
 
 function useGlobalShortcuts() {

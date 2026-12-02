@@ -71,6 +71,9 @@ pub struct General {
     pub check_updates: bool,
     /// Finished downloads whose file was deleted from the computer leave the list (off by default).
     pub remove_deleted_files: bool,
+    /// Finished downloads leave the list this many days after they finished (0 = never, #224);
+    /// their files stay, and so do downloads kept with "Keep in list".
+    pub remove_finished_after_days: u32,
     /// UI language code ("en", "cs", "de", "es", "fr", "it", "id", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
     /// the system's language.
     pub language: String,
@@ -96,6 +99,7 @@ impl Default for General {
             use_trash: true,
             check_updates: true,
             remove_deleted_files: false,
+            remove_finished_after_days: 0,
             language: String::new(),
             hide_dock_icon: false,
         }
@@ -152,6 +156,8 @@ pub struct Appearance {
     pub show_categories: bool,
     /// The list Prism opens on: "all" or "unfinished" (#213).
     pub start_view: String,
+    /// Toolbar buttons hidden in Settings › Appearance (#224, #222), by id ("model", "mini"…).
+    pub hidden_tools: Vec<String>,
 }
 
 impl Default for Appearance {
@@ -174,6 +180,7 @@ impl Default for Appearance {
             compact_view: false,
             show_categories: true,
             start_view: "all".into(),
+            hidden_tools: Vec::new(),
         }
     }
 }

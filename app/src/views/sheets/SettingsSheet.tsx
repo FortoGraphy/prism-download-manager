@@ -1,4 +1,5 @@
 import { checkForUpdates } from "../UpdateBanner";
+import { TOOLBAR_TOOLS } from "../Toolbar";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
@@ -315,6 +316,23 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 if (v) void api.removeDeletedFiles().catch(() => {});
               }}
             />
+            <Row title={t("Remove finished downloads from the list")} hint={t("Their files stay, and so do downloads kept with Keep in list")}>
+              <Select
+                label={t("Remove finished downloads from the list")}
+                value={String(s.general.removeFinishedAfterDays ?? 0)}
+                onChange={async (v) => {
+                  await patchSettings({ general: { removeFinishedAfterDays: Number(v) } });
+                  void api.removeOldFinished().catch(() => {});
+                }}
+                options={[
+                  { value: "0", label: t("Never") },
+                  { value: "1", label: t("After a day") },
+                  { value: "7", label: t("After a week") },
+                  { value: "30", label: t("After a month") },
+                ]}
+                width={170}
+              />
+            </Row>
           </Group>
           <Group title={t("Clipboard")}>
             <Toggle title={t("Watch the clipboard for links")} value={s.clipboard.monitor} onChange={(v) => save({ clipboard: { monitor: v } })} />
@@ -721,7 +739,8 @@ function VideoButtonLook({ s }: { s: Settings }) {
       </div>
       {!ready && (
         <p className="vprev__soon">
-          <span className="badge">{t("Coming soon")}</span> {t("The small icon comes with the next update of the browser extension.")}
+          <Icon name="info" size={14} />
+          {t("Update the browser extension to use the small icon.")}
         </p>
       )}
     </Group>
@@ -825,7 +844,7 @@ function Appearance({ s }: { s: Settings }) {
         </Group>
         <Group title={t("Layout")}>
           <Toggle title={t("Compact view")} hint={t("Just the download list, without the sidebar, details pane and tips")} value={s.appearance.compactView} onChange={(v) => save({ appearance: { compactView: v } })} />
-          <Toggle title={t("Categories in the sidebar")} hint={t("To save everything into one folder, turn off Sort into category folders in Downloads")} value={s.appearance.showCategories} onChange={(v) => save({ appearance: { showCategories: v } })} />
+          <Toggle title={t("Show categories")} hint={t("In the sidebar, the download windows and the list. To save everything into one folder, also turn off Sort into category folders in Downloads.")} value={s.appearance.showCategories} onChange={(v) => save({ appearance: { showCategories: v } })} />
           <Row title={t("Row density")} hint={t("Compact fits ~45% more rows")}>
             <Segmented
               size="sm"
@@ -843,6 +862,19 @@ function Appearance({ s }: { s: Settings }) {
           </Row>
         </Group>
       </div>
+      <Group title={t("Toolbar buttons")}>
+        {TOOLBAR_TOOLS.map(([id, label]) => {
+          const hidden = s.appearance.hiddenTools ?? [];
+          return (
+            <Toggle
+              key={id}
+              title={t(label)}
+              value={!hidden.includes(id)}
+              onChange={(v) => save({ appearance: { hiddenTools: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
+            />
+          );
+        })}
+      </Group>
     </>
   );
 }

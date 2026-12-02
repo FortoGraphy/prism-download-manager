@@ -8,7 +8,7 @@ import { api, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
 import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
-import { useApp } from "../../lib/store";
+import { useApp, useCategoriesShown } from "../../lib/store";
 import type { Category } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { pickFolder } from "../../lib/win";
@@ -133,6 +133,7 @@ function CategoryDialog({ open, category, onClose }: { open: boolean; category?:
 function PropertiesDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   const item = useApp((s) => (id ? s.items[id] : undefined));
   const categories = useApp((s) => s.categories);
+  const showCats = useCategoriesShown();
   const maxConn = useApp((s) => s.settings?.downloads.maxConnections ?? 32);
   const [f, setF] = useState<Required<Pick<ItemPatch, "fileName" | "saveDir" | "description" | "category" | "connections" | "url">> & { checksum: string; username: string; password: string }>({
     fileName: "",
@@ -208,9 +209,11 @@ function PropertiesDialog({ id, onClose }: { id: string | null; onClose: () => v
         </div>
       </Field>
       <div className="row2">
-        <Field label={t("Category")}>
-          <Select value={f.category} label={t("Category")} onChange={(v) => set("category", v)} options={categories.map((c) => ({ value: c.id, label: displayName(c.name), icon: categoryIcon(c) }))} />
-        </Field>
+        {showCats && (
+          <Field label={t("Category")}>
+            <Select value={f.category} label={t("Category")} onChange={(v) => set("category", v)} options={categories.map((c) => ({ value: c.id, label: displayName(c.name), icon: categoryIcon(c) }))} />
+          </Field>
+        )}
         <Field label={t("Connections")}>
           <Stepper value={f.connections} min={1} max={maxConn} label={t("connections")} onChange={(v) => set("connections", v)} />
         </Field>

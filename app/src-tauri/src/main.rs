@@ -5,6 +5,7 @@
 mod commands;
 mod i18n;
 mod integration;
+mod packaged;
 #[cfg(target_os = "linux")]
 mod sound;
 mod tray;
@@ -29,9 +30,11 @@ fn main() {
     // WEBKIT_DISABLE_DMABUF_RENDERER set by the user still applies, as for any WebKitGTK app.
     limit_malloc_arenas();
     let args: Vec<String> = std::env::args().collect();
+    // Microsoft Store installs start at sign-in through their startup task, without arguments.
     let background = args
         .iter()
-        .any(|a| a == "--background" || a == "--minimized");
+        .any(|a| a == "--background" || a == "--minimized")
+        || (args.len() == 1 && packaged::started_by_startup_task());
     STARTED_IN_BACKGROUND.store(background, std::sync::atomic::Ordering::Relaxed);
     let _log_guard = init_logging();
     match prism_core::platform::desktop_session() {
@@ -197,6 +200,8 @@ fn main() {
             commands::confirm_video,
             commands::video_file_exists,
             commands::set_pinned,
+            commands::missing_files,
+            commands::remove_old_finished,
             commands::cancel_video,
             commands::add_stream,
             commands::inspect_torrent,
@@ -345,8 +350,14 @@ pub async fn quit(app: &AppHandle) {
 pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
     use tauri_plugin_autostart::ManagerExt;
     let al = app.autolaunch();
-    let enabled = al.is_enabled().unwrap_or(false);
-    if settings.general.launch_at_startup != enabled {
+    if let Some(enabled) = packaged::autostart_enabled() {
+        // Microsoft Store install: the manifest's startup task.
+        if settings.general.launch_at_startup != enabled
+            && let Some(Err(e)) = packaged::set_autostart(settings.general.launch_at_startup)
+        {
+            tracing::warn!("startup task: {e}");
+        }
+    } else if settings.general.launch_at_startup != al.is_enabled().unwrap_or(false) {
         let _ = if settings.general.launch_at_startup {
             al.enable()
         } else {

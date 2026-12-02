@@ -56,6 +56,8 @@ pub enum Browser {
     Opera,
     /// Helium (imput), Chromium-based.
     Helium,
+    /// Thorium (Alex313031), Chromium-based, in its own "Thorium" folders (#219).
+    Thorium,
     Firefox,
     /// Zen Browser, Firefox-based: Firefox's extension and Firefox's native messaging locations.
     Zen,
@@ -65,13 +67,14 @@ pub enum Browser {
 }
 
 impl Browser {
-    pub const ALL: [Browser; 11] = [
+    pub const ALL: [Browser; 12] = [
         Browser::Chrome,
         Browser::Edge,
         Browser::Brave,
         Browser::Vivaldi,
         Browser::Opera,
         Browser::Helium,
+        Browser::Thorium,
         Browser::Chromium,
         Browser::ChromeForTesting,
         Browser::Firefox,
@@ -90,6 +93,7 @@ impl Browser {
             Browser::Vivaldi => "vivaldi",
             Browser::Opera => "opera",
             Browser::Helium => "helium",
+            Browser::Thorium => "thorium",
             Browser::Firefox => "firefox",
             Browser::Zen => "zen",
             Browser::Waterfox => "waterfox",
@@ -106,6 +110,7 @@ impl Browser {
             Browser::Vivaldi => "Vivaldi",
             Browser::Opera => "Opera",
             Browser::Helium => "Helium",
+            Browser::Thorium => "Thorium",
             Browser::Firefox => "Mozilla Firefox",
             Browser::Zen => "Zen Browser",
             Browser::Waterfox => "Waterfox",
@@ -137,6 +142,7 @@ impl FromStr for Browser {
             "vivaldi" => Browser::Vivaldi,
             "opera" => Browser::Opera,
             "helium" => Browser::Helium,
+            "thorium" => Browser::Thorium,
             "firefox" | "mozilla" => Browser::Firefox,
             "zen" | "zen-browser" => Browser::Zen,
             "waterfox" | "waterfox-g" => Browser::Waterfox,
@@ -373,6 +379,9 @@ mod platform {
             // Chromium's key under Helium's company and product name ("imput", "Helium"), from
             // imputnet/helium-windows patches/helium/windows/change-branding.patch.
             Browser::Helium => &["imput\\Helium"],
+            // Thorium's product path is "Thorium" (its profile is %LOCALAPPDATA%\Thorium\User Data),
+            // and Chromium names the key after it.
+            Browser::Thorium => &["Thorium"],
             // Gecko reads `Software\Mozilla\NativeMessagingHosts` (NativeManifests.sys.mjs); Zen
             // doesn't change it (zen-browser/desktop#10622: it uses Firefox's locations).
             // Waterfox keeps Gecko's REGPATH "Software\Mozilla" (BrowserWorks/waterfox
@@ -423,6 +432,7 @@ mod platform {
             Browser::Vivaldi => local.map(|d| d.join("Vivaldi\\User Data")),
             Browser::Opera => roaming.map(|d| d.join("Opera Software\\Opera Stable")),
             Browser::Helium => local.map(|d| d.join("imput\\Helium\\User Data")),
+            Browser::Thorium => local.map(|d| d.join("Thorium\\User Data")),
             Browser::Firefox => roaming.map(|d| d.join("Mozilla\\Firefox")),
             Browser::Zen => roaming.map(|d| d.join("zen")),
             Browser::Waterfox => roaming.map(|d| d.join("Waterfox")),
@@ -592,6 +602,7 @@ mod platform {
                 // Helium's product dir (helium-macos change-product-dir-name.patch); it also
                 // falls back to Chrome's directory (helium scan-chrome-native-messaging-hosts.patch).
                 Browser::Helium => (base.join("net.imput.helium"), vec![nmh("net.imput.helium")]),
+                Browser::Thorium => (base.join("Thorium"), vec![nmh("Thorium")]),
                 Browser::Firefox => (base.join("Firefox"), vec![nmh("Mozilla")]),
                 // Zen keeps its profiles in "zen" but reads Firefox's NativeMessagingHosts.
                 Browser::Zen => (base.join("zen"), vec![nmh("Mozilla")]),
@@ -629,6 +640,8 @@ mod platform {
                     config.join("net.imput.helium"),
                     vec![nmh("net.imput.helium")],
                 ),
+                // ~/.config/thorium, as the report in #219 found (and its workaround used).
+                Browser::Thorium => (config.join("thorium"), vec![nmh("thorium")]),
                 Browser::Firefox => (
                     home.join(".mozilla/firefox"),
                     vec![home.join(".mozilla/native-messaging-hosts")],
@@ -719,7 +732,7 @@ mod platform {
             Browser::Firefox => "org.mozilla.firefox",
             Browser::Zen => "app.zen_browser.zen",
             Browser::Waterfox => "net.waterfox.waterfox",
-            Browser::ChromeForTesting | Browser::Helium => return None,
+            Browser::ChromeForTesting | Browser::Helium | Browser::Thorium => return None,
         })
     }
 
@@ -1138,6 +1151,42 @@ mod tests {
         assert!(status(&[Browser::Firefox], &host, &loc)[0].registered);
         let st = unregister(&[], &loc).unwrap();
         assert!(st.iter().all(|s| !s.registered), "{st:?}");
+        #[cfg(windows)]
+        {
+            let _ =
+                winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).delete_subkey_all(&unique);
+        }
+    }
+
+    /// #219: Thorium reads its own folder (`~/.config/thorium` on Linux), not Chrome's or Brave's.
+    #[test]
+    fn thorium_registers_where_it_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = dir.path().join(crate::HOST_BINARY_NAME);
+        fs::write(&host, b"").unwrap();
+        let unique = format!("Software\\PrismTestTh{}", std::process::id());
+        let loc = Locations {
+            manifest_dir: Some(dir.path().join("nm")),
+            home: Some(dir.path().join("home")),
+            registry_root: Some(unique.clone()),
+        };
+        let mut opts = RegisterOptions::new(&host);
+        opts.browsers = vec![Browser::Thorium];
+        opts.locations = loc.clone();
+        let st = register(&opts).unwrap();
+        assert!(st[0].registered && st[0].points_to_this_host, "{:?}", st[0]);
+        assert_eq!(st[0].allowed, vec![chrome_origin(CHROME_EXTENSION_ID)]);
+        let place = if cfg!(windows) {
+            "Thorium\\NativeMessagingHosts"
+        } else if cfg!(target_os = "macos") {
+            "Thorium/NativeMessagingHosts"
+        } else {
+            "thorium/NativeMessagingHosts"
+        };
+        assert!(st[0].location.contains(place), "{}", st[0].location);
+        assert_eq!("Thorium".parse::<Browser>().unwrap(), Browser::Thorium);
+        let st = unregister(&[Browser::Thorium], &loc).unwrap();
+        assert!(!st[0].registered, "{st:?}");
         #[cfg(windows)]
         {
             let _ =

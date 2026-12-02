@@ -256,6 +256,8 @@ export const api = {
   removeCompleted: () => invoke<void>("remove_completed"),
   /** Keep downloads in the list when Remove completed clears the others (#217). */
   setPinned: (ids: string[], pinned: boolean) => invoke<void>("set_pinned", { ids, pinned }),
+  /** Finished downloads whose file is gone from its folder (#225). */
+  missingFiles: () => invoke<string[]>("missing_files"),
   redownload: (id: string) => invoke<void>("redownload", { id }),
   updateItem: (id: string, patch: ItemPatch) => invoke<DownloadItem>("update_item", { id, patch }),
   itemDetails: (id: string) => invoke<ItemDetails | null>("item_details", { id }),
@@ -326,6 +328,7 @@ export const api = {
   nativeMaterial: () => invoke<boolean>("native_material"),
   setUiLanguage: (language: string) => invoke<void>("set_ui_language", { language }),
   removeDeletedFiles: () => invoke<number>("remove_deleted_files"),
+  removeOldFinished: () => invoke<number>("remove_old_finished"),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   quit: () => invoke<void>("quit_app"),
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),

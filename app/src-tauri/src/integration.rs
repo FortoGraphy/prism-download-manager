@@ -21,6 +21,10 @@ pub fn bundled_host_path() -> PathBuf {
 /// every run, so the host is copied to a stable location in the data dir and the
 /// AppImage path is recorded in `<data dir>/app-path` for the host to start the app.
 pub fn host_path() -> PathBuf {
+    // Microsoft Store install: the alias keeps its path when the Store updates the package.
+    if let Some(alias) = crate::packaged::host_alias() {
+        return alias;
+    }
     let bundled = bundled_host_path();
     if let Some(appimage) = std::env::var_os("APPIMAGE") {
         let data = prism_core::paths::data_dir();
@@ -44,10 +48,16 @@ pub fn host_path() -> PathBuf {
     bundled
 }
 
+/// Whether the host is there. An app execution alias (Store installs) is a reparse point that
+/// `exists()` can't follow, so it counts when the link itself is present.
+fn host_present(host: &std::path::Path) -> bool {
+    host.exists() || std::fs::symlink_metadata(host).is_ok()
+}
+
 /// Register the host for every supported browser (idempotent).
 pub fn register() -> Result<serde_json::Value, String> {
     let host = host_path();
-    if !host.exists() {
+    if !host_present(&host) {
         return Err(format!("Native host not found at {}", host.display()));
     }
     registration::register(&RegisterOptions::new(&host)).map_err(|e| e.to_string())?;
@@ -58,8 +68,8 @@ pub fn status() -> serde_json::Value {
     let host = host_path();
     let browsers = registration::status(&Browser::ALL, &host, &Locations::default());
     serde_json::json!({
+        "hostExists": host_present(&host),
         "hostPath": host,
-        "hostExists": host.exists(),
         "browsers": browsers,
         "extensionId": prism_native_host::CHROME_EXTENSION_ID,
         "firefoxExtensionId": prism_native_host::FIREFOX_EXTENSION_ID,

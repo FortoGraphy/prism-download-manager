@@ -25,6 +25,10 @@ pub struct UpdateInfo {
 /// package manager and the portable zip must stay portable — those get the website instead.
 fn can_self_update() -> bool {
     use tauri::utils::config::BundleType;
+    // Microsoft Store installs are updated by the Store.
+    if crate::packaged::is_packaged() {
+        return false;
+    }
     let portable = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|d| d.join("portable.txt").exists()))
@@ -41,6 +45,10 @@ fn can_self_update() -> bool {
 
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> CmdResult<Option<UpdateInfo>> {
+    // The Store installs updates itself: never offer a download from GitHub there.
+    if crate::packaged::is_packaged() {
+        return Ok(None);
+    }
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| {
         tracing::info!("update check failed: {e}");
@@ -96,7 +104,7 @@ async fn install_and_restart(
         if let Err(e) = update.install(bytes) {
             tracing::error!("installing the update failed: {e}");
         }
-        app.restart();
+        restart_with_window(app);
     }
     #[cfg(not(windows))]
     {
@@ -105,7 +113,29 @@ async fn install_and_restart(
             .install(bytes)
             .map_err(|e| format!("Install failed: {e}"))?;
         shutdown_for_restart(app).await;
+        restart_with_window(app);
+    }
+}
+
+/// Starts the new version with its window open. The update was installed from the window, but a
+/// restart passes on this run's arguments, and a Prism that started at login has `--background`:
+/// on a Mac the new version then came up with only its Dock icon. Done on the main thread, as
+/// Tauri's own restart does (its tray icons must be dropped there).
+fn restart_with_window(app: &AppHandle) -> ! {
+    let mut env = app.env();
+    env.args_os
+        .retain(|a| a != "--background" && a != "--minimized");
+    let handle = app.clone();
+    let on_main = app.run_on_main_thread(move || {
+        handle.cleanup_before_exit();
+        tauri::process::restart(&env);
+    });
+    if on_main.is_err() {
+        // No event loop to run it: Tauri's own restart, with the arguments as they are.
         app.restart();
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
     }
 }
 

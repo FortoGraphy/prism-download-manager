@@ -168,6 +168,15 @@ pub async fn confirm_video(core: State<'_, Core>, decision: VideoDecision) -> Cm
     core.confirm_video(decision).map(|v| v.len()).map_err(err)
 }
 
+/// Finished downloads whose file is gone from its folder (#225).
+#[tauri::command]
+pub async fn missing_files(core: State<'_, Core>) -> CmdResult<Vec<String>> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || core.missing_files())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn set_pinned(core: State<'_, Core>, ids: Vec<String>, pinned: bool) -> CmdResult<()> {
     core.set_pinned(&ids, pinned);
@@ -949,6 +958,12 @@ pub async fn remove_deleted_files(core: State<'_, Core>) -> CmdResult<usize> {
     Ok(core.remove_deleted_files().await)
 }
 
+/// "Remove finished downloads from the list after…" right after it's changed (#224).
+#[tauri::command]
+pub async fn remove_old_finished(core: State<'_, Core>) -> CmdResult<usize> {
+    Ok(core.remove_old_finished().await)
+}
+
 #[tauri::command]
 pub async fn show_main(app: AppHandle) -> CmdResult<()> {
     windows::show_main(&app);
@@ -958,6 +973,9 @@ pub async fn show_main(app: AppHandle) -> CmdResult<()> {
 #[tauri::command]
 pub async fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<bool> {
     use tauri_plugin_autostart::ManagerExt;
+    if let Some(result) = crate::packaged::set_autostart(enabled) {
+        return result;
+    }
     let al = app.autolaunch();
     if enabled { al.enable() } else { al.disable() }.map_err(err)?;
     al.is_enabled().map_err(err)

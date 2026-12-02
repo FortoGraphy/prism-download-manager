@@ -9,7 +9,7 @@ import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { folderFor } from "../lib/paths";
 import { categoryForFiles, categoryIcon, displayName, fileVisual } from "../lib/present";
-import { useApp } from "../lib/store";
+import { useApp, useCategoriesShown } from "../lib/store";
 import { buildTree, nodeState, type TreeNode } from "../lib/tree";
 import type { StartMode } from "../lib/types";
 import { attempt } from "../lib/ui";
@@ -18,6 +18,7 @@ import { pickFolder, win } from "../lib/win";
 /** "Add torrent": the torrent's files, where they go and when they start, laid out like the Download File window. */
 export default function TorrentWindow({ source }: { source: string }) {
   const categories = useApp((s) => s.categories);
+  const showCats = useCategoriesShown();
   const queues = useApp((s) => s.queues);
   const [src, setSrc] = useState<TorrentSource | null>(null);
   const [meta, setMeta] = useState<TorrentMeta | null>(null);
@@ -162,7 +163,7 @@ export default function TorrentWindow({ source }: { source: string }) {
           {tree?.children.map((c) => row(c, 0))}
         </div>
 
-        <div className="row-save">
+        <div className={`row-save${showCats ? "" : " nocat"}`}>
           <div className="field">
             <span className="field__label">{t("Save to")}</span>
             <div className="withbtn">
@@ -197,18 +198,20 @@ export default function TorrentWindow({ source }: { source: string }) {
               />
             </div>
           </div>
-          <div className="field">
-            <span className="field__label">{t("Category")}</span>
-            <Select
-              label={t("Category")}
-              value={category}
-              onChange={(v) => {
-                setCategory(v);
-                if (!dirTouched.current) setDir(folderFor(v, dir));
-              }}
-              options={categories.map((c) => ({ value: c.id, label: displayName(c.name), icon: categoryIcon(c) }))}
-            />
-          </div>
+          {showCats && (
+            <div className="field">
+              <span className="field__label">{t("Category")}</span>
+              <Select
+                label={t("Category")}
+                value={category}
+                onChange={(v) => {
+                  setCategory(v);
+                  if (!dirTouched.current) setDir(folderFor(v, dir));
+                }}
+                options={categories.map((c) => ({ value: c.id, label: displayName(c.name), icon: categoryIcon(c) }))}
+              />
+            </div>
+          )}
         </div>
       </div>
 

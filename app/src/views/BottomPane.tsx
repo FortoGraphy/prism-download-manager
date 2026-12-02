@@ -9,7 +9,7 @@ import { t, tk } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
 import { displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
-import { useApp } from "../lib/store";
+import { useApp, useCategoriesShown } from "../lib/store";
 import type { ItemDetails } from "../lib/types";
 import { useUi } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
@@ -159,11 +159,14 @@ function InfoTab({ id }: { id: string }) {
   const progress = useApp((s) => s.progress[id]);
   const cat = useApp((s) => s.categories.find((c) => c.id === item?.category)?.name);
   const queue = useApp((s) => s.queues.find((q) => q.id === item?.queueId)?.name);
+  const showCats = useCategoriesShown();
   if (!item) return null;
   const p = progressOf(item, progress);
   const rows: [string, ReactNode, string?][] = [
     [t("Address"), item.url, item.url],
     ...(item.finalUrl && item.finalUrl !== item.url ? ([[t("Final address"), item.finalUrl, item.finalUrl]] as [string, ReactNode, string][]) : []),
+    // The page the download came from (#224).
+    ...(item.referer && item.referer !== item.url ? ([[t("Source page"), item.referer, item.referer]] as [string, ReactNode, string][]) : []),
     [t("Saved to"), fullPath(item.saveDir, item.fileName), fullPath(item.saveDir, item.fileName)],
     ...(item.media?.section
       ? ([[t("Part of the video"), `${ltr(formatRange(item.media.section))} · ${formatClock(item.media.section.end - item.media.section.start)}`]] as [string, ReactNode][])
@@ -171,7 +174,7 @@ function InfoTab({ id }: { id: string }) {
     [t("Status"), statusView(item, progress).detail],
     [t("Size"), t("{done} of {total}", { done: formatBytes(p.done), total: formatBytes(p.total) })],
     [t("Resume"), item.resumable === false ? t("Not supported — restarts from zero") : item.resumable ? t("Supported") : t("Unknown")],
-    [t("Category"), displayName(cat ?? item.category)],
+    ...(showCats ? ([[t("Category"), displayName(cat ?? item.category)]] as [string, ReactNode][]) : []),
     [t("Queue"), queue ? displayName(queue) : "—"],
     [t("Connections"), String(item.connections)],
     [t("Speed limit"), item.speedLimit ? `${formatBytes(item.speedLimit)}/s` : t("None")],

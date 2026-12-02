@@ -16,6 +16,7 @@ export function StatusBar() {
   const queues = useApp((s) => s.queues);
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
+  const proxy = useApp((s) => s.settings?.proxy);
   const dir = useApp((s) => s.settings?.downloads.defaultDir ?? "");
   const bottomOpen = useUi((s) => s.bottomOpen);
   // The sidebar shows the total speed and the browser's state; only the compact view, which has
@@ -74,6 +75,13 @@ export function StatusBar() {
         </span>
       )}
       <span className="spacer" />
+      {/* Quick proxy switch (#222), once a proxy has been set up in Settings › Proxy. */}
+      {proxy && (proxy.address.trim() || proxy.mode === "none") && (
+        <button type="button" className="sb sb--btn" onClick={(e) => openProxyMenu(e.currentTarget)} data-tip={t("Proxy")}>
+          <Icon name="proxy" size={12} strokeWidth={2} />
+          {tr("Proxy {value}", { value: <b>{proxyLabel(proxy.mode)}</b> })}
+        </button>
+      )}
       <button type="button" className="sb sb--btn" onClick={(e) => openLimitMenu(e.currentTarget)} data-tip={t("Speed limit")} data-kbd="Ctrl L">
         <Icon name="speed-limiter" size={12} strokeWidth={2} />
         {tr("Limit {value}", { value: <b>{limiter ? `${formatBytes(limit)}/s` : t("Off")}</b> })}
@@ -120,5 +128,25 @@ function openLimitMenu(el: HTMLElement) {
     ...limits.map((v) => ({ label: `${formatBytes(v)}/s`, checked: d.speedLimiterEnabled && d.speedLimit === v, onSelect: () => pick(v) })),
     { separator: true },
     { label: t("Speed limit settings…"), icon: "options", onSelect: () => useUi.getState().openSheet({ kind: "settings", section: "speed" }) },
+  ]);
+}
+
+type ProxyMode = "none" | "system" | "http" | "socks5";
+const proxyLabel = (mode: ProxyMode) => ({ none: t("None"), system: t("System"), http: "HTTP(S)", socks5: "SOCKS5" })[mode];
+
+/** The Proxy button's menu (#222): no proxy, the system's, or the one set in Settings › Proxy. */
+function openProxyMenu(el: HTMLElement) {
+  const p = useApp.getState().settings?.proxy;
+  if (!p) return;
+  const address = p.address.trim();
+  const modes: ProxyMode[] = address ? ["none", "system", "http", "socks5"] : ["none", "system"];
+  openMenuAt(el, [
+    ...modes.map((m) => ({
+      label: m === "http" || m === "socks5" ? `${proxyLabel(m)} · ${address}` : proxyLabel(m),
+      checked: p.mode === m,
+      onSelect: () => void patchSettings({ proxy: { mode: m } }),
+    })),
+    { separator: true },
+    { label: t("Proxy settings…"), icon: "options", onSelect: () => useUi.getState().openSheet({ kind: "settings", section: "proxy" }) },
   ]);
 }

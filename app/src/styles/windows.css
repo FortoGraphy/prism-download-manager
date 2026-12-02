@@ -33,10 +33,14 @@
 /* ---- capture ------------------------------------------------------------------- */
 .capture .wbody { gap: 11px; }
 .capture .row-save, .torrent .row-save { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 12px; }
+/* Categories hidden (#216): the folder takes the row. */
+.capture .row-save.nocat, .torrent .row-save.nocat { grid-template-columns: minmax(0, 1fr); }
 .capture .checks { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.capture .checks__group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-width: 0; }
 .authbox, .conflict { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgb(var(--warning-rgb) / 0.08); box-shadow: inset 0 0 0 1px rgb(var(--warning-rgb) / 0.22); font-size: 12.5px; }
 .authbox .input { flex: 1; }
 .conflict > span { flex: 1; }
+.conflict.already { background: rgb(var(--info-rgb) / 0.08); box-shadow: inset 0 0 0 1px rgb(var(--info-rgb) / 0.22); }
 
 /* "What's inside" a ZIP: a disclosure under the file card, its list scrolling on its own. */
 .zipin { display: grid; gap: 7px; min-width: 0; margin-top: -3px; }
@@ -82,6 +86,7 @@
 .grow2 .nm { min-width: 0; }
 /* Batch: a rename button after the name (shown on hover or focus), and the name's field (#144). */
 .batch .grow2 { grid-template-columns: 20px 46px minmax(0, 1fr) 28px 110px 76px; }
+.batch .nocat .grow2 { grid-template-columns: 20px 46px minmax(0, 1fr) 28px 76px; }
 .batch .grow2.h > :nth-child(3) { grid-column: span 2; }
 .batch__rename { opacity: 0; width: 28px; height: 28px; }
 .grow2:hover .batch__rename, .batch__rename:focus-visible { opacity: 1; }

@@ -797,11 +797,16 @@ async fn waiting_downloads_continue_on_start_only_when_asked() {
     let core = core_in(tmp.path()).await;
     assert_eq!(core.item(&waiting).unwrap().status, Status::Paused);
     core.shutdown().await;
-    // On: it goes back to waiting in its queue.
+    // On: it goes back to its queue, which may already have started it (the three others were
+    // paused, so the queue has room).
     let tmp = tempfile::tempdir().unwrap();
     let waiting = close_with_one_waiting(tmp.path(), &server, true).await;
     let core = core_in(tmp.path()).await;
-    assert_eq!(core.item(&waiting).unwrap().status, Status::Queued);
+    let status = core.item(&waiting).unwrap().status;
+    assert!(
+        status == Status::Queued || status.is_active() || status == Status::Completed,
+        "{status:?}"
+    );
     core.shutdown().await;
 }
 
@@ -1090,6 +1095,9 @@ async fn downloads_whose_files_were_deleted_leave_the_list_when_asked() {
     .expect("the downloads finish");
     std::fs::remove_file(&paths[0]).unwrap();
     std::fs::remove_dir_all(&drive).unwrap();
+
+    // #225: the list marks the deleted one as missing; the one on the unplugged drive isn't.
+    assert_eq!(core.missing_files(), vec![items[0].id.clone()]);
 
     assert_eq!(core.remove_deleted_files().await, 0, "off by default");
     assert_eq!(core.bootstrap().items.len(), 3);

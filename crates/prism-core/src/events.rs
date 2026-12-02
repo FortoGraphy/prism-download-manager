@@ -42,6 +42,9 @@ pub struct CaptureInfo {
     pub exists: bool,
     /// The server asked for credentials.
     pub needs_auth: bool,
+    /// A download of the same address already in the list (#221), the newest one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub already: Option<String>,
 }
 
 /// One candidate link in a batch ("Download all links") selection dialog.

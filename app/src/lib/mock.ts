@@ -913,6 +913,8 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   extract_item: () => undefined,
   video_file_exists: () => false,
+  missing_files: () => [],
+  remove_old_finished: () => 0,
   move_to_folder: ({ ids, dir }) => {
     let moved = 0;
     let kept = 0;
