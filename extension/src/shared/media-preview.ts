@@ -41,9 +41,8 @@ export function normalizeTiles(items: Array<{ url: string; kind: string; text?: 
     if (it.kind !== 'image') continue;
     let abs: string;
     try {
-      const u = new URL(it.url);
-      u.hash = '';
-      abs = u.href;
+      // `imageKey` is the single definition of tile identity: same URL minus its fragment.
+      abs = new URL(imageKey(it.url)).href;
     } catch {
       continue;
     }

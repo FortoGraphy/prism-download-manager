@@ -11,7 +11,7 @@ import {
   renderVideoCell,
   resetKeys,
 } from '../src/popup/preview-view';
-import { activePlaybackKey, mountCell, setActivePlaybackKey, touchCell } from '../src/popup/playback';
+import { activePlaybackKey, mountCell, setActivePlaybackKey } from '../src/popup/playback';
 
 const item = (over: Partial<MediaItem> & { url: string }): MediaItem => ({
   key: over.key ?? over.url,
@@ -75,6 +75,8 @@ describe('renderImagesBand', () => {
       { key: 'b', url: 'https://cdn.test/b.jpg', name: 'IMG_0204.jpg', alt: 'The bay at dusk' },
     ]);
     expect(html).toContain('class="imgs glass"');
+    // The heading counter is addressable so culled tiles can be subtracted without a full re-render.
+    expect(html).toContain('<span class="count" data-tile-count>2</span>');
     expect(html).toContain('data-act="tile" data-url="https://cdn.test/a.png"');
     expect(html).toContain('title="The bay at dusk"');
     expect(html).toContain('loading="lazy"');
@@ -126,7 +128,7 @@ describe('computeLoadQueue', () => {
 describe('playback registry tokens', () => {
   it('gives a cell one node token for its whole life', () => {
     const t1 = mountCell('v1');
-    const again = touchCell('v1');
+    const again = mountCell('v1');
     expect(t1).toBeGreaterThan(0);
     expect(again).toBe(t1);
     expect(mountCell('v2')).not.toBe(t1);

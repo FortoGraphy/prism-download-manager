@@ -70,7 +70,7 @@ export function renderImagesBand(tiles: ImageTile[]): string {
     )
     .join('');
   return `<section class="imgs glass">
-      <h2>Images on this page <span class="count">${tiles.length}</span></h2>
+      <h2>Images on this page <span class="count" data-tile-count>${tiles.length}</span></h2>
       <div class="grid">${cells}</div>
     </section>`;
 }
@@ -118,9 +118,19 @@ function setState(el: HTMLImageElement | null, value: string): void {
   if (el) el.dataset.state = value;
 }
 
+/** Remove a culled/dead tile from the grid and keep the heading count honest. */
+function dropTile(img: HTMLImageElement): void {
+  const tile = img.closest<HTMLElement>('.tile');
+  const band = img.closest<HTMLElement>('[data-imgs-band]') ?? document.querySelector('[data-imgs-band]');
+  if (tile) tile.remove();
+  const counter = band?.querySelector<HTMLElement>('[data-tile-count]');
+  if (counter) counter.textContent = String(Math.max(0, Number(counter.textContent ?? 0) - 1));
+}
+
 /**
- * Create the real request for one tile and gate it on its decoded size.
- * `url` comes from the tile's own data attribute; nothing here sends bytes through Prism.
+ * One request per tile (docs promise: "each asset is tried once"), gated on its decoded size before it
+ * is shown. Avatars/tracking pixels are removed entirely so they can't be hovered or clicked, and a dead
+ * URL leaves no hole. `url` comes from the tile's own data attribute; nothing here sends bytes through Prism.
  */
 export function loadImageTile(img: HTMLImageElement, url: string, key: string, minPx?: number): void {
   let done = false;
@@ -128,21 +138,22 @@ export function loadImageTile(img: HTMLImageElement, url: string, key: string, m
     if (done) return;
     done = true;
     setState(img, state);
-    if (state === 'failed' || state === 'tiny') failKey(key);
-    else markLoaded(key);
+    if (state === 'failed' || state === 'tiny') {
+      failKey(key);
+      dropTile(img);
+    } else markLoaded(key);
   };
-  const probe = new Image();
-  probe.decoding = 'async';
-  probe.onload = () => {
-    if (!keepDecodedImage(probe.naturalWidth, probe.naturalHeight, minPx)) {
+  img.decoding = 'async';
+  img.onload = () => {
+    // Unsigned/undecodable sizes (0x0 before decode completes) stay in; tiny squares get culled.
+    if (!keepDecodedImage(img.naturalWidth, img.naturalHeight, minPx)) {
       settle('tiny');
       return;
     }
-    img.src = url;
     settle('ready');
   };
-  probe.onerror = () => settle('failed');
-  probe.src = url;
+  img.onerror = () => settle('failed');
+  img.src = url;
 }
 
 /**

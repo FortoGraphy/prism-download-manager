@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ImageTile, IMAGE_TILE_CAP, MIN_IMAGE_PX, imageKey, keepDecodedImage, normalizeTiles } from '../src/shared/media-preview';
+import { IMAGE_TILE_CAP, MIN_IMAGE_PX, imageKey, keepDecodedImage, normalizeTiles } from '../src/shared/media-preview';
 
 const img = (url: string, text?: string) => ({ url, kind: 'image', ...(text ? { text } : {}) });
 
@@ -53,8 +53,6 @@ describe('imageKey / keepDecodedImage', () => {
   });
 
   it('drops tiny avatars and tracking pixels, keeps real content', () => {
-    const t: ImageTile = { key: 'k', url: 'u', name: 'n' };
-    expect(t.key).toBe('k');
     expect(keepDecodedImage(79, 600)).toBe(false);
     expect(keepDecodedImage(600, 79)).toBe(false);
     expect(keepDecodedImage(80, 80)).toBe(true);

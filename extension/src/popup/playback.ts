@@ -8,11 +8,6 @@
  * `activePlaybackKey() !== null`, the renderer must patch counts/chips only and leave the active cell's
  * node alone.
  */
-export interface MediaHeaders {
-  Referer?: string;
-  Origin?: string;
-}
-
 const tokens = new Map<string, number>();
 const kinds = new Map<string, string>();
 let seq = 0;
@@ -28,15 +23,6 @@ export function mountCell(key: string, kind?: string): number {
   }
   if (kind) kinds.set(key, kind);
   return t;
-}
-
-/** Token for an already-mounted cell (no-op when unknown). */
-export function touchCell(key: string): number | undefined {
-  return tokens.get(key);
-}
-
-export function cellKind(key: string): string | undefined {
-  return kinds.get(key);
 }
 
 /** Drop a cell whose media disappeared from the list. */
