@@ -1,10 +1,94 @@
 // Local test site: a page with a downloadable .zip link, a <video>, images and links, and a
 // LinkedIn-like feed (/feed.html) where an autoplaying ad sits above the post's own video.
 import { createServer } from 'node:http';
+import { deflateSync } from 'node:zlib';
 
 const ZIP_SIZE = 2 * 1024 * 1024;
 // The ad is the biggest file on the feed page, so "largest sniffed stream first" picks it.
 const MP4_SIZES = { 'clip.mp4': 300 * 1024, 'ad.mp4': 900 * 1024, 'post-720p.mp4': 500 * 1024, 'post-640p.mp4': 400 * 1024, 'post-360p.mp4': 200 * 1024 };
+
+// Image fixtures are real decodable PNGs sized on purpose: everything that should survive popup tile
+// culling is a square of ≥80px (the floor in `shared/media-preview.ts`), and `/img/avatar.png` stays under
+// it, so "avatars drop out after decode" is proven against bytes, not against a mock decoder. Posters sit
+// in their stream's own directory so poster matching (`background/posters.ts`, tier 1) has an exact target.
+const IMAGES = {
+  '/img/a.png': [120, 120, '#5a7d9a'],
+  '/img/b.png': [120, 120, '#6b8f5a'],
+  '/img/p1.png': [200, 200, '#c9713c'],
+  '/img/p2.png': [200, 200, '#3ca37a'],
+  '/img/p3.png': [200, 200, '#8a6db1'],
+  '/img/p4.png': [200, 200, '#b1454f'],
+  '/img/p5.png': [200, 200, '#4f6fb1'],
+  '/img/avatar.png': [40, 40, '#3f3f46'],
+  '/media/poster-clip.png': [640, 360, '#22364a'],
+  '/media/poster-post.png': [640, 360, '#2f4a22'],
+  '/media/poster-ad.png': [640, 360, '#4a2f22'],
+  '/hls/poster-stream.png': [640, 360, '#3a2450'],
+};
+
+/** Byte-range support per audio fixture: the popup enables its seek slider only where the server advertises ranges. */
+const AUDIO = { '/audio/track.wav': true, '/audio/norange.wav': false };
+const WAV_SIZE = 96 * 1024; // above `MIN_DIRECT_MEDIA_BYTES`, so the row is listed at all
+
+const CRC = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+const PNG_CACHE = new Map();
+/** A solid-colour PNG of exact natural size: tiles decode for real, so culling depends on size alone. */
+function pngImage(width, height, hex) {
+  const cacheKey = `${width}x${height}${hex}`;
+  const hit = PNG_CACHE.get(cacheKey);
+  if (hit) return hit;
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // 8-bit
+  ihdr[9] = 2; // truecolour RGB
+  const row = Buffer.alloc(1 + width * 3); // filter byte 0, then every pixel
+  for (let x = 0; x < width; x++) row.set(rgb, 1 + x * 3);
+  const idat = deflateSync(Buffer.concat(Array.from({ length: height }, () => row)));
+  const out = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))]);
+  PNG_CACHE.set(cacheKey, out);
+  return out;
+}
+/** A real WAV container with silent PCM samples: Chromium decodes it and reports a duration, which is what the popup's audio row and seek slider need. */
+function wavBody() {
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(WAV_SIZE - 8, 4);
+  head.write('WAVE', 8);
+  head.write('fmt ', 12);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); // PCM
+  head.writeUInt16LE(1, 22); // mono
+  head.writeUInt32LE(8000, 24); // 8 kHz
+  head.writeUInt32LE(16000, 28); // byte rate
+  head.writeUInt16LE(2, 32); // block align
+  head.writeUInt16LE(16, 34); // 16 bit
+  head.write('data', 36);
+  head.writeUInt32LE(WAV_SIZE - 44, 40);
+  return Buffer.concat([head, Buffer.alloc(WAV_SIZE - 44)]);
+}
 
 const page = (origin) => `<!doctype html>
 <html><head><meta charset="utf-8"><title>Prism e2e page</title>
@@ -13,21 +97,24 @@ const page = (origin) => `<!doctype html>
   <h1>Prism e2e</h1>
   <p id="sel">Selection: <a id="sel-link" href="/files/selected.7z">selected archive</a> and text link ${origin}/files/plain-text.iso here.</p>
   <p><a id="zip" href="/files/test.zip">Download test.zip</a> · <a id="pdf-page" href="/about.html">About page</a> · <a href="https://example.org/ext.rar">external rar</a></p>
-  <p><img src="/img/a.png" alt="first" width="40" height="40"> <img src="/img/b.png" alt="second" width="40" height="40"></p>
-  <video id="vid" src="/media/clip.mp4" width="640" height="360" controls preload="auto" muted></video>
+  <p><img src="/img/a.png" alt="first" width="120" height="120"> <img src="/img/b.png" alt="second" width="120" height="120"></p>
+  <video id="vid" src="/media/clip.mp4" poster="/media/poster-clip.png" width="640" height="360" controls preload="auto" muted></video>
   <p style="height:600px">filler</p>
 </body></html>`;
 
 // Like a LinkedIn feed: video.js players (`video.vjs-tech`), the post lists its qualities in
-// `data-sources` and plays one of them; a promoted post autoplays muted above it.
+// `data-sources` and plays one of them; a promoted post autoplays muted above it. Posters are declared the
+// way such pages declare them — a `<video poster>` per player plus a page-level `og:image` — so popup rows
+// get real thumbnails from metadata only.
 const feed = () => `<!doctype html>
 <html><head><meta charset="utf-8"><title>Feed | Prism e2e</title>
+<meta property="og:image" content="/media/poster-post.png">
 <style>body{font:15px system-ui;margin:24px;background:#f4f2ee} .post{background:#fff;margin:0 0 40px;padding:12px;width:640px} video{display:block;background:#123}</style></head>
 <body>
   <div class="post" data-urn="urn:li:fsd_update:(urn:li:activity:7000000000000000001,MAIN_FEED,EMPTY,DEFAULT,false)"><p>Promoted</p>
-    <video id="ad" class="vjs-tech" src="/media/ad.mp4" width="640" height="360" muted autoplay loop playsinline preload="auto"></video></div>
+    <video id="ad" class="vjs-tech" src="/media/ad.mp4" poster="/media/poster-ad.png" width="640" height="360" muted autoplay loop playsinline preload="auto"></video></div>
   <div class="post" data-urn="urn:li:activity:7000000000000000002"><p>A post with a video</p>
-    <video id="post" class="vjs-tech" src="/media/post-640p.mp4" width="640" height="360" muted playsinline preload="auto"
+    <video id="post" class="vjs-tech" src="/media/post-640p.mp4" poster="/media/poster-post.png" width="640" height="360" muted playsinline preload="auto"
       data-sources='[{"src":"/media/post-360p.mp4","type":"video/mp4"},{"src":"/media/post-720p.mp4","type":"video/mp4"},{"src":"/media/post-640p.mp4","type":"video/mp4"}]'></video></div>
   <p style="height:600px">filler</p>
 </body></html>`;
@@ -82,6 +169,60 @@ const hlsPage = (src) => `<!doctype html>
 <script>fetch(${JSON.stringify(src)}, { mode: 'no-cors' }); fetch('/hls/slow/master.m3u8');</script>
 <p style="height:600px">filler</p></body></html>`;
 
+// Preview fixtures, one page holding everything the popup's preview feature reads: a progressive video with
+// its own poster, an HLS manifest row whose only poster is page metadata (`twitter:image`, in the manifest's
+// directory), two audio files from servers that differ in exactly one header — byte ranges — and images sized
+// for the culling rule (five ≥80px plates plus a 40px avatar). The mp4 fixtures carry no frames, so scenarios
+// assert the play affordance's markup here, not decoded video.
+const previewsPage = () => `<!doctype html>
+<html><head><meta charset="utf-8"><title>Previews | Prism e2e</title>
+<meta property="og:image" content="/media/poster-clip.png">
+<meta name="twitter:image" content="/hls/poster-stream.png">
+<style>body{font:15px system-ui;margin:24px;background:#f7f7f8} video,audio{display:block;margin:14px 0;background:#123}</style></head>
+<body>
+  <h1>Previews</h1>
+  <video id="pv-clip" src="/media/clip.mp4" poster="/media/poster-clip.png" width="640" height="360" muted playsinline preload="auto"></video>
+  <video id="pv-hls" width="640" height="360" muted preload="none"></video>
+  <script>fetch('/hls/master.m3u8');</script>
+  <audio id="aud-ranged" src="/audio/track.wav" preload="auto" controls></audio>
+  <audio id="aud-norange" src="/audio/norange.wav" preload="auto" controls></audio>
+  <div class="plates">
+    <img src="/img/p1.png" alt="Plate one" width="200" height="200">
+    <img src="/img/p2.png" alt="Plate two" width="200" height="200">
+    <img src="/img/p3.png" alt="Plate three" width="200" height="200">
+    <img src="/img/p4.png" alt="Plate four" width="200" height="200">
+    <img src="/img/p5.png" alt="Plate five" width="200" height="200">
+    <img src="/img/avatar.png" alt="Avatar" width="40" height="40">
+  </div>
+  <p style="height:600px">filler</p></body></html>`;
+
+// Excluded-domain fixture for the preview refusal scenario (`never-capture.test`, the literal in
+// `mock-app.mjs` MOCK_SETTINGS). Playwright fulfils these bytes for that host, so the popup runs against a
+// page whose previews the site policy must refuse. The images are here on purpose: tiles *would* exist if the
+// gate did not refuse this origin first.
+const offsitePage = () => `<!doctype html>
+<html><head><meta charset="utf-8"><title>Album | never-capture</title>
+<meta property="og:image" content="/img/p1.png">
+<style>body{font:15px system-ui;margin:24px}</style></head>
+<body>
+  <h1>Album</h1>
+  <audio id="off-aud" src="/audio/track.wav" preload="auto" controls></audio>
+  <div class="plates">
+    <img src="/img/p1.png" alt="Plate one" width="200" height="200">
+    <img src="/img/p2.png" alt="Plate two" width="200" height="200">
+    <img src="/img/avatar.png" alt="Avatar" width="40" height="40">
+  </div>
+  <p style="height:600px">filler</p></body></html>`;
+
+/** Bytes for the excluded host's routes, used by the e2e driver's request interception. */
+export function offsiteResponse(pathname) {
+  if (pathname === '/' || pathname === '/album.html') return { type: 'text/html; charset=utf-8', body: offsitePage() };
+  const img = IMAGES[pathname];
+  if (img) return { type: 'image/png', body: pngImage(...img) };
+  if (AUDIO[pathname] !== undefined) return { type: 'audio/wav', body: wavBody() };
+  return null;
+}
+
 const MASTER = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
 v360.m3u8
@@ -90,8 +231,6 @@ v1080.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720
 v720.m3u8
 `;
-
-const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
 
 export async function startSite() {
   const server = createServer((req, res) => {
@@ -115,6 +254,10 @@ export async function startSite() {
     if (url.pathname === '/feed.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(feed());
+    }
+    if (url.pathname === '/previews.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(previewsPage());
     }
     if (url.pathname === '/cards.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -161,9 +304,29 @@ export async function startSite() {
       res.writeHead(range ? 206 : 200, headers);
       return res.end(Buffer.alloc(end - start + 1));
     }
-    if (url.pathname.startsWith('/img/')) {
-      res.writeHead(200, { 'Content-Type': 'image/png' });
-      return res.end(PNG);
+    const img = IMAGES[url.pathname];
+    if (img) {
+      // Uncached so every popup render decodes real bytes: tile culling is decided by natural size alone.
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+      return res.end(pngImage(img[0], img[1], img[2]));
+    }
+    const wav = AUDIO[url.pathname];
+    if (wav !== undefined) {
+      const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+      const headers = { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' };
+      if (!wav || !range) {
+        // `norange.wav` never advertises ranges and ignores the requested one: seek stays unavailable for it.
+        headers['Content-Length'] = String(WAV_SIZE);
+        res.writeHead(200, headers);
+        return res.end(wavBody());
+      }
+      const start = Number(range[1]);
+      const end = range[2] ? Math.min(Number(range[2]), WAV_SIZE - 1) : WAV_SIZE - 1;
+      headers['Accept-Ranges'] = 'bytes';
+      headers['Content-Length'] = String(end - start + 1);
+      headers['Content-Range'] = `bytes ${start}-${end}/${WAV_SIZE}`;
+      res.writeHead(206, headers);
+      return res.end(wavBody().subarray(start, end + 1));
     }
     res.writeHead(404);
     res.end();

@@ -99,13 +99,29 @@ interface PvDebug {
   activeKey: string | null;
   cells: Record<string, { nodeToken: number; kind: string | undefined }>;
 }
+type PvDebugApi = { (): PvDebug; stopAll: () => void };
 declare global {
   // eslint-disable-next-line no-var
-  var __pvDebug: (() => PvDebug) | undefined;
+  var __pvDebug: PvDebugApi | undefined;
 }
 if (typeof globalThis !== 'undefined') {
-  globalThis.__pvDebug = (): PvDebug => ({
-    activeKey,
-    cells: Object.fromEntries([...tokens].map(([k, t]) => [k, { nodeToken: t, kind: kinds.get(k) }])),
-  });
+  globalThis.__pvDebug = Object.assign(
+    (): PvDebug => ({
+      activeKey,
+      cells: Object.fromEntries([...tokens].map(([k, t]) => [k, { nodeToken: t, kind: kinds.get(k) }])),
+    }),
+    {
+      /** Freeze every element this registry owns and clear the active row: screenshots capture settled frames only. */
+      stopAll: () => {
+        for (const el of elements.values()) {
+          try {
+            el.pause();
+          } catch {
+            /* detached element */
+          }
+        }
+        activeKey = null;
+      },
+    },
+  );
 }

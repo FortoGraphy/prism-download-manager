@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { startMockApp } from './mock-app.mjs';
-import { startSite } from './site.mjs';
+import { startSite, offsiteResponse } from './site.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shots = join(here, 'artifacts');
@@ -636,6 +636,219 @@ try {
     await popup.emulateMedia({ colorScheme: 'light' });
     await popup.close();
     return chipText.trim();
+  });
+
+  const PREVIEW_PAGE = '/previews.html';
+  // Both fixtures share everything but one response header, so "seek follows Range support" is a header test.
+  const RANGED_AUDIO = '/audio/track.wav';
+  const PLAIN_AUDIO = '/audio/norange.wav';
+  const openPopupOn = async (forTab) => {
+    const p = await context.newPage();
+    await p.goto(`chrome-extension://${extId}/popup.html?tabId=${forTab}`);
+    await p.setViewportSize({ width: 368, height: 600 });
+    await p.locator('#conn[data-state="connected"]').waitFor({ timeout: 4000 });
+    return p;
+  };
+  const tabIdFor = (url) => sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0]?.id, url);
+
+  await step('(4i) image tiles surface under the list, sub-80px art is culled after decode, one tile click sends exactly that image', async () => {
+    const pv = await context.newPage();
+    let popup = null;
+    try {
+      await pv.goto(`${site.origin}${PREVIEW_PAGE}`);
+      const pvTab = await tabIdFor(`${site.origin}${PREVIEW_PAGE}`);
+      popup = await openPopupOn(pvTab);
+      const plates = ['p1', 'p2', 'p3', 'p4', 'p5'].map((n) => `${site.origin}/img/${n}.png`);
+      const avatar = `${site.origin}/img/avatar.png`;
+      // The scan runs once when the popup opens (`scanPreviews`): normalised, deduped, DOM order, cap 60.
+      await popup.locator('.imgs .tile[data-url]').first().waitFor({ timeout: 8000 });
+      const seen = await popup.$$eval('.imgs .tile[data-url]', (els) => els.map((e) => e.dataset.url));
+      assert.deepEqual(seen, [...plates, avatar], `tiles are the fixture set in page order: ${seen}`);
+      // Tiles load lazily through an IntersectionObserver queue; scroll the grid so every one settles.
+      await popup.$eval('.imgs .grid', (el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const settled = await until(
+        () =>
+          popup.evaluate(() => {
+            const st = [...document.querySelectorAll('.imgs .tile img')].map((i) => i.dataset.state ?? 'pending');
+            if (st.some((s) => s === 'pending' || s === 'na')) return null;
+            const n = (want) => st.filter((s) => s === want).length;
+            return { ready: n('ready'), tiny: n('tiny'), failed: n('failed') };
+          }),
+        10000,
+        'every tile to settle on its decoded size',
+      );      assert.equal(settled.ready, 5, JSON.stringify(settled));
+      assert.equal(settled.tiny, 1, JSON.stringify(settled));
+      assert.equal(settled.failed, 0, JSON.stringify(settled));
+      assert.equal(await popup.locator(`.imgs .tile[data-url="${avatar}"] img[data-state="tiny"]`).count(), 1, 'the 40px avatar must be culled after decode, not offered as a tile');
+      // A tile click is one `batch` item, same wire shape as "All images", carrying only the clicked URL.
+      const target = `${site.origin}/img/p3.png`;
+      const since = Date.now();
+      await popup.click(`.imgs .tile[data-url="${target}"]`);
+      const { msg } = await mock.waitFor((m) => m.type === 'batch' && m.kind === 'images', 3000, { since });
+      assert.equal(msg.pageUrl, `${site.origin}${PREVIEW_PAGE}`);
+      assert.deepEqual(msg.items.map((i) => i.url), [target]);
+      assert.equal(msg.items[0].kind, 'image');
+      assert.equal(msg.items[0].referrer, `${site.origin}${PREVIEW_PAGE}`);
+      assert.equal(msg.items[0].filename, 'p3.png');
+      assert.equal(msg.items[0].text, 'Plate three');
+      await popup.locator('.toast.show', { hasText: 'Sent to Prism' }).waitFor({ timeout: 2000 });
+      return `${seen.length} tiles (${settled.ready} kept, ${settled.tiny} culled); "${target.slice(-9)}" sent as 1 batch item`;
+    } finally {
+      await popup?.close().catch(() => {});
+      await pv.close().catch(() => {});
+    }
+  });
+
+  await step('(4r) manifest rows show their declared poster without any playable affordance, progressive video shows play, audio seek starts locked', async () => {
+    const pv = await context.newPage();
+    let popup = null;
+    try {
+      await pv.goto(`${site.origin}${PREVIEW_PAGE}`);
+      const pvTab = await tabIdFor(`${site.origin}${PREVIEW_PAGE}`);
+      // Rows come from sniffing: wait for all four streams before scanning this tab.
+      await until(
+        () =>
+          sw.evaluate(async (id) => {
+            const list = (await chrome.storage.session.get(`media:${id}`))[`media:${id}`] ?? [];
+            return ['clip.mp4', 'master.m3u8', 'track.wav', 'norange.wav'].every((f) => list.some((m) => m.url.endsWith(`/${f}`))) ? list : null;
+          }, pvTab),
+        8000,
+        'sniffed clip.mp4, master.m3u8 and both audio fixtures',
+      );
+      popup = await openPopupOn(pvTab);
+      const clipCell = popup.locator('.pv-cell[data-kind="video"][data-src$="/media/clip.mp4"]');
+      await clipCell.waitFor({ state: 'attached', timeout: 5000 });
+      // Posters load lazily like tiles: bring each cell into the list's viewport (no pointer move, so no hover preview starts).
+      await clipCell.scrollIntoViewIfNeeded();
+      assert.equal(await clipCell.locator('[data-act="play"]').count(), 1, 'progressive video exposes an in-row play affordance');
+      assert.equal(await clipCell.locator('.pv-glyph[data-fallback]').count(), 0, 'the declared poster must not fall back to a glyph');
+      // og:image + `<video poster>` name this file: metadata only, never demuxed.
+      await clipCell.locator('img.pv-img[src$="/media/poster-clip.png"][data-state="ready"]').waitFor({ timeout: 8000 });
+      const hlsCell = popup.locator('.pv-cell[data-kind="hls"]');
+      await hlsCell.waitFor({ state: 'attached', timeout: 5000 });
+      await hlsCell.scrollIntoViewIfNeeded();
+      assert.equal(await hlsCell.locator('[data-act="play"], [data-act="play-audio"]').count(), 0, 'a manifest row is never playable');
+      assert.equal((await hlsCell.locator('.pv-tag').textContent())?.trim(), 'Stream manifest · Download in Prism');
+      // `twitter:image` lives in the manifest's own directory, which is what tier-1 poster matching needs.
+      await hlsCell.locator('img.pv-img[src$="/hls/poster-stream.png"][data-state="ready"]').waitFor({ timeout: 8000 });
+      // Audio rows: Play exists, and seek is disabled on both rows — Range support has not been observed yet.
+      await until(() => popup.locator('.media:has(.pv-audio)').count().then((c) => (c === 2 ? c : null)), 5000, 'both audio rows');
+      assert.equal(await popup.locator('[data-act="play-audio"]').count(), 2);
+      assert.equal(await popup.locator('.pv-seek[disabled]').count(), 2, 'seek starts disabled on every audio row');
+      assert.equal(await popup.locator('.pv-seek:not([disabled])').count(), 0);
+      assert.equal(await popup.locator('.pv-vseek').count(), 0, 'no video seek bar is built ahead of playback');
+      return 'poster matched for HLS + video; 1 play affordance on progressive video; 2 locked audio sliders';
+    } finally {
+      await popup?.close().catch(() => {});
+      await pv.close().catch(() => {});
+    }
+  });
+
+  await step('(4o) previews refuse an excluded site with the literal sentence, and its page offers nothing to send', async () => {
+    const off = await context.newPage();
+    let popup = null;
+    try {
+      // Same host pattern as mock-app's MOCK_SETTINGS.excludedSites, fulfilled locally so nothing leaves loopback.
+      await off.route('https://never-capture.test/**', (route) => {
+        const res = offsiteResponse(new URL(route.request().url()).pathname);
+        return res ? route.fulfill({ contentType: res.type, body: res.body }) : route.abort();
+      });
+      await off.goto('https://never-capture.test/album.html');
+      const offTab = await tabIdFor('https://never-capture.test/*');
+      popup = await openPopupOn(offTab);
+      const panel = popup.locator('[data-preview-off]');
+      await panel.waitFor({ timeout: 5000 });
+      // Verbatim copy of `PREVIEW_OFF` in shared/preview-policy.ts: the harness pins the sentence itself.
+      assert.equal((await panel.textContent())?.trim(), 'Prism is off on this site.');
+      // Refused means zero preview surface: no tiles, no cells, no play buttons — and no media row loses its button.
+      assert.equal(await popup.locator('.imgs .tile[data-url]').count(), 0, 'an excluded site renders no image tiles');
+      assert.equal(await popup.locator('.pv-cell, .pv-audio, [data-act="play"], [data-act="play-audio"]').count(), 0, 'an excluded site builds no preview markup');
+      const rows = popup.locator('.media .name');
+      await rows.first().waitFor({ timeout: 8000 });
+      assert.ok((await rows.count()) >= 1, 'the refused page still lists its media');
+      assert.equal(await popup.locator('.media [data-act="media"]').count(), await popup.locator('.media').count(), 'Download buttons stay on a refused page');
+      // Nothing here is clickable: clicking the band and every node inside it goes through the same delegated
+      // handler a user click does, so an empty refused section must reach the app with nothing.
+      const since = Date.now();
+      await popup.$eval('[data-imgs-band]', (el) => {
+        for (const n of [el, ...el.querySelectorAll('*')]) n.click();
+      });
+      await sleep(700);
+      assert.ok(!mock.messages.some((m) => m.receivedAt >= since && m.msg.type === 'batch'), 'a click on the refused previews section sent a batch item');
+      await popup.screenshot({ path: join(shots, 'popup-previews-off.png'), fullPage: true });
+      await popup.emulateMedia({ colorScheme: 'dark' });
+      await popup.screenshot({ path: join(shots, 'popup-previews-off-dark.png'), fullPage: true });
+      return `"${(await panel.textContent())?.trim()}" on ${off.url().replace('https://never-capture.test', 'excluded host')}`;
+    } finally {
+      await popup?.close().catch(() => {});
+      await off.close().catch(() => {});
+    }
+  });
+
+  await step('(4l) a playing preview survives the refresh an action triggers, and seek unlocks only where ranges are answered', async () => {
+    const pv = await context.newPage();
+    let popup = null;
+    try {
+      await pv.goto(`${site.origin}${PREVIEW_PAGE}`);
+      const pvTab = await tabIdFor(`${site.origin}${PREVIEW_PAGE}`);
+      const keyOf = (path) => `${site.origin}${path}`;
+      const ranged = keyOf(RANGED_AUDIO);
+      const plain = keyOf(PLAIN_AUDIO);
+      await until(
+        () =>
+          sw.evaluate(async ([id, a, b]) => {
+            const list = (await chrome.storage.session.get(`media:${id}`))[`media:${id}`] ?? [];
+            return list.some((m) => m.url === a) && list.some((m) => m.url === b) ? list : null;
+          }, [pvTab, ranged, plain]),
+        8000,
+        'both audio fixtures sniffed with their final URLs',
+      );
+      popup = await openPopupOn(pvTab);
+      await until(() => popup.locator('.media:has(.pv-audio)').count().then((c) => (c === 2 ? c : null)), 5000, 'both audio rows');
+      // The WAV fixture decodes, so playback reports duration and the Range probe answers from headers.
+      assert.equal(await popup.locator(`.media[data-key="${ranged}"] .pv-seek[disabled], .media[data-key="${plain}"] .pv-seek[disabled]`).count(), 2);
+      await popup.click(`.media[data-key="${ranged}"] [data-act="play-audio"]`);
+      await until(
+        () =>
+          popup.evaluate((k) => {
+            const el = document.querySelector(`.media[data-key="${k}"] .pv-seek`);
+            return el && !el.disabled ? true : null;
+          }, ranged),
+        6000,
+        'the range-advertising asset to unlock its slider',
+      );
+      assert.equal(await popup.evaluate((k) => globalThis.__pvDebug().activeKey, ranged), ranged, 'the registry owns the playing row');
+      // The other asset ignores byte ranges: it takes over playback and keeps its slider locked.
+      await popup.click(`.media[data-key="${plain}"] [data-act="play-audio"]`);
+      await until(() => popup.evaluate((k) => (globalThis.__pvDebug().activeKey === k ? true : null), plain), 4000, 'the second preview to take over');
+      assert.ok(await popup.$eval(`.media[data-key="${plain}"] .pv-seek`, (el) => el.disabled), 'seek stays disabled without Accept-Ranges');
+      assert.equal(await popup.locator(`.media[data-key="${plain}"] .pv-seek:not([disabled])`).count(), 0);
+      // An action ("All videos") ends with a status refresh (`refreshStatus` after every popup action): cell
+      // identity must not be minted anew mid-play. Read the token map, prove both round trips happened, read again.
+      const before = await popup.evaluate(() => JSON.stringify(globalThis.__pvDebug()));
+      const clicked = Date.now();
+      await popup.click('[data-act="collect"][data-mode="videos"]');
+      await mock.waitFor((m) => m.type === 'batch' && m.kind === 'videos', 3000, { since: clicked });
+      const refreshed = await mock.waitFor((m) => m.type === 'status', 3000, { since: clicked });
+      await sleep(300);
+      const after = await popup.evaluate(() => JSON.stringify(globalThis.__pvDebug()));
+      const b = JSON.parse(before);
+      const a = JSON.parse(after);
+      assert.deepEqual(a.cells, b.cells, 'a status refresh while playing kept every cell token');
+      assert.equal(a.activeKey, plain, 'the refresh left the live preview owning the list');
+      // Frozen capture: release everything the registry owns so no frame is caught mid-animation.
+      await popup.evaluate(() => globalThis.__pvDebug?.stopAll());
+      await sleep(250);
+      await popup.screenshot({ path: join(shots, 'popup-previews.png'), fullPage: true });
+      await popup.emulateMedia({ colorScheme: 'dark' });
+      await popup.screenshot({ path: join(shots, 'popup-previews-dark.png'), fullPage: true });
+      return `${Object.keys(b.cells).length} cell tokens unchanged by the refresh (status reply ${refreshed.receivedAt - clicked} ms after the click), active key ${plain.slice(-12)}, seek unlocked only on ${RANGED_AUDIO.slice(-9)}`;
+    } finally {
+      await popup?.close().catch(() => {});
+      await pv.close().catch(() => {});
+    }
   });
 
   await step('(5) app down → capture fails open (browser keeps the download) and popup shows the fix hint', async () => {
