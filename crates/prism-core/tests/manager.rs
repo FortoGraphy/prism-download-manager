@@ -107,7 +107,9 @@ async fn add_download_and_verify_content() {
     let core = core_in(tmp.path()).await;
     let mut rx = core.subscribe();
     let size = 8 << 20;
-    let url = server.url(&format!("/file/data.bin?size={size}&seed=7"));
+    // Throttled per connection: unthrottled, a fast runner (macOS CI) can finish the whole file
+    // on the first connection before more open, and the multi-connection check below fails.
+    let url = server.url(&format!("/file/data.bin?size={size}&seed=7&throttle=4M"));
     let items = core
         .add_items(
             vec![NewItem {
