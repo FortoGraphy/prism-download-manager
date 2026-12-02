@@ -13,6 +13,8 @@ export interface StatusView {
   label: string;
   /** Longer text for tooltips / the status column (error message, queue position…). */
   detail: string;
+  /** A quieter word under the label: "File missing" for a finished download whose file is gone. */
+  note?: string;
   tone: Tone;
   icon: IconName;
   bar: ProgressState;
@@ -32,9 +34,15 @@ const STATUS: Record<Status, Omit<StatusView, "detail">> = {
 
 export function statusView(item: DownloadItem, progress?: Progress | null, missing = false): StatusView {
   const status = progress?.status ?? item.status;
-  // Downloaded, but the file is no longer at its saved location (#225).
+  // Downloaded, but the file is no longer at its saved location (#225): still Completed, with a
+  // quiet "File missing" note rather than a warning (most of these files were moved on purpose).
   if (status === "completed" && missing) {
-    return { ...STATUS.completed, tone: "warning", icon: "warning", label: t("File missing"), detail: t("Downloaded, but the file isn't at its saved location any more: it was moved, renamed or deleted.") };
+    return {
+      ...STATUS.completed,
+      label: t(STATUS.completed.label),
+      note: t("File missing"),
+      detail: t("Downloaded, but the file isn't at its saved location any more: it was moved, renamed or deleted."),
+    };
   }
   const base = STATUS[status] ?? STATUS.idle;
   const label = t(base.label);

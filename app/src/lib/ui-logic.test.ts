@@ -114,6 +114,14 @@ describe("present", () => {
     expect(progressOf(item({ size: null })).fraction).toBeNull();
     expect(progressOf(item({ status: "completed", size: null })).pct).toBe(100);
   });
+  it("a finished download whose file is gone stays Completed, with a quiet note (#225)", () => {
+    const gone = statusView(item({ status: "completed" }), null, true);
+    expect(gone).toMatchObject({ label: "Completed", note: "File missing", tone: "success", icon: "status-completed" });
+    expect(gone.detail).toMatch(/moved, renamed or deleted/);
+    expect(statusView(item({ status: "completed" })).note).toBeUndefined();
+    // Only a finished download can miss its file.
+    expect(statusView(item(), null, true).note).toBeUndefined();
+  });
   it("filters", () => {
     expect(matchesFilter("downloading", "active")).toBe(true);
     expect(matchesFilter("paused", "queued")).toBe(true);

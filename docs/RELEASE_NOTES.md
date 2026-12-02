@@ -1,7 +1,14 @@
-# Prism 1.2.15 — One beam. Many rays.
+# Prism 1.2.16 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.2.16
+
+* **A calmer File missing** ([#225](https://github.com/FortoGraphy/prism-download-manager/issues/225)). A finished download whose file was moved or deleted
+  stays *Completed* in the list, with a quiet *File missing* under it instead of a warning. It
+  fits the Status column in every language.
+* After an update that only fixes things, *What's new* no longer opens by itself.
 
 ## What's new in 1.2.15
 

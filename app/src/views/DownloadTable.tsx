@@ -239,16 +239,23 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
         );
       case "status":
         return (
-          <div key="status" className={`st st--${sv.tone}`} data-tip={sv.detail !== sv.label ? sv.detail : undefined}>
+          <div key="status" className={`st st--${sv.tone}${sv.note && !compact ? " st--noted" : ""}`} data-tip={sv.detail !== sv.label ? sv.detail : undefined}>
             <Icon name={sv.icon} size={13} strokeWidth={2} />
-            <span>{status === "failed" || status === "processing" ? sv.detail : sv.label}</span>
+            {/* A finished download whose file is gone: "Completed" with a quiet "File missing" under it
+                (one line, just the note, in compact rows). */}
+            {sv.note && compact ? null : <span>{status === "failed" || status === "processing" ? sv.detail : sv.label}</span>}
+            {sv.note && <span className="st__note">{sv.note}</span>}
           </div>
         );
       case "progress": {
         const left = !statusShown && !live ? (
-          <span className={`st st--${sv.tone}`}>
+          <span className={`st st--${sv.tone}`} data-tip={sv.note ? sv.detail : undefined}>
             <Icon name={sv.icon} size={12} strokeWidth={2} />
-            <span>{status === "paused" && p.pct != null ? t("Paused · {percent}", { percent: formatPct(p.pct) }) : sv.detail}</span>
+            {sv.note ? (
+              <span className="st__note">{sv.note}</span>
+            ) : (
+              <span>{status === "paused" && p.pct != null ? t("Paused · {percent}", { percent: formatPct(p.pct) }) : sv.detail}</span>
+            )}
           </span>
         ) : (
           <b className={live ? undefined : "muted"}>{formatPct(p.pct)}</b>

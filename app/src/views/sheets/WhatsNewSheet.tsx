@@ -11,56 +11,69 @@ import { useUi } from "../../lib/ui";
 import { versionNewer } from "../../lib/version";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 
-type Change = { icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" };
+type Change = { since: string; icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" };
 
 /**
  * What this version brings (shown once after an update, and from About Prism), then what the
  * version before brought, for people updating from older ones. Titles and bodies are translated
- * where they're shown; `credit` is the contributor's handle.
+ * where they're shown; `since` is the version that brought it; `credit` is the contributor's handle.
  */
 const CHANGES: Change[] = [
   {
+    since: "1.2.15",
     icon: "warning",
     title: tk("File missing"),
     body: tk("A finished download whose file was moved or deleted outside Prism is marked in the list."),
   },
   {
+    since: "1.2.15",
     icon: "copy",
     title: tk("Already in your list"),
     body: tk("The download window tells you when you've downloaded that address before, and shows you where."),
   },
   {
+    since: "1.2.15",
     icon: "options",
     title: tk("Toolbar buttons"),
     body: tk("Settings › Appearance hides the buttons you don't use, and Show categories hides categories everywhere."),
   },
   {
+    since: "1.2.15",
     icon: "delete-completed",
     title: tk("A list that tidies itself"),
     body: tk("Finished downloads can leave the list after a day, a week or a month. Their files stay."),
   },
   // 1.2.14
   {
+    since: "1.2.14",
     icon: "history",
     title: tk("Recent folders"),
     body: tk("The clock next to Browse… lists the folders you saved to lately."),
   },
   {
+    since: "1.2.14",
     icon: "lock-closed",
     title: tk("Keep in list"),
     body: tk("Right-click a download › Keep in list, and Remove completed leaves it there."),
   },
   {
+    since: "1.2.14",
     icon: "resume",
     title: tk("Downloads that pick up again"),
     body: tk("Settings › General can continue what was downloading when Prism closed, and open on your unfinished downloads."),
   },
   {
+    since: "1.2.14",
     icon: "video",
     title: tk("No more overwritten videos"),
     body: tk("Saving a video that's already in the folder asks whether to keep both or replace it."),
   },
 ];
+
+/** An update from `seen` brings something listed here (a release of fixes alone opens nothing). */
+export function bringsNews(seen: string): boolean {
+  return CHANGES.some((c) => versionNewer(c.since, seen));
+}
 
 /** Where every version's changes are listed. */
 const RELEASES_URL = `${REPO_URL}/releases`;
@@ -185,7 +198,7 @@ export function useWhatsNew() {
   const onboarded = useApp((s) => s.settings?.onboardingDone);
   useEffect(() => {
     if (!version || seen === undefined || onboarded === undefined || seen === version) return;
-    if (!onboarded || (seen && !versionNewer(version, seen))) {
+    if (!onboarded || (seen && (!versionNewer(version, seen) || !bringsNews(seen)))) {
       void patchSettings({ lastSeenVersion: version });
       return;
     }

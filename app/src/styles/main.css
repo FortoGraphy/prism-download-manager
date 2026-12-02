@@ -198,6 +198,10 @@
 .st--danger { color: var(--danger); }
 .st--info { color: var(--info); }
 .st--neutral { color: var(--text-tertiary); }
+/* "Completed" with a quiet "File missing" under it (#225): the icon, then two lines. */
+.st--noted { display: inline-grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; row-gap: 1px; }
+.st--noted .st__note { grid-column: 2; }
+.st__note { font-size: 11.5px; color: rgb(var(--warning-rgb) / 0.78); }
 .st--success { color: var(--text-tertiary); }
 .st--success .icon { color: var(--success); }
 .more { display: grid; place-items: center; }
