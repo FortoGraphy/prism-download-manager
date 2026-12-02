@@ -8,6 +8,7 @@ import type { ActionResult, InternalMessage, PopupState } from '../shared/messag
 import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
+import { savePreviewPrefs } from '../shared/preview-prefs';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
 import { collectAndSend } from './collect';
@@ -126,6 +127,9 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
     case 'saveSettings':
       await updateState({ settings: normalizeSettings(msg.settings), settingsSource: 'local' });
       return { ok: true, state: await getState() };
+    case 'savePreviewPrefs':
+      // Extension-local key only: app-synced CaptureSettings and `settingsSource` stay untouched.
+      return { ok: true, prefs: await savePreviewPrefs({ showImages: msg.showImages }) };
     default:
       return { ok: false, error: 'unknown message' };
   }

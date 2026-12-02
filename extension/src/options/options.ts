@@ -2,6 +2,7 @@ import { api, sendInternal } from '../shared/api';
 import { prismMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
 import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
+import { loadPreviewPrefs, type PreviewPrefs } from '../shared/preview-prefs';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>('form');
@@ -14,10 +15,11 @@ function setStatus(text: string, kind: '' | 'ok' | 'bad' = ''): void {
   status.className = `muted small ${kind}`;
 }
 
-function fill(s: CaptureSettings, st?: StoredState): void {
+function fill(s: CaptureSettings, st?: StoredState, prefs?: PreviewPrefs): void {
   $<HTMLInputElement>('captureEnabled').checked = s.captureEnabled;
   $<HTMLInputElement>('showVideoButton').checked = s.showVideoButton;
   $<HTMLInputElement>('compactVideoButton').checked = s.videoButtonStyle === 'compact';
+  if (prefs) $<HTMLInputElement>('previewImages').checked = prefs.showImages;
   $<HTMLSelectElement>('bypassKey').value = s.bypassKey;
   $<HTMLTextAreaElement>('extensions').value = s.extensions.join(' ');
   $<HTMLTextAreaElement>('mimeTypes').value = s.mimeTypes.join('\n');
@@ -48,22 +50,27 @@ function read(): Partial<CaptureSettings> {
 }
 
 async function load(): Promise<void> {
-  const r = await api.storage.local.get(STATE_KEY);
+  const [r, prefs] = await Promise.all([api.storage.local.get(STATE_KEY), loadPreviewPrefs()]);
   const st = normalizeState(r[STATE_KEY]);
-  fill(st.settings, st);
+  fill(st.settings, st, prefs);
 }
+
+const readPrefs = (): PreviewPrefs => ({ showImages: $<HTMLInputElement>('previewImages').checked });
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const r = await sendInternal<{ ok: boolean; state?: StoredState; error?: string }>({ kind: 'saveSettings', settings: read() });
-  if (r?.ok && r.state) {
-    fill(r.state.settings, r.state);
-    setStatus('Saved.', 'ok');
-  } else setStatus(r?.error ?? 'Could not save.', 'bad');
+  if (!r?.ok || !r.state) {
+    setStatus(r?.error ?? 'Could not save.', 'bad');
+    return;
+  }
+  await sendInternal<{ ok: boolean; error?: string }>({ kind: 'savePreviewPrefs', ...readPrefs() });
+  fill(r.state.settings, r.state, readPrefs());
+  setStatus('Saved.', 'ok');
 });
 
 $('reset').addEventListener('click', () => {
-  fill(DEFAULT_SETTINGS);
+  fill(DEFAULT_SETTINGS, undefined, { showImages: true });
   setStatus('Defaults restored — click Save to keep them.');
 });
 

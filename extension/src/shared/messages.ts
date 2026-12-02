@@ -45,7 +45,8 @@ export type InternalMessage =
   | { kind: 'setPaused'; paused: boolean }
   | { kind: 'openApp'; page?: 'main' | 'browserIntegration' | 'settings' }
   | { kind: 'syncSettings' }
-  | { kind: 'saveSettings'; settings: unknown };
+  | { kind: 'saveSettings'; settings: unknown }
+  | { kind: 'savePreviewPrefs'; showImages: boolean };
 
 export interface PopupState {
   connection: ConnectionInfo;
