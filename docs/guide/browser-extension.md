@@ -90,6 +90,36 @@ the folder Prism keeps up to date. A copy added by hand doesn't update by itself
 to Prism after a Prism update), and it has the same ID as the store version, so only one of
 them can be installed at a time.
 
+## Media previews in the popup
+
+Under the media list, the popup shows what those streams actually are, so you can pick the right
+row before committing a download. Previews are best effort: any failure falls back to the plain
+kind icon, and nothing about them changes how capture, downloads or the badge work.
+
+* **Streams keep their row and their Download button.** Progressive video rows get a 168×94 cell:
+  hovering plays a silent looping preview, clicking plays it with sound and controls. Only one
+  preview plays at a time — starting another stops the previous one. Audio rows get a play button
+  plus a seek slider; the slider stays disabled until that file's server proves it serves byte
+  ranges. Closing the popup ends playback (previews live inside the popup).
+* **HLS/DASH rows stay metadata only**: name, quality, size and the poster the page declares
+  (**Stream manifest · Download in Prism**). Prism never demuxes a manifest for a preview.
+* **Images band**: a grid of thumbnails under the streams, switched by *Show page images in
+  “Media on this page”* in the extension options (on by default). Hovering a tile blurs it and
+  shows its name and a download glyph; clicking sends that one image to Prism exactly like *All
+  images* does, and the popup says *Sent to Prism*. Tiny avatars and tracking pixels are dropped
+  after they decode, duplicates and signed-URL variants collapse into one tile, the list caps at
+  60 tiles per tab, and images whose address is dead show a glyph instead of a broken box.
+* **Nothing loads until the popup is open**, at most six requests at a time, and each asset is
+  tried once: an expired or signed link that fails gets a glyph, not a retry loop. A heavy page is
+  not slowed down by previews.
+* **Privacy**: preview fetches attach **no** cookies collected by Prism, and they reuse only the
+  Referrer/Origin the page's own player already sent for that stream. On sites you excluded
+  (*Excluded sites* in the options) and on the account-lock sites Prism refuses for video,
+  previews do not enumerate, load, inject headers, or accept clicks — the section reads
+  **“Prism is off on this site.”**
+* Previews need Chromium-family browsers (Chrome, Edge, Brave, Opera, Vivaldi); Firefox ships the
+  same markup and header path but degrades more often where autoplay policies block muted loops.
+
 ## Privacy
 
 The extension sends a download's address, the page it came from, the browser's user agent

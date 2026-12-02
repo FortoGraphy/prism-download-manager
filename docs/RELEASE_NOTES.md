@@ -3,6 +3,26 @@
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
 
+## Unreleased
+
+* **Media previews** ([#192](https://github.com/FortoGraphy/prism-download-manager/issues/192)). The popup's media
+  list now shows what each row is. Progressive video rows get a 168×94 cell that plays a silent
+  loop while you hover it and plays with sound and controls when you click; audio rows get play
+  plus a seek slider once the file's server proves it serves byte ranges; HLS/DASH rows stay
+  metadata and poster only (**Stream manifest · Download in Prism**). One preview plays at a
+  time, nothing loads until the popup is open, and every failure falls back to today's kind icon.
+* **Images band.** Under the streams, ~56 px thumbnails of the images on the page: hover blurs a
+  tile and shows its name, one click sends that image to Prism like *All images* does. Avatars and
+  tracking pixels are dropped after they decode, duplicates collapse, and the list caps at 60 per
+  tab. *Show page images in “Media on this page”* in the extension options turns the band off
+  (on by default). Options for previews live in the browser: they don't travel through Prism's
+  settings.
+* **Previews obey the site rules.** On sites you excluded and on the account-lock sites Prism
+  refuses for video, previews do not enumerate, load or accept clicks; the section reads **“Prism
+  is off on this site.”** Preview requests carry no cookies collected by Prism and reuse only the
+  Referrer the page's player already sent. Previews need Chromium-family browsers; Firefox ships
+  degraded previews.
+
 ## What's new in 1.2.17
 
 * **Statistics.** Settings → *Statistics* shows how much you downloaded today, in the last 7 and

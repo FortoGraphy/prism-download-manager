@@ -70,11 +70,19 @@ of them can win, so disable them while using Prism.
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).
 * **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
   per-item Download, "All links / images / videos", Open Prism, Options. Follows the system theme.
+  Media rows carry previews: a 168×94 cell for progressive video (hover = silent loop, click = sound +
+  controls), play + Range-gated seek for audio, poster-only cells for HLS/DASH, and an images band of
+  ~56 px tiles whose click sends that one image as a single-item `images` batch. Loads are lazy
+  (IntersectionObserver, ≤ 6 concurrent, one try each), one preview plays at a time, failures fall back
+  to the kind glyph, and excluded/locked sites render `Prism is off on this site.` instead of previews
+  (`src/popup/preview-view.ts`, `preview-play.ts`, `playback.ts`; policy in `playback-policy.ts`).
 * **Context menus** — Download with Prism (link/image/video/audio; a video that plays a `blob:`
   stream opens the Prism menu over it, or the app's video window without the in-page button), Download selection links,
   all links, all images, all videos (collected in every frame with `scripting.executeScript`).
 * **Options** — capture on/off, video button, bypass key, extension list, MIME list, min size,
-  excluded sites, video sites, *Sync from Prism*.
+  excluded sites, video sites, *Sync from Prism*, *Show page images in “Media on this page”*
+  (previews pref, extension-local storage key `prism.previews`, default on; never part of the
+  app-synced settings payload).
 * **Native port** — one lazy `connectNative('dev.prism.host')` port kept open (keeps the MV3
   worker alive), id-correlated requests with timeouts, reconnect on demand (5 s back-off when the
   host is missing), one-shot `sendNativeMessage` fallback if the port dies mid-request, 1-min
@@ -241,6 +249,13 @@ with url/referrer/pageUrl/cookies/size/mime and the browser download cancelled+e
 click → app latency); Alt+click bypass; video button → sniffed stream `video`; video button on a
 video site → `probeVideo` formats → `video` with `formatId`; links/images/selection `batch`;
 popup connected state, media list and "All videos"; app down → fail-open + `!` badge + popup fix hint.
+Preview scenarios run right after the media-list step: `(4i)` tiles settle (real PNG fixtures, a 40 px
+avatar culled by decoded size) and a tile click yields a one-item `images` batch; `(4r)` row markup
+(progressive cell with play affordance + poster, HLS cell with poster and no player, audio sliders
+disabled before probing); `(4o)` an excluded host shows the refusal panel and clicks produce no batch;
+`(4l)` Range probing enables only the range-capable audio slider, the playing preview survives an
+action-triggered refresh (`__pvDebug()` tokens equal before/after), and screenshots are captured after
+`__pvDebug.stopAll()` so frames are settled (`popup-previews.png`, dark pair).
 
 Env: `PRISM_E2E_HEADED=1`, `PRISM_HOST_EXE=…`, `PRISM_E2E_CHROME_PATH=…` (use a specific
 Chromium / Chrome-for-Testing binary; branded Chrome/Edge cannot side-load extensions any more),
