@@ -9,7 +9,8 @@ import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
 import { loadPreviewPrefs, savePreviewPrefs } from '../shared/preview-prefs';
-import { type TabPreviews, rememberRange, runPreviewTeardown, scanForPopup } from './previews';
+import { runPreviewTeardown, scanForPopup } from './previews';
+import { sendSingleImage } from './send-image';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
 import { collectAndSend } from './collect';
@@ -143,6 +144,10 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
     case 'previewsGone':
       await runPreviewTeardown();
       return { ok: true } satisfies ActionResult;
+    case 'downloadImage': {
+      const count = await sendSingleImage(msg.tabId, msg.url, msg.text);
+      return { ok: true, count } satisfies ActionResult;
+    }
     default:
       return { ok: false, error: 'unknown message' };
   }
