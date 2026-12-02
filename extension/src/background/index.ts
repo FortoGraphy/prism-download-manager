@@ -9,7 +9,7 @@ import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
 import { loadPreviewPrefs, savePreviewPrefs } from '../shared/preview-prefs';
-import { configurePreviewHeaderCleanup, runPreviewTeardown, scanForPopup } from './previews';
+import { configurePreviewHeaderCleanup, probeRange, runPreviewTeardown, scanForPopup } from './previews';
 import { sendSingleImage } from './send-image';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
@@ -142,8 +142,9 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
     case 'scanPreviews':
       return await scanForPopup(msg.tabId);
     case 'probeRange':
-      // Detection itself arrives with the playback work; the reply shape is fixed here so the popup can build against it.
-      return { ok: true, acceptRanges: false } satisfies ActionResult & { acceptRanges: boolean };
+      // One tiny ranged GET tells us whether this asset supports seeking; cached per tab so later scans
+      // render the slider enabled without re-probing.
+      return { ok: true, acceptRanges: await probeRange(msg.tabId, msg.key, msg.url, msg.referer) } satisfies ActionResult & { acceptRanges: boolean };
     case 'previewsGone':
       await runPreviewTeardown();
       return { ok: true } satisfies ActionResult;

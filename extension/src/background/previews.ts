@@ -13,6 +13,7 @@
  * Site policy and response parsing live in `shared/preview-policy.ts` (re-exported below) so the pure
  * decision stays unit-testable without extension globals; API-bound modules load on demand.
  */
+import { api } from '../shared/api';
 import { type MediaItem, visibleMedia } from '../shared/media';
 import type { ImageTile } from '../shared/media-preview';
 import { normalizeTiles } from '../shared/media-preview';
@@ -35,6 +36,10 @@ export interface TabPreviews {
 
 const RANGES_KEY = (tabId: number) => `ranges:${tabId}`;
 
+/** `storage.session` exists on both targets at our floors; guarded so unit tests keep importing this module. */
+const sessionArea = (): chrome.storage.StorageArea | undefined =>
+  (api.storage as typeof api.storage & { session?: chrome.storage.StorageArea }).session;
+
 // The declarativeNetRequest teardown seam Task 6 fills in; preview code clears rules at worker start / popup close.
 let clearHeaderRules: (() => Promise<void>) | undefined;
 export function configurePreviewHeaderCleanup(fn: () => Promise<void>): void {
@@ -45,20 +50,57 @@ export async function runPreviewTeardown(): Promise<void> {
 }
 
 async function loadRanges(tabId: number): Promise<Record<string, boolean>> {
+  const area = sessionArea();
+  if (!area) return {};
   try {
-    const r = await chrome.storage.session.get(RANGES_KEY(tabId));
+    const r = await area.get(RANGES_KEY(tabId));
     return (r[RANGES_KEY(tabId)] as Record<string, boolean> | undefined) ?? {};
   } catch {
     return {};
   }
 }
 
+/**
+ * Does this asset support byte ranges? One small ranged GET (2 bytes), answered from the response itself.
+ * Cookies are never added here: a service-worker fetch carries only what the popup's own preview load
+ * would carry (`previewGate` already refused excluded sites before we get here).
+ */
+export async function probeRange(tabId: number, key: string, url: string, referer?: string): Promise<boolean> {
+  const { getState } = await import('./state');
+  const state = await getState();
+  if (!previewGate(undefined, [url], state.settings).allowed) {
+    await rememberRange(tabId, key, false);
+    return false;
+  }
+  let ok = false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-1', ...(referer ? { Referer: referer } : {}) },
+      signal: controller.signal,
+      credentials: 'omit',
+      redirect: 'follow',
+    });
+    const headers: Record<string, string> = {};
+    res.headers.forEach((value, name) => (headers[name] = value));
+    ok = parseAcceptRanges(res.status, headers);
+    clearTimeout(timer);
+  } catch {
+    ok = false;
+  }
+  await rememberRange(tabId, key, ok);
+  return ok;
+}
 /** Record a probed result so later scans can enable seek on that row. */
 export async function rememberRange(tabId: number, key: string, ok: boolean): Promise<void> {
+  const area = sessionArea();
+  if (!area) return;
   const cur = await loadRanges(tabId);
   cur[key] = ok;
   try {
-    await chrome.storage.session.set({ [RANGES_KEY(tabId)]: cur });
+    await area.set({ [RANGES_KEY(tabId)]: cur });
   } catch {
     /* best effort */
   }
@@ -77,7 +119,7 @@ export async function scanForPopup(tabId: number): Promise<TabPreviews> {
   const ranges = await loadRanges(tabId);
   let pageUrl: string | undefined;
   try {
-    pageUrl = (await chrome.tabs.get(tabId)).url;
+    pageUrl = (await api.tabs.get(tabId)).url;
   } catch {
     pageUrl = undefined;
   }

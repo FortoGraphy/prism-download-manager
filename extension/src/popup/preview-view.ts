@@ -16,6 +16,7 @@
 import { icons } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
 import { type ImageTile, keepDecodedImage } from '../shared/media-preview';
+import { seekAttrs } from './playback-policy';
 
 export const MAX_CONCURRENT_LOADS = 6;
 
@@ -47,7 +48,7 @@ export function renderVideoCell(m: MediaItem, poster?: string): string {
 
 /** Audio row controls: play button plus a seek slider that stays disabled until Range support is observed. */
 export function renderAudioRowControls(ranged: boolean): string {
-  const slider = ranged ? '' : ' disabled aria-disabled="true"';
+  const slider = seekAttrs(ranged);
   return `<span class="pv-audio">
         <button class="btn pv-play icon" data-act="play-audio" aria-label="Play preview" title="Play preview">${icons.play(12)}</button>
         <input class="pv-seek" type="range" min="0" max="0" step="1" value="0"${slider} aria-label="Seek in preview">

@@ -49,7 +49,7 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .toast.bad { color: var(--bad); }
 
 /* Media previews: rows gain a 168x94 media cell; images are a 56px tile grid under the streams list. */
-.media { flex-wrap: wrap; }
+.media { position: relative; flex-wrap: wrap; }
 .media .kind, .media .tx, .media .btn { min-width: 0; }
 .pv-cell {
   position: relative; display: block; flex: none; width: 168px; height: 94px;
@@ -76,6 +76,8 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .pv-seek { width: 84px; accent-color: var(--accent); }
 .pv-seek[disabled] { opacity: .35; }
 .pv-time { font-size: 11px; color: var(--text-2); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.media.live .pv-cell { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 1px 0 rgba(255, 255, 255, .12) inset; }
+.pv-vseek { position: absolute; left: 8px; right: 44px; bottom: 12px; width: auto; height: 18px; }
 .imgs { margin-top: 6px; }
 .imgs h2 { margin: 4px 8px 6px; }
 .imgs .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; max-height: 196px; overflow: auto; scrollbar-width: thin; padding: 0 2px 2px; }

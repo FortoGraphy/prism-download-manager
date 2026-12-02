@@ -11,7 +11,8 @@ import {
   renderVideoCell,
   startPreviewLoading,
 } from './preview-view';
-import { activePlaybackKey, mountCell, shutdownPlayback } from './playback';
+import { endHoverPreview, playAudioPreview, playVideoPreview, stopActivePreview } from './preview-play';
+import { activePlaybackKey, getMedia, mountCell, shutdownPlayback } from './playback';
 
 const app = document.getElementById('app')!;
 let tabId = -1;
@@ -19,6 +20,12 @@ let state: PopupState | null = null;
 let previews: TabPreviews | null = null;
 let busy = false;
 let stopLoading: (() => void) | null = null;
+
+const mediaByKey = (key: string): MediaItem | undefined => state?.media.find((m) => m.key === key);
+/** Seek stays disabled until the probe says this exact asset serves byte ranges. */
+function rememberRangeFlag(key: string, ok: boolean): void {
+  if (previews) previews.ranges[key] = ok;
+}
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -118,13 +125,13 @@ function render(): void {
       } aria-label="Capture downloads"><span></span></label>
     </section>
     <section class="section glass">
-      <h2>Media on this page <span class="count" id="media-count">${media.length}</span></h2>
-      <div class="list" id="media">${
+      <h2>Media on this page <span class="count" data-media-count>${media.length}</span></h2>
+      <div class="list" data-media-list>${
         media.length
           ? media.map(mediaRow).join('')
           : `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`
       }</div>
-      <div id="imgs-slot">${imagesHtml()}</div>
+      <div data-imgs-band>${imagesHtml()}</div>
     </section>
     <section class="grab">
       <button class="btn" data-act="collect" data-mode="links">${icons.link(18)}All links</button>
@@ -150,10 +157,10 @@ function previewUrls(): Map<string, string> {
 function startLazyLoading(): void {
   stopLoading?.();
   const urls = previewUrls();
-  const band = document.getElementById('imgs-slot');
+  const band = document.querySelector<HTMLElement>('[data-imgs-band]');
   stopLoading = band ? startPreviewLoading(band, urls) : null;
   // Poster thumbnails live inside media rows: observe them from the list container too.
-  const list = document.getElementById('media');
+  const list = document.querySelector<HTMLElement>('[data-media-list]');
   if (list && previews && !previews.offSite) {
     const posters = new Map(Object.entries(previews.posters));
     const stop = startPreviewLoading(list, posters);
@@ -166,9 +173,10 @@ function startLazyLoading(): void {
 }
 
 /**
- * Refresh while a preview is playing must NOT replace markup (that would destroy the live element):
- * only chips, counts, the alert card and the images band get patched. Rule enforced here because it is
- * the only thing keeping `<video>`/`<audio>` alive across a status refresh (`playback.ts` registry).
+ * Refresh while a preview is playing must NOT replace the media list markup — that would destroy the live
+ * element (and its registry handle in `playback.ts`). Only chips, counts, alert card, the row list *below*
+ * the playing row, and the images band get patched. This rule lives here because it is the one thing
+ * keeping `<video>`/`<audio>` alive across a status refresh.
  */
 async function softRefresh(): Promise<void> {
   if (!state) return;
@@ -176,10 +184,25 @@ async function softRefresh(): Promise<void> {
   if (conn) conn.innerHTML = chip(state.connection);
   const alert = document.getElementById('alert-slot');
   if (alert) alert.innerHTML = alertCard(state.connection);
-  const count = document.getElementById('media-count');
+  const count = document.querySelector('[data-media-count]');
   if (count) count.textContent = String(state.media.length);
-  const slot = document.getElementById('imgs-slot');
-  if (slot) slot.innerHTML = imagesHtml();
+  // Rows that are not playing may be replaced; the active row keeps its node untouched.
+  const list = document.querySelector<HTMLElement>('[data-media-list]');
+  const active = activePlaybackKey();
+  if (list && active) {
+    for (const m of state.media) {
+      if (m.key === active) continue;
+      const row = list.querySelector<HTMLElement>(`.media[data-key="${CSS.escape(m.key)}"]`);
+      const fresh = document.createElement('div');
+      fresh.innerHTML = mediaRow(m);
+      if (row) row.replaceWith(fresh.firstElementChild!);
+      else list.append(fresh.firstElementChild!);
+    }
+  } else if (list) {
+    list.innerHTML = state.media.map(mediaRow).join('') || `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`;
+  }
+  const band = document.querySelector('[data-imgs-band]');
+  if (band) band.innerHTML = imagesHtml();
   startLazyLoading();
 }
 
@@ -220,6 +243,26 @@ async function act(el: HTMLElement): Promise<void> {
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
         if (r?.ok) toast('Sent to Prism');
         break;
+      case 'play': {
+        const m = mediaByKey(el.dataset.key ?? '');
+        if (m) {
+          const live = getMedia(m.key);
+          if (live && !live.paused && !live.muted) {
+            stopActivePreview();
+            live.pause();
+            live.muted = true;
+            live.controls = false;
+          } else await playVideoPreview(tabId, m, { muted: false, onRange: rememberRangeFlag });
+        }
+        r = { ok: true };
+        break;
+      }
+      case 'play-audio': {
+        const m = mediaByKey(el.dataset.key ?? '');
+        if (m) await playAudioPreview(tabId, m, { onRange: rememberRangeFlag });
+        r = { ok: true };
+        break;
+      }
       case 'tile':
         r = await sendInternal<ActionResult>({ kind: 'downloadImage', tabId, url: el.dataset.url!, text: el.querySelector('.nm')?.textContent ?? undefined });
         if (r?.ok) toast('Sent to Prism');
@@ -253,6 +296,23 @@ async function act(el: HTMLElement): Promise<void> {
 app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (el) void act(el);
+});
+// Hover a progressive-video cell → muted looping preview; leaving it stops that preview only.
+app.addEventListener('pointerover', (e) => {
+  const cell = (e.target as HTMLElement).closest<HTMLElement>('.pv-cell[data-key]');
+  if (!cell) return;
+  const m = mediaByKey(cell.dataset.key ?? '');
+  if (!m || m.kind !== 'video' || m.streamKind !== 'direct') return;
+  const live = getMedia(m.key);
+  if (live && !live.paused && !live.muted) return; // a clicked preview outranks the hover loop
+  void playVideoPreview(tabId, m, { muted: true, onRange: rememberRangeFlag });
+});
+app.addEventListener('pointerout', (e) => {
+  const cell = (e.target as HTMLElement).closest<HTMLElement>('.pv-cell[data-key]');
+  if (!cell) return;
+  const to = e.relatedTarget as HTMLElement | null;
+  if (to && cell.contains(to)) return;
+  endHoverPreview(cell.dataset.key ?? '');
 });
 app.addEventListener('change', async (e) => {
   const t = e.target as HTMLInputElement;
