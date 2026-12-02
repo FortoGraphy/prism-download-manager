@@ -16,6 +16,7 @@ import { EXTENSION_VERSION, actionTimeout, detectBrowser, tabInfo, userAgent } f
 import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus';
 import { native } from './native';
 import { initRequestTracking } from './requests';
+import { initPreviews } from './posters';
 import { getTabMedia, initSniffer } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
@@ -37,6 +38,7 @@ onConnectionChange(reflectConnection);
 
 initRequestTracking();
 initSniffer();
+initPreviews();
 if (IS_FIREFOX) initFirefoxCapture();
 else initChromiumCapture();
 initMenus();
