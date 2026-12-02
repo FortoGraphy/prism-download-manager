@@ -9,7 +9,7 @@ import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
 import { loadPreviewPrefs, savePreviewPrefs } from '../shared/preview-prefs';
-import { runPreviewTeardown, scanForPopup } from './previews';
+import { configurePreviewHeaderCleanup, runPreviewTeardown, scanForPopup } from './previews';
 import { sendSingleImage } from './send-image';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
@@ -19,6 +19,7 @@ import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus
 import { native } from './native';
 import { initRequestTracking } from './requests';
 import { initPreviews } from './posters';
+import { clearAllPreviewHeaders, clearStalePreviewHeaders, initPreviewHeaders } from './preview-headers';
 import { getTabMedia, initSniffer } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
@@ -41,6 +42,7 @@ onConnectionChange(reflectConnection);
 initRequestTracking();
 initSniffer();
 initPreviews();
+initPreviewHeaders();
 if (IS_FIREFOX) initFirefoxCapture();
 else initChromiumCapture();
 initMenus();
@@ -83,8 +85,9 @@ api.alarms?.onAlarm.addListener((a) => {
 });
 // Worker (re)start: open the port right away so the first capture is warm.
 helloQuietly();
-// Stale header rules from a killed worker are dropped before any preview runs.
-void runPreviewTeardown();
+// Preview header rules outlive the service worker, so every start begins by dropping them all.
+configurePreviewHeaderCleanup(clearAllPreviewHeaders);
+void clearStalePreviewHeaders().then(() => runPreviewTeardown());
 
 // ---- internal messages ------------------------------------------------------------
 

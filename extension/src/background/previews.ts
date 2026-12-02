@@ -17,6 +17,7 @@ import { type MediaItem, visibleMedia } from '../shared/media';
 import type { ImageTile } from '../shared/media-preview';
 import { normalizeTiles } from '../shared/media-preview';
 import { PREVIEW_OFF, parseAcceptRanges, previewGate } from '../shared/preview-policy';
+import { ensurePreviewHeader } from './preview-headers';
 
 export { PREVIEW_OFF, parseAcceptRanges, previewGate };
 
@@ -28,6 +29,8 @@ export interface TabPreviews {
   offSite?: string;
   /** media.key → the asset advertised HTTP Range support (seek enabled). */
   ranges: Record<string, boolean>;
+  /** media.key → live header-rule id for streams whose player sent a Referer; absent key = plain load. */
+  headerRules: Record<string, number>;
 }
 
 const RANGES_KEY = (tabId: number) => `ranges:${tabId}`;
@@ -61,7 +64,7 @@ export async function rememberRange(tabId: number, key: string, ok: boolean): Pr
   }
 }
 
-/** One lazy scan for the popup: tiles + posters + range flags, gated by site policy. */
+/** One lazy scan for the popup: tiles + posters + range flags + header rules, gated by site policy. */
 export async function scanForPopup(tabId: number): Promise<TabPreviews> {
   const [{ getState }, { collectFromTab }, { getTabMedia }, { matchPosters, scanPosters }] = await Promise.all([
     import('./state'),
@@ -79,8 +82,9 @@ export async function scanForPopup(tabId: number): Promise<TabPreviews> {
     pageUrl = undefined;
   }
 
+  const gateOff = (reason: string): TabPreviews => ({ images: [], posters: {}, headerRules: {}, ranges, offSite: reason });
   const firstGate = previewGate(pageUrl, [], state.settings);
-  if (!firstGate.allowed) return { images: [], posters: {}, offSite: firstGate.reason, ranges };
+  if (!firstGate.allowed) return gateOff(firstGate.reason);
 
   let images: ImageTile[] = [];
   try {
@@ -92,7 +96,15 @@ export async function scanForPopup(tabId: number): Promise<TabPreviews> {
 
   const assetUrls = [...images.map((t) => t.url), ...Object.values(posters), ...media.map((m) => m.url)];
   const finalGate = previewGate(pageUrl, assetUrls, state.settings);
-  if (!finalGate.allowed) return { images: [], posters: {}, offSite: finalGate.reason, ranges };
+  if (!finalGate.allowed) return gateOff(finalGate.reason);
 
-  return { images, posters, ranges };
+  // Streams whose player sent a Referer/Origin need it replayed in the popup's own loads. Rules live
+  // until popup unload (`previewsGone`) or tab close; nothing is persisted about them.
+  const headerRules: Record<string, number> = {};
+  for (const m of media) {
+    const id = await ensurePreviewHeader(tabId, m.url, m.headers);
+    if (id > 0) headerRules[m.key] = id;
+  }
+
+  return { images, posters, ranges, headerRules };
 }
