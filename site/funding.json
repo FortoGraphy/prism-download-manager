@@ -1,0 +1,93 @@
+{
+    "$schema": "https://fundingjson.org/schema/v1.1.0.json",
+    "version": "v1.0.0",
+    "entity": {
+        "type": "individual",
+        "role": "maintainer",
+        "name": "Jan Sechovec (FortoGraphy)",
+        "email": "prismdownloads541@gmail.com",
+        "phone": "",
+        "description": "Student from the Czech Republic and the author and maintainer of Prism, a free, open-source download manager. I build and maintain it in my free time, with help from the community and from AI tools (Claude Code).",
+        "webpageUrl": {
+            "url": "https://prismdl.site/"
+        }
+    },
+    "projects": [
+        {
+            "guid": "prism-download-manager",
+            "name": "Prism Download Manager",
+            "description": "Prism is a free, open-source download manager for Windows, macOS and Linux, released in October 2026. It splits each download across up to 32 connections, resumes after crashes and power cuts, verifies checksums, handles torrents and magnet links, downloads videos (via a managed yt-dlp) and AI models from Hugging Face, and works with Chrome, Edge and Firefox through its browser extension. It collects no telemetry. Written in Rust and TypeScript (Tauri), MIT-licensed, with 3,000+ GitHub stars, 85,000+ downloads and 40+ community pull requests.",
+            "webpageUrl": {
+                "url": "https://prismdl.site/"
+            },
+            "repositoryUrl": {
+                "url": "https://github.com/FortoGraphy/prism-download-manager",
+                "wellKnown": "https://github.com/FortoGraphy/prism-download-manager/blob/main/.well-known/funding-manifest-urls"
+            },
+            "licenses": [
+                "spdx:MIT"
+            ],
+            "tags": [
+                "download-manager",
+                "desktop-app",
+                "rust",
+                "tauri",
+                "bittorrent",
+                "yt-dlp",
+                "privacy",
+                "cross-platform",
+                "networking",
+                "browser-extension"
+            ]
+        }
+    ],
+    "funding": {
+        "channels": [
+            {
+                "guid": "ko-fi",
+                "type": "payment-provider",
+                "address": "https://ko-fi.com/prismdownloadmanager",
+                "description": "One-time or monthly support through Ko-fi."
+            }
+        ],
+        "plans": [
+            {
+                "guid": "maintenance",
+                "status": "active",
+                "name": "Maintenance and development",
+                "description": "Part-time work on Prism: fixing reported bugs, reviewing community pull requests, security fixes, keeping yt-dlp/ffmpeg integration and browser extensions up to date, and new releases for Windows, macOS and Linux.",
+                "amount": 12000,
+                "currency": "USD",
+                "frequency": "yearly",
+                "channels": [
+                    "ko-fi"
+                ]
+            },
+            {
+                "guid": "signing",
+                "status": "active",
+                "name": "Code signing and notarization",
+                "description": "Apple Developer Program membership so macOS builds can be notarized and open without security warnings.",
+                "amount": 99,
+                "currency": "USD",
+                "frequency": "yearly",
+                "channels": [
+                    "ko-fi"
+                ]
+            },
+            {
+                "guid": "goodwill",
+                "status": "active",
+                "name": "Support Prism",
+                "description": "Any amount, one-time or recurring, to show your support for the project.",
+                "amount": 0,
+                "currency": "USD",
+                "frequency": "one-time",
+                "channels": [
+                    "ko-fi"
+                ]
+            }
+        ],
+        "history": []
+    }
+}
