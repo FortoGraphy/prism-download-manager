@@ -295,12 +295,16 @@ impl Core {
         tokio::spawn(async move { c.sync_ffmpeg_path().await });
         let c = core.clone();
         tokio::spawn(async move { c.remove_deleted_files().await });
-        // "Remove finished downloads from the list after…" (#224): now and every hour.
+        // "Remove finished downloads from the list after…" (#224): a minute after start (the
+        // window and the list come first), then every hour. Changing the setting runs it at once.
         let weak = Arc::downgrade(&core.0);
         tokio::spawn(async move {
-            while let Some(inner) = weak.upgrade() {
+            let mut wait = Duration::from_secs(60);
+            loop {
+                tokio::time::sleep(wait).await;
+                let Some(inner) = weak.upgrade() else { break };
                 Core(inner).remove_old_finished().await;
-                tokio::time::sleep(Duration::from_secs(3600)).await;
+                wait = Duration::from_secs(3600);
             }
         });
         Ok(core)
