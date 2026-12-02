@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n';
 import { api } from '../shared/api';
 import type { ConnectionInfo } from '../shared/messages';
 
@@ -15,10 +16,10 @@ export function setTabCount(tabId: number, count: number): void {
 export function showUnreachable(on: boolean, title?: string): void {
   action.setBadgeText({ text: on ? '!' : '' }).catch(() => {});
   if (on) action.setBadgeBackgroundColor({ color: '#e5484d' }).catch(() => {});
-  action.setTitle({ title: on ? `Prism — ${title ?? 'not reachable'}` : 'Prism' }).catch(() => {});
+  action.setTitle({ title: on ? `Prism — ${title ?? t('badgeUnreachable')}` : 'Prism' }).catch(() => {});
 }
 
 export function reflectConnection(c: ConnectionInfo): void {
   if (c.state === 'connected') showUnreachable(false);
-  else if (c.state === 'host_missing') showUnreachable(true, 'browser integration not installed');
+  else if (c.state === 'host_missing') showUnreachable(true, t('badgeMissing'));
 }

@@ -1,8 +1,11 @@
+import { setDocumentLanguage, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, humanSize } from '../shared/media';
 import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
 import type { BatchKind } from '../shared/protocol';
+
+setDocumentLanguage();
 
 const app = document.getElementById('app')!;
 let tabId = -1;
@@ -29,24 +32,24 @@ function toast(text: string, bad = false): void {
 }
 
 function chip(c: ConnectionInfo): string {
-  if (c.state === 'connected') return `<span class="chip ok" id="conn" data-state="connected"><span class="dot"></span>Connected${c.appVersion ? ` · v${esc(c.appVersion)}` : ''}</span>`;
-  if (c.state === 'unknown') return `<span class="chip unknown" id="conn" data-state="unknown"><span class="dot"></span>Checking…</span>`;
-  return `<span class="chip bad" id="conn" data-state="${c.state}"><span class="dot"></span>Not connected</span>`;
+  if (c.state === 'connected') return `<span class="chip ok" id="conn" data-state="connected"><span class="dot"></span>${t('connected')}${c.appVersion ? ` · v${esc(c.appVersion)}` : ''}</span>`;
+  if (c.state === 'unknown') return `<span class="chip unknown" id="conn" data-state="unknown"><span class="dot"></span>${t('checking')}</span>`;
+  return `<span class="chip bad" id="conn" data-state="${c.state}"><span class="dot"></span>${t('notConnected')}</span>`;
 }
 
 function alertCard(c: ConnectionInfo): string {
   if (c.state === 'connected' || c.state === 'unknown') return '';
   const missing = c.state === 'host_missing';
-  const title = missing ? 'Browser integration isn’t installed' : 'Prism isn’t reachable';
+  const title = missing ? t('integrationMissing') : t('prismUnreachable');
   const hint = missing
-    ? 'Fix: open Prism › Settings › Browser integration and click Repair.'
-    : 'Start Prism, or open Prism › Settings › Browser integration › Repair. Downloads stay in the browser meanwhile.';
+    ? t('repairHint')
+    : t('startOrRepairHint');
   return `<section class="alert glass" id="fix">
     <span class="ic">${icons.alert(18)}</span><b>${title}</b>
-    <p>${hint}${c.error ? `<br><span class="small">Details: ${esc(c.error)}</span>` : ''}</p>
+    <p>${hint}${c.error ? `<br><span class="small">${esc(t('details', c.error))}</span>` : ''}</p>
     <div class="actions">
-      ${missing ? '' : `<button class="btn primary" data-act="launch">${icons.external(14)}Start Prism</button>`}
-      <button class="btn" data-act="retry">${icons.refresh(14)}Retry</button>
+      ${missing ? '' : `<button class="btn primary" data-act="launch">${icons.external(14)}${t('startPrism')}</button>`}
+      <button class="btn" data-act="retry">${icons.refresh(14)}${t('retry')}</button>
     </div>
   </section>`;
 }
@@ -58,7 +61,7 @@ function kindIcon(m: MediaItem): string {
 }
 
 function mediaMeta(m: MediaItem): string {
-  const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || m.kind;
+  const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || (m.kind === 'audio' ? t('audio') : t('video'));
   return [kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
 }
 
@@ -69,20 +72,20 @@ function render(): void {
   app.innerHTML = `
     <header class="top">
       <span class="tile">${prismMark(24)}</span>
-      <div class="brand"><b>Prism</b><span class="muted">Download manager</span></div>
+      <div class="brand"><b>Prism</b><span class="muted">${t('downloadManager')}</span></div>
       ${chip(connection)}
     </header>
     ${alertCard(connection)}
     <section class="row glass">
-      <div class="tx"><b>Capture downloads</b><span>${
-        !st.settings.captureEnabled ? 'Disabled in settings' : st.paused ? 'Paused — the browser downloads files itself' : 'Matching files open in Prism'
+      <div class="tx"><b>${t('captureDownloads')}</b><span>${
+        !st.settings.captureEnabled ? t('disabledInSettings') : st.paused ? t('capturePaused') : t('matchingOpenInPrism')
       }</span></div>
-      <label class="switch" title="Pause capture"><input type="checkbox" id="capture" ${capturing ? 'checked' : ''} ${
+      <label class="switch" title="${t('pauseCapture')}"><input type="checkbox" id="capture" ${capturing ? 'checked' : ''} ${
         st.settings.captureEnabled ? '' : 'disabled'
-      } aria-label="Capture downloads"><span></span></label>
+      } aria-label="${t('captureDownloads')}"><span></span></label>
     </section>
     <section class="section glass">
-      <h2>Media on this page <span class="count" id="media-count">${media.length}</span></h2>
+      <h2>${t('mediaOnPage')} <span class="count" id="media-count">${media.length}</span></h2>
       <div class="list" id="media">${
         media.length
           ? media
@@ -90,22 +93,22 @@ function render(): void {
                 (m) => `<div class="media" data-key="${esc(m.key)}">
                   <span class="kind">${kindIcon(m)}</span>
                   <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta">${esc(mediaMeta(m))}</span></span>
-                  <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>
+                  <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}${t('download')}</button>
                 </div>`,
               )
               .join('')
-          : `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`
+          : `<div class="empty"><b>${t('noMedia')}</b>${t('playMediaHint')}</div>`
       }</div>
     </section>
     <section class="grab">
-      <button class="btn" data-act="collect" data-mode="links">${icons.link(18)}All links</button>
-      <button class="btn" data-act="collect" data-mode="images">${icons.image(18)}All images</button>
-      <button class="btn" data-act="collect" data-mode="videos">${icons.film(18)}All videos</button>
+      <button class="btn" data-act="collect" data-mode="links">${icons.link(18)}${t('allLinks')}</button>
+      <button class="btn" data-act="collect" data-mode="images">${icons.image(18)}${t('allImages')}</button>
+      <button class="btn" data-act="collect" data-mode="videos">${icons.film(18)}${t('allVideos')}</button>
     </section>
     <footer class="foot">
-      <button class="btn ghost" data-act="open">${prismMark(16)}Open Prism</button>
+      <button class="btn ghost" data-act="open">${prismMark(16)}${t('openPrism')}</button>
       <span class="spacer"></span>
-      <button class="btn ghost icon" data-act="options" title="Options" aria-label="Options">${icons.gear(16)}</button>
+      <button class="btn ghost icon" data-act="options" title="${t('options')}" aria-label="${t('options')}">${icons.gear(16)}</button>
     </footer>`;
 }
 
@@ -139,11 +142,11 @@ async function act(el: HTMLElement): Promise<void> {
     switch (a) {
       case 'media':
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
-        if (r?.ok) toast('Sent to Prism');
+        if (r?.ok) toast(t('sentToPrism'));
         break;
       case 'collect':
         r = await sendInternal<ActionResult>({ kind: 'collect', tabId, mode: el.dataset.mode as BatchKind });
-        if (r?.ok) toast(r.count ? `Sent ${r.count} item${r.count === 1 ? '' : 's'} to Prism` : 'Nothing found on this page');
+        if (r?.ok) toast(r.count === 1 ? t('sentOne') : r.count ? t('sentMany', String(r.count)) : t('nothingFound'));
         break;
       case 'open':
       case 'launch':
@@ -158,8 +161,8 @@ async function act(el: HTMLElement): Promise<void> {
         r = { ok: true };
         break;
     }
-    if (r && !r.ok) toast(r.error ?? 'Something went wrong', true);
-    if (!r) toast('Prism extension is restarting — try again', true);
+    if (r && !r.ok) toast(r.error ?? t('somethingWentWrong'), true);
+    if (!r) toast(t('extensionRestarting'), true);
   } finally {
     busy = false;
     (el as HTMLButtonElement).disabled = false;

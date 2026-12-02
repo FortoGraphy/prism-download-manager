@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n';
 /** Context menu items. Created on install/startup, handled at top level. */
 import { api } from '../shared/api';
 import type { DownloadRequest, VideoRequest } from '../shared/protocol';
@@ -10,11 +11,11 @@ import { native } from './native';
 type Ctx = chrome.contextMenus.ContextType;
 
 const ITEMS: Array<{ id: string; title: string; contexts: Ctx[] }> = [
-  { id: 'prism-link', title: 'Download with Prism', contexts: ['link', 'image', 'video', 'audio'] as Ctx[] },
-  { id: 'prism-selection', title: 'Download selection links with Prism', contexts: ['selection'] as Ctx[] },
-  { id: 'prism-all-links', title: 'Download all links with Prism', contexts: ['page', 'selection'] as Ctx[] },
-  { id: 'prism-all-images', title: 'Download all images with Prism', contexts: ['page', 'image'] as Ctx[] },
-  { id: 'prism-all-videos', title: 'Download all videos with Prism', contexts: ['page', 'video', 'audio'] as Ctx[] },
+  { id: 'prism-link', title: t('downloadWithPrism'), contexts: ['link', 'image', 'video', 'audio'] as Ctx[] },
+  { id: 'prism-selection', title: t('downloadSelectionWithPrism'), contexts: ['selection'] as Ctx[] },
+  { id: 'prism-all-links', title: t('downloadAllLinksWithPrism'), contexts: ['page', 'selection'] as Ctx[] },
+  { id: 'prism-all-images', title: t('downloadAllImagesWithPrism'), contexts: ['page', 'image'] as Ctx[] },
+  { id: 'prism-all-videos', title: t('downloadAllVideosWithPrism'), contexts: ['page', 'video', 'audio'] as Ctx[] },
 ];
 
 export async function createMenus(): Promise<void> {

@@ -1,7 +1,10 @@
+import { localizeDocument, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
 import { prismMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
 import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
+
+localizeDocument();
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>('form');
@@ -27,8 +30,8 @@ function fill(s: CaptureSettings, st?: StoredState): void {
   if (st) {
     $('source-line').textContent =
       st.settingsSource === 'app'
-        ? `Settings follow the Prism app${st.appVersion ? ` (v${st.appVersion})` : ''}. Saving here overrides them locally.`
-        : 'Using local settings. “Sync from Prism” goes back to the app’s settings.';
+        ? t('localOverridesApp', st.appVersion ? ` (v${st.appVersion})` : '')
+        : t('usingLocalSettings');
   }
 }
 
@@ -58,22 +61,22 @@ form.addEventListener('submit', async (e) => {
   const r = await sendInternal<{ ok: boolean; state?: StoredState; error?: string }>({ kind: 'saveSettings', settings: read() });
   if (r?.ok && r.state) {
     fill(r.state.settings, r.state);
-    setStatus('Saved.', 'ok');
-  } else setStatus(r?.error ?? 'Could not save.', 'bad');
+    setStatus(t('saved'), 'ok');
+  } else setStatus(r?.error ?? t('couldNotSave'), 'bad');
 });
 
 $('reset').addEventListener('click', () => {
   fill(DEFAULT_SETTINGS);
-  setStatus('Defaults restored — click Save to keep them.');
+  setStatus(t('defaultsRestored'));
 });
 
 $('sync').addEventListener('click', async () => {
-  setStatus('Asking Prism…');
+  setStatus(t('askingPrism'));
   const r = await sendInternal<{ ok: boolean; state?: StoredState; error?: string }>({ kind: 'syncSettings' });
   if (r?.ok && r.state) {
     fill(r.state.settings, r.state);
-    setStatus('Settings synced from Prism.', 'ok');
-  } else setStatus(`Couldn’t reach Prism: ${r?.error ?? 'no answer'}. Is the app running?`, 'bad');
+    setStatus(t('settingsSynced'), 'ok');
+  } else setStatus(t('syncFailed', r?.error ?? t('noAnswer')), 'bad');
 });
 
 void load();

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n';
 /**
  * Download capture.
  *
@@ -106,7 +107,7 @@ export async function maybeHandOff({ candidate, req, incognito }: HandOffInput):
     lastCapture.deliveredMs = performance.now() - t0;
     lastCapture.result = `fail-open: ${err.code}`;
     console.warn('[prism] hand-off failed, letting the browser download:', err.code, err.message);
-    showUnreachable(true, `download kept in browser (${err.code})`);
+    showUnreachable(true, t('downloadKept', err.code));
     return false;
   }
 }

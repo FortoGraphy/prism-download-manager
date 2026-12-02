@@ -1,0 +1,366 @@
+{
+  "extensionName": {
+    "message": "Prism Download Manager"
+  },
+  "extensionDescription": {
+    "message": "Hand downloads, videos and links to the Prism download manager."
+  },
+  "extensionOptions": {
+    "message": "Prism — Extension options"
+  },
+  "downloadManager": {
+    "message": "Download manager"
+  },
+  "connected": {
+    "message": "Connected"
+  },
+  "checking": {
+    "message": "Checking…"
+  },
+  "notConnected": {
+    "message": "Not connected"
+  },
+  "integrationMissing": {
+    "message": "Browser integration isn’t installed"
+  },
+  "prismUnreachable": {
+    "message": "Prism isn’t reachable"
+  },
+  "repairHint": {
+    "message": "Fix: open Prism › Settings › Browser integration and click Repair."
+  },
+  "startOrRepairHint": {
+    "message": "Start Prism, or open Prism › Settings › Browser integration › Repair. Downloads stay in the browser meanwhile."
+  },
+  "details": {
+    "message": "Details: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "startPrism": {
+    "message": "Start Prism"
+  },
+  "retry": {
+    "message": "Retry"
+  },
+  "captureDownloads": {
+    "message": "Capture downloads"
+  },
+  "disabledInSettings": {
+    "message": "Disabled in settings"
+  },
+  "capturePaused": {
+    "message": "Paused — the browser downloads files itself"
+  },
+  "matchingOpenInPrism": {
+    "message": "Matching files open in Prism"
+  },
+  "pauseCapture": {
+    "message": "Pause capture"
+  },
+  "mediaOnPage": {
+    "message": "Media on this page"
+  },
+  "download": {
+    "message": "Download"
+  },
+  "noMedia": {
+    "message": "No media detected yet"
+  },
+  "playMediaHint": {
+    "message": "Play a video or audio on the page and it will show up here."
+  },
+  "allLinks": {
+    "message": "All links"
+  },
+  "allImages": {
+    "message": "All images"
+  },
+  "allVideos": {
+    "message": "All videos"
+  },
+  "openPrism": {
+    "message": "Open Prism"
+  },
+  "options": {
+    "message": "Options"
+  },
+  "sentToPrism": {
+    "message": "Sent to Prism"
+  },
+  "sentOne": {
+    "message": "Sent 1 item to Prism"
+  },
+  "sentMany": {
+    "message": "Sent $value1$ items to Prism",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "nothingFound": {
+    "message": "Nothing found on this page"
+  },
+  "somethingWentWrong": {
+    "message": "Something went wrong"
+  },
+  "extensionRestarting": {
+    "message": "Prism extension is restarting — try again"
+  },
+  "browserIntegration": {
+    "message": "Prism browser integration"
+  },
+  "settingsFollowApp": {
+    "message": "Settings follow the Prism app."
+  },
+  "syncFromPrism": {
+    "message": "Sync from Prism"
+  },
+  "captureHint": {
+    "message": "Hand matching browser downloads to Prism."
+  },
+  "showVideoButton": {
+    "message": "Show “Download” button on videos"
+  },
+  "showVideoButtonHint": {
+    "message": "A floating button appears when you hover a video."
+  },
+  "smallButton": {
+    "message": "Small button"
+  },
+  "smallButtonHint": {
+    "message": "Just a round Prism icon, to cover less of the video."
+  },
+  "bypassKey": {
+    "message": "Bypass key"
+  },
+  "bypassKeyHint": {
+    "message": "Hold this key while clicking a link to let the browser download it."
+  },
+  "none": {
+    "message": "None"
+  },
+  "captureFileTypes": {
+    "message": "File types to capture"
+  },
+  "captureFileTypesHint": {
+    "message": "Extensions separated by spaces. Wildcards allowed (e.g. $value1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureMimeTypes": {
+    "message": "MIME types to capture"
+  },
+  "captureMimeTypesHint": {
+    "message": "One per line. Entries ending in $value1$, $value2$ or $value3$ are prefixes.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "minSize": {
+    "message": "Minimum size (KB)"
+  },
+  "minSizeHint": {
+    "message": "Smaller downloads (when the size is known) stay in the browser. 0 = no limit."
+  },
+  "excludeSites": {
+    "message": "Never capture on these sites"
+  },
+  "excludeSitesHint": {
+    "message": "One per line: $value1$, $value2$ or $value3$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "videoSites": {
+    "message": "Sites resolved by Prism (quality picker)"
+  },
+  "videoSitesHint": {
+    "message": "On these sites the video button asks the app for available formats."
+  },
+  "resetDefaults": {
+    "message": "Reset to defaults"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "localOverridesApp": {
+    "message": "Settings follow the Prism app$value1$. Saving here overrides them locally.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "usingLocalSettings": {
+    "message": "Using local settings. “Sync from Prism” goes back to the app’s settings."
+  },
+  "saved": {
+    "message": "Saved."
+  },
+  "couldNotSave": {
+    "message": "Could not save."
+  },
+  "defaultsRestored": {
+    "message": "Defaults restored — click Save to keep them."
+  },
+  "askingPrism": {
+    "message": "Asking Prism…"
+  },
+  "settingsSynced": {
+    "message": "Settings synced from Prism."
+  },
+  "syncFailed": {
+    "message": "Couldn’t reach Prism: $value1$. Is the app running?",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noAnswer": {
+    "message": "no answer"
+  },
+  "downloadWithPrism": {
+    "message": "Download with Prism"
+  },
+  "downloadSelectionWithPrism": {
+    "message": "Download selection links with Prism"
+  },
+  "downloadAllLinksWithPrism": {
+    "message": "Download all links with Prism"
+  },
+  "downloadAllImagesWithPrism": {
+    "message": "Download all images with Prism"
+  },
+  "downloadAllVideosWithPrism": {
+    "message": "Download all videos with Prism"
+  },
+  "downloadThisVideo": {
+    "message": "Download this video with Prism"
+  },
+  "hidePrismForVideo": {
+    "message": "Hide Prism for this video"
+  },
+  "hidePrismUntilReload": {
+    "message": "Hide Prism for this video until the page is reloaded"
+  },
+  "findingQualities": {
+    "message": "Finding qualities…"
+  },
+  "bestQuality": {
+    "message": "Best quality"
+  },
+  "downloadBeforeList": {
+    "message": "Download now, without waiting for the list"
+  },
+  "detected": {
+    "message": "Detected"
+  },
+  "overlayRestarting": {
+    "message": "Prism extension is restarting — try again in a moment."
+  },
+  "thisVideo": {
+    "message": "This video"
+  },
+  "video": {
+    "message": "Video"
+  },
+  "audioOnly": {
+    "message": "Audio only"
+  },
+  "audio": {
+    "message": "Audio"
+  },
+  "stream": {
+    "message": "Stream"
+  },
+  "otherStreams": {
+    "message": "Other streams on this page"
+  },
+  "streamsOnPage": {
+    "message": "Streams on this page"
+  },
+  "noStreams": {
+    "message": "No downloadable stream found yet — start playback and try again."
+  },
+  "sending": {
+    "message": "Sending…"
+  },
+  "prismUnavailable": {
+    "message": "Prism unavailable"
+  },
+  "failed": {
+    "message": "Failed"
+  },
+  "couldNotReachPrism": {
+    "message": "Could not reach Prism"
+  },
+  "badgeUnreachable": {
+    "message": "not reachable"
+  },
+  "badgeMissing": {
+    "message": "browser integration not installed"
+  },
+  "downloadKept": {
+    "message": "download kept in browser ($value1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoIntegrationMissing": {
+    "message": "Browser integration is not installed — open Prism › Settings › Browser integration."
+  },
+  "videoPrismNotRunning": {
+    "message": "Prism isn't running — showing streams found on this page."
+  },
+  "videoProbeTimeout": {
+    "message": "Prism took too long to read this page — showing streams found on this page."
+  },
+  "videoCookiesFailed": {
+    "message": "Prism couldn't read your browser's cookies (Settings › Video & streams › Cookies from browser) — showing streams found on this page."
+  },
+  "videoLoginRequired": {
+    "message": "This video needs you to be signed in: sign in to the site in this browser and try again."
+  },
+  "videoFormatsFailed": {
+    "message": "Prism couldn't get this video's formats — showing streams found on this page (some may be video or audio only)."
+  },
+  "videoSiteExcluded": {
+    "message": "Prism is off on this site (Never capture on these sites)."
+  },
+  "videoNoFormats": {
+    "message": "Prism found no downloadable formats on this page."
+  },
+  "videoDeclined": {
+    "message": "Prism declined the video"
+  },
+  "mediaGone": {
+    "message": "media item is gone (page navigated?)"
+  }
+}

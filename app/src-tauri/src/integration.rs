@@ -1,7 +1,7 @@
 //! Browser integration: native messaging host registration and status.
 
 use prism_native_host::registration::{self, Browser, Locations, RegisterOptions};
-use std::path::PathBuf;
+use std::path::{Component, PathBuf, Prefix};
 use tauri::{AppHandle, Manager};
 
 /// The host executable shipped next to the app binary.
@@ -105,9 +105,19 @@ pub fn extension_folder(app: &AppHandle, firefox: bool) -> Option<PathBuf> {
         }
         None => dir,
     };
-    let s = dir.to_string_lossy();
-    // `canonicalize` on Windows yields `\?\C:\...`, which file dialogs don't accept.
-    Some(PathBuf::from(s.strip_prefix(r"\?\").unwrap_or(&s)))
+    Some(file_dialog_path(dir))
+}
+
+fn file_dialog_path(path: PathBuf) -> PathBuf {
+    // Strip the Windows verbatim prefix from drive and UNC paths before showing or copying them.
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return path;
+    };
+    match (prefix.kind(), path.to_str()) {
+        (Prefix::VerbatimDisk(_), Some(text)) => PathBuf::from(&text[4..]),
+        (Prefix::VerbatimUNC(_, _), Some(text)) => PathBuf::from(format!(r"\\{}", &text[8..])),
+        _ => path,
+    }
 }
 
 /// Where the browser loads the extension from when not straight from the app's resources:
@@ -312,6 +322,28 @@ mod tests {
     use super::{EXTENSION_STORE_URL, FIREFOX_ADDON_URL, store_url, sync_dir};
     use std::fs;
     use std::path::Path;
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_file_dialog_uses_standard_windows_paths() {
+        use super::file_dialog_path;
+        use std::path::PathBuf;
+
+        for (input, expected) in [
+            (
+                r"\\?\C:\Prism 日本語\extension\chromium",
+                r"C:\Prism 日本語\extension\chromium",
+            ),
+            (
+                r"\\?\UNC\server\share\Prism\extension\firefox",
+                r"\\server\share\Prism\extension\firefox",
+            ),
+            (r"C:\Prism\extension\chromium", r"C:\Prism\extension\chromium"),
+            (r"\\?\Volume{1234}\Prism", r"\\?\Volume{1234}\Prism"),
+        ] {
+            assert_eq!(file_dialog_path(PathBuf::from(input)), PathBuf::from(expected));
+        }
+    }
 
     #[test]
     fn firefox_and_zen_get_firefox_add_ons() {
