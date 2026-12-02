@@ -8,7 +8,8 @@ import type { ActionResult, InternalMessage, PopupState } from '../shared/messag
 import { visibleMedia } from '../shared/media';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
-import { savePreviewPrefs } from '../shared/preview-prefs';
+import { loadPreviewPrefs, savePreviewPrefs } from '../shared/preview-prefs';
+import { type TabPreviews, rememberRange, runPreviewTeardown, scanForPopup } from './previews';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
 import { collectAndSend } from './collect';
@@ -81,6 +82,8 @@ api.alarms?.onAlarm.addListener((a) => {
 });
 // Worker (re)start: open the port right away so the first capture is warm.
 helloQuietly();
+// Stale header rules from a killed worker are dropped before any preview runs.
+void runPreviewTeardown();
 
 // ---- internal messages ------------------------------------------------------------
 
@@ -95,10 +98,10 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       await sendVideo(msg.pageUrl, msg.title, msg.option, sender.tab);
       return { ok: true } satisfies ActionResult;
     case 'popupState': {
-      const [state, media, tab] = await Promise.all([getState(), getTabMedia(msg.tabId), tabInfo(msg.tabId)]);
+      const [state, media, tab, prefs] = await Promise.all([getState(), getTabMedia(msg.tabId), tabInfo(msg.tabId), loadPreviewPrefs()]);
       const visible = visibleMedia(media);
       setTabCount(msg.tabId, visible.length);
-      return { connection: getConnection(), media: visible, state, ...(tab?.url ? { tabUrl: tab.url } : {}) } satisfies PopupState;
+      return { connection: getConnection(), media: visible, state, prefs, ...(tab?.url ? { tabUrl: tab.url } : {}) } satisfies PopupState;
     }
     case 'refreshStatus':
       try {
@@ -132,6 +135,14 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
     case 'savePreviewPrefs':
       // Extension-local key only: app-synced CaptureSettings and `settingsSource` stay untouched.
       return { ok: true, prefs: await savePreviewPrefs({ showImages: msg.showImages }) };
+    case 'scanPreviews':
+      return await scanForPopup(msg.tabId);
+    case 'probeRange':
+      // Detection itself arrives with the playback work; the reply shape is fixed here so the popup can build against it.
+      return { ok: true, acceptRanges: false } satisfies ActionResult & { acceptRanges: boolean };
+    case 'previewsGone':
+      await runPreviewTeardown();
+      return { ok: true } satisfies ActionResult;
     default:
       return { ok: false, error: 'unknown message' };
   }
