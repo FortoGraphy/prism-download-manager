@@ -41,13 +41,14 @@ fn lookup(lang: &str, key: &str) -> Option<&'static str> {
         "ru" => 10,
         "vi" => 11,
         "pt" => 12,
+        "ja" => 13,
         _ => return None,
     };
     Some(row[column])
 }
 
-/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil).
-const TEXTS: &[[&str; 13]] = &[
+/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese.
+const TEXTS: &[[&str; 14]] = &[
     [
         "Open Prism",
         "Otevřít Prism",
@@ -62,6 +63,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Открыть Prism",
         "Mở Prism",
         "Abrir Prism",
+        "Prism を開く",
     ],
     [
         "Add URL…",
@@ -77,6 +79,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Добавить URL…",
         "Thêm URL…",
         "Adicionar URL…",
+        "URL を追加…",
     ],
     [
         "Pause all",
@@ -92,6 +95,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Приостановить все",
         "Tạm dừng tất cả",
         "Pausar tudo",
+        "すべて一時停止",
     ],
     [
         "Resume all",
@@ -107,6 +111,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Продолжить все",
         "Tiếp tục tất cả",
         "Retomar tudo",
+        "すべて再開",
     ],
     [
         "Speed limiter",
@@ -122,6 +127,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Ограничитель скорости",
         "Giới hạn tốc độ",
         "Limitador de velocidade",
+        "速度制限",
     ],
     [
         "Mini window",
@@ -137,6 +143,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Мини-окно",
         "Cửa sổ thu gọn",
         "Minijanela",
+        "ミニウィンドウ",
     ],
     [
         "Drop zone",
@@ -152,6 +159,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Зона перетаскивания",
         "Vùng kéo thả",
         "Área de soltar",
+        "ドロップゾーン",
     ],
     [
         "Hide tray icon",
@@ -167,6 +175,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Скрыть значок в трее",
         "Ẩn biểu tượng khay hệ thống",
         "Ocultar ícone da bandeja",
+        "トレイアイコンを隠す",
     ],
     [
         "Hide menu bar icon",
@@ -182,6 +191,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Скрыть значок в строке меню",
         "Ẩn biểu tượng thanh menu",
         "Ocultar ícone da barra de menus",
+        "メニューバーアイコンを隠す",
     ],
     [
         "Quit Prism",
@@ -197,6 +207,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Выйти из Prism",
         "Thoát Prism",
         "Sair do Prism",
+        "Prism を終了",
     ],
     [
         "Prism — idle",
@@ -212,6 +223,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Prism — ничего не скачивается",
         "Prism — đang rảnh",
         "Prism — ocioso",
+        "Prism — 待機中",
     ],
     [
         "Prism — {count} downloading · {speed}",
@@ -227,6 +239,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Prism — скачивается {count} · {speed}",
         "Prism — {count} đang tải · {speed}",
         "Prism — {count} baixando · {speed}",
+        "Prism — {count} 件ダウンロード中 · {speed}",
     ],
     [
         "Download added",
@@ -242,6 +255,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Скачивание добавлено",
         "Đã thêm mục tải xuống",
         "Download adicionado",
+        "ダウンロードを追加しました",
     ],
     [
         "Download complete",
@@ -257,6 +271,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Скачивание завершено",
         "Tải xuống hoàn tất",
         "Download concluído",
+        "ダウンロード完了",
     ],
     [
         "Download failed",
@@ -272,6 +287,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Не удалось скачать",
         "Tải xuống thất bại",
         "Falha no download",
+        "ダウンロードに失敗しました",
     ],
     [
         "Queue finished",
@@ -287,6 +303,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Очередь завершена",
         "Hàng đợi đã hoàn tất",
         "Fila concluída",
+        "キュー完了",
     ],
     [
         "{name} has no more downloads.",
@@ -302,6 +319,7 @@ const TEXTS: &[[&str; 13]] = &[
         "В очереди «{name}» больше ничего не осталось.",
         "{name} không còn mục tải nào nữa.",
         "A fila {name} não tem mais downloads.",
+        "「{name}」のダウンロードがすべて完了しました。",
     ],
     [
         "Added to the list",
@@ -317,6 +335,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Добавлено в список",
         "Đã thêm vào danh sách",
         "Adicionado à lista",
+        "一覧に追加しました",
     ],
     [
         "Downloading in the browser",
@@ -332,6 +351,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Скачивается в браузере",
         "Đang tải trong trình duyệt",
         "Baixando no navegador",
+        "ブラウザーでダウンロード中",
     ],
     [
         "{host} lets only a web browser download this file, so the browser is downloading it.",
@@ -347,6 +367,7 @@ const TEXTS: &[[&str; 13]] = &[
         "{host} разрешает скачивать этот файл только веб-браузеру, поэтому его скачивает браузер.",
         "{host} chỉ cho phép trình duyệt web tải tệp này, nên trình duyệt đang đảm nhận việc tải xuống.",
         "{host} só permite baixar este arquivo pelo navegador, então ele está sendo baixado por lá.",
+        "{host} はブラウザーからのみこのファイルのダウンロードを許可しているため、ブラウザーでダウンロードしています。",
     ],
     [
         "Conversion finished",
@@ -362,6 +383,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Преобразование завершено",
         "Chuyển đổi hoàn tất",
         "Conversão concluída",
+        "変換が完了しました",
     ],
     [
         "Smaller file ready",
@@ -377,6 +399,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Уменьшенный файл готов",
         "Đã giảm dung lượng tệp xong",
         "Arquivo reduzido pronto",
+        "サイズの縮小が完了しました",
     ],
     [
         "ZIP file ready",
@@ -392,6 +415,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Файл ZIP готов",
         "Tệp ZIP đã sẵn sàng",
         "Arquivo ZIP pronto",
+        "ZIP ファイルを作成しました",
     ],
     [
         "Conversion failed",
@@ -407,6 +431,7 @@ const TEXTS: &[[&str; 13]] = &[
         "Преобразование не удалось",
         "Chuyển đổi thất bại",
         "Falha na conversão",
+        "変換に失敗しました",
     ],
 ];
 
@@ -473,6 +498,10 @@ mod tests {
         set_language("en");
         assert_eq!(tr("Pause all", &[]), "Pause all");
         set_language("ja");
-        assert_eq!(tr("Pause all", &[]), "Pause all");
+        assert_eq!(tr("Pause all", &[]), "すべて一時停止");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "夜間")]),
+            "「夜間」のダウンロードがすべて完了しました。"
+        );
     }
 }

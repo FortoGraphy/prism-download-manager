@@ -70,21 +70,22 @@ describe("t()", () => {
 
   it("picks the setting, else the system language, else English", () => {
     expect(resolveLanguage("de", ["cs-CZ"])).toBe("de");
-    expect(resolveLanguage("", ["ja-JP", "it-IT", "en"])).toBe("it");
+    expect(resolveLanguage("", ["ja-JP", "it-IT", "en"])).toBe("ja");
+    expect(resolveLanguage("ja", ["en-US"])).toBe("ja");
     expect(resolveLanguage("", ["cs"])).toBe("cs");
     expect(resolveLanguage("", ["vi-VN"])).toBe("vi");
     expect(resolveLanguage("", ["vi"])).toBe("vi");
     expect(resolveLanguage("", ["ru-RU"])).toBe("ru");
     expect(resolveLanguage("", ["pt-BR"])).toBe("pt");
     expect(resolveLanguage("", ["pt-PT"])).toBe("pt");
-    expect(resolveLanguage("", ["ja-JP"])).toBe("en");
+    expect(resolveLanguage("", ["ko-KR"])).toBe("en");
     expect(resolveLanguage("xx", ["cs"])).toBe("en");
     // Simplified Chinese for a Simplified (or plain) Chinese system, not for Traditional.
     expect(resolveLanguage("", ["zh-CN"])).toBe("zh");
     expect(resolveLanguage("", ["zh"])).toBe("zh");
     expect(resolveLanguage("", ["zh-Hans-HK"])).toBe("zh");
     expect(resolveLanguage("", ["zh-TW", "en"])).toBe("en");
-    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("en");
+    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("ja");
     expect(resolveLanguage("", ["zh_HK"])).toBe("en");
     expect(resolveLanguage("zh", ["zh-TW"])).toBe("zh");
   });
@@ -127,6 +128,11 @@ describe("t()", () => {
     } finally {
       setLanguage("en");
     }
+  });
+
+  it("uses the same Japanese counter for every count", () => {
+    setLanguage("ja");
+    expect([0, 1, 2].map((count) => t("{count} files", { count }))).toEqual(["0 ファイル", "1 ファイル", "2 ファイル"]);
   });
 
   it("tr() puts React nodes into the text", () => {
