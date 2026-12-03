@@ -130,7 +130,8 @@ three HTTP responses.
   tried once: an expired or signed link that fails gets a glyph, not a retry loop. A heavy page is
   not slowed down by previews. The list tracks the page while you watch it: streams that start after
   the popup opened (infinite scroll, a feed loading more, a player starting late) appear on their own,
-  within about a second, without closing and reopening the popup.
+  within about a second, without closing and reopening the popup — including extra copies of a video that already
+  has a row, which arrive inside that row's quality menu.
 * **Privacy**: preview fetches attach **no** cookies collected by Prism and carry no Referrer of their own:
   image tiles ask for none (`referrerpolicy="no-referrer"`), and header-replay rules write an explicit Referer
   where a stream needs one. HTML defines that attribute for links, images, frames and scripts rather than media

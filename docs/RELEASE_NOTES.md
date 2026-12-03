@@ -23,7 +23,8 @@ and video downloads.
   refuses for video, previews do not enumerate, load or accept clicks; the section reads **“Prism
   is off on this site.”** Preview requests carry no cookies collected by Prism, send no Referer of their
   own, and reuse only the Referrer the page's player already sent. Previews need Chromium-family browsers; Firefox ships
-  degraded previews.
+  degraded previews. Streams that arrive while the popup is open join the list on their own, and a video the
+  player fetched several times gets one row with a quality menu that controls both its preview and its Download button.
 
 ## What's new in 1.2.17
 

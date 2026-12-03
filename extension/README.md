@@ -81,7 +81,11 @@ of them can win, so disable them while using Prism.
   (`src/popup/preview-view.ts`, `preview-play.ts`, `playback.ts`; policy in `playback-policy.ts`). Rows belong to
   the tab's current *view*: navigating clears them, and so does a single-page app changing views with
   `history.pushState` — background history-state listeners drop media/posters/header rules and the popup re-reads
-  its tab every 2.5 s, so a previous view's rows and live preview leave on their own.
+  its tab every 2.5 s, so a previous view's rows and live preview leave on their own. Streams that arrive while the
+  popup is open join the list on their own, and one video gets exactly one row: renditions of the same stream
+  (height-named files, manifest directories, signature refreshes of one path) group into a family whose chip lists
+  them best-first, and choosing an entry moves both the preview and the Download act to that exact address. Badge
+  counts use the same grouping function as the section heading, so the icon counts rows.
 * **Context menus** — Download with Prism (link/image/video/audio; a video that plays a `blob:`
   stream opens the Prism menu over it, or the app's video window without the in-page button), Download selection links,
   all links, all images, all videos (collected in every frame with `scripting.executeScript`).
@@ -269,7 +273,13 @@ without touching the images count; audio sliders enabled exactly where sniffed r
 action-triggered refresh (`__pvDebug()` tokens equal before/after), and screenshots are captured after
 `__pvDebug.stopAll()` so frames are settled (`popup-previews.png`, dark pair);
 `(4s)` a fixture page that changes view with `history.pushState` (no navigation event reaches the extension) drops
-its rows and releases its live preview by itself, and lists only what the new view requested.
+its rows and releases its live preview by itself, and lists only what the new view requested;
+`(4w)` opens the popup on a one-video feed page, clicks *Load more*, and asserts the three arrivals of **one** video
+merged into the same row node (`data-probe` survives, `data-fam` unchanged, heading and badge stay at 1) within
+seconds of the click; `(4q)` proves the quality picker end to end on `/family.html`: chip names the best copy, click
+opens the list of all three addresses best-first with exactly one marked current, choosing 360p moves both the strip
+source and the Download button's key to that address, the batch sent to the mock app carries exactly that URL, and
+playing the picked rendition leaves the section at one row.
 
 Env: `PRISM_E2E_HEADED=1`, `PRISM_HOST_EXE=…`, `PRISM_E2E_CHROME_PATH=…` (use a specific
 Chromium / Chrome-for-Testing binary; branded Chrome/Edge cannot side-load extensions any more),
