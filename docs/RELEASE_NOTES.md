@@ -6,8 +6,9 @@ and video downloads.
 ## Unreleased
 
 * **Media previews** ([#192](https://github.com/FortoGraphy/prism-download-manager/issues/192)). The popup's media
-  list now shows what each row is. Progressive video rows get a 168×94 cell that plays a silent
-  loop while you hover it and plays with sound and controls when you click; audio rows get play
+  list now shows what each row is. Progressive video rows gain a full-width 94 px strip that plays a silent
+  loop while you hover it and plays with sound and controls when you click (no button over the poster); audio
+  rows get play
   plus a seek slider once the file's server proves it serves byte ranges; HLS/DASH rows stay
   metadata and poster only (**Stream manifest · Download in Prism**). One preview plays at a
   time, nothing loads until the popup is open, and every failure falls back to today's kind icon.

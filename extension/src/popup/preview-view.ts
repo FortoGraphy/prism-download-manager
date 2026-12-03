@@ -37,15 +37,15 @@ function esc(s: string): string {
 
 const MANIFEST_LABEL = 'Stream manifest · Download in Prism';
 
-/** Video/manifest row cell: poster thumbnail (or glyph fallback) with a play affordance for progressive video. */
+/** Video/manifest row cell: poster thumbnail (or glyph fallback). Progressive strips are the control themselves — hover starts the silent loop, clicking turns sound and system controls on; manifests are never playable. */
 export function renderVideoCell(m: MediaItem, poster?: string): string {
   const manifest = m.kind === 'hls' || m.kind === 'dash';
   const inner = poster ? `<img class="pv-img" data-src="${esc(poster)}" alt="" decoding="async" data-state="pending">` : `<span class="pv-glyph" data-fallback="1">${icons.film(20)}</span>`;
   const overlay = manifest
     ? `<span class="pv-tag">${MANIFEST_LABEL}</span><span class="pv-dl" title="Download in Prism">${icons.download(14)}</span>`
-    : `<span class="pv-time pv-vtime">0:00</span><button class="btn pv-play" data-act="play" data-key="${esc(m.key)}" aria-label="Play preview" title="Play preview">${icons.play(14)}</button>`;
+    : '<span class="pv-time pv-vtime">0:00</span>';
   const meta = [m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || m.kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
-  return `<span class="pv-cell" data-key="${esc(m.key)}" data-kind="${esc(m.kind)}" data-src="${esc(m.url)}" title="${esc(meta || m.name)}">
+  return `<span class="pv-cell"${manifest ? '' : ' data-act="play"'} data-key="${esc(m.key)}" data-kind="${esc(m.kind)}" data-src="${esc(m.url)}" title="${esc(meta || m.name)}">
         <span class="pv-body">${inner}</span>${overlay}
       </span>`;
 }

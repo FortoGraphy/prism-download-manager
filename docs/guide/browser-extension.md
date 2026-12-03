@@ -96,8 +96,9 @@ Under the media list, the popup shows what those streams actually are, so you ca
 row before committing a download. Previews are best effort: any failure falls back to the plain
 kind icon, and nothing about them changes how capture, downloads or the badge work.
 
-* **Streams keep their row and their Download button.** Progressive video rows get a 168×94 cell:
-  hovering plays a silent looping preview, clicking plays it with sound and controls. Only one
+* **Streams keep their row and their Download button.** Progressive video rows gain a full-width 94 px
+  strip — the strip is the control, there is no button on top of the poster: hovering plays a silent
+  looping preview, clicking it plays with sound and controls. Only one
   preview plays at a time — starting another stops the previous one. Audio rows get a play button
   plus a seek slider; the slider stays disabled until that file's own response shows byte-range support
   (a partial reply or an `Accept-Ranges` advertisement — Prism never sends its own probe request).

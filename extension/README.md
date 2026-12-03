@@ -70,8 +70,9 @@ of them can win, so disable them while using Prism.
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).
 * **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
   per-item Download, "All links / images / videos", Open Prism, Options. Follows the system theme.
-  Media rows carry previews: a 168×94 cell for progressive video (hover = silent loop, click = sound +
-  controls), play + Range-gated seek for audio, poster-only cells for HLS/DASH, and an images band of
+  Media rows carry previews: a full-width 94 px strip for progressive video — the strip is the control
+  (hover = silent loop, click = sound + controls, no button over the poster), play + Range-gated seek for
+  audio, poster-only cells for HLS/DASH, and an images band of
   ~56 px tiles whose click sends that one image as a single-item `images` batch. Loads are lazy
   (IntersectionObserver, ≤ 6 concurrent, one try each), one preview plays at a time, failures fall back
   to the kind glyph, and excluded/locked sites render `Prism is off on this site.` instead of previews
@@ -253,8 +254,8 @@ video site → `probeVideo` formats → `video` with `formatId`; links/images/se
 popup connected state, media list and "All videos"; app down → fail-open + `!` badge + popup fix hint.
 Preview scenarios run right after the media-list step: `(4i)` tiles settle (real PNG fixtures, a 40 px
 avatar culled by decoded size) and a tile click yields a one-item `images` batch; `(4r)` row markup
-(progressive cell with play affordance + poster, HLS cell with poster and no player, audio sliders
-disabled until byte ranges are observed); `(4o)` an excluded host shows the refusal panel and clicks produce no batch;
+(progressive strip carrying its own click act + poster, HLS cell with poster and no click act at all, audio
+sliders enabled exactly where sniffed responses showed byte ranges); `(4o)` an excluded host shows the refusal panel and clicks produce no batch;
 `(4l)` observed byte-range support unlocks only the range-capable audio slider, the playing preview survives an
 action-triggered refresh (`__pvDebug()` tokens equal before/after), and screenshots are captured after
 `__pvDebug.stopAll()` so frames are settled (`popup-previews.png`, dark pair).

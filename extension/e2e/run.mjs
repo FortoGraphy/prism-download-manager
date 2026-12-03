@@ -703,7 +703,7 @@ try {
     }
   });
 
-  await step('(4r) manifest rows show their declared poster without any playable affordance, progressive video shows play, audio seek starts locked', async () => {
+  await step('(4r) manifest rows show their declared poster with no playable affordance, progressive strips answer hover and click, audio seek follows observed ranges', async () => {
     const pv = await context.newPage();
     let popup = null;
     try {
@@ -724,14 +724,17 @@ try {
       await clipCell.waitFor({ state: 'attached', timeout: 5000 });
       // Posters load lazily like tiles: bring each cell into the list's viewport (no pointer move, so no hover preview starts).
       await clipCell.scrollIntoViewIfNeeded();
-      assert.equal(await clipCell.locator('[data-act="play"]').count(), 1, 'progressive video exposes an in-row play affordance');
+      // The strip IS the control: the click act lives on the cell, because hovering already starts the
+      // silent loop and a separate play button only cost space over the poster.
+      assert.equal(await clipCell.getAttribute('data-act'), 'play', 'progressive cells carry their click act on the strip');
+      assert.equal(await clipCell.locator('button').count(), 0, 'no play button sits on top of the poster');
       assert.equal(await clipCell.locator('.pv-glyph[data-fallback]').count(), 0, 'the declared poster must not fall back to a glyph');
       // og:image + `<video poster>` name this file: metadata only, never demuxed.
       await clipCell.locator('img.pv-img[src$="/media/poster-clip.png"][data-state="ready"]').waitFor({ timeout: 8000 });
       const hlsCell = popup.locator('.pv-cell[data-kind="hls"]');
       await hlsCell.waitFor({ state: 'attached', timeout: 5000 });
       await hlsCell.scrollIntoViewIfNeeded();
-      assert.equal(await hlsCell.locator('[data-act="play"], [data-act="play-audio"]').count(), 0, 'a manifest row is never playable');
+      assert.equal(await hlsCell.getAttribute('data-act'), null, 'a manifest row is never playable - its strip carries no click act');
       assert.equal((await hlsCell.locator('.pv-tag').textContent())?.trim(), 'Stream manifest · Download in Prism');
       // `twitter:image` lives in the manifest's own directory, which is what tier-1 poster matching needs.
       await hlsCell.locator('img.pv-img[src$="/hls/poster-stream.png"][data-state="ready"]').waitFor({ timeout: 8000 });
@@ -742,7 +745,36 @@ try {
       assert.equal(await popup.locator('.pv-seek:not([disabled])').count(), 1, 'only the range-advertising asset renders seek-enabled');
       assert.equal(await popup.locator('.pv-seek[disabled]').count(), 1, 'the non-advertising asset starts locked');
       assert.equal(await popup.locator('.pv-vseek').count(), 0, 'no video seek bar is built ahead of playback');
-      return 'poster matched for HLS + video; 1 play affordance on progressive video; seek enabled only where ranges were observed';
+      // Hover starts the silent loop; clicking the same strip takes over with sound and system controls,
+      // clicking again hands the row back to silent mode. All through the delegated `[data-act]` router.
+      const clipKey = await clipCell.getAttribute('data-key');
+      const stateOf = () =>
+        popup.evaluate(
+          (k) => {
+            const v = document.querySelector(`.media[data-key="${CSS.escape(k)}"] video`);
+            if (!v) return null;
+            return { paused: v.paused, muted: v.muted, controls: v.controls, live: !!document.querySelector(`.media[data-key="${CSS.escape(k)}"].live`) };
+          },
+          clipKey,
+        );
+      await clipCell.hover();
+      const hovering = await until(
+        () =>
+          stateOf().then((s) => (s && !s.paused && s.muted && !s.controls && s.live ? s : null)),
+        6000,
+        'the hovered strip to play a silent looping preview',
+      );
+      assert.ok(hovering, JSON.stringify(hovering));
+      await clipCell.click();
+      const clicked = await until(
+        () =>
+          stateOf().then((s) => (s && !s.paused && !s.muted && s.controls ? s : null)),
+        6000,
+        'the click to turn on sound and system controls',
+      );
+      assert.ok(clicked, JSON.stringify(clicked));
+      assert.equal(await clipCell.locator('.pv-vseek').count(), 1, 'playing video gains its own seek bar inside the strip');
+      return 'poster matched for HLS + video; strip plays on hover and unmutes on click; seek enabled only where ranges were observed';
     } finally {
       await popup?.close().catch(() => {});
       await pv.close().catch(() => {});

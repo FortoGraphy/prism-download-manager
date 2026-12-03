@@ -69,10 +69,8 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .pv-glyph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); }
 .pv-img, .pv-cell video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .pv-img[data-state="pending"], .pv-img[data-state="failed"], .pv-img[data-state="tiny"] { visibility: hidden; }
-.pv-play {
-  position: absolute; right: 7px; bottom: 7px; width: 30px; height: 30px; padding: 0; border-radius: 50%;
-  display: grid; place-items: center; backdrop-filter: blur(10px); background: rgba(12, 14, 24, .55); color: #fff;
-}
+/* Progressive strips are their own control (hover = silent loop, click = sound + system controls); manifests carry no act. */
+.pv-cell[data-act] { cursor: pointer; }
 .pv-tag {
   position: absolute; left: 7px; top: 7px; max-width: 78%; font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
   padding: 3px 7px; border-radius: 8px; background: rgba(12, 14, 24, .58); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

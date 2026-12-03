@@ -13,12 +13,14 @@ const item = (over: Partial<MediaItem> & { url: string }): MediaItem => ({
 });
 
 describe('renderVideoCell', () => {
-  it('wraps a progressive video row cell with play affordance and stable selectors', () => {
+  it('makes the strip itself the control - hover previews silently, clicking turns sound on', () => {
     const html = renderVideoCell(item({ key: 'k1', url: 'https://cdn.test/a/b/v720.mp4' }), 'https://cdn.test/a/b/cover.jpg');
     expect(html).toContain('class="pv-cell"');
     expect(html).toContain('data-key="k1"');
     expect(html).toContain('data-src="https://cdn.test/a/b/v720.mp4"');
+    // The click act rides on the cell: no separate play button, because hovering already starts the loop.
     expect(html).toContain('data-act="play"');
+    expect(html).not.toContain('<button');
     // Progressive cells carry their own time readout beside the seek bar.
     expect(html).toContain('class="pv-time pv-vtime"');
     expect(html).toContain('<img class="pv-img" data-src="https://cdn.test/a/b/cover.jpg"');
@@ -36,7 +38,7 @@ describe('renderVideoCell', () => {
     const hls = renderVideoCell(item({ key: 'h', url: 'https://cdn.test/master.m3u8', kind: 'hls', streamKind: 'hls' }), 'https://cdn.test/poster.jpg');
     expect(hls).toContain('data-kind="hls"');
     expect(hls).toContain('<img class="pv-img" data-src="https://cdn.test/poster.jpg"');
-    expect(hls).not.toContain('data-act="play"');
+    expect(hls).not.toContain('data-act');
     expect(hls).not.toContain('pv-vtime');
     expect(hls).toContain('Download in Prism');
   });
