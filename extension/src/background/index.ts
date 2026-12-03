@@ -20,7 +20,7 @@ import { native } from './native';
 import { initRequestTracking } from './requests';
 import { initPreviews } from './posters';
 import { beginPreviewHeaderSweep, clearAllPreviewHeaders, initPreviewHeaders } from './preview-headers';
-import { getTabMedia, initSniffer } from './sniffer';
+import { getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
 import { downloadMedia, sendVideo, videoOptions } from './video';
@@ -41,6 +41,11 @@ onConnectionChange(reflectConnection);
 
 initRequestTracking();
 initSniffer();
+// Streams that arrive while a popup is open - infinite scroll, a feed loading more, a player starting late -
+// reach that popup directly. Without this its list freezes on what was sniffed the moment it opened.
+onTabMediaChanged((tabId) => {
+  api.runtime.sendMessage({ kind: 'mediaChanged', tabId }).catch(() => {});
+});
 initPreviews();
 initPreviewHeaders();
 if (IS_FIREFOX) initFirefoxCapture();
@@ -167,6 +172,9 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
 
 api.runtime.onMessage.addListener((msg: InternalMessage, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object' || !('kind' in msg)) return false;
+  // `mediaChanged` is a broadcast for UI pages (popup windows listen on their side); the worker that sent
+  // it also receives it, so it must pass through without a reply or a dispatch warning.
+  if ((msg as { kind?: string }).kind === 'mediaChanged') return false;
   if (!isAllowedSender(msg.kind, sender, api.runtime.id, api.runtime.getURL(''))) {
     sendResponse({ ok: false, error: 'unauthorized sender' } satisfies ActionResult);
     return false;

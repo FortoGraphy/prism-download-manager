@@ -976,6 +976,143 @@ try {
     }
   });
 
+  await step('(4w) streams that arrive after the popup opened join their row instead of spawning copies', async () => {
+    const pv = await context.newPage();
+    let popup = null;
+    try {
+      await pv.goto(`${site.origin}/scroll.html`);
+      const pvTab = await tabIdFor(`${site.origin}/scroll.html`);
+      const firstUrl = `${site.origin}/media/post-720p.mp4`;
+      await until(
+        () =>
+          sw.evaluate(async ([id, a]) => {
+            const list = (await chrome.storage.session.get(`media:${id}`))[`media:${id}`] ?? [];
+            return list.some((m) => m.url === a) ? list.length : null;
+          }, [pvTab, firstUrl]),
+        8000,
+        'the first stream to be sniffed',
+      );
+      // One stream on the page means one plain row - no picker, nothing invented.
+      popup = await openPopupOn(pvTab);
+      await until(() => popup.locator('.media').count().then((c) => (c === 1 ? c : null)), 6000, 'one row for one stream');
+      assert.equal(await popup.locator('.pv-qual').count(), 0, 'a lone stream offers no quality menu');
+      // Mark the node, then let the feed grow under it: three addresses of ONE video must stay one row,
+      // and it must be the same node - rebuilt markup would orphan nothing here, so prove identity directly.
+      await popup.$eval('.media', (n) => n.setAttribute('data-probe', 'pre-growth'));
+      const famBefore = await popup.$eval('.media', (n) => n.dataset.fam ?? '');
+      const startedAt = Date.now();
+      await pv.click('#load-more');
+      const grown = await until(
+        () =>
+          popup.evaluate(() => ({
+            rows: document.querySelectorAll('.media').length,
+            fam: document.querySelector('.media')?.dataset.fam ?? '',
+            probe: document.querySelector('.media')?.getAttribute('data-probe') ?? null,
+            heading: Number(document.querySelector('[data-media-count]')?.textContent ?? -1),
+            // The label is the option's own text node, so this never depends on how sizes get formatted.
+            opts: [...document.querySelectorAll('.pv-qual-opt')].map((b) => (b.firstChild?.textContent ?? '').trim()),
+          })),
+        15000,
+        'the new renditions to reach the open popup without being reopened',
+      );
+      const elapsedMs = Date.now() - startedAt;
+      assert.ok(grown.rows === 1, `three addresses of one video stayed one row (got ${grown.rows})`);
+      assert.equal(grown.heading, 1, 'the section heading counts streams, not requests');
+      assert.deepEqual(grown.opts, ['720p', '640p', '360p'], 'every address is offered, best first');
+      assert.equal(grown.fam, famBefore, 'the row kept its identity while the family grew under live markup');
+      assert.equal(grown.probe, 'pre-growth', 'and it is literally the same DOM node, not a rebuild');
+      const badge = await sw.evaluate(() => chrome.action.getBadgeText({}));
+      assert.equal(badge, String(grown.heading), 'the badge keeps counting rows, so the icon matches what the list shows');
+      return `arrived renditions merged into 1 row in ${elapsedMs} ms with the popup left open; menu "${grown.opts.join(' / ')}"; badge "${badge}"`;
+    } finally {
+      await popup?.close().catch(() => {});
+      await pv.close().catch(() => {});
+    }
+  });
+
+  await step('(4q) the quality picker previews and downloads exactly the copy you choose', async () => {
+    const pv = await context.newPage();
+    let popup = null;
+    try {
+      await pv.goto(`${site.origin}/family.html`);
+      const pvTab = await tabIdFor(`${site.origin}/family.html`);
+      const urls = ['post-720p', 'post-640p', 'post-360p'].map((n) => `${site.origin}/media/${n}.mp4`);
+      await until(
+        () =>
+          sw.evaluate(async ([id, us]) => {
+            const list = (await chrome.storage.session.get(`media:${id}`))[`media:${id}`] ?? [];
+            return us.every((u) => list.some((m) => m.url === u)) ? list.length : null;
+          }, [pvTab, urls]),
+        9000,
+        'all three renditions sniffed',
+      );
+      popup = await openPopupOn(pvTab);
+      // One row per stream: three responses for one video must not multiply the list.
+      const row = popup.locator('.media');
+      await until(() => row.count().then((c) => (c === 1 ? c : null)), 6000, 'one row carrying all three addresses');
+      const chip = popup.locator('.media .pv-qual-btn');
+      await chip.waitFor({ timeout: 5000 });
+      assert.equal((await chip.textContent())?.trim(), '720p', 'the row leads with the best-known copy');
+      // The menu is a click away, listing every address, each one downloadable on its own.
+      assert.equal(await popup.locator('.pv-qual[data-open="1"]').count(), 0, 'the menu starts closed');
+      await chip.click();
+      assert.equal(await popup.$eval('.media .pv-qual', (n) => n.dataset.open), '1', 'clicking the chip opens the list');
+      const opts = popup.locator('.pv-qual-opt');
+      assert.equal(await opts.count(), 3, 'every rendition is listed');
+      const listed = await popup.$$eval('.pv-qual-opt', (ns) =>
+        ns.map((n) => ({ label: (n.firstChild?.textContent ?? '').trim(), key: n.dataset.key ?? '', current: n.dataset.current === '1' })),
+      );
+      assert.deepEqual(
+        listed.map((o) => o.label),
+        ['720p', '640p', '360p'],
+        'best first, each named by its own height token',
+      );
+      assert.deepEqual(
+        [...listed.map((o) => o.key)].sort(),
+        [...urls].sort(),
+        'each entry addresses its own file - nothing merged away',
+      );
+      assert.equal(listed.filter((o) => o.current).length, 1, 'exactly one entry reads as selected');
+      assert.equal(await popup.$$eval('.media', (ns) => ns.length), 1, 'opening the menu spawned no rows');
+
+      // Choose the smallest copy: the row - strip, label and Download button - follows that choice.
+      const target = urls[2];
+      const beforeSend = Date.now();
+      await popup.click(`.pv-qual-opt[data-key="${target}"]`);
+      assert.equal((await popup.locator('.media .pv-qual-btn').textContent())?.trim(), '360p', 'the chip names what is selected now');
+      assert.equal(
+        await popup.$eval('.media [data-act="media"]', (b) => b.dataset.key ?? ''),
+        target,
+        'Download addresses exactly the chosen file',
+      );
+      assert.equal(await popup.locator('.media').count(), 1, 'choosing a quality added no rows');
+      await popup.click('.media [data-act="media"]');
+      const { msg } = await mock.waitFor((m) => m.type === 'download', 4000, { since: beforeSend }).catch(() => ({ msg: null }));
+      assert.ok(msg, 'the download reached the app');
+      assert.ok(String(msg.url ?? '').endsWith('/media/post-360p.mp4'), `app received the picked rendition: ${JSON.stringify(msg).slice(0, 180)}`);
+
+      // Playing it must not multiply anything either (this is where the old build grew blank copies).
+      await popup.click('.media .pv-cell[data-act="play"]');
+      const playing = await until(
+        () =>
+          popup.evaluate(() => {
+            const v = document.querySelector('.media video');
+            return v && !v.paused ? { src: v.currentSrc || v.src, rows: document.querySelectorAll('.media').length } : null;
+          }),
+        6000,
+        'the picked rendition to play',
+      );
+      assert.ok(playing.src.endsWith('/media/post-360p.mp4'), `strip plays the selection: ${playing.src}`);
+      assert.equal(playing.rows, 1, 'playback of one stream stays one row');
+      const badge = await sw.evaluate(() => chrome.action.getBadgeText({}));
+      assert.equal(badge, '1', 'the icon counts the stream, not its three addresses');
+      return '3 renditions in 1 row; picker listed them best-first; choosing 360p moved strip + Download to that address';
+    } finally {
+      await popup?.close().catch(() => {});
+      await pv.close().catch(() => {});
+    }
+  });
+
   await step('(4s) an SPA changing view without navigating drops that view’s media, live preview included', async () => {
     const pv = await context.newPage();
     let popup = null;

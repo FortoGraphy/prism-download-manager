@@ -94,7 +94,9 @@ them can be installed at a time.
 
 Under the media list, the popup shows what those streams actually are, so you can pick the right
 row before committing a download. Previews are best effort: any failure falls back to the plain
-kind icon, and nothing about them changes how capture, downloads or the badge work.
+kind icon, and nothing about them changes how capture or downloads work. The number on the toolbar
+icon counts the rows you see — one row per stream, so an icon reading 3 means three videos, not
+three HTTP responses.
 
 * **Streams keep their row and their Download button.** Progressive video rows gain a full-width 94 px
   strip — the strip is the control, there is no button on top of the poster: hovering plays a silent looping
@@ -111,6 +113,12 @@ kind icon, and nothing about them changes how capture, downloads or the badge wo
   from a page you left keeps playing in a strip you are watching now.
 * **HLS/DASH rows stay metadata only**: name, quality, size and the poster the page declares
   (**Stream manifest · Download in Prism**). Prism never demuxes a manifest for a preview.
+* **One video gets one row, whatever the player fetched.** Players often request the same video several times —
+  an HD copy, an SD copy, and addresses whose signature refreshes mid-playback. Those copies share a row, listed
+  best quality first, so clicking a player never multiplies the list. The chip at the row's top-left names the copy
+  in use; open it for every address the site requested. Choosing an entry switches what the row previews *and* what
+  its Download button sends: each address is its own file, sent with its recorded headers, so nothing is hidden away.
+  A lone stream shows no chip, because there is nothing to choose.
 * **Images band**: a grid of thumbnails under the streams, switched by *Show page images in
   “Media on this page”* in the extension options (on by default). Hovering a tile blurs it and
   shows its name and a download glyph; clicking sends that one image to Prism exactly like *All
@@ -120,7 +128,9 @@ kind icon, and nothing about them changes how capture, downloads or the badge wo
   instead of leaving a broken box.
 * **Nothing loads until the popup is open**, at most six requests at a time, and each asset is
   tried once: an expired or signed link that fails gets a glyph, not a retry loop. A heavy page is
-  not slowed down by previews.
+  not slowed down by previews. The list tracks the page while you watch it: streams that start after
+  the popup opened (infinite scroll, a feed loading more, a player starting late) appear on their own,
+  within about a second, without closing and reopening the popup.
 * **Privacy**: preview fetches attach **no** cookies collected by Prism and carry no Referrer of their own:
   image tiles ask for none (`referrerpolicy="no-referrer"`), and header-replay rules write an explicit Referer
   where a stream needs one. HTML defines that attribute for links, images, frames and scripts rather than media

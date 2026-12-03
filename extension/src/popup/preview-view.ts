@@ -65,13 +65,43 @@ export function settleAction(host: SettleHost, state: TileState): 'drop' | 'glyp
 
 const MANIFEST_LABEL = 'Stream manifest · Download in Prism';
 
-/** Video/manifest row cell: poster thumbnail (or glyph fallback). Progressive strips are the control themselves — hover starts the silent loop, clicking turns sound on (Prism's own bar, never native player chrome); manifests are never playable. */
-export function renderVideoCell(m: MediaItem, poster?: string): string {
+/** One rendition entry for the picker. `meta` is the secondary line (kind · bitrate, size). */
+export interface QualityOption {
+  key: string;
+  label: string;
+  meta?: string;
+}
+
+/**
+ * The quality control: one chip naming the rendition in use, opening a menu of every address the site offered for
+ * this stream. A video fetched many times (`v720.m3u8`, `post-640p.mp4`, the same file with a new signature) is ONE
+ * row - each entry downloads exactly its own file, headers included. Empty for a lone stream: nothing to choose.
+ * Pure builder: options arrive as plain data, so unit tests never need a DOM.
+ */
+export function renderQualityControl(famKey: string, options: QualityOption[], selectedKey: string): string {
+  if (options.length < 2) return '';
+  const chosen = options.find((o) => o.key === selectedKey) ?? options[0]!;
+  const items = options
+    .map(
+      (o) =>
+        `<button class="pv-qual-opt" role="menuitemradio" data-act="pick" data-key="${esc(o.key)}" data-fam="${esc(famKey)}" aria-checked="${o.key === chosen.key ? 'true' : 'false'}"${o.key === chosen.key ? ' data-current="1"' : ''}>${esc(o.label)}${o.meta ? `<em>${esc(o.meta)}</em>` : ''}</button>`,
+    )
+    .join('');
+  return `<span class="pv-qual" data-open="0">
+          <button class="pv-qual-btn" data-act="quality" data-fam="${esc(famKey)}" aria-haspopup="true" aria-expanded="false" title="Choose which copy to preview and download">${esc(chosen.label)}<i aria-hidden="true"></i></button>
+          <span class="pv-qual-menu" role="menu" aria-label="Quality">${items}</span>
+        </span>`;
+}
+
+/** Video/manifest row cell: poster thumbnail (or glyph fallback). Progressive strips are the control themselves — hover starts the silent loop, clicking turns sound on (Prism's own bar, never native player chrome); manifests are never playable. `top` is the quality picker, riding the strip's top-left corner. */
+export function renderVideoCell(m: MediaItem, poster?: string, top = ''): string {
   const manifest = m.kind === 'hls' || m.kind === 'dash';
   const inner = poster ? `<img class="pv-img" data-src="${esc(poster)}" alt="" decoding="async" referrerpolicy="no-referrer" data-state="pending">` : `<span class="pv-glyph" data-fallback="1">${icons.film(20)}</span>`;
+  // On a manifest the picker shares the head bar with its label; on a strip it sits alone at top-left and the
+  // time keeps riding the bottom edge. No renditions → exactly the markup a lone stream always had.
   const overlay = manifest
-    ? `<span class="pv-tag">${MANIFEST_LABEL}</span><span class="pv-dl" title="Download in Prism">${icons.download(14)}</span>`
-    : '<span class="pv-time pv-vtime">0:00</span>';
+    ? `${top ? `<span class="pv-top">${top}<span class="pv-tag">${MANIFEST_LABEL}</span></span>` : `<span class="pv-tag">${MANIFEST_LABEL}</span>`}<span class="pv-dl" title="Download in Prism">${icons.download(14)}</span>`
+    : `${top ? `<span class="pv-top">${top}</span>` : ''}<span class="pv-time pv-vtime">0:00</span>`;
   const meta = [m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || m.kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
   return `<span class="pv-cell"${manifest ? '' : ' data-act="play"'} data-key="${esc(m.key)}" data-kind="${esc(m.kind)}" data-src="${esc(m.url)}" title="${esc(meta || m.name)}">
         <span class="pv-body">${inner}</span>${overlay}
@@ -79,16 +109,16 @@ export function renderVideoCell(m: MediaItem, poster?: string): string {
 }
 
 /**
- * Audio row controls: play/pause button, seek bar, time readout - in that order, the bar riding beside the
- * button. The button carries the row key: a click must resolve to exactly one media item, and its face shows
- * what the click will do (`playing` renders the pause glyph, because the row owns playback). Seek is disabled
- * until byte-range support was observed on that asset (`seekAttrs`).
+ * Audio row controls: quality picker (when renditions exist), play/pause button, seek bar, time readout - in that
+ * order, the bar riding beside the button. The button carries the row key: a click must resolve to exactly one
+ * media item, and its face shows what the click will do (`playing` renders the pause glyph, because the row owns
+ * playback). Seek is disabled until byte-range support was observed on that asset (`seekAttrs`).
  */
-export function renderAudioRowControls(key: string, ranged: boolean, playing = false): string {
+export function renderAudioRowControls(key: string, ranged: boolean, playing = false, top = ''): string {
   const slider = seekAttrs(ranged);
   const label = playing ? 'Pause preview' : 'Play preview';
   return `<span class="pv-audio" data-playing="${playing ? 1 : 0}">
-        <button class="btn pv-play icon" data-act="play-audio" data-key="${esc(key)}" aria-label="${label}" title="${label}">${playing ? icons.pause(12) : icons.play(12)}</button>
+        ${top}<button class="btn pv-play icon" data-act="play-audio" data-key="${esc(key)}" aria-label="${label}" title="${label}">${playing ? icons.pause(12) : icons.play(12)}</button>
         <input class="pv-seek" type="range" min="0" max="0" step="any" value="0" style="--fill:0" aria-label="Seek in preview"${slider}>
         <span class="pv-time">0:00</span>
       </span>`;

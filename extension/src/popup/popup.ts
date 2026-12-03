@@ -1,6 +1,6 @@
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
-import { type MediaItem, humanSize } from '../shared/media';
+import { type MediaItem, type StreamFamily, familyOfMember, groupStreams, humanSize, variantLabel } from '../shared/media';
 import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
 import type { BatchKind } from '../shared/protocol';
 import type { TabPreviews } from '../shared/preview-types';
@@ -8,12 +8,14 @@ import {
   renderAudioRowControls,
   renderImagesBand,
   renderPreviewOff,
+  renderQualityControl,
   renderVideoCell,
   startPreviewLoading,
   type LoadSlots,
+  type QualityOption,
 } from './preview-view';
 import { endHoverPreview, playAudioPreview, playVideoPreview, returnToSilentLoop } from './preview-play';
-import { activePlaybackKey, forgetCell, getMedia, mountCell, shutdownPlayback } from './playback';
+import { activePlaybackKey, forgetCell, getMedia, mountCell, setActivePlaybackKey, shutdownPlayback } from './playback';
 
 const app = document.getElementById('app')!;
 let tabId = -1;
@@ -28,8 +30,32 @@ const droppedAssets = new Set<string>();
 // per-loader counter would allow MAX_CONCURRENT_LOADS *per render generation*.
 const previewSlots: LoadSlots = { running: 0 };
 let stopPolling: (() => void) | null = null;
-/** How often an open popup asks whether its tab changed view — single-page apps navigate without events here. */
+let stopMediaWatch: (() => void) | null = null;
+/** How often an open popup asks whether its tab changed view - single-page apps navigate without events here. */
 const ROUTE_POLL_MS = 2500;
+/** Arrivals coalesce into one re-read: a feed loading twelve videos in a burst costs one popup refresh. */
+const MEDIA_PUSH_MS = 700;
+// Which rendition of each stream this popup is showing. Popup-side by design: the tab's list stays exactly what
+// was sniffed (every address downloadable), and the default is always the best-known rendition.
+const chosenByFamily = new Map<string, string>();
+// Members rendered under each family key at last paint, so releasing a vanished row frees every asset it offered.
+let renderedMembers = new Map<string, string[]>();
+
+const displayGroups = (): StreamFamily[] => groupStreams((state?.media ?? []).filter((m) => m.kind !== 'segment'));
+
+function chosenOf(g: StreamFamily): MediaItem {
+  const key = chosenByFamily.get(g.key);
+  // A stale choice (that rendition left the tab) falls back to the best-known copy rather than an empty row.
+  return g.members.find((m) => m.key === key) ?? g.primary;
+}
+
+function qualityOptions(g: StreamFamily): QualityOption[] {
+  return g.ordered.map((m) => ({
+    key: m.key,
+    label: variantLabel(m),
+    meta: [m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || m.kind, humanSize(m.size)].filter(Boolean).join(' · '),
+  }));
+}
 
 const mediaByKey = (key: string): MediaItem | undefined => state?.media.find((m) => m.key === key);
 
@@ -87,19 +113,22 @@ function mediaMeta(m: MediaItem): string {
 }
 
 /** Preview affordances for one row: video cell for videos, seek controls for audio, nothing for refusals. */
-function previewFor(m: MediaItem): string {
+function previewFor(g: StreamFamily, m: MediaItem): string {
   if (!previews || previews.offSite) return '';
   mountCell(m.key, m.kind);
-  if (m.kind === 'audio') return renderAudioRowControls(m.key, !!previews.ranges[m.key], activePlaybackKey() === m.key);
+  const top = renderQualityControl(g.key, qualityOptions(g), m.key);
+  if (m.kind === 'audio') return renderAudioRowControls(m.key, !!previews.ranges[m.key], activePlaybackKey() === m.key, top);
   if (m.kind === 'segment') return '';
   const poster = previews.posters[m.key];
   // A dead/culled poster stays a glyph: it must not be fetched again, and its row keeps its geometry.
-  return renderVideoCell(m, poster && !droppedAssets.has(m.key) ? poster : undefined);
+  return renderVideoCell(m, poster && !droppedAssets.has(m.key) ? poster : undefined, top);
 }
 
-function mediaRow(m: MediaItem): string {
-  return `<div class="media" data-key="${esc(m.key)}">
-    ${previewFor(m)}
+/** One row per stream. The row key is the rendition currently chosen; `data-fam` is what survives refreshes. */
+function mediaRow(g: StreamFamily): string {
+  const m = chosenOf(g);
+  return `<div class="media" data-key="${esc(m.key)}" data-fam="${esc(g.key)}">
+    ${previewFor(g, m)}
     <span class="kind">${kindIcon(m)}</span>
     <span class="tx"><span class="name" title="${esc(m.url)}">${esc(m.name)}</span><span class="meta">${esc(mediaMeta(m))}</span></span>
     <button class="btn" data-act="media" data-key="${esc(m.key)}">${icons.download(14)}Download</button>
@@ -115,7 +144,8 @@ function imagesHtml(): string {
 
 function render(): void {
   if (!state) return;
-  const { connection, media, state: st } = state;
+  const { connection, state: st } = state;
+  const groups = displayGroups();
   const capturing = st.settings.captureEnabled && !st.paused;
   app.innerHTML = `
     <header class="top">
@@ -133,10 +163,10 @@ function render(): void {
       } aria-label="Capture downloads"><span></span></label>
     </section>
     <section class="section glass">
-      <h2>Media on this page <span class="count" data-media-count>${media.length}</span></h2>
+      <h2>Media on this page <span class="count" data-media-count>${groups.length}</span></h2>
       <div class="list" data-media-list>${
-        media.length
-          ? media.map(mediaRow).join('')
+        groups.length
+          ? groups.map(mediaRow).join('')
           : `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`
       }</div>
       <div data-imgs-band>${imagesHtml()}</div>
@@ -151,6 +181,7 @@ function render(): void {
       <span class="spacer"></span>
       <button class="btn ghost icon" data-act="options" title="Options" aria-label="Options">${icons.gear(16)}</button>
     </footer>`;
+  renderedMembers = new Map(groups.map((g) => [g.key, g.members.map((m) => m.key)]));
   startLazyLoading();
 }
 
@@ -159,7 +190,10 @@ function previewUrls(): Map<string, string> {
   const map = new Map<string, string>();
   if (!previews || previews.offSite) return map;
   if (state?.prefs?.showImages !== false) for (const t of previews.images) if (!droppedAssets.has(t.key)) map.set(t.key, t.url);
-  for (const [key, url] of Object.entries(previews.posters)) if (!droppedAssets.has(key)) map.set(key, url);
+  // Only the copy a row actually shows needs its poster: renditions the picker is not displaying stay unrequested,
+  // so a six-rendition stream spends one tile's worth of the budget, not six.
+  const shown = new Set([...renderedMembers.values()].flat());
+  for (const [key, url] of Object.entries(previews.posters)) if (!droppedAssets.has(key) && shown.has(key)) map.set(key, url);
   return map;
 }
 
@@ -178,9 +212,11 @@ function startLazyLoading(): void {
 
 /**
  * Refresh while a preview is playing must NOT replace the media list markup — that would destroy the live
- * element (and its registry handle in `playback.ts`). Only chips, counts, alert card, the row list *below*
- * the playing row, and the images band get patched. This rule lives here because it is the one thing
- * keeping `<video>`/`<audio>` alive across a status refresh.
+ * element (and its registry handle in `playback.ts`). Only chips, counts, alert card, the rows around the
+ * playing one, and the images band get patched. Row identity follows `data-fam`: a stream keeps its row across
+ * refreshes even when the site hands over a better rendition mid-play, so playback never gets orphaned by
+ * regrouping. This rule lives here because it is the one thing keeping `<video>`/`<audio>` alive across a status
+ * refresh.
  */
 async function softRefresh(): Promise<void> {
   if (!state) return;
@@ -188,37 +224,38 @@ async function softRefresh(): Promise<void> {
   if (conn) conn.innerHTML = chip(state.connection);
   const alert = document.getElementById('alert-slot');
   if (alert) alert.innerHTML = alertCard(state.connection);
+  const groups = displayGroups();
   const count = document.querySelector('[data-media-count]');
-  if (count) count.textContent = String(state.media.length);
-  // Rows that are not playing may be replaced; the active row keeps its node untouched. Appending in media-array
-  // order (re-parenting a live node is safe - it never reloads) also keeps newly sniffed rows in list order
-  // instead of dumping them at the bottom while something plays.
+  if (count) count.textContent = String(groups.length);
   const list = document.querySelector<HTMLElement>('[data-media-list]');
   const active = activePlaybackKey();
-  if (list && active) {
-    const live = new Set(state.media.map((m) => m.key));
-    const existing = new Map([...list.querySelectorAll<HTMLElement>('.media')].map((n) => [n.dataset.key ?? '', n]));
-    for (const m of state.media) {
-      let node = m.key === active ? existing.get(m.key) : undefined;
+  const activeFam = active ? familyOfMember(groups, active)?.key : undefined;
+  if (list && activeFam) {
+    const existing = new Map([...list.querySelectorAll<HTMLElement>('.media')].map((n) => [n.dataset.fam ?? '', n]));
+    // Appending in list order keeps newly sniffed streams where they belong; the active row keeps its node.
+    for (const g of groups) {
+      let node = g.key === activeFam ? existing.get(g.key) : undefined;
       if (!node) {
         const fresh = document.createElement('div');
-        fresh.innerHTML = mediaRow(m);
+        fresh.innerHTML = mediaRow(g);
         node = fresh.firstElementChild as HTMLElement;
       }
-      if (node) list.append(node);
+      list.append(node);
     }
-    // Rows whose media disappeared (segments pruned when a manifest arrives): drop the row *and* release
-    // its registry entry, so nothing keeps playing invisibly.
+    // Rows whose stream disappeared (segments pruned when a manifest arrives): drop the row and release every
+    // asset it offered, so nothing keeps playing invisibly.
+    const live = new Set(groups.map((g) => g.key));
     for (const row of [...list.querySelectorAll<HTMLElement>('.media')]) {
-      const key = row.dataset.key ?? '';
-      if (!live.has(key)) {
+      const fam = row.dataset.fam ?? '';
+      if (!live.has(fam)) {
         row.remove();
-        forgetCell(key);
+        for (const key of renderedMembers.get(fam) ?? []) forgetCell(key);
       }
     }
   } else if (list) {
-    list.innerHTML = state.media.map(mediaRow).join('') || `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`;
+    list.innerHTML = groups.map(mediaRow).join('') || `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`;
   }
+  renderedMembers = new Map(groups.map((g) => [g.key, g.members.map((m) => m.key)]));
   const band = document.querySelector('[data-imgs-band]');
   if (band) band.innerHTML = imagesHtml();
   startLazyLoading();
@@ -302,6 +339,28 @@ async function act(el: HTMLElement): Promise<void> {
         r = await sendInternal<ActionResult>({ kind: 'downloadImage', tabId, url: el.dataset.url!, text: el.querySelector('.nm')?.textContent ?? undefined });
         if (r?.ok) toast('Sent to Prism');
         break;
+      case 'pick': {
+        // Choosing a rendition switches what this row previews and downloads. Anything playing from that stream
+        // ends cleanly first: the old address is not what the user picked any more.
+        const fam = el.dataset.fam ?? '';
+        const key = el.dataset.key ?? '';
+        const active = activePlaybackKey();
+        if (fam && key) {
+          chosenByFamily.set(fam, key);
+          if (active && familyOfMember(displayGroups(), active)?.key === fam) {
+            getMedia(active)?.pause();
+            forgetCell(active);
+            setActivePlaybackKey(null);
+          }
+          // Same rule as every status refresh: never innerHTML over a live element.
+          if (activePlaybackKey()) await softRefresh();
+          else render();
+          r = { ok: true };
+        } else {
+          r = { ok: false, error: 'That quality is no longer on the page' };
+        }
+        break;
+      }
       case 'collect':
         r = await sendInternal<ActionResult>({ kind: 'collect', tabId, mode: el.dataset.mode as BatchKind });
         if (r?.ok) toast(r.count ? `Sent ${r.count} item${r.count === 1 ? '' : 's'} to Prism` : 'Nothing found on this page');
@@ -330,7 +389,23 @@ async function act(el: HTMLElement): Promise<void> {
 
 app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-  if (el) void act(el);
+  // A quality menu closes on the next click anywhere - on the chip again, on the strip, outside the card.
+  for (const open of [...document.querySelectorAll<HTMLElement>('.pv-qual[data-open="1"]')]) {
+    if (el && open.contains(el)) continue;
+    open.dataset.open = '0';
+    open.querySelector<HTMLElement>('button[data-act="quality"]')?.setAttribute('aria-expanded', 'false');
+  }
+  if (!el) return;
+  if (el.dataset.act === 'quality') {
+    const wrap = el.closest<HTMLElement>('.pv-qual');
+    if (wrap) {
+      const opened = wrap.dataset.open !== '1';
+      wrap.dataset.open = opened ? '1' : '0';
+      el.setAttribute('aria-expanded', opened ? 'true' : 'false');
+    }
+    return;
+  }
+  void act(el);
 });
 // Hover a progressive-video cell → muted looping preview; leaving it stops that preview only.
 app.addEventListener('pointerover', (e) => {
@@ -357,14 +432,16 @@ app.addEventListener('change', async (e) => {
   }
 });
 /**
- * Closing the popup ends previews: pause what we own and ask the background to drop header rules.
- * Async messages sent during unload can be dropped by the browser, so both `visibilitychange` (hidden —
- * the reliable one) and `pagehide` fire, and the worker-start sweep (`clearStalePreviewHeaders`) is the
- * backstop for anything that never arrived.
+ * Closing the popup ends previews: pause what we own, stop watching the tab, and ask the background to drop
+ * header rules. Async messages sent during unload can be dropped by the browser, so both `visibilitychange`
+ * (hidden — the reliable one) and `pagehide` fire, and the worker-start sweep (`clearStalePreviewHeaders`) is
+ * the backstop for anything that never arrived.
  */
 function teardownPreviews(): void {
   stopPolling?.();
   stopPolling = null;
+  stopMediaWatch?.();
+  stopMediaWatch = null;
   void shutdownPlayback(async () => sendInternal({ kind: 'previewsGone' }));
 }
 document.addEventListener('visibilitychange', () => {
@@ -411,4 +488,27 @@ window.addEventListener('pagehide', teardownPreviews);
   void pollRoute();
   const timer = setInterval(() => void pollRoute(), ROUTE_POLL_MS);
   stopPolling = () => clearInterval(timer);
+
+  // The background tells us when this tab's media list changes (a stream arrives from scrolling, a navigation
+  // clears the list), so the list tracks the page instead of freezing at whatever was sniffed when we opened.
+  // A feed firing off a dozen responses is one refresh, not twelve: arrivals coalesce into a single read.
+  let pushTimer: ReturnType<typeof setTimeout> | null = null;
+  const queueMediaRefresh = (): void => {
+    if (pushTimer !== null) return;
+    pushTimer = setTimeout(() => {
+      pushTimer = null;
+      if (document.visibilityState !== 'visible') return;
+      // An action owns the popup while it runs (its own reply already refreshes), so wait for it to finish.
+      if (busy) queueMediaRefresh();
+      else void reloadFromTab();
+    }, MEDIA_PUSH_MS);
+  };
+  api.runtime.onMessage.addListener((msg: unknown) => {
+    const m = msg as { kind?: string; tabId?: number };
+    if (m && typeof m === 'object' && m.kind === 'mediaChanged' && m.tabId === tabId) queueMediaRefresh();
+  });
+  stopMediaWatch = () => {
+    if (pushTimer !== null) clearTimeout(pushTimer);
+    pushTimer = null;
+  };
 })();

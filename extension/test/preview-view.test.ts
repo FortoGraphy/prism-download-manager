@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { icons } from '../src/shared/icons';
 import { type MediaItem } from '../src/shared/media';
-import { type LoadRect, type TileState, computeLoadQueue, glyphMarkup, renderAudioRowControls, renderImagesBand, renderPreviewOff, renderVideoCell, settleAction } from '../src/popup/preview-view';
+import { type LoadRect, type QualityOption, type TileState, computeLoadQueue, glyphMarkup, renderAudioRowControls, renderImagesBand, renderPreviewOff, renderQualityControl, renderVideoCell, settleAction } from '../src/popup/preview-view';
 import { activePlaybackKey, mountCell, setActivePlaybackKey } from '../src/popup/playback';
 
 const item = (over: Partial<MediaItem> & { url: string }): MediaItem => ({
@@ -198,5 +198,49 @@ describe('failure surfaces - posters vs tiles', () => {
     const ready: TileState = 'ready';
     expect(settleAction('cell', ready)).toBe('none');
     expect(settleAction('tile', ready)).toBe('none');
+  });
+});
+
+describe('renderQualityControl (one row, every address the site fetched)', () => {
+  const opts: QualityOption[] = [
+    { key: 'https://cdn.test/hls/v1080.m3u8', label: '1080p', meta: 'HLS · 9 MB' },
+    { key: 'https://cdn.test/hls/master.m3u8', label: 'master', meta: 'HLS' },
+  ];
+
+  it('renders nothing when there is only one address - nothing to choose', () => {
+    expect(renderQualityControl('f', [{ key: 'a', label: '1080p' }], 'a')).toBe('');
+    expect(renderQualityControl('f', [], 'a')).toBe('');
+  });
+
+  it('names the chosen copy on the chip and lists every address under its family key', () => {
+    const html = renderQualityControl('fam|/hls|manifest', opts, opts[1]!.key);
+    expect(html).toContain('class="pv-qual" data-open="0"');
+    expect(html).toContain('data-act="quality"');
+    expect(html).toContain('>master<i');
+    expect(html).toContain('aria-haspopup="true"');
+    expect(html).toContain('role="menuitemradio"');
+    expect(html).toContain('data-act="pick" data-key="https://cdn.test/hls/v1080.m3u8" data-fam="fam|/hls|manifest"');
+    expect(html.match(/data-current="1"/g)).toHaveLength(1);
+    expect(html).toContain('data-current="1">master');
+  });
+
+  it('falls back to the best copy when a stored choice has left the page', () => {
+    const html = renderQualityControl('f', opts, 'stale-key');
+    expect(html).toContain('>1080p<i');
+    expect(html.match(/data-current="1"/g)).toHaveLength(1);
+  });
+
+  it('rides the top-left of video strips and the head of an audio line, never over the seek bar', () => {
+    const chip = renderQualityControl('f', opts, opts[0]!.key);
+    const video = renderVideoCell(item({ key: 'v', url: 'https://cdn.test/x.mp4' }), undefined, chip);
+    expect(video).toContain('class="pv-top"');
+    expect(video.indexOf('pv-qual-btn')).toBeLessThan(video.indexOf('pv-vtime'));
+    expect(video).toContain('data-act="play"'); // the strip stays the play control with a picker on it
+    const manifest = renderVideoCell(item({ key: 'm', url: 'https://cdn.test/master.m3u8', kind: 'hls', streamKind: 'hls' }), 'https://cdn.test/p.png', chip);
+    expect(manifest).not.toContain('data-act="play"'); // manifests are still never playable
+    expect(manifest).toContain('data-act="pick"');
+    expect(manifest.indexOf('pv-qual-btn')).toBeLessThan(manifest.indexOf('Stream manifest'));
+    const audio = renderAudioRowControls('a', true, false, chip);
+    expect(audio.indexOf('pv-qual-btn')).toBeLessThan(audio.indexOf('data-act="play-audio"'));
   });
 });

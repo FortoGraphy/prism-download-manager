@@ -368,3 +368,148 @@ export function addMedia(list: MediaItem[], item: MediaItem, maxItems = 100): { 
 export function visibleMedia(list: MediaItem[]): MediaItem[] {
   return list.filter((m) => m.kind !== 'segment');
 }
+
+/**
+ * One playable stream, seen through every address the site asked for it.
+ *
+ * Sites fetch a video many times: HLS/DASH renditions beside the master (`v720.m3u8`, `n_1080.m3u8`), progressive
+ * files named after their height (`post-720p.mp4`), signed variants of one file (`x.mp4?st=aa…` then `?st=bb…`).
+ * Listing each response as its own row makes a single click multiply the list - with addresses that expire, so half
+ * of them can never play. A family keeps **every** address (each stays downloadable, headers included) and shows one
+ * row whose control picks which rendition to preview and download.
+ */
+export interface StreamFamily {
+  /** Stable across refreshes: derived from the rule inputs, never from whichever member currently leads. */
+  key: string;
+  members: MediaItem[];
+  /** Best-known rendition: highest quality, then largest size, then first seen. */
+  primary: MediaItem;
+  /** Members ordered like the menu shows them: best first. */
+  ordered: MediaItem[];
+}
+
+const MANIFEST_KINDS = new Set(['hls', 'dash']);
+/** Trailing rendition markers (`-720p`, `_1080`, `.640p`) - only values a player would call a height count. */
+const RENDITION_TAIL = /[-_. ]?(\d{3,4})(?:p|i|k)?$/i;
+const isHeight = (n: number): boolean => n >= 120 && n <= 4320;
+
+const dirOf = (pathname: string): string => pathname.slice(0, pathname.lastIndexOf('/'));
+const baseOf = (pathname: string): string => pathname.slice(pathname.lastIndexOf('/') + 1).toLowerCase();
+const stemOf = (pathname: string): string => {
+  const base = baseOf(pathname);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(0, dot) : base;
+};
+
+/** Peel the height tokens off a file name: `post-720p` → core `post`, claimed height 720. */
+function nameHeight(stem: string): { core: string; height: number } {
+  let core = stem;
+  let height = 0;
+  for (;;) {
+    const m = RENDITION_TAIL.exec(core);
+    if (!m) break;
+    const n = Number(m[1]);
+    if (!isHeight(n)) break;
+    height = Math.max(height, n);
+    core = core.slice(0, core.length - m[0].length);
+  }
+  return { core, height };
+}
+
+/** The height this item claims for itself, from its metadata, its URL, or its file name. */
+export function streamHeight(m: MediaItem): number {
+  const fromMeta = qualityHeight(m.quality ?? qualityFromUrl(m.url));
+  try {
+    return Math.max(fromMeta, nameHeight(stemOf(new URL(m.url).pathname)).height);
+  } catch {
+    return fromMeta;
+  }
+}
+
+function rank(a: MediaItem, b: MediaItem): number {
+  return streamHeight(b) - streamHeight(a) || (b.size ?? 0) - (a.size ?? 0) || a.ts - b.ts;
+}
+
+/**
+ * Family identity, derived from URL shape alone: pure and order-independent, so a row keeps the same key across
+ * status refreshes even when a better rendition shows up mid-playback.
+ *
+ * - HLS/DASH: one directory holds one stream's manifests (master plus renditions), so host + directory groups them.
+ * - Progressive files: host + directory + kind + file name with its height tokens removed. That joins `post-720p.mp4`
+ *   with `post-640p.mp4`, and joins signature refreshes of the same address (`clip.mp4?st=aa…`, then `?st=bb…`),
+ *   while keeping `clip.mp4` apart from `ad.mp4`, and episode-style names (`ep-001.wav` vs `ep-002.wav`) apart -
+ *   single-digit counts are not heights.
+ */
+export function familyKeyOf(m: MediaItem): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(m.url);
+  } catch {
+    return undefined;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
+  const dir = dirOf(u.pathname);
+  if (MANIFEST_KINDS.has(m.kind)) return `${u.host}|${dir}|manifest`;
+  const stem = stemOf(u.pathname);
+  const { core, height } = nameHeight(stem);
+  return `${u.host}|${dir}|${m.kind}|${height > 0 ? core : stem}`;
+}
+
+/** Group the visible media list into rows: one per stream, best rendition first inside each family. */
+export function groupStreams(items: MediaItem[]): StreamFamily[] {
+  const buckets = new Map<string, MediaItem[]>();
+  for (const m of items) {
+    const key = familyKeyOf(m);
+    if (key === undefined) continue;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(m);
+    else buckets.set(key, [m]);
+  }
+  const taken = new Set<string>();
+  const groups: StreamFamily[] = [];
+  for (const m of items) {
+    if (taken.has(m.key)) continue;
+    const key = familyKeyOf(m);
+    const bucket = key === undefined ? [] : (buckets.get(key) ?? []);
+    // The row's identity is the rule itself - never the current leader and never a lone member's URL. A stream that
+    // gains a rendition mid-playback keeps the same row, so nothing playing is orphaned by regrouping.
+    const famKey = key ?? m.key;
+    if (bucket.length < 2) {
+      groups.push({ key: famKey, members: [m], primary: m, ordered: [m] });
+      taken.add(m.key);
+      continue;
+    }
+    const ordered = bucket.slice().sort(rank);
+    groups.push({ key: famKey, members: ordered, primary: ordered[0]!, ordered });
+    for (const x of ordered) taken.add(x.key);
+  }
+  return groups;
+}
+
+/** Label for one rendition in the picker: its quality token, falling back to the file name. */
+export function variantLabel(m: MediaItem): string {
+  const q = m.quality ?? qualityFromUrl(m.url);
+  if (q) return q;
+  const h = streamHeight(m);
+  if (h) return `${h}p`;
+  try {
+    const base = decodeURIComponent(baseOf(new URL(m.url).pathname));
+    const dot = base.lastIndexOf('.');
+    return dot > 0 ? base.slice(0, dot) : base;
+  } catch {
+    return m.name;
+  }
+}
+
+/** The row that owns a given media key - used to keep a playing row's node identity across refreshes. */
+export function familyOfMember(groups: StreamFamily[], memberKey: string): StreamFamily | undefined {
+  return groups.find((g) => g.members.some((m) => m.key === memberKey));
+}
+
+/**
+ * How many rows this tab's media renders: one per stream, with every rendition folded into it. Badge counts and the
+ * popup heading go through here so the number on the icon is always the number of cards the user sees.
+ */
+export function streamRowCount(items: MediaItem[]): number {
+  return groupStreams(visibleMedia(items)).length;
+}

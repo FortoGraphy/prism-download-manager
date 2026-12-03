@@ -5,7 +5,7 @@
  * tab navigates.
  */
 import { api } from '../shared/api';
-import { type MediaItem, addMedia, classifyMedia, isIgnoredMediaUrl, mediaKey, mediaName, qualityFromUrl, totalSize, visibleMedia } from '../shared/media';
+import { type MediaItem, addMedia, classifyMedia, isIgnoredMediaUrl, mediaKey, mediaName, qualityFromUrl, streamRowCount, totalSize, visibleMedia } from '../shared/media';
 import { parseAcceptRanges } from '../shared/preview-policy';
 import { setTabCount } from './badge';
 import { requestById } from './requests';
@@ -18,6 +18,29 @@ const persistTimers = new Map<number, ReturnType<typeof setTimeout>>();
 const session = (api.storage as typeof api.storage & { session?: chrome.storage.StorageArea }).session;
 
 const keyFor = (tabId: number) => `media:${tabId}`;
+
+type TabMediaListener = (tabId: number) => void;
+const mediaListeners = new Set<TabMediaListener>();
+
+/**
+ * Subscribe to "this tab's media list changed" - streams arriving as the user scrolls, a navigation clearing
+ * the list. Popup windows use it so an open popup follows the page instead of freezing on what was sniffed
+ * when it opened. Registering is idempotent per callback; returns the unsubscribe function.
+ */
+export function onTabMediaChanged(cb: TabMediaListener): () => void {
+  mediaListeners.add(cb);
+  return () => mediaListeners.delete(cb);
+}
+
+function notify(tabId: number): void {
+  for (const cb of [...mediaListeners]) {
+    try {
+      cb(tabId);
+    } catch {
+      /* one listener failing must not stop the badge or the rest */
+    }
+  }
+}
 
 /** The tab's media list (loads from session storage after a worker restart). */
 export function getTabMedia(tabId: number): Promise<MediaItem[]> {
@@ -59,7 +82,8 @@ export function clearTab(tabId: number, keepUrl?: string): void {
   const kept = keepUrl ? cur.filter((m) => m.url === keepUrl) : [];
   tabs.set(tabId, kept);
   persist(tabId);
-  setTabCount(tabId, visibleMedia(kept).length);
+  setTabCount(tabId, streamRowCount(kept));
+  if (cur.length !== kept.length) notify(tabId);
 }
 
 async function record(tabId: number, item: MediaItem): Promise<void> {
@@ -68,7 +92,8 @@ async function record(tabId: number, item: MediaItem): Promise<void> {
   if (!changed) return;
   tabs.set(tabId, list);
   persist(tabId);
-  setTabCount(tabId, visibleMedia(list).length);
+  setTabCount(tabId, streamRowCount(list));
+  notify(tabId);
 }
 
 function header(headers: chrome.webRequest.HttpHeader[] | undefined, name: string): string | undefined {

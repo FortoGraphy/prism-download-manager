@@ -214,6 +214,38 @@ const previewsPage = () => `<!doctype html>
   </div>
   <p style="height:600px">filler</p></body></html>`;
 
+// Scroll fixture for the live-list scenario: one player at load, then "#load-more" appends two more - the same
+// stream at other heights, the way an infinite-scroll feed reloads a post. The harness proves an open popup picks
+// them up by itself AND keeps them as one row instead of spawning duplicates.
+const scrollPage = () => `<!doctype html>
+<html><head><meta charset="utf-8"><title>Feed | Prism e2e</title></head>
+<body style="margin:24px;font:15px system-ui">
+  <h1>Feed</h1>
+  <div id="feed"><video id="v1" src="/media/post-720p.mp4" width="320" height="180" muted playsinline preload="auto"></video></div>
+  <button id="load-more">Load more</button>
+  <script>document.getElementById('load-more').onclick = () => {
+    for (const s of ['/media/post-640p.mp4', '/media/post-360p.mp4']) {
+      const v = document.createElement('video');
+      v.src = s; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+      document.getElementById('feed').append(v);
+      // Autoplay policy is the least of our problems here: ask for the bytes directly so the response arrives
+      // no matter how the browser feels about unmuted gestures.
+      fetch(s, { mode: 'no-cors' });
+    }
+  };</script>
+  <p style="height:900px">scroll filler</p></body></html>`;
+
+// Rendition fixture for the quality-picker scenario: ONE video the site fetches three times under its own
+// height names. Every address must stay downloadable, but they belong to a single row - this is exactly the
+// click-multiplies-duplicates shape that users report.
+const familyPage = () => `<!doctype html>
+<html><head><meta charset="utf-8"><title>Renditions | Prism e2e</title></head>
+<body style="margin:24px;font:15px system-ui">
+  <h1>Renditions</h1>
+  <video id="fam" src="/media/post-720p.mp4" width="400" height="225" muted playsinline preload="auto"></video>
+  <script>for (const s of ['/media/post-640p.mp4', '/media/post-360p.mp4']) fetch(s, { mode: 'no-cors' });</script>
+  <p style="height:600px">filler</p></body></html>`;
+
 // Single-page-app fixture: `/spa.html` changes "view" with `history.pushState` and swaps its player, exactly like
 // a viewer SPA does — no commit event ever reaches the extension, so this is what proves the list follows the view.
 const spaPage = () => `<!doctype html>
@@ -291,6 +323,14 @@ export async function startSite() {
     if (url.pathname === '/feed.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(feed());
+    }
+    if (url.pathname === '/scroll.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(scrollPage());
+    }
+    if (url.pathname === '/family.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(familyPage());
     }
     if (url.pathname === '/previews.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
