@@ -23,6 +23,12 @@ const rowOf = (key: string): HTMLElement | null => document.querySelector<HTMLEl
 const cellBodyOf = (row: HTMLElement): HTMLElement | null => row.querySelector<HTMLElement>('.pv-body');
 const timeOf = (row: HTMLElement): HTMLElement | null => row.querySelector<HTMLElement>('.pv-time');
 
+/** Paint the played portion of a seek bar (`--fill` drives the track gradient in popup.css). */
+function paintSeek(slider: HTMLInputElement, current: number, duration: number): void {
+  const pct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
+  slider.style.setProperty('--fill', pct.toFixed(2));
+}
+
 /** A row whose media stopped working: kind glyph inside the same geometry, marked as a fallback. */
 export function showGlyphFallback(row: HTMLElement, m: MediaItem): void {
   const body = cellBodyOf(row);
@@ -114,10 +120,14 @@ function ensureVideoSeek(tabId: number, m: MediaItem, row: HTMLElement, rangedKn
     slider.max = String(Math.floor(el.duration || 0));
     if (document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
     if (time) time.textContent = mmss(el.currentTime);
+    paintSeek(slider, el.currentTime, el.duration || 0);
   };
   el.addEventListener('timeupdate', sync);
+  el.addEventListener('durationchange', sync);
   slider.addEventListener('input', () => {
-    if (!slider.disabled) el.currentTime = Number(slider.value) || 0;
+    if (slider.disabled) return;
+    el.currentTime = Number(slider.value) || 0;
+    paintSeek(slider, el.currentTime, el.duration || 0);
   });
   sync();
 }
@@ -132,10 +142,15 @@ function wireAudioSeek(tabId: number, m: MediaItem, row: HTMLElement, el: HTMLMe
     slider.max = String(Math.floor(el.duration || 0));
     if (document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
     if (time) time.textContent = mmss(el.currentTime);
+    paintSeek(slider, el.currentTime, el.duration || 0);
   };
   el.addEventListener('timeupdate', sync);
+  el.addEventListener('durationchange', sync);
   slider.addEventListener('input', () => {
-    if (!slider.disabled) el.currentTime = Number(slider.value) || 0;
+    if (slider.disabled) return;
+    el.currentTime = Number(slider.value) || 0;
+    paintSeek(slider, el.currentTime, el.duration || 0);
+    if (time) time.textContent = mmss(el.currentTime);
   });
   sync();
 }

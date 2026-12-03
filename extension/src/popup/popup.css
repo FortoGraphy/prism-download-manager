@@ -48,16 +48,23 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.bad { color: var(--bad); }
 
-/* Media previews: rows gain a 168x94 media cell; images are a 56px tile grid under the streams list. */
-.media { position: relative; flex-wrap: wrap; }
-.media .kind, .media .tx, .media .btn { min-width: 0; }
+/* Media previews: videos gain a full-width 94px media strip under the row line; audio gains a play + seek
+   line beside the label; images are a 56px tile grid under the streams list. Layout is a grid so a preview
+   control can never squeeze the name/Download line - at 368px those rows collide. */
+.media { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 6px; padding: 7px 8px; border-radius: 10px; }
+.media:hover { background: var(--hover); }
+.media .kind { grid-column: 1; grid-row: 1; width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.media .tx { grid-column: 2; grid-row: 1; min-width: 0; }
+.media > .btn[data-act="media"] { grid-column: 3; grid-row: 1; height: 28px; padding: 0 10px; font-size: 12px; }
+.media .name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media .meta { display: block; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media:has(.pv-cell) .kind { display: none; }
+
 .pv-cell {
-  position: relative; display: block; flex: none; width: 168px; height: 94px;
-  margin: 0 0 7px; border-radius: 11px; overflow: hidden; background: var(--field);
+  position: relative; display: block; grid-column: 1 / -1; grid-row: 2; width: 100%; height: 94px;
+  border-radius: 11px; overflow: hidden; background: var(--field);
   box-shadow: 0 1px 0 rgba(255, 255, 255, .12) inset;
 }
-.media:has(.pv-cell) .kind { display: none; }
-.media:has(.pv-cell) .tx { flex: 1 1 150px; }
 .pv-body { position: absolute; inset: 0; display: block; }
 .pv-glyph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); }
 .pv-img, .pv-cell video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -71,13 +78,26 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   padding: 3px 7px; border-radius: 8px; background: rgba(12, 14, 24, .58); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pv-dl { position: absolute; right: 8px; bottom: 8px; color: #fff; opacity: .85; }
-.pv-audio { display: flex; align-items: center; gap: 6px; flex: none; }
-.pv-audio .pv-play { width: 26px; height: 26px; }
-.pv-seek { width: 84px; accent-color: var(--accent); }
-.pv-seek[disabled] { opacity: .35; }
-.pv-time { font-size: 11px; color: var(--text-2); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .media.live .pv-cell { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 1px 0 rgba(255, 255, 255, .12) inset; }
-.pv-vseek { position: absolute; left: 8px; right: 44px; bottom: 12px; width: auto; height: 18px; }
+
+/* Audio line: button - bar - time, riding on its own row under the label so nothing is clipped. */
+.pv-audio { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pv-audio .pv-play { position: static; width: 28px; height: 28px; flex: none; background: color-mix(in srgb, var(--accent) 16%, var(--field)); color: var(--text); }
+.pv-time { font-size: 11px; color: var(--text-2); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.pv-vtime { position: absolute; left: 8px; bottom: 11px; padding: 2px 6px; border-radius: 7px; background: rgba(12, 14, 24, .62); color: #fff; text-align: center; min-width: 38px; }
+.pv-vseek { position: absolute; left: 54px; right: 44px; width: auto; height: 18px; }
+
+/* The seek bar shows playback: `--fill` (percent, written by the player glue) paints the played portion. */
+.pv-seek { -webkit-appearance: none; appearance: none; flex: 1 1 90px; min-width: 0; height: 18px; margin: 0; background: transparent; cursor: pointer; }
+.pv-seek::-webkit-slider-runnable-track { height: 5px; border-radius: 999px; background: linear-gradient(90deg, var(--accent) calc(var(--fill, 0) * 1%), color-mix(in srgb, var(--text) 22%, transparent) calc(var(--fill, 0) * 1%)); }
+.pv-seek::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 11px; height: 11px; margin-top: -3px; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
+.pv-seek::-moz-range-track { height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--text) 22%, transparent); }
+.pv-seek::-moz-range-progress { height: 5px; border-radius: 999px; background: var(--accent); }
+.pv-seek::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 50%; background: var(--accent); }
+.pv-seek:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pv-seek[disabled] { opacity: .35; cursor: default; }
+.pv-audio.live .pv-play { background: var(--accent); color: #fff; }
+
 .imgs { margin-top: 6px; }
 .imgs h2 { margin: 4px 8px 6px; }
 .imgs .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; max-height: 196px; overflow: auto; scrollbar-width: thin; padding: 0 2px 2px; }

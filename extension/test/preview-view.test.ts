@@ -1,16 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { type MediaItem } from '../src/shared/media';
-import {
-  type LoadRect,
-  computeLoadQueue,
-  failKey,
-  markLoaded,
-  renderAudioRowControls,
-  renderImagesBand,
-  renderPreviewOff,
-  renderVideoCell,
-  resetKeys,
-} from '../src/popup/preview-view';
+import { type LoadRect, computeLoadQueue, renderAudioRowControls, renderImagesBand, renderPreviewOff, renderVideoCell } from '../src/popup/preview-view';
 import { activePlaybackKey, mountCell, setActivePlaybackKey } from '../src/popup/playback';
 
 const item = (over: Partial<MediaItem> & { url: string }): MediaItem => ({
@@ -29,8 +19,11 @@ describe('renderVideoCell', () => {
     expect(html).toContain('data-key="k1"');
     expect(html).toContain('data-src="https://cdn.test/a/b/v720.mp4"');
     expect(html).toContain('data-act="play"');
-    expect(html).toContain('<img class="pv-img" src="https://cdn.test/a/b/cover.jpg"');
-    expect(html).toContain('loading="lazy"');
+    // Progressive cells carry their own time readout beside the seek bar.
+    expect(html).toContain('class="pv-time pv-vtime"');
+    expect(html).toContain('<img class="pv-img" data-src="https://cdn.test/a/b/cover.jpg"');
+    // src-less in the builder: the queue is what assigns src, so nothing loads outside the concurrency cap.
+    expect(html).not.toContain('<img class="pv-img" src=');
   });
 
   it('falls back to the kind glyph markup when no poster is known', () => {
@@ -42,8 +35,9 @@ describe('renderVideoCell', () => {
   it('offers no player for manifest streams — poster image and tooltip only', () => {
     const hls = renderVideoCell(item({ key: 'h', url: 'https://cdn.test/master.m3u8', kind: 'hls', streamKind: 'hls' }), 'https://cdn.test/poster.jpg');
     expect(hls).toContain('data-kind="hls"');
-    expect(hls).toContain('<img class="pv-img" src="https://cdn.test/poster.jpg"');
+    expect(hls).toContain('<img class="pv-img" data-src="https://cdn.test/poster.jpg"');
     expect(hls).not.toContain('data-act="play"');
+    expect(hls).not.toContain('pv-vtime');
     expect(hls).toContain('Download in Prism');
   });
 
@@ -56,13 +50,25 @@ describe('renderVideoCell', () => {
 });
 
 describe('renderAudioRowControls', () => {
+  it('carries the row key on the play button - a click must resolve to exactly one media item', () => {
+    const html = renderAudioRowControls('https://cdn.test/a/track.mp3', true);
+    expect(html).toContain('data-act="play-audio" data-key="https://cdn.test/a/track.mp3"');
+  });
+
+  it('orders the controls as play, bar, time - the bar sits beside the button, not under it', () => {
+    const html = renderAudioRowControls('k', true);
+    const at = (needle: string): number => html.indexOf(needle);
+    expect(at('data-act="play-audio"')).toBeLessThan(at('class="pv-seek"'));
+    expect(at('class="pv-seek"')).toBeLessThan(at('class="pv-time"'));
+  });
+
   it('disables the seek control until Range support is observed', () => {
-    const off = renderAudioRowControls(false);
+    const off = renderAudioRowControls('k', false);
     expect(off).toContain('data-act="play-audio"');
     expect(off).toContain('class="pv-seek"');
     expect(off).toContain('aria-disabled="true"');
     expect(off).toContain('disabled');
-    const on = renderAudioRowControls(true);
+    const on = renderAudioRowControls('k', true);
     expect(on).not.toContain('aria-disabled="true"');
     expect(on).not.toContain('disabled');
   });
@@ -79,7 +85,8 @@ describe('renderImagesBand', () => {
     expect(html).toContain('<span class="count" data-tile-count>2</span>');
     expect(html).toContain('data-act="tile" data-url="https://cdn.test/a.png"');
     expect(html).toContain('title="The bay at dusk"');
-    expect(html).toContain('loading="lazy"');
+    // Tiles are URL-carrying but src-less: the queue assigns src, so nothing fetches outside the cap.
+    expect(html).toContain('<img alt="" decoding="async" data-src="https://cdn.test/a.png" data-state="pending">');
     expect(html).toContain('>IMG_0204.jpg<');
     expect(html.match(/class="tile"/g)).toHaveLength(2);
   });
@@ -102,26 +109,33 @@ describe('renderPreviewOff', () => {
 const rects = (...keys: string[]): LoadRect[] => keys.map((key) => ({ key, visible: true }));
 
 describe('computeLoadQueue', () => {
-  beforeEach(() => resetKeys());
-
   it('caps concurrent loads and preserves visibility order', () => {
     expect(computeLoadQueue(rects('a', 'b', 'c', 'd', 'e', 'f', 'g'), 0)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     expect(computeLoadQueue(rects('a', 'b', 'c'), 5)).toEqual(['a']);
     expect(computeLoadQueue(rects('a', 'b'), 6)).toEqual([]);
   });
 
-  it('skips invisible entries and already-settled keys on later calls', () => {
+  it('skips invisible entries and nodes with a request already in flight', () => {
     const mixed: LoadRect[] = [
       { key: 'a', visible: false },
       { key: 'b', visible: true },
-      { key: 'c', visible: true },
+      { key: 'c', visible: true, claimed: true },
     ];
-    expect(computeLoadQueue(mixed, 0)).toEqual(['b', 'c']);
-    markLoaded('b');
-    failKey('c');
-    expect(computeLoadQueue(mixed, 0)).toEqual([]);
-    resetKeys();
-    expect(computeLoadQueue(mixed, 0)).toEqual(['b', 'c']);
+    expect(computeLoadQueue(mixed, 0)).toEqual(['b']);
+  });
+
+  it('loads freshly rendered nodes again - a status refresh replaces markup, and no key set may veto it', () => {
+    const first: LoadRect[] = [
+      { key: 'x', visible: true },
+      { key: 'y', visible: true },
+    ];
+    expect(computeLoadQueue(first, 0)).toEqual(['x', 'y']);
+    // Same keys after a re-render: brand new `<img>` nodes that fetched nothing must be queued.
+    const rebuilt: LoadRect[] = [
+      { key: 'x', visible: true },
+      { key: 'y', visible: true },
+    ];
+    expect(computeLoadQueue(rebuilt, 0)).toEqual(['x', 'y']);
   });
 });
 

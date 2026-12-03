@@ -12,7 +12,7 @@ import {
   startPreviewLoading,
 } from './preview-view';
 import { endHoverPreview, playAudioPreview, playVideoPreview, stopActivePreview } from './preview-play';
-import { activePlaybackKey, getMedia, mountCell, shutdownPlayback } from './playback';
+import { activePlaybackKey, forgetCell, getMedia, mountCell, shutdownPlayback } from './playback';
 
 const app = document.getElementById('app')!;
 let tabId = -1;
@@ -80,7 +80,7 @@ function mediaMeta(m: MediaItem): string {
 function previewFor(m: MediaItem): string {
   if (!previews || previews.offSite) return '';
   mountCell(m.key, m.kind);
-  if (m.kind === 'audio') return renderAudioRowControls(!!previews.ranges[m.key]);
+  if (m.kind === 'audio') return renderAudioRowControls(m.key, !!previews.ranges[m.key]);
   if (m.kind === 'segment') return '';
   return renderVideoCell(m, previews.posters[m.key]);
 }
@@ -142,30 +142,25 @@ function render(): void {
   startLazyLoading();
 }
 
-/** Map of every preview URL we own (tiles + posters) for the lazy loader. */
+/** Every preview URL we own (tiles + posters), keyed by the element's `data-key`. One queue serves all of them. */
 function previewUrls(): Map<string, string> {
   const map = new Map<string, string>();
   if (!previews || previews.offSite) return map;
   if (state?.prefs?.showImages !== false) for (const t of previews.images) map.set(t.key, t.url);
+  for (const [key, url] of Object.entries(previews.posters)) map.set(key, url);
   return map;
 }
 
+/**
+ * A single lazy loader owns every preview image in the popup, so MAX_CONCURRENT_LOADS really is the
+ * ceiling for the whole popup (two loaders would each run six).
+ */
 function startLazyLoading(): void {
   stopLoading?.();
+  stopLoading = null;
   const urls = previewUrls();
-  const band = document.querySelector<HTMLElement>('[data-imgs-band]');
-  stopLoading = band ? startPreviewLoading(band, urls) : null;
-  // Poster thumbnails live inside media rows: observe them from the list container too.
-  const list = document.querySelector<HTMLElement>('[data-media-list]');
-  if (list && previews && !previews.offSite) {
-    const posters = new Map(Object.entries(previews.posters));
-    const stop = startPreviewLoading(list, posters);
-    const prev = stopLoading;
-    stopLoading = () => {
-      stop();
-      prev?.();
-    };
-  }
+  if (!urls.size) return;
+  stopLoading = startPreviewLoading(app, urls);
 }
 
 /**
@@ -195,9 +190,14 @@ async function softRefresh(): Promise<void> {
       if (row) row.replaceWith(fresh.firstElementChild!);
       else list.append(fresh.firstElementChild!);
     }
-    // Rows whose media disappeared (segments pruned when a manifest arrives): no stale Download buttons.
+    // Rows whose media disappeared (segments pruned when a manifest arrives): drop the row *and* release
+    // its registry entry, so nothing keeps playing invisibly.
     for (const row of [...list.querySelectorAll<HTMLElement>('.media')]) {
-      if (!live.has(row.dataset.key ?? '')) row.remove();
+      const key = row.dataset.key ?? '';
+      if (!live.has(key)) {
+        row.remove();
+        forgetCell(key);
+      }
     }
   } else if (list) {
     list.innerHTML = state.media.map(mediaRow).join('') || `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`;

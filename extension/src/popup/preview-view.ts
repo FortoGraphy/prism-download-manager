@@ -7,9 +7,11 @@
  *   `.imgs .tile[data-url]`, `[data-preview-off]`.
  * - Previews are **best effort**: every failure path ends in a kind glyph (`[data-fallback]`), never a
  *   broken image, spinner, or error toast. Nothing here ever proxies bytes through Prism.
- * - Loads are lazy: an `<img>` is created only when its tile scrolls into view, at most
- *   MAX_CONCURRENT_LOADS at a time; decoded size decides whether the tile survives
- *   (`keepDecodedImage`: avatars/tracking pixels drop out).
+ * - Loads are lazy and capped: images render **src-less**; the queue assigns `src` only when the tile/cell
+ *   scrolls into view, at most MAX_CONCURRENT_LOADS requests across the whole popup at a time; decoded size
+ *   decides survival (`keepDecodedImage`: avatars/tracking pixels are removed from the grid entirely).
+ *   Claim state lives on the node (`img.dataset.req`) because the popup replaces markup on every refresh -
+ *   key-based bookkeeping would mark brand-new nodes as already loaded and leave them invisible.
  * - Refresh safety: live playback lives in `playback.ts`. While `activePlaybackKey()` is set, callers
  *   must use `patchCell` / count patches instead of replacing markup wholesale.
  */
@@ -23,6 +25,8 @@ export const MAX_CONCURRENT_LOADS = 6;
 export interface LoadRect {
   key: string;
   visible: boolean;
+  /** The node for this key already has a request in flight (or already settled). */
+  claimed?: boolean;
 }
 
 function esc(s: string): string {
@@ -36,22 +40,26 @@ const MANIFEST_LABEL = 'Stream manifest · Download in Prism';
 /** Video/manifest row cell: poster thumbnail (or glyph fallback) with a play affordance for progressive video. */
 export function renderVideoCell(m: MediaItem, poster?: string): string {
   const manifest = m.kind === 'hls' || m.kind === 'dash';
-  const inner = poster ? `<img class="pv-img" src="${esc(poster)}" alt="" loading="lazy" decoding="async" data-state="pending">` : `<span class="pv-glyph" data-fallback="1">${icons.film(20)}</span>`;
+  const inner = poster ? `<img class="pv-img" data-src="${esc(poster)}" alt="" decoding="async" data-state="pending">` : `<span class="pv-glyph" data-fallback="1">${icons.film(20)}</span>`;
   const overlay = manifest
     ? `<span class="pv-tag">${MANIFEST_LABEL}</span><span class="pv-dl" title="Download in Prism">${icons.download(14)}</span>`
-    : `<button class="btn pv-play" data-act="play" data-key="${esc(m.key)}" aria-label="Play preview" title="Play preview">${icons.play(14)}</button>`;
+    : `<span class="pv-time pv-vtime">0:00</span><button class="btn pv-play" data-act="play" data-key="${esc(m.key)}" aria-label="Play preview" title="Play preview">${icons.play(14)}</button>`;
   const meta = [m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || m.kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
   return `<span class="pv-cell" data-key="${esc(m.key)}" data-kind="${esc(m.kind)}" data-src="${esc(m.url)}" title="${esc(meta || m.name)}">
         <span class="pv-body">${inner}</span>${overlay}
       </span>`;
 }
 
-/** Audio row controls: play button plus a seek slider that stays disabled until Range support is observed. */
-export function renderAudioRowControls(ranged: boolean): string {
+/**
+ * Audio row controls: play/pause button, seek bar, time readout - in that order, the bar riding beside the
+ * button. The button carries the row key: a click must resolve to exactly one media item. Seek is disabled
+ * until byte-range support was observed on that asset (`seekAttrs`).
+ */
+export function renderAudioRowControls(key: string, ranged: boolean): string {
   const slider = seekAttrs(ranged);
   return `<span class="pv-audio">
-        <button class="btn pv-play icon" data-act="play-audio" aria-label="Play preview" title="Play preview">${icons.play(12)}</button>
-        <input class="pv-seek" type="range" min="0" max="0" step="1" value="0"${slider} aria-label="Seek in preview">
+        <button class="btn pv-play icon" data-act="play-audio" data-key="${esc(key)}" aria-label="Play preview" title="Play preview">${icons.play(12)}</button>
+        <input class="pv-seek" type="range" min="0" max="0" step="1" value="0" style="--fill:0" aria-label="Seek in preview"${slider}>
         <span class="pv-time">0:00</span>
       </span>`;
 }
@@ -63,7 +71,7 @@ export function renderImagesBand(tiles: ImageTile[]): string {
     .map(
       (t) =>
         `<button class="tile" data-act="tile" data-url="${esc(t.url)}" data-key="${esc(t.key)}" title="${esc(t.alt ?? t.name)}">
-          <img alt="" loading="lazy" decoding="async" data-state="pending">
+          <img alt="" decoding="async" data-src="${esc(t.url)}" data-state="pending">
           <span class="dl">${icons.download(13)}</span>
           <span class="nm">${esc(t.name)}</span>
         </button>`,
@@ -81,25 +89,19 @@ export function renderPreviewOff(reason: string): string {
 }
 
 // ---- lazy load queue ---------------------------------------------------------------
+//
+// Nothing about load state is stored by media/tile key. The popup re-renders its whole body on every
+// status refresh, so any key marked "done" here would make the *replacement* nodes - brand new `<img>`
+// elements that never fetched anything - permanently invisible. The claim lives on the node itself
+// (`img.dataset.req`) and `computeLoadQueue` only skips what it can see is already in flight.
 
-const settled = new Set<string>();
-export function markLoaded(key: string): void {
-  settled.add(key);
-}
-export function failKey(key: string): void {
-  settled.add(key);
-}
-export function resetKeys(): void {
-  settled.clear();
-}
-
-/** Keys to start now: visible, not already settled, in visibility order, bounded by free slots. */
+/** Keys to start now: visible tiles whose node has no request yet, in visibility order, bounded by free slots. */
 export function computeLoadQueue(rects: LoadRect[], running = 0, maxConcurrent: number = MAX_CONCURRENT_LOADS): string[] {
   const slots = Math.max(0, maxConcurrent - running);
   if (!slots) return [];
   const out: string[] = [];
   for (const r of rects) {
-    if (!r.visible || settled.has(r.key)) continue;
+    if (!r.visible || r.claimed) continue;
     out.push(r.key);
     if (out.length >= slots) break;
   }
@@ -138,11 +140,10 @@ export function loadImageTile(img: HTMLImageElement, url: string, key: string, m
     if (done) return;
     done = true;
     setState(img, state);
-    if (state === 'failed' || state === 'tiny') {
-      failKey(key);
-      dropTile(img);
-    } else markLoaded(key);
+    if (state === 'failed' || state === 'tiny') dropTile(img);
   };
+  // Claim on the node: this is what keeps a re-render from being skipped as "already loaded".
+  img.dataset.req = key;
   img.decoding = 'async';
   img.onload = () => {
     // Unsigned/undecodable sizes (0x0 before decode completes) stay in; tiny squares get culled.
@@ -180,15 +181,18 @@ export function startPreviewLoading(root: HTMLElement, urlsByKey: Map<string, st
   );
 
   const flush = (): void => {
-    const rects: LoadRect[] = order.map((key) => ({ key, visible: true }));
+    const rects: LoadRect[] = order.map((key) => {
+      const node = root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+      const img = node?.querySelector<HTMLImageElement>('img[data-src]');
+      return { key, visible: !!node, claimed: !!img?.dataset.req };
+    });
     for (const key of computeLoadQueue(rects, running)) {
       const node = root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
       if (!node) continue;
-      const img = node.querySelector<HTMLImageElement>('img[data-state="pending"]');
+      const img = node.querySelector<HTMLImageElement>('img[data-src]');
       const url = urlsByKey.get(key);
       if (!img || !url) {
         if (img) setState(img, 'na');
-        markLoaded(key);
         continue;
       }
       running++;
