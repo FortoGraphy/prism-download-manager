@@ -29,6 +29,30 @@ describe('normalizeTiles', () => {
     expect(long[0]?.name).toHaveLength(80);
   });
 
+  it('ignores alt text that only says "this is image N", X/Twitter style', () => {
+    const generic = [
+      ['[Image 1]', 'pbs.twimg.com/card/1b/Xq9wQz.jpg'],
+      ['Image 12', 'pbs.twimg.com/media/GabcdefGhi.jpg'],
+      ['Photo 3', 'pbs.twimg.com/media/GabcdefGhi.jpg'],
+      ['photo', 'pbs.twimg.com/media/Gx.jpg'],
+      ['图片 2', 'pbs.twimg.com/media/Gy.jpg'],
+      ['媒体图 10', 'pbs.twimg.com/media/Gz.jpg'],
+    ] as const;
+    for (const [alt, hostPath] of generic) {
+      const tiles = normalizeTiles([img(`https://${hostPath}`)]);
+      // The row shows the file name instead of an auto-numbered label with zero identification value.
+      expect(tiles[0]?.name).toBe(hostPath.split('/').pop());
+      expect(tiles[0]?.alt).toBeUndefined();
+    }
+  });
+
+  it('keeps real alt text and strips decorative brackets around it', () => {
+    const bracket = normalizeTiles([img('https://cdn.test/photo.jpg', '[Sunset over the bay]')]);
+    expect(bracket[0]?.name).toBe('Sunset over the bay');
+    const numbered = normalizeTiles([img('https://cdn.test/p.jpg', 'Image of sunset over the bay')]);
+    expect(numbered[0]?.name).toBe('Image of sunset over the bay');
+  });
+
   it('caps at exactly IMAGE_TILE_CAP and leaves shorter lists alone', () => {
     const many = Array.from({ length: IMAGE_TILE_CAP + 25 }, (_, i) => img(`https://cdn.test/i${i}.png`));
     expect(normalizeTiles(many)).toHaveLength(IMAGE_TILE_CAP);

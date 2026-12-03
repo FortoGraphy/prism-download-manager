@@ -27,9 +27,61 @@ export function imageKey(url: string): string {
   }
 }
 
-const displayName = (text: string | undefined, url: string): string => {
-  const t = (text ?? '').replace(/\s+/g, ' ').trim();
-  return (t || filenameFromUrl(url) || 'image').slice(0, 80);
+/** Site labels that carry no identification value ("Image 1", "[写真 2]", "Photo 3 of 9"). */
+const GENERIC_WORDS = [
+  'image',
+  'images',
+  'img',
+  'imagen',
+  'imagem',
+  'photo',
+  'photos',
+  'photographie',
+  'foto',
+  'fotoğraf',
+  'picture',
+  'pic',
+  'thumbnail',
+  'thumb',
+  'graphic',
+  'graphics',
+  'media',
+  'médias',
+  'video',
+  'vidéo',
+  'vedio',
+  'avatar',
+  '图片',
+  '图像',
+  '影像',
+  '照片',
+  '媒体',
+  '视频',
+  '動画',
+  '写真',
+  '画像',
+];
+const GENERIC_ALT = new RegExp(`^(?:${GENERIC_WORDS.join('|')})(?:\\s*[-–—:]?\\s*\\d{1,4})?(?:\\s+of\\s+\\d{1,4})?$`, 'i');
+const BRACKET_PAIRS: Array<[string, string]> = [
+  ['[', ']'],
+  ['(', ')'],
+  ['「', '」'],
+  ['【', '】'],
+];
+
+/** Collapse whitespace and drop decorative wrapper brackets around a site-supplied label. */
+const cleanLabel = (text: string): string => {
+  let t = text.replace(/\s+/g, ' ').trim();
+  for (const [open, close] of BRACKET_PAIRS) if (t.startsWith(open) && t.endsWith(close)) t = t.slice(1, -1).trim();
+  return t;
+};
+
+const informative = (label: string): boolean => !!label && !GENERIC_ALT.test(label);
+
+/** Tile display name: the page's own words when they say something useful, otherwise the file name. */
+const displayName = (label: string, url: string): string => {
+  const source = informative(label) ? label : '';
+  return (source || filenameFromUrl(url) || 'image').slice(0, 80);
 };
 
 /** Filter to images, dedupe by resolved URL, cap, preserve incoming (DOM) order. */
@@ -49,8 +101,10 @@ export function normalizeTiles(items: Array<{ url: string; kind: string; text?: 
     if (!/^https?:/i.test(abs)) continue;
     if (seen.has(abs)) continue;
     seen.add(abs);
-    const alt = (it.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
-    out.push({ key: abs, url: abs, name: displayName(it.text, abs), ...(alt ? { alt } : {}) });
+    // Auto-numbered site labels ("[Image 1]") identify nothing at 56 px, so neither the caption nor the tooltip uses them.
+    const label = cleanLabel(it.text ?? '');
+    const good = informative(label) ? label.slice(0, 200) : '';
+    out.push({ key: abs, url: abs, name: displayName(good, abs), ...(good ? { alt: good } : {}) });
     if (out.length >= max) break;
   }
   return out;
