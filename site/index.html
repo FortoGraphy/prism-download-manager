@@ -215,6 +215,14 @@
     },
     {
       "@type": "Question",
+      "name": "Can AI agents like Claude or Cursor use Prism?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, since 1.3.0. Prism has an MCP server, so Claude, Cursor, VS Code and other apps that speak MCP can add downloads, follow them and wait until they finish; scripts can do the same from the command line. It’s off until you switch it on in Settings › MCP & CLI, and nothing an agent does deletes files. How to set it up."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Which browsers does the extension work with?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -438,7 +446,7 @@
 
   <div class="container hero-inner">
     <div class="hero-copy">
-      <a class="hero-pill" href="https://github.com/FortoGraphy/prism-download-manager/blob/main/docs/guide/agents-and-command-line.md"><span class="tag">New</span> AI agents (MCP) and the command line <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+      <a class="hero-pill" href="/mcp/"><span class="tag">New</span> AI agents (MCP) and the command line <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
       <p class="hero-title"><span class="line">One beam.</span> <span class="line grad-text">Many rays.</span></p>
       <h1 class="tagline" id="hero-title">The fast, free, open-source download manager for Windows, macOS and Linux.</h1>
       <p class="sub">Prism splits every file across up to 32 connections, catches downloads and videos straight from your browser, and picks up exactly where it left off — even after a crash.</p>
@@ -677,6 +685,28 @@
         <div class="shot shot-narrow">
           <picture class="tv-dark"><source type="image/avif" srcset="assets/img/hf-model-dark.avif"><img src="assets/img/hf-model-dark.webp" width="1000" height="895" alt="Download a model window for lmstudio-community/Qwen3.8-27B-GGUF: versions Q4_K_M, Q6_K and Q8_0, with the Q4_K_M file and its mmproj file selected." loading="lazy" decoding="async"></picture>
           <picture class="tv-light"><source type="image/avif" srcset="assets/img/hf-model-light.avif"><img src="assets/img/hf-model-light.webp" width="1000" height="895" alt="Download a model window in the light theme." loading="lazy" decoding="async"></picture>
+        </div>
+      </div>
+    </article>
+
+    <!-- AI agents (MCP) -->
+    <article class="feature" id="ai-agents">
+      <div class="feature-copy reveal">
+        <p class="eyebrow">AI agents &amp; command line · new in 1.3.0</p>
+        <h3 class="h2">Ask your AI agent. Prism downloads it.</h3>
+        <p class="lede">Prism is an MCP server: Claude, Cursor, VS Code and other AI apps can add downloads — files, videos, magnet links — follow them, wait until they finish and tell you where the file landed. Your scripts get the same through a small command line.</p>
+        <ul class="checks">
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Off until you turn it on</strong> in Settings › MCP &amp; CLI, which also gives you the configuration to paste.</span></li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><strong>Never deletes files:</strong> removing a download only takes it off the list.</span></li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><code>prism-native-host add … --wait</code> for scripts, with <code>--json</code> and clear exit codes.</span></li>
+        </ul>
+        <p class="feature-more"><a class="link" href="/mcp/">Set up Prism for your AI agent</a></p>
+      </div>
+      <div class="feature-media reveal d1">
+        <div class="media-glow" aria-hidden="true"></div>
+        <div class="shot shot-narrow">
+          <picture class="tv-dark"><source type="image/avif" srcset="assets/img/mcp-chat-dark.avif"><img src="assets/img/mcp-chat-dark.webp" width="1000" height="800" alt="A chat with an AI agent: asked to download Ubuntu and Blender, it calls Prism's add_download tool, gets “Added 2 download(s) to Prism.”, then waits for the 6.2 GB Ubuntu file with wait_for_download." loading="lazy" decoding="async"></picture>
+          <picture class="tv-light"><source type="image/avif" srcset="assets/img/mcp-chat-light.avif"><img src="assets/img/mcp-chat-light.webp" width="1000" height="800" alt="The same chat in the light theme." loading="lazy" decoding="async"></picture>
         </div>
       </div>
     </article>
@@ -1300,6 +1330,8 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
         <div class="acc-body"><p>Yes. Prism opens <code>magnet:</code> links and <code>.torrent</code> files in its own torrent window: pick the files you want, the folder, the category and the queue, and see the free space before you start. A torrent with several files gets a folder of its own.</p></div></details>
       <details class="acc"><summary>Can it download AI models from Hugging Face?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
         <div class="acc-body"><p>Yes, since 1.1.7. Click the model button in the toolbar, or paste a model’s name like <code>Qwen/Qwen3-8B</code> or its link into <em>Add URL</em>. Prism picks the files you need — for GGUF models one quantization, Q4_K_M unless you choose another — downloads them over many connections and checks each against its SHA-256. Gated and private models work with an access token. <a href="/hugging-face/">How it works</a>.</p></div></details>
+      <details class="acc"><summary>Can AI agents like Claude or Cursor use Prism?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes, since 1.3.0. Prism has an MCP server, so Claude, Cursor, VS Code and other apps that speak MCP can add downloads, follow them and wait until they finish; scripts can do the same from the command line. It’s off until you switch it on in <em>Settings › MCP &amp; CLI</em>, and nothing an agent does deletes files. <a href="/mcp/">How to set it up</a>.</p></div></details>
       <details class="acc"><summary>Which browsers does the extension work with?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
         <div class="acc-body"><p>Chrome, Edge, Brave, Opera, Vivaldi and Helium add it from the Chrome Web Store, Firefox and Zen from <a href="https://addons.mozilla.org/firefox/addon/prism-download-manager/" rel="noopener">Firefox Add-ons</a>: one click, and the store keeps it up to date. <a href="#guide-extension">How to install it</a> · <a href="/browser-extension/">more about the extension</a>.</p></div></details>
       <details class="acc"><summary>Which systems and languages does Prism support?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
@@ -1374,6 +1406,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</pre><button class="copy-btn" type=
           <li><a href="/browser-extension/">Browser extension</a></li>
           <li><a href="/idm-alternative/">IDM alternative</a></li>
           <li><a href="/hugging-face/">Hugging Face models</a></li>
+          <li><a href="/mcp/">AI agents (MCP)</a></li>
         </ul>
       </div>
       <div>

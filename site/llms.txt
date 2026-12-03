@@ -1,6 +1,6 @@
 # Prism Download Manager
 
-> Prism is a free, open-source (MIT) download manager and download accelerator for Windows 10/11, macOS 11+ (Apple Silicon and Intel) and 64-bit Linux (deb, rpm, AppImage). It splits each file across up to 32 connections (8 by default), resumes interrupted downloads after crashes or power cuts, catches downloads from Chrome, Edge, Brave, Opera, Vivaldi, Helium and Firefox through its browser extension, downloads video and audio from sites supported by yt-dlp, handles BitTorrent and magnet links, and downloads AI models from Hugging Face (GGUF, safetensors) checked by SHA-256. No ads, no account, no telemetry. Written in Rust with a Tauri UI, available in 9 languages.
+> Prism is a free, open-source (MIT) download manager and download accelerator for Windows 10/11, macOS 11+ (Apple Silicon and Intel) and 64-bit Linux (deb, rpm, AppImage). It splits each file across up to 32 connections (8 by default), resumes interrupted downloads after crashes or power cuts, catches downloads from Chrome, Edge, Brave, Opera, Vivaldi, Helium and Firefox through its browser extension, downloads video and audio from sites supported by yt-dlp, handles BitTorrent and magnet links, and downloads AI models from Hugging Face (GGUF, safetensors) checked by SHA-256, and can be driven by AI agents through its MCP server and by scripts through a command line. No ads, no account, no telemetry. Written in Rust with a Tauri UI, available in 9 languages.
 
 Prism is a clean-room project and is not affiliated with Internet Download Manager (IDM). It has not been benchmarked against IDM; its published benchmarks compare it with aria2c and curl.
 
@@ -13,6 +13,7 @@ Prism is a clean-room project and is not affiliated with Internet Download Manag
 - [Browser extension](https://prismdl.site/browser-extension/): what the extension does, supported browsers, privacy
 - [An alternative to IDM](https://prismdl.site/idm-alternative/): IDM workflows in Prism and how to switch
 - [Hugging Face models](https://prismdl.site/hugging-face/): downloading GGUF and safetensors models
+- [AI agents (MCP)](https://prismdl.site/mcp/): the MCP server and command line, setting them up with Claude, Cursor or VS Code, the 13 tools
 
 ## Project
 

@@ -1,0 +1,238 @@
+<!--
+title: MCP Server for Downloads: Let AI Agents Download Files — Prism
+description: Prism's MCP server and command line let Claude, Cursor, VS Code and other AI apps download files, videos and torrents, follow them and wait until they finish. Free, local, off until you turn it on.
+og_title: Prism — a download manager your AI agent can use
+crumb: AI agents (MCP)
+-->
+<section class="lp-hero" aria-labelledby="lp-title">
+  <div class="hero-bg" aria-hidden="true"></div>
+  <div class="container">
+    <div class="hero-copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Prism</a></li><li aria-current="page">AI agents (MCP)</li></ol></nav>
+      <p class="eyebrow">AI agents &amp; command line · new in Prism 1.3.0</p>
+      <h1 class="lp-title" id="lp-title">Let your AI agent download files — through Prism’s MCP server</h1>
+      <p class="lede">Ask Claude, Cursor, VS Code or any other app that speaks MCP to download a file, a video or a magnet link. Prism does the downloading — many connections per file, resume, queues — and your agent can follow it, wait until it’s done and tell you where the file is. Your scripts get the same through a small command line.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="#download" data-dl-primary>
+          <svg class="i" aria-hidden="true"><use href="#i-download"/></svg>
+          <span data-dl-label>Download Prism</span>
+        </a>
+        <a class="btn btn-glass btn-xl" href="#setup">Set it up</a>
+      </div>
+      <p class="cta-meta" data-dl-meta>Windows · macOS · Linux — 64-bit</p>
+    </div>
+    <div class="shot shot-main lp-shot">
+      <picture class="tv-dark">
+        <source type="image/avif" srcset="/assets/img/mcp-art-dark.avif 2400w, /assets/img/mcp-art-dark-1600.avif 1600w, /assets/img/mcp-art-dark-960.avif 960w, /assets/img/mcp-art-dark-640.avif 640w" sizes="(min-width: 1300px) 1216px, 94vw">
+        <img src="/assets/img/mcp-art-dark-1600.webp" srcset="/assets/img/mcp-art-dark.webp 2400w, /assets/img/mcp-art-dark-1600.webp 1600w, /assets/img/mcp-art-dark-960.webp 960w, /assets/img/mcp-art-dark-640.webp 640w" sizes="(min-width: 1300px) 1216px, 94vw" width="2400" height="1200" alt="Claude, Cursor, VS Code and Grok Bot send requests into a prism labelled prism-native-host mcp; out of it come rays named after Prism's tools: add_download, wait_for_download, list_downloads, pause_downloads, resume_downloads, start_queue, set_speed_limit and six more." fetchpriority="high" decoding="async">
+      </picture>
+      <picture class="tv-light">
+        <source type="image/avif" srcset="/assets/img/mcp-art-light.avif 2400w, /assets/img/mcp-art-light-1600.avif 1600w, /assets/img/mcp-art-light-960.avif 960w, /assets/img/mcp-art-light-640.avif 640w" sizes="(min-width: 1300px) 1216px, 94vw">
+        <img src="/assets/img/mcp-art-light-1600.webp" srcset="/assets/img/mcp-art-light.webp 2400w, /assets/img/mcp-art-light-1600.webp 1600w, /assets/img/mcp-art-light-960.webp 960w, /assets/img/mcp-art-light-640.webp 640w" sizes="(min-width: 1300px) 1216px, 94vw" width="2400" height="1200" alt="AI apps connected to Prism's MCP server, in the light theme." loading="lazy" decoding="async">
+      </picture>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="setup" aria-labelledby="setup-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Set it up</p>
+      <h2 class="h2" id="setup-title">Three steps, about a minute.</h2>
+      <p class="lede">Agents and scripts can’t do anything until you allow them. Then you just ask.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panel reveal">
+        <h3 class="h3" style="margin-bottom:1.3rem">Step by step</h3>
+        <ol class="steps">
+          <li><div><h4>Turn it on</h4><p>In Prism, open <em>Settings › MCP &amp; CLI</em> and switch on <em>Let AI agents and scripts use Prism</em>. The page shows the helper’s exact path on your computer, a ready MCP configuration and the Claude Code command, each with a <em>Copy</em> button.</p></div></li>
+          <li><div><h4>Add Prism to your agent</h4><p>Paste the configuration into your app’s MCP settings — Claude Desktop, Cursor, VS Code, Windsurf and other apps that speak MCP:</p>
+            <div class="code"><pre>{
+  "mcpServers": {
+    "prism": {
+      "command": "&lt;path to prism-native-host&gt;",
+      "args": ["mcp"]
+    }
+  }
+}</pre><button class="copy-btn" type="button" aria-label="Copy configuration"><svg class="i i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i i-check" aria-hidden="true"><use href="#i-check"/></svg></button></div>
+            <p>Settings fills in the real path for you; in JSON, each <code>\</code> of a Windows path is written <code>\\</code>. In Claude Code, one command does it:</p>
+            <div class="code"><pre>claude mcp add prism -- "&lt;path to prism-native-host&gt;" mcp</pre><button class="copy-btn" type="button" aria-label="Copy command"><svg class="i i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i i-check" aria-hidden="true"><use href="#i-check"/></svg></button></div></div></li>
+          <li><div><h4>Ask</h4><p>Try <em>“Download the latest Blender for Windows with Prism and tell me when it’s done”</em> or <em>“What is Prism downloading right now?”</em> Prism doesn’t need to be open: the helper starts it in the background.</p></div></li>
+        </ol>
+      </div>
+      <div class="lp-gallery reveal d1">
+        <figure>
+          <div class="shot">
+            <picture class="tv-dark"><source type="image/avif" srcset="/assets/img/mcp-settings-dark.avif"><img src="/assets/img/mcp-settings-dark.webp" width="1100" height="762" alt="Prism's Settings › MCP &amp; CLI page: the switch Let AI agents and scripts use Prism turned on, the MCP configuration and the Claude Code command, each with a Copy button." loading="lazy" decoding="async"></picture>
+            <picture class="tv-light"><source type="image/avif" srcset="/assets/img/mcp-settings-light.avif"><img src="/assets/img/mcp-settings-light.webp" width="1100" height="762" alt="Settings › MCP &amp; CLI in the light theme." loading="lazy" decoding="async"></picture>
+          </div>
+          <figcaption>Settings › MCP &amp; CLI: switch it on, copy, paste.</figcaption>
+        </figure>
+        <figure>
+          <div class="shot">
+            <picture class="tv-dark"><source type="image/avif" srcset="/assets/img/mcp-chat-dark.avif"><img src="/assets/img/mcp-chat-dark.webp" width="1000" height="800" alt="A chat with an AI agent: asked to download Ubuntu and Blender, it calls Prism's add_download tool, gets “Added 2 download(s) to Prism.”, then calls wait_for_download for the 6.2 GB Ubuntu file." loading="lazy" decoding="async"></picture>
+            <picture class="tv-light"><source type="image/avif" srcset="/assets/img/mcp-chat-light.avif"><img src="/assets/img/mcp-chat-light.webp" width="1000" height="800" alt="The same chat in the light theme." loading="lazy" decoding="async"></picture>
+          </div>
+          <figcaption>The agent adds the downloads, then waits for the big one.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="tools" aria-labelledby="tools-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">What an agent can do</p>
+      <h2 class="h2" id="tools-title">13 tools. None of them deletes a file.</h2>
+      <p class="lede">Your agent picks the tool; you just say what you want.</p>
+    </div>
+    <div class="table-wrap lp-table reveal">
+      <table>
+        <caption class="sr-only">The tools Prism's MCP server gives an AI agent</caption>
+        <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>add_<wbr>download</code></td><td>Download links: files, video pages (YouTube, Vimeo, …) and magnet or <code>.torrent</code> links. Optionally a folder, a file name, a quality (<code>best</code>, <code>audio</code> or a height like <code>720</code>), and whether to start now, later or in a queue.</td></tr>
+          <tr><td><code>list_<wbr>downloads</code></td><td>The downloads in the list, newest first; filter by state or search.</td></tr>
+          <tr><td><code>get_<wbr>download</code></td><td>One download: state, progress, speed, time left and the file’s path.</td></tr>
+          <tr><td><code>wait_<wbr>for_<wbr>download</code></td><td>Wait until a download finishes, fails or is paused — up to 30 minutes.</td></tr>
+          <tr><td><code>pause_<wbr>downloads</code>, <code>resume_<wbr>downloads</code></td><td>Pause or start downloads, or all of them.</td></tr>
+          <tr><td><code>remove_<wbr>downloads</code></td><td>Take downloads off the list. <strong>Their files stay.</strong></td></tr>
+          <tr><td><code>get_<wbr>statistics</code></td><td>How much Prism has downloaded.</td></tr>
+          <tr><td><code>list_<wbr>queues</code>, <code>start_<wbr>queue</code>, <code>stop_<wbr>queue</code></td><td>The queues, and starting or stopping one.</td></tr>
+          <tr><td><code>set_<wbr>speed_<wbr>limit</code></td><td>A speed limit for all downloads in MB/s; <code>0</code> lifts it.</td></tr>
+          <tr><td><code>show_<wbr>prism</code></td><td>Bring Prism’s window to the front.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="cli" aria-labelledby="cli-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Command line</p>
+      <h2 class="h2" id="cli-title">The same, for your scripts.</h2>
+      <p class="lede">Run the helper with a command. On Windows use its full path (Settings shows it) or add its folder to <code>PATH</code>; deb and rpm installs on Linux put it on <code>PATH</code> already.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panel reveal">
+        <h3 class="h3" style="margin-bottom:1rem">Examples</h3>
+        <div class="code"><pre><span class="c"># download a file and wait until it's done</span>
+prism-native-host add https://example.com/file.zip --wait
+<span class="c"># a video in 1080p</span>
+prism-native-host add "https://youtu.be/..." --quality 1080
+prism-native-host list --status active
+prism-native-host pause --all
+prism-native-host limit 2M
+prism-native-host help commands</pre><button class="copy-btn" type="button" aria-label="Copy commands"><svg class="i i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i i-check" aria-hidden="true"><use href="#i-check"/></svg></button></div>
+        <p style="margin-top:1.1rem;color:var(--text-secondary)">Add <code>--json</code> to any command for Prism’s answer as JSON. Exit codes: <code>0</code> done, <code>1</code> Prism said no (or a download didn’t finish), <code>2</code> the command was written wrong.</p>
+      </div>
+      <div class="table-wrap lp-table reveal d1" style="margin-top:0">
+        <table>
+          <caption class="sr-only">Prism's command-line commands</caption>
+          <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code style="white-space:nowrap">add &lt;url&gt;…</code></td><td>Download links. <code style="white-space:nowrap">--folder</code>, <code style="white-space:nowrap">--name</code>, <code style="white-space:nowrap">--later</code> or <code style="white-space:nowrap">--queue</code>, <code style="white-space:nowrap">--quality best|audio|&lt;height&gt;</code>, <code style="white-space:nowrap">--wait</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">list</code></td><td>The list, newest first. <code style="white-space:nowrap">--status</code>, <code style="white-space:nowrap">--search</code>, <code style="white-space:nowrap">--limit</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">get &lt;id&gt;</code></td><td>One download.</td></tr>
+            <tr><td><code style="white-space:nowrap">wait &lt;id&gt;…</code></td><td>Wait until downloads finish. <code style="white-space:nowrap">--timeout &lt;seconds&gt;</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">pause</code>, <code style="white-space:nowrap">resume</code></td><td>Pause or start downloads by id, or <code style="white-space:nowrap">--all</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">remove &lt;id&gt;…</code></td><td>Take downloads off the list; their files stay.</td></tr>
+            <tr><td><code style="white-space:nowrap">stats</code>, <code style="white-space:nowrap">queues</code>, <code style="white-space:nowrap">queue start</code>, <code style="white-space:nowrap">queue stop</code></td><td>Statistics and queues.</td></tr>
+            <tr><td><code style="white-space:nowrap">limit &lt;rate&gt;</code>, <code style="white-space:nowrap">limit off</code></td><td>A speed limit, e.g. <code>2M</code> or <code>500K</code> per second; <code>off</code> lifts it.</td></tr>
+            <tr><td><code style="white-space:nowrap">open</code></td><td>Show Prism’s window.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="features" aria-labelledby="features-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Safe by design</p>
+      <h2 class="h2" id="features-title">Your agent drives. Prism keeps the rules.</h2>
+    </div>
+    <div class="bento">
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-lock"/></svg></div>
+        <h3 class="h3">Off until you turn it on</h3>
+        <p>Until you allow it in Settings, every request gets only a note saying where to switch it on — so your agent can tell you what to do. Switch it off again any time.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></div>
+        <h3 class="h3">Never deletes files</h3>
+        <p><em>Remove</em> only takes downloads off Prism’s list. The files stay where they are, whatever the agent or the script asks for.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-mini"/></svg></div>
+        <h3 class="h3">Stays on your computer</h3>
+        <p>The helper talks to Prism over a local connection. No account, no cloud service, no telemetry.</p>
+      </article>
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-bolt"/></svg></div>
+        <h3 class="h3">Prism doesn’t need to be open</h3>
+        <p>When an agent or a script asks for something, the helper starts Prism in the background.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-video"/></svg></div>
+        <h3 class="h3">Files, videos and torrents</h3>
+        <p>Everything Prism downloads, an agent can ask for: direct links, video pages in the quality you want, magnet and <code>.torrent</code> links.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-puzzle"/></svg></div>
+        <h3 class="h3">Any app that speaks MCP</h3>
+        <p>A standard MCP server over stdio, so it works with Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and many more.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="download" aria-labelledby="download-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Download</p>
+      <h2 class="h2" id="download-title">Free. For every desktop.</h2>
+      <p class="lede">The MCP server and the command line are part of Prism 1.3.0 and later, on Windows, macOS and Linux.</p>
+    </div>
+{{dl:all}}
+  </div>
+</section>
+
+<section class="section" id="faq" aria-labelledby="faq-title" style="padding-top:0">
+  <div class="container faq-wrap">
+    <div class="section-head reveal">
+      <p class="eyebrow">FAQ</p>
+      <h2 class="h2" id="faq-title">AI agents and Prism, answered.</h2>
+      <p class="lede">Prism isn’t affiliated with the makers of the apps on this page; their names and logos belong to their owners.</p>
+    </div>
+    <div class="accordion reveal d1" data-faq>
+      <details class="acc" open><summary>What is MCP?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>The Model Context Protocol is an open standard that lets AI apps use tools. Prism’s helper program is an MCP server: once you add it to your agent’s settings, the agent can add downloads to Prism, follow them and wait for them.</p></div></details>
+      <details class="acc"><summary>Which AI apps work with Prism?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Any app that can start a local MCP server: Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and many others. Apps that only connect to remote MCP servers over the internet can’t reach it, because Prism’s server runs on your computer.</p></div></details>
+      <details class="acc"><summary>How do I set it up?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>In Prism, open <em>Settings › MCP &amp; CLI</em>, switch on <em>Let AI agents and scripts use Prism</em> and copy the MCP configuration into your app’s MCP settings. For Claude Code, copy the <code>claude mcp add</code> command from the same page.</p></div></details>
+      <details class="acc"><summary>Can an agent delete my files?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. Nothing an agent or a script does deletes files: <code>remove_downloads</code> only takes downloads off Prism’s list, and the files stay where they are.</p></div></details>
+      <details class="acc"><summary>Is it on by default?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. Until you switch it on in <em>Settings › MCP &amp; CLI</em>, every request is answered only with a note saying where to turn it on.</p></div></details>
+      <details class="acc"><summary>Does Prism need to be running?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. The helper starts Prism in the background when an agent or a script asks for something.</p></div></details>
+      <details class="acc"><summary>Can an agent download videos and torrents?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes. <code>add_download</code> takes video pages (YouTube, Vimeo and the other sites Prism supports) with a quality of <code>best</code>, <code>audio</code> or a height like <code>720</code>, and magnet or <code>.torrent</code> links — the same as Prism itself.</p></div></details>
+      <details class="acc"><summary>Where is prism-native-host?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p><em>Settings › MCP &amp; CLI</em> shows its exact path with a <em>Copy</em> button. It’s installed with Prism, next to the app: with the Windows installer usually in <code>C:\Users\&lt;you&gt;\AppData\Local\Prism\</code>, on a Mac inside <code>Prism.app/Contents/MacOS/</code>, and with deb or rpm in <code>/usr/bin/</code>. It’s the same helper the browser extension uses.</p></div></details>
+      <details class="acc"><summary>Does anything go to the cloud?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Not from Prism: the helper talks to Prism on your computer, and Prism has no account and no telemetry. What your agent reads — links, file names, progress — goes to whichever AI service your agent uses, like anything else you share with it.</p></div></details>
+      <details class="acc"><summary>Can I use Prism from a script without an AI?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes. Run <code>prism-native-host</code> with a command such as <code>add</code>, <code>list</code>, <code>wait</code> or <code>pause</code>. Add <code>--json</code> for JSON output; exit codes are <code>0</code> done, <code>1</code> Prism said no or a download didn’t finish, <code>2</code> the command was written wrong.</p></div></details>
+    </div>
+  </div>
+</section>
+
+{{related}}
+
+{{cta}}

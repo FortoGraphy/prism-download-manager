@@ -1,0 +1,741 @@
+<!doctype html>
+<!-- Written by site/tools/build-pages.py from site/tools/pages/mcp.html. Edit that file, then run the script. -->
+<html lang="en" data-theme="dark" data-accent="prism">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MCP Server for Downloads: Let AI Agents Download Files — Prism</title>
+<meta name="description" content="Prism&#x27;s MCP server and command line let Claude, Cursor, VS Code and other AI apps download files, videos and torrents, follow them and wait until they finish. Free, local, off until you turn it on.">
+<link rel="canonical" href="https://prismdl.site/mcp/">
+<meta name="theme-color" content="#07080b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Prism Download Manager">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Prism — a download manager your AI agent can use">
+<meta property="og:description" content="Prism&#x27;s MCP server and command line let Claude, Cursor, VS Code and other AI apps download files, videos and torrents, follow them and wait until they finish. Free, local, off until you turn it on.">
+<meta property="og:url" content="https://prismdl.site/mcp/">
+<meta property="og:image" content="https://prismdl.site/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Prism download manager — One beam. Many rays.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Prism — a download manager your AI agent can use">
+<meta name="twitter:description" content="Prism&#x27;s MCP server and command line let Claude, Cursor, VS Code and other AI apps download files, videos and torrents, follow them and wait until they finish. Free, local, off until you turn it on.">
+<meta name="twitter:image" content="https://prismdl.site/og.png">
+
+<link rel="icon" href="/favicon.ico?v=2" sizes="48x48">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=2" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-96.png?v=2" type="image/png" sizes="96x96">
+<link rel="icon" href="/favicon-192.png?v=2" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="manifest" href="/site.webmanifest">
+
+<link rel="preload" href="/assets/fonts/InterVariable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://api.github.com" crossorigin>
+<script>
+  /* Theme before first paint: saved choice → system preference. */
+  (function () {
+    var d = document.documentElement, t;
+    d.classList.add("js");
+    try { t = localStorage.getItem("prism-theme"); } catch (e) {}
+    if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    d.setAttribute("data-theme", t);
+  })();
+</script>
+<link rel="stylesheet" href="/assets/css/tokens.css?v=1.3.0">
+<link rel="stylesheet" href="/assets/css/site.css?v=1.3.0">
+<script src="/assets/js/site.js?v=1.3.0" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://prismdl.site/mcp/#webpage",
+      "url": "https://prismdl.site/mcp/",
+      "name": "MCP Server for Downloads: Let AI Agents Download Files — Prism",
+      "description": "Prism's MCP server and command line let Claude, Cursor, VS Code and other AI apps download files, videos and torrents, follow them and wait until they finish. Free, local, off until you turn it on.",
+      "inLanguage": "en",
+      "isPartOf": {
+        "@id": "https://prismdl.site/#website"
+      },
+      "breadcrumb": {
+        "@id": "https://prismdl.site/mcp/#breadcrumb"
+      },
+      "about": {
+        "@id": "https://prismdl.site/#app"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://prismdl.site/mcp/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Prism",
+          "item": "https://prismdl.site/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "AI agents (MCP)",
+          "item": "https://prismdl.site/mcp/"
+        }
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://prismdl.site/#website",
+      "url": "https://prismdl.site/",
+      "name": "Prism Download Manager",
+      "alternateName": "Prism",
+      "inLanguage": "en",
+      "publisher": {
+        "@id": "https://prismdl.site/#author"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://prismdl.site/#author",
+      "name": "Jan Sechovec",
+      "url": "https://github.com/FortoGraphy"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://prismdl.site/#app",
+      "name": "Prism Download Manager",
+      "alternateName": "Prism",
+      "description": "Free, open-source download manager and download accelerator for Windows, macOS and Linux. Splits each file across up to 32 connections, resumes after crashes, catches downloads from Chrome, Edge, Firefox and other browsers, and downloads videos, torrents and Hugging Face AI models.",
+      "url": "https://prismdl.site/",
+      "applicationCategory": "UtilitiesApplication",
+      "applicationSubCategory": "Download manager",
+      "operatingSystem": "Windows 10, Windows 11, macOS 11 or later, Linux",
+      "softwareVersion": "1.3.0",
+      "dateModified": "2026-12-03",
+      "releaseNotes": "https://github.com/FortoGraphy/prism-download-manager/releases/tag/v1.3.0",
+      "downloadUrl": "https://github.com/FortoGraphy/prism-download-manager/releases/latest",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "image": "https://prismdl.site/og.png",
+      "screenshot": [
+        "https://prismdl.site/assets/img/main-dark-1600.webp",
+        "https://prismdl.site/assets/img/video-dark.webp?v=3",
+        "https://prismdl.site/assets/img/hf-model-dark.webp"
+      ],
+      "featureList": [
+        "Up to 32 connections per file with dynamic segmentation",
+        "Crash-safe resume of interrupted downloads",
+        "Browser extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox",
+        "Video and audio downloads from YouTube and other sites supported by yt-dlp (MP4 or MP3)",
+        "BitTorrent and magnet links",
+        "Hugging Face AI model downloads (GGUF, safetensors) checked by SHA-256",
+        "HTTP, HTTPS, FTP, FTPS, HLS and DASH",
+        "Queues, scheduler, speed limits, site grabber and batch downloads",
+        "MCP server and command line for AI agents and scripts",
+        "No ads, no account, no telemetry"
+      ],
+      "author": {
+        "@id": "https://prismdl.site/#author"
+      },
+      "sameAs": [
+        "https://github.com/FortoGraphy/prism-download-manager",
+        "https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl",
+        "https://www.youtube.com/@PrismDownloader"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://prismdl.site/mcp/#faq",
+      "url": "https://prismdl.site/mcp/",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is MCP?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The Model Context Protocol is an open standard that lets AI apps use tools. Prism’s helper program is an MCP server: once you add it to your agent’s settings, the agent can add downloads to Prism, follow them and wait for them."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which AI apps work with Prism?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Any app that can start a local MCP server: Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and many others. Apps that only connect to remote MCP servers over the internet can’t reach it, because Prism’s server runs on your computer."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I set it up?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "In Prism, open Settings › MCP & CLI, switch on Let AI agents and scripts use Prism and copy the MCP configuration into your app’s MCP settings. For Claude Code, copy the claude mcp add command from the same page."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can an agent delete my files?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Nothing an agent or a script does deletes files: remove_downloads only takes downloads off Prism’s list, and the files stay where they are."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is it on by default?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Until you switch it on in Settings › MCP & CLI, every request is answered only with a note saying where to turn it on."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Prism need to be running?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The helper starts Prism in the background when an agent or a script asks for something."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can an agent download videos and torrents?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. add_download takes video pages (YouTube, Vimeo and the other sites Prism supports) with a quality of best, audio or a height like 720, and magnet or .torrent links — the same as Prism itself."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Where is prism-native-host?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Settings › MCP & CLI shows its exact path with a Copy button. It’s installed with Prism, next to the app: with the Windows installer usually in C:\\Users\\<you>\\AppData\\Local\\Prism\\, on a Mac inside Prism.app/Contents/MacOS/, and with deb or rpm in /usr/bin/. It’s the same helper the browser extension uses."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does anything go to the cloud?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Not from Prism: the helper talks to Prism on your computer, and Prism has no account and no telemetry. What your agent reads — links, file names, progress — goes to whichever AI service your agent uses, like anything else you share with it."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I use Prism from a script without an AI?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Run prism-native-host with a command such as add, list, wait or pause. Add --json for JSON output; exit codes are 0 done, 1 Prism said no or a download didn’t finish, 2 the command was written wrong."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4.5 15.5V18A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-2.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M11.28 4.76A0.8 0.8 0 0 1 12.72 4.76L14.41 8.3A0.8 0.8 0 0 0 15.04 8.75L18.81 9.2A0.8 0.8 0 0 1 19.27 10.57L16.51 13.2A0.8 0.8 0 0 0 16.28 13.930L16.99 17.74A0.8 0.8 0 0 1 15.82 18.59L12.38 16.71A0.8 0.8 0 0 0 11.62 16.71L8.18 18.59A0.8 0.8 0 0 1 7.01 17.74L7.72 13.93A0.8 0.8 0 0 0 7.49 13.2L4.73 10.57A0.8 0.8 0 0 1 5.19 9.2L8.96 8.75A0.8 0.8 0 0 0 9.59 8.3Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.25l7.25 2.9v5.6c0 4.3-3 7.9-7.25 9.25-4.25-1.35-7.25-4.95-7.25-9.25v-5.6z"/><path d="M9 12.25l2.1 2.1 4-4.1"/></symbol>
+  <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M5 4.5h4.5V12a2.5 2.5 0 0 0 5 0V4.5H19V12a7 7 0 0 1-14 0z"/><path d="M5 8.5h4.5M14.5 8.5H19"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="3.75" ry="9"/><path d="M3 12h18"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.21 5.79A0.9 0.9 0 0 0 11.6 5.15L6.15 12.04A0.9 0.9 0 0 0 6.86 13.5L10.26 13.5A0.9 0.9 0 0 1 11.15 14.49L10.79 18.210A0.9 0.9 0 0 0 12.4 18.85L17.85 11.96A0.9 0.9 0 0 0 17.14 10.5L13.74 10.5A0.9 0.9 0 0 1 12.85 9.51Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.75"/><path d="M12 5.4L12 3.25M16.67 7.33L18.19 5.81M18.6 12L20.75 12M16.67 16.67L18.19 18.19M12 18.6L12 20.75M7.33 16.67L5.81 18.19M5.4 12L3.25 12M7.33 7.33L5.81 5.81"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.73 13.03A8.25 8.25 0 1 1 10.97 4.27A6.75 6.75 0 0 0 19.73 13.03Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5L11 13"/><path d="M18 14v3.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4 17.5v-9A2.5 2.5 0 0 1 6.5 6H10"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6.5 9.25l5.5 5.5 5.5-5.5"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4.5 12h15M13.5 6l6 6-6 6"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M6 6h3.75a2.25 2.25 0 0 1 4.5 0h2.25A1.5 1.5 0 0 1 18 7.5v2.250a2.25 2.25 0 0 1 0 4.5V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V7.5A1.5 1.5 0 0 1 6 6z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-scheduler" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.25"/><path d="M12 9.5V13l2.5 1.75"/><path d="M4.5 5.75L7 3.75M19.5 5.75L17 3.75"/><path d="M7.25 19.25L6 20.75M16.75 19.25L18 20.75"/></symbol>
+  <symbol id="i-grabber" viewBox="0 0 24 24"><circle cx="9.5" cy="9.5" r="6"/><ellipse cx="9.5" cy="9.5" rx="2.5" ry="6"/><path d="M3.5 9.5h12"/><path d="M17.75 12v8.25M15 17.5l2.75 2.75 2.75-2.75"/></symbol>
+  <symbol id="i-torrent" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2.25"/><circle cx="5.5" cy="17.5" r="2.25"/><circle cx="18.5" cy="17.5" r="2.25"/><path d="M10.45 8.36L7.05 14.64M13.55 8.36l3.4 6.28M8.75 17.5h6.5"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.25 10.46A0.7 0.7 0 0 1 11.3 9.86L13.95 11.39A0.7 0.7 0 0 1 13.95 12.61L11.3 14.14A0.7 0.7 0 0 1 10.25 13.54Z"/></symbol>
+  <symbol id="i-mini" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="11.5" y="11" width="6.5" height="5" rx="1"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20.25 3.75V8H16"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.9" r="1.15" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.26 6.6A2 2 0 0 1 13.74 6.6L19.32 16.52A2 2 0 0 1 17.58 19.5L6.42 19.5A2 2 0 0 1 4.68 16.52Z"/><path d="M12 9.5v4.25"/><circle cx="12" cy="16.6" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5z"/><path d="M14 3.5V7a1.5 1.5 0 0 0 1.5 1.5H19"/><path d="M11 6h1.5M11 8.5h1.5M11 11h1.5"/><rect x="10.25" y="13.5" width="3" height="3.5" rx="1"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 18.5V7A2.5 2.5 0 0 1 6 4.5h3.17a1.5 1.5 0 0 1 1.06.44L12 6.75h5.5A2.5 2.5 0 0 1 20 9.25V11"/><path d="M5.74 20A1.6 1.6 0 0 1 4.23 17.88L6.23 12.08A1.6 1.6 0 0 1 7.74 11L19.01 11A1.6 1.6 0 0 1 20.52 13.12L18.52 18.92A1.6 1.6 0 0 1 17.01 20Z"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.1 0 1.75-.8 1.75-1.7 0-1.1-.9-1.4-.9-2.4 0-.95.75-1.65 1.7-1.65h1.9a4 4 0 0 0 4-4C20.45 6.9 16.6 3.5 12 3.5z"/><circle cx="7.75" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="7.75" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-gh" viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.650-.88 3.65-3.950 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5.5 4.2l12.6 6.1a.6.6 0 0 1-.07 1.1l-5.1 1.6-2.2 4.9a.6.6 0 0 1-1.1-.05z"/><path d="M13.2 13.2l4.8 4.8"/></symbol>
+  <symbol id="i-beam" viewBox="0 0 24 24"><path d="M5 11h11.5v3.75a5.25 5.25 0 0 1-5.25 5.25h-1A5.25 5.25 0 0 1 5 14.75z"/><path d="M16.5 12.25h1.25a2.38 2.38 0 0 1 0 4.75H16"/><path style="stroke:var(--beam-ray,currentColor)" d="M9.1 8.1L7.4 4.9M10.75 7.6V3.9M12.4 8.1l1.7-3.2"/></symbol>
+  <symbol id="i-prism" viewBox="0 0 64 64">
+    <path d="M1.5 39.5L10.6 34.7" stroke="#8a8fa0" stroke-width="3.2" stroke-linecap="round" opacity=".7"/>
+    <path d="M41 31.5L61 16" stroke="#ff7f8f" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="9 3.5 6 3.5 60"/>
+    <path d="M41.6 32.6L62 25" stroke="#f2c14e" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="6 3.5 10 3.5 60"/>
+    <path d="M42 34L62.2 34" stroke="#2ed3a9" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="11 3.5 5 3.5 60"/>
+    <path d="M42.2 35.4L62 43" stroke="#46a8ff" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="7 3.5 9 3.5 60"/>
+    <path d="M42 36.6L61 51.5" stroke="#8b7bff" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="10 3.5 7 3.5 60"/>
+    <path d="M24.4 9.6a3 3 0 0 1 5.2 0l20.3 37.3a3 3 0 0 1-2.6 4.4H6.7a3 3 0 0 1-2.6-4.4z" fill="url(#lmg)" stroke="url(#lmr)" stroke-width="2"/>
+    <path d="M11.5 34.6L41.2 33.8" stroke="#fff" stroke-opacity=".7" stroke-width="2" stroke-linecap="round"/>
+    <path d="M22.6 14.2L9.4 38.6" stroke="#fff" stroke-opacity=".85" stroke-width="1.4" stroke-linecap="round"/>
+  </symbol>
+  <defs>
+    <linearGradient id="lmg" x1="10" y1="8" x2="46" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#a9a7ff" stop-opacity=".75"/><stop offset=".55" stop-color="#6461f2" stop-opacity=".35"/><stop offset="1" stop-color="#4f4be0" stop-opacity=".55"/></linearGradient>
+    <linearGradient id="lmr" x1="8" y1="8" x2="48" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#c9c8ff"/><stop offset=".5" stop-color="#6461f2"/><stop offset="1" stop-color="#8e8cff"/></linearGradient>
+  </defs>
+</svg>
+
+<div class="nav-wrap">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="/" aria-label="Prism — home">
+      <svg viewBox="0 0 64 64" aria-hidden="true" fill="none"><use href="#i-prism"/></svg>
+      Prism
+    </a>
+    <ul class="nav-links" id="nav-links">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#benchmarks">Benchmarks</a></li>
+      <li><a href="/#download">Download</a></li>
+      <li><a href="/#guide">Guide</a></li>
+      <li><a href="/#faq">FAQ</a></li>
+    </ul>
+    <span class="nav-spacer"></span>
+    <div class="nav-actions">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme" title="Toggle light / dark">
+        <svg class="i i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="i i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-glass btn-sm gh-btn" href="https://github.com/FortoGraphy/prism-download-manager" data-gh-star>
+        <svg class="gh" aria-hidden="true"><use href="#i-gh"/></svg>
+        <span class="gh-label">Star</span>
+        <span class="count" data-stars hidden></span>
+      </a>
+      <a class="btn btn-glass btn-sm demo-btn" href="/demo/" title="Click through Prism in your browser">
+        <svg class="i" aria-hidden="true"><use href="#i-cursor"/></svg>
+        <span class="demo-label">Try it live</span>
+      </a>
+      <a class="btn btn-glass btn-sm beam-btn" href="https://ko-fi.com/prismdownloadmanager" target="_blank" rel="noopener" title="Support Prism on Ko-fi">
+        <svg class="i" aria-hidden="true"><use href="#i-beam"/></svg>
+        <span class="beam-label">Buy me a beam</span>
+      </a>
+      <a class="btn btn-primary btn-sm nav-dl" href="/#download">Download</a>
+      <button class="icon-btn nav-menu-btn" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">
+        <svg class="i" aria-hidden="true"><use href="#i-menu"/></svg>
+      </button>
+    </div>
+  </nav>
+</div>
+
+<main id="main">
+<section class="lp-hero" aria-labelledby="lp-title">
+  <div class="hero-bg" aria-hidden="true"></div>
+  <div class="container">
+    <div class="hero-copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Prism</a></li><li aria-current="page">AI agents (MCP)</li></ol></nav>
+      <p class="eyebrow">AI agents &amp; command line · new in Prism 1.3.0</p>
+      <h1 class="lp-title" id="lp-title">Let your AI agent download files — through Prism’s MCP server</h1>
+      <p class="lede">Ask Claude, Cursor, VS Code or any other app that speaks MCP to download a file, a video or a magnet link. Prism does the downloading — many connections per file, resume, queues — and your agent can follow it, wait until it’s done and tell you where the file is. Your scripts get the same through a small command line.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="#download" data-dl-primary>
+          <svg class="i" aria-hidden="true"><use href="#i-download"/></svg>
+          <span data-dl-label>Download Prism</span>
+        </a>
+        <a class="btn btn-glass btn-xl" href="#setup">Set it up</a>
+      </div>
+      <p class="cta-meta" data-dl-meta>Windows · macOS · Linux — 64-bit</p>
+    </div>
+    <div class="shot shot-main lp-shot">
+      <picture class="tv-dark">
+        <source type="image/avif" srcset="/assets/img/mcp-art-dark.avif 2400w, /assets/img/mcp-art-dark-1600.avif 1600w, /assets/img/mcp-art-dark-960.avif 960w, /assets/img/mcp-art-dark-640.avif 640w" sizes="(min-width: 1300px) 1216px, 94vw">
+        <img src="/assets/img/mcp-art-dark-1600.webp" srcset="/assets/img/mcp-art-dark.webp 2400w, /assets/img/mcp-art-dark-1600.webp 1600w, /assets/img/mcp-art-dark-960.webp 960w, /assets/img/mcp-art-dark-640.webp 640w" sizes="(min-width: 1300px) 1216px, 94vw" width="2400" height="1200" alt="Claude, Cursor, VS Code and Grok Bot send requests into a prism labelled prism-native-host mcp; out of it come rays named after Prism's tools: add_download, wait_for_download, list_downloads, pause_downloads, resume_downloads, start_queue, set_speed_limit and six more." fetchpriority="high" decoding="async">
+      </picture>
+      <picture class="tv-light">
+        <source type="image/avif" srcset="/assets/img/mcp-art-light.avif 2400w, /assets/img/mcp-art-light-1600.avif 1600w, /assets/img/mcp-art-light-960.avif 960w, /assets/img/mcp-art-light-640.avif 640w" sizes="(min-width: 1300px) 1216px, 94vw">
+        <img src="/assets/img/mcp-art-light-1600.webp" srcset="/assets/img/mcp-art-light.webp 2400w, /assets/img/mcp-art-light-1600.webp 1600w, /assets/img/mcp-art-light-960.webp 960w, /assets/img/mcp-art-light-640.webp 640w" sizes="(min-width: 1300px) 1216px, 94vw" width="2400" height="1200" alt="AI apps connected to Prism's MCP server, in the light theme." loading="lazy" decoding="async">
+      </picture>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="setup" aria-labelledby="setup-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Set it up</p>
+      <h2 class="h2" id="setup-title">Three steps, about a minute.</h2>
+      <p class="lede">Agents and scripts can’t do anything until you allow them. Then you just ask.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panel reveal">
+        <h3 class="h3" style="margin-bottom:1.3rem">Step by step</h3>
+        <ol class="steps">
+          <li><div><h4>Turn it on</h4><p>In Prism, open <em>Settings › MCP &amp; CLI</em> and switch on <em>Let AI agents and scripts use Prism</em>. The page shows the helper’s exact path on your computer, a ready MCP configuration and the Claude Code command, each with a <em>Copy</em> button.</p></div></li>
+          <li><div><h4>Add Prism to your agent</h4><p>Paste the configuration into your app’s MCP settings — Claude Desktop, Cursor, VS Code, Windsurf and other apps that speak MCP:</p>
+            <div class="code"><pre>{
+  "mcpServers": {
+    "prism": {
+      "command": "&lt;path to prism-native-host&gt;",
+      "args": ["mcp"]
+    }
+  }
+}</pre><button class="copy-btn" type="button" aria-label="Copy configuration"><svg class="i i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i i-check" aria-hidden="true"><use href="#i-check"/></svg></button></div>
+            <p>Settings fills in the real path for you; in JSON, each <code>\</code> of a Windows path is written <code>\\</code>. In Claude Code, one command does it:</p>
+            <div class="code"><pre>claude mcp add prism -- "&lt;path to prism-native-host&gt;" mcp</pre><button class="copy-btn" type="button" aria-label="Copy command"><svg class="i i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i i-check" aria-hidden="true"><use href="#i-check"/></svg></button></div></div></li>
+          <li><div><h4>Ask</h4><p>Try <em>“Download the latest Blender for Windows with Prism and tell me when it’s done”</em> or <em>“What is Prism downloading right now?”</em> Prism doesn’t need to be open: the helper starts it in the background.</p></div></li>
+        </ol>
+      </div>
+      <div class="lp-gallery reveal d1">
+        <figure>
+          <div class="shot">
+            <picture class="tv-dark"><source type="image/avif" srcset="/assets/img/mcp-settings-dark.avif"><img src="/assets/img/mcp-settings-dark.webp" width="1100" height="762" alt="Prism's Settings › MCP &amp; CLI page: the switch Let AI agents and scripts use Prism turned on, the MCP configuration and the Claude Code command, each with a Copy button." loading="lazy" decoding="async"></picture>
+            <picture class="tv-light"><source type="image/avif" srcset="/assets/img/mcp-settings-light.avif"><img src="/assets/img/mcp-settings-light.webp" width="1100" height="762" alt="Settings › MCP &amp; CLI in the light theme." loading="lazy" decoding="async"></picture>
+          </div>
+          <figcaption>Settings › MCP &amp; CLI: switch it on, copy, paste.</figcaption>
+        </figure>
+        <figure>
+          <div class="shot">
+            <picture class="tv-dark"><source type="image/avif" srcset="/assets/img/mcp-chat-dark.avif"><img src="/assets/img/mcp-chat-dark.webp" width="1000" height="800" alt="A chat with an AI agent: asked to download Ubuntu and Blender, it calls Prism's add_download tool, gets “Added 2 download(s) to Prism.”, then calls wait_for_download for the 6.2 GB Ubuntu file." loading="lazy" decoding="async"></picture>
+            <picture class="tv-light"><source type="image/avif" srcset="/assets/img/mcp-chat-light.avif"><img src="/assets/img/mcp-chat-light.webp" width="1000" height="800" alt="The same chat in the light theme." loading="lazy" decoding="async"></picture>
+          </div>
+          <figcaption>The agent adds the downloads, then waits for the big one.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="tools" aria-labelledby="tools-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">What an agent can do</p>
+      <h2 class="h2" id="tools-title">13 tools. None of them deletes a file.</h2>
+      <p class="lede">Your agent picks the tool; you just say what you want.</p>
+    </div>
+    <div class="table-wrap lp-table reveal">
+      <table>
+        <caption class="sr-only">The tools Prism's MCP server gives an AI agent</caption>
+        <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>add_<wbr>download</code></td><td>Download links: files, video pages (YouTube, Vimeo, …) and magnet or <code>.torrent</code> links. Optionally a folder, a file name, a quality (<code>best</code>, <code>audio</code> or a height like <code>720</code>), and whether to start now, later or in a queue.</td></tr>
+          <tr><td><code>list_<wbr>downloads</code></td><td>The downloads in the list, newest first; filter by state or search.</td></tr>
+          <tr><td><code>get_<wbr>download</code></td><td>One download: state, progress, speed, time left and the file’s path.</td></tr>
+          <tr><td><code>wait_<wbr>for_<wbr>download</code></td><td>Wait until a download finishes, fails or is paused — up to 30 minutes.</td></tr>
+          <tr><td><code>pause_<wbr>downloads</code>, <code>resume_<wbr>downloads</code></td><td>Pause or start downloads, or all of them.</td></tr>
+          <tr><td><code>remove_<wbr>downloads</code></td><td>Take downloads off the list. <strong>Their files stay.</strong></td></tr>
+          <tr><td><code>get_<wbr>statistics</code></td><td>How much Prism has downloaded.</td></tr>
+          <tr><td><code>list_<wbr>queues</code>, <code>start_<wbr>queue</code>, <code>stop_<wbr>queue</code></td><td>The queues, and starting or stopping one.</td></tr>
+          <tr><td><code>set_<wbr>speed_<wbr>limit</code></td><td>A speed limit for all downloads in MB/s; <code>0</code> lifts it.</td></tr>
+          <tr><td><code>show_<wbr>prism</code></td><td>Bring Prism’s window to the front.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="cli" aria-labelledby="cli-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Command line</p>
+      <h2 class="h2" id="cli-title">The same, for your scripts.</h2>
+      <p class="lede">Run the helper with a command. On Windows use its full path (Settings shows it) or add its folder to <code>PATH</code>; deb and rpm installs on Linux put it on <code>PATH</code> already.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panel reveal">
+        <h3 class="h3" style="margin-bottom:1rem">Examples</h3>
+        <div class="code"><pre><span class="c"># download a file and wait until it's done</span>
+prism-native-host add https://example.com/file.zip --wait
+<span class="c"># a video in 1080p</span>
+prism-native-host add "https://youtu.be/..." --quality 1080
+prism-native-host list --status active
+prism-native-host pause --all
+prism-native-host limit 2M
+prism-native-host help commands</pre><button class="copy-btn" type="button" aria-label="Copy commands"><svg class="i i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i i-check" aria-hidden="true"><use href="#i-check"/></svg></button></div>
+        <p style="margin-top:1.1rem;color:var(--text-secondary)">Add <code>--json</code> to any command for Prism’s answer as JSON. Exit codes: <code>0</code> done, <code>1</code> Prism said no (or a download didn’t finish), <code>2</code> the command was written wrong.</p>
+      </div>
+      <div class="table-wrap lp-table reveal d1" style="margin-top:0">
+        <table>
+          <caption class="sr-only">Prism's command-line commands</caption>
+          <thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code style="white-space:nowrap">add &lt;url&gt;…</code></td><td>Download links. <code style="white-space:nowrap">--folder</code>, <code style="white-space:nowrap">--name</code>, <code style="white-space:nowrap">--later</code> or <code style="white-space:nowrap">--queue</code>, <code style="white-space:nowrap">--quality best|audio|&lt;height&gt;</code>, <code style="white-space:nowrap">--wait</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">list</code></td><td>The list, newest first. <code style="white-space:nowrap">--status</code>, <code style="white-space:nowrap">--search</code>, <code style="white-space:nowrap">--limit</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">get &lt;id&gt;</code></td><td>One download.</td></tr>
+            <tr><td><code style="white-space:nowrap">wait &lt;id&gt;…</code></td><td>Wait until downloads finish. <code style="white-space:nowrap">--timeout &lt;seconds&gt;</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">pause</code>, <code style="white-space:nowrap">resume</code></td><td>Pause or start downloads by id, or <code style="white-space:nowrap">--all</code>.</td></tr>
+            <tr><td><code style="white-space:nowrap">remove &lt;id&gt;…</code></td><td>Take downloads off the list; their files stay.</td></tr>
+            <tr><td><code style="white-space:nowrap">stats</code>, <code style="white-space:nowrap">queues</code>, <code style="white-space:nowrap">queue start</code>, <code style="white-space:nowrap">queue stop</code></td><td>Statistics and queues.</td></tr>
+            <tr><td><code style="white-space:nowrap">limit &lt;rate&gt;</code>, <code style="white-space:nowrap">limit off</code></td><td>A speed limit, e.g. <code>2M</code> or <code>500K</code> per second; <code>off</code> lifts it.</td></tr>
+            <tr><td><code style="white-space:nowrap">open</code></td><td>Show Prism’s window.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="features" aria-labelledby="features-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Safe by design</p>
+      <h2 class="h2" id="features-title">Your agent drives. Prism keeps the rules.</h2>
+    </div>
+    <div class="bento">
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-lock"/></svg></div>
+        <h3 class="h3">Off until you turn it on</h3>
+        <p>Until you allow it in Settings, every request gets only a note saying where to switch it on — so your agent can tell you what to do. Switch it off again any time.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></div>
+        <h3 class="h3">Never deletes files</h3>
+        <p><em>Remove</em> only takes downloads off Prism’s list. The files stay where they are, whatever the agent or the script asks for.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-mini"/></svg></div>
+        <h3 class="h3">Stays on your computer</h3>
+        <p>The helper talks to Prism over a local connection. No account, no cloud service, no telemetry.</p>
+      </article>
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-bolt"/></svg></div>
+        <h3 class="h3">Prism doesn’t need to be open</h3>
+        <p>When an agent or a script asks for something, the helper starts Prism in the background.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-video"/></svg></div>
+        <h3 class="h3">Files, videos and torrents</h3>
+        <p>Everything Prism downloads, an agent can ask for: direct links, video pages in the quality you want, magnet and <code>.torrent</code> links.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-puzzle"/></svg></div>
+        <h3 class="h3">Any app that speaks MCP</h3>
+        <p>A standard MCP server over stdio, so it works with Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and many more.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="download" aria-labelledby="download-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Download</p>
+      <h2 class="h2" id="download-title">Free. For every desktop.</h2>
+      <p class="lede">The MCP server and the command line are part of Prism 1.3.0 and later, on Windows, macOS and Linux.</p>
+    </div>
+<div class="dl-grid">
+<article class="dl-card reveal" data-os="windows">
+        <span class="badge dl-you">Your system</span>
+        <h3 class="dl-os">Windows</h3>
+        <p class="dl-req">Windows 10 or 11, 64-bit</p>
+        <ul class="dl-files">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism_1.3.0_x64-setup.exe" data-asset="win-setup">
+            <span class="t">Installer <span class="rec">Recommended</span></span>
+            <span class="m" data-file>Prism_1.3.0_x64-setup.exe · 12.7 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism_1.3.0_x64_en-US.msi" data-asset="win-msi">
+            <span class="t">MSI · all users</span>
+            <span class="m" data-file>Prism_1.3.0_x64_en-US.msi · 17.9 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism-1.3.0-windows-x64-portable.zip" data-asset="win-zip">
+            <span class="t">Portable · no install</span>
+            <span class="m" data-file>Prism-1.3.0-windows-x64-portable.zip · 17.4 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+        </ul>
+        <p class="dl-tip"><strong>First run:</strong> SmartScreen may say “Windows protected your PC” because the installer isn’t signed with a paid certificate. Click <strong>More info → Run anyway</strong>.</p>
+      </article>
+<article class="dl-card reveal" data-os="mac">
+        <span class="badge dl-you">Your system</span>
+        <h3 class="dl-os">macOS</h3>
+        <p class="dl-req">macOS 11 Big Sur or later</p>
+        <ul class="dl-files">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism_1.3.0_aarch64.dmg" data-asset="mac-arm">
+            <span class="t">Apple Silicon <span class="rec" data-rec="mac-arm">M1 – M4</span></span>
+            <span class="m" data-file>Prism_1.3.0_aarch64.dmg · 17.8 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism_1.3.0_x64.dmg" data-asset="mac-x64">
+            <span class="t">Intel</span>
+            <span class="m" data-file>Prism_1.3.0_x64.dmg · 19.1 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+        </ul>
+        <p class="dl-tip"><strong>First run:</strong> the app isn’t notarized by Apple yet, so macOS blocks it once. Run <code>xattr -dr com.apple.quarantine /Applications/Prism.app</code> in Terminal, or use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. Not sure which Mac you have? Apple menu → About This Mac → <em>Chip</em>.</p>
+        <p class="dl-tip"><strong>Browser extension included:</strong> the DMG has a <em>Browser Extension</em> folder next to Prism — drag it to Documents, then load it in Chrome (Prism guides you on first start).</p>
+      </article>
+<article class="dl-card reveal" data-os="linux">
+        <span class="badge dl-you">Your system</span>
+        <h3 class="dl-os">Linux</h3>
+        <p class="dl-req">x86-64 · deb, rpm or AppImage</p>
+        <ul class="dl-files">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism_1.3.0_amd64.deb" data-asset="deb">
+            <span class="t">Debian, Ubuntu, Mint</span>
+            <span class="m" data-file>Prism_1.3.0_amd64.deb · 19.7 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism-1.3.0-1.x86_64.rpm" data-asset="rpm">
+            <span class="t">Fedora, openSUSE, RHEL</span>
+            <span class="m" data-file>Prism-1.3.0-1.x86_64.rpm · 19.7 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.0/Prism_1.3.0_amd64.AppImage" data-asset="appimage">
+            <span class="t">AppImage · any distro</span>
+            <span class="m" data-file>Prism_1.3.0_amd64.AppImage · 94.7 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+        </ul>
+        <p class="dl-tip"><strong>Tip:</strong> deb and rpm pull in ffmpeg and register the browser helper for Chrome, Chromium, Edge and Firefox. With AppImage, install ffmpeg from your distribution for video features.</p>
+      </article>
+</div>
+  </div>
+</section>
+
+<section class="section" id="faq" aria-labelledby="faq-title" style="padding-top:0">
+  <div class="container faq-wrap">
+    <div class="section-head reveal">
+      <p class="eyebrow">FAQ</p>
+      <h2 class="h2" id="faq-title">AI agents and Prism, answered.</h2>
+      <p class="lede">Prism isn’t affiliated with the makers of the apps on this page; their names and logos belong to their owners.</p>
+    </div>
+    <div class="accordion reveal d1" data-faq>
+      <details class="acc" open><summary>What is MCP?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>The Model Context Protocol is an open standard that lets AI apps use tools. Prism’s helper program is an MCP server: once you add it to your agent’s settings, the agent can add downloads to Prism, follow them and wait for them.</p></div></details>
+      <details class="acc"><summary>Which AI apps work with Prism?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Any app that can start a local MCP server: Claude Desktop, Claude Code, Cursor, VS Code, Windsurf and many others. Apps that only connect to remote MCP servers over the internet can’t reach it, because Prism’s server runs on your computer.</p></div></details>
+      <details class="acc"><summary>How do I set it up?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>In Prism, open <em>Settings › MCP &amp; CLI</em>, switch on <em>Let AI agents and scripts use Prism</em> and copy the MCP configuration into your app’s MCP settings. For Claude Code, copy the <code>claude mcp add</code> command from the same page.</p></div></details>
+      <details class="acc"><summary>Can an agent delete my files?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. Nothing an agent or a script does deletes files: <code>remove_downloads</code> only takes downloads off Prism’s list, and the files stay where they are.</p></div></details>
+      <details class="acc"><summary>Is it on by default?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. Until you switch it on in <em>Settings › MCP &amp; CLI</em>, every request is answered only with a note saying where to turn it on.</p></div></details>
+      <details class="acc"><summary>Does Prism need to be running?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. The helper starts Prism in the background when an agent or a script asks for something.</p></div></details>
+      <details class="acc"><summary>Can an agent download videos and torrents?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes. <code>add_download</code> takes video pages (YouTube, Vimeo and the other sites Prism supports) with a quality of <code>best</code>, <code>audio</code> or a height like <code>720</code>, and magnet or <code>.torrent</code> links — the same as Prism itself.</p></div></details>
+      <details class="acc"><summary>Where is prism-native-host?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p><em>Settings › MCP &amp; CLI</em> shows its exact path with a <em>Copy</em> button. It’s installed with Prism, next to the app: with the Windows installer usually in <code>C:\Users\&lt;you&gt;\AppData\Local\Prism\</code>, on a Mac inside <code>Prism.app/Contents/MacOS/</code>, and with deb or rpm in <code>/usr/bin/</code>. It’s the same helper the browser extension uses.</p></div></details>
+      <details class="acc"><summary>Does anything go to the cloud?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Not from Prism: the helper talks to Prism on your computer, and Prism has no account and no telemetry. What your agent reads — links, file names, progress — goes to whichever AI service your agent uses, like anything else you share with it.</p></div></details>
+      <details class="acc"><summary>Can I use Prism from a script without an AI?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes. Run <code>prism-native-host</code> with a command such as <code>add</code>, <code>list</code>, <code>wait</code> or <code>pause</code>. Add <code>--json</code> for JSON output; exit codes are <code>0</code> done, <code>1</code> Prism said no or a download didn’t finish, <code>2</code> the command was written wrong.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="related-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">More about Prism</p>
+      <h2 class="h2" id="related-title">Everything else Prism does.</h2>
+      <p class="lede">The <a href="/">Prism home page</a> has the full feature tour, benchmarks and the install guide.</p>
+    </div>
+    <div class="lp-links reveal">
+      <a class="lp-link" href="/"><b>Prism home</b><span>Features, benchmarks, film and guide.</span></a>
+      <a class="lp-link" href="/windows/"><b>Prism for Windows</b><span>Installer, MSI or portable for Windows 10 and 11.</span></a>
+      <a class="lp-link" href="/mac/"><b>Prism for Mac</b><span>Apple Silicon and Intel, macOS 11 or later.</span></a>
+      <a class="lp-link" href="/linux/"><b>Prism for Linux</b><span>deb, rpm or AppImage for any distribution.</span></a>
+      <a class="lp-link" href="/browser-extension/"><b>Browser extension</b><span>Chrome, Edge, Brave, Opera, Vivaldi and Firefox.</span></a>
+      <a class="lp-link" href="/idm-alternative/"><b>An alternative to IDM</b><span>What carries over from Internet Download Manager.</span></a>
+      <a class="lp-link" href="/hugging-face/"><b>Hugging Face models</b><span>GGUF and safetensors, only the files you need.</span></a>
+    </div>
+    <h3 class="h3 lp-links-head reveal">Guides</h3>
+    <div class="lp-links reveal">
+      <a class="lp-link" href="/best-download-manager/"><b>Best free download managers</b><span>An honest comparison for Windows, Mac and Linux.</span></a>
+      <a class="lp-link" href="/guides/download-faster/"><b>How to download faster on a PC</b><span>Find the bottleneck first, then fix the right thing.</span></a>
+      <a class="lp-link" href="/guides/chrome-downloads-slow/"><b>Chrome downloads slow?</b><span>Why it happens and what actually helps.</span></a>
+      <a class="lp-link" href="/guides/resume-failed-download/"><b>Resume a failed download</b><span>Chrome, Edge and Firefox, and how to stop starting over.</span></a>
+      <a class="lp-link" href="/guides/download-large-files/"><b>Download large files</b><span>Fast, complete and verified, even at 50 GB.</span></a>
+      <a class="lp-link" href="/guides/magnet-links/"><b>Open magnet links</b><span>What a magnet link is and how to download one.</span></a>
+      <a class="lp-link" href="/guides/torrents-faster/"><b>Make torrents download faster</b><span>Seeds, ports and VPNs, and the tips that are myths.</span></a>
+    </div>
+  </div>
+</section>
+
+<section class="section cta-final" aria-labelledby="cta-title" style="padding-top:0">
+  <div class="spectrum-line" aria-hidden="true"></div>
+  <div class="container">
+    <img class="cta-mark reveal" src="/assets/icons/icon-192.png" width="192" height="192" alt="" loading="lazy" decoding="async">
+    <h2 class="h2 reveal" id="cta-title">One beam. <span class="grad-text">Many rays.</span></h2>
+    <p class="lede reveal">Free, open source and ready for your next big download.</p>
+    <div class="cta-row reveal">
+      <a class="btn btn-primary btn-xl" href="/#download" data-dl-primary>
+        <svg class="i" aria-hidden="true"><use href="#i-download"/></svg>
+        <span data-dl-label>Download Prism</span>
+      </a>
+      <a class="btn btn-glass btn-xl" href="https://github.com/FortoGraphy/prism-download-manager" data-gh-star>
+        <svg class="i" aria-hidden="true"><use href="#i-star"/></svg> Star on GitHub <span class="count" data-stars hidden></span>
+      </a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="/" aria-label="Prism — back to top"><svg viewBox="0 0 64 64" aria-hidden="true" fill="none"><use href="#i-prism"/></svg>Prism</a>
+        <p class="about">A fast, beautiful, open-source download manager. Built with Rust and Tauri for Windows, macOS and Linux.</p>
+      </div>
+      <div>
+        <h3>Product</h3>
+        <ul>
+          <li><a href="/#features">Features</a></li>
+          <li><a href="/#benchmarks">Benchmarks</a></li>
+          <li><a href="/#download">Download</a></li>
+          <li><a href="/#guide">Guide</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Project</h3>
+        <ul>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager">GitHub</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/releases">Releases</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/blob/main/CONTRIBUTING.md">Contributing</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/issues">Issues</a></li>
+          <li><a href="https://www.youtube.com/@PrismDownloader" target="_blank" rel="noopener">YouTube</a></li>
+          <li><a href="https://ko-fi.com/prismdownloadmanager" target="_blank" rel="noopener">Buy me a beam</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Prism for</h3>
+        <ul>
+          <li><a href="/windows/">Windows</a></li>
+          <li><a href="/mac/">macOS</a></li>
+          <li><a href="/linux/">Linux</a></li>
+          <li><a href="/browser-extension/">Browser extension</a></li>
+          <li><a href="/idm-alternative/">IDM alternative</a></li>
+          <li><a href="/hugging-face/">Hugging Face models</a></li>
+          <li><a href="/mcp/">AI agents (MCP)</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Guides</h3>
+        <ul>
+          <li><a href="/best-download-manager/">Best download managers</a></li>
+          <li><a href="/guides/download-faster/">Download faster</a></li>
+          <li><a href="/guides/resume-failed-download/">Resume a download</a></li>
+          <li><a href="/guides/magnet-links/">Magnet links</a></li>
+          <li><a href="/guides/">All guides</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Legal</h3>
+        <ul>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/blob/main/LICENSE">MIT License</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/blob/main/THIRD_PARTY.md">Third-party licenses</a></li>
+          <li><a href="/#faq">Privacy: no tracking</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 Jan Sechovec and Prism contributors · MIT License</span>
+      <span>Prism is not affiliated with Internet Download Manager or Tonec Inc. Browser names are trademarks of their owners.</span>    </div>
+  </div>
+</footer>
+</body>
+</html>

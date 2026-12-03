@@ -1,6 +1,7 @@
 """Regenerate the website's optimized images from the marketing sources.
 
-Run from the repository root:  python site/tools/build-images.py
+Run from the repository root:  python site/tools/build-images.py [name ...]
+(names from SHOTS rebuild just those screenshots; with none, everything is rebuilt)
 Needs Pillow >= 11 (WebP + AVIF support). Output: site/assets/img/ and site/ (favicons).
 """
 import os, sys
@@ -27,7 +28,14 @@ SHOTS = {
     "hf-model":  ("hf-model",  None,                   [1000]),
     "hf-search": ("hf-search", None,                   [1000]),
     "hf-queue":  ("hf-queue",  None,                   [1600, 960, 640]),
+    # AI agents and the command line (1.3.0): the index feature and site/mcp/. mcp-art and
+    # mcp-chat are rendered from marketing/src/mcp.html (?v=art, ?v=chatshot), mcp-settings is
+    # the live demo's Settings › MCP & CLI page.
+    "mcp-art":      ("mcp-art",      None,                   [2400, 1600, 960, 640]),
+    "mcp-chat":     ("mcp-chat",     None,                   [1000]),
+    "mcp-settings": ("mcp-settings", (402, 180, 2481, 1620), [1100]),
 }
+ONLY = set(sys.argv[1:])
 
 def save(im, stem, avif=True):
     im.save(os.path.join(OUT, stem + ".webp"), "WEBP", quality=82, method=6)
@@ -40,6 +48,8 @@ def fit(im, w):
     return im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
 
 for name, (src, box, widths) in SHOTS.items():
+    if ONLY and name not in ONLY:
+        continue
     for theme in ("dark", "light"):
         im = Image.open(os.path.join(RAW, f"{src}-{theme}.png")).convert("RGB")
         if box:
@@ -49,6 +59,9 @@ for name, (src, box, widths) in SHOTS.items():
             stem = f"{name}-{theme}" + ("" if i == 0 else f"-{w}")
             save(out, stem)
             print(stem, out.size)
+
+if ONLY:
+    sys.exit(0)
 
 # Film poster: only rebuilt from the real poster frame (the committed fallback poster was
 # rendered from the hero scene; make-hero-video.ps1 also refreshes it).

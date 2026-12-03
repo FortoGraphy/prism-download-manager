@@ -52,6 +52,7 @@ PAGES = [
     ("browser-extension", "Browser extension", "Chrome, Edge, Brave, Opera, Vivaldi and Firefox."),
     ("idm-alternative", "An alternative to IDM", "What carries over from Internet Download Manager."),
     ("hugging-face", "Hugging Face models", "GGUF and safetensors, only the files you need."),
+    ("mcp", "AI agents (MCP)", "Let Claude, Cursor or VS Code download for you."),
 ]
 # Guides and comparisons: (path, title, description). "guides/x" -> site/guides/x/index.html,
 # written from site/tools/pages/guides/x.html. HUB is the page that lists them all.
