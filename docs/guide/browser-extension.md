@@ -108,13 +108,15 @@ kind icon, and nothing about them changes how capture, downloads or the badge wo
   “Media on this page”* in the extension options (on by default). Hovering a tile blurs it and
   shows its name and a download glyph; clicking sends that one image to Prism exactly like *All
   images* does, and the popup says *Sent to Prism*. Tiny avatars and tracking pixels are dropped
-  after they decode, duplicates and signed-URL variants collapse into one tile, the list caps at
-  60 tiles per tab, and images whose address is dead show a glyph instead of a broken box.
+  after they decode, duplicates and fragments collapse into one tile, the list caps at 60 tiles per tab, an
+  avatar-sized image leaves the grid (the heading count follows), and images whose address is dead disappear
+  instead of leaving a broken box.
 * **Nothing loads until the popup is open**, at most six requests at a time, and each asset is
   tried once: an expired or signed link that fails gets a glyph, not a retry loop. A heavy page is
   not slowed down by previews.
 * **Privacy**: preview fetches attach **no** cookies collected by Prism, and they reuse only the
-  Referrer/Origin the page's own player already sent for that stream. On sites you excluded
+  Referrer/Origin the page's own player already sent for that stream — replayed for exactly the file
+  address being previewed, never for other files on that host. On sites you excluded
   (*Excluded sites* in the options) and on the account-lock sites Prism refuses for video,
   previews do not enumerate, load, inject headers, or accept clicks — the section reads
   **“Prism is off on this site.”**

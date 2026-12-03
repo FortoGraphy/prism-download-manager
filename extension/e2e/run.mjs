@@ -674,14 +674,16 @@ try {
             const st = [...document.querySelectorAll('.imgs .tile img')].map((i) => i.dataset.state ?? 'pending');
             if (st.some((s) => s === 'pending' || s === 'na')) return null;
             const n = (want) => st.filter((s) => s === want).length;
-            return { ready: n('ready'), tiny: n('tiny'), failed: n('failed') };
+            return { ready: n('ready'), tiny: n('tiny'), failed: n('failed'), tiles: st.length, count: document.querySelector('[data-tile-count]')?.textContent };
           }),
         10000,
         'every tile to settle on its decoded size',
-      );      assert.equal(settled.ready, 5, JSON.stringify(settled));
-      assert.equal(settled.tiny, 1, JSON.stringify(settled));
-      assert.equal(settled.failed, 0, JSON.stringify(settled));
-      assert.equal(await popup.locator(`.imgs .tile[data-url="${avatar}"] img[data-state="tiny"]`).count(), 1, 'the 40px avatar must be culled after decode, not offered as a tile');
+      );
+      // A sub-80px avatar is removed outright after decode - not hidden, not clickable, and the heading count follows.
+      assert.deepEqual({ ready: settled.ready, tiny: settled.tiny, failed: settled.failed }, { ready: 5, tiny: 0, failed: 0 }, JSON.stringify(settled));
+      assert.equal(settled.tiles, 5, 'the culled tile leaves the grid');
+      assert.equal(settled.count, '5', 'the heading count subtracts the culled tile');
+      assert.equal(await popup.locator(`.imgs .tile[data-url="${avatar}"]`).count(), 0, 'the 40px avatar is gone, so it cannot be hovered or clicked');
       // A tile click is one `batch` item, same wire shape as "All images", carrying only the clicked URL.
       const target = `${site.origin}/img/p3.png`;
       const since = Date.now();
@@ -733,13 +735,14 @@ try {
       assert.equal((await hlsCell.locator('.pv-tag').textContent())?.trim(), 'Stream manifest · Download in Prism');
       // `twitter:image` lives in the manifest's own directory, which is what tier-1 poster matching needs.
       await hlsCell.locator('img.pv-img[src$="/hls/poster-stream.png"][data-state="ready"]').waitFor({ timeout: 8000 });
-      // Audio rows: Play exists, and seek is disabled on both rows — Range support has not been observed yet.
+      // Audio rows: Play exists on both. Seek state is whatever the sniffed responses proved - the file that
+      // advertises byte ranges renders unlocked, the one that never advertised stays locked. No probe runs.
       await until(() => popup.locator('.media:has(.pv-audio)').count().then((c) => (c === 2 ? c : null)), 5000, 'both audio rows');
-      assert.equal(await popup.locator('[data-act="play-audio"]').count(), 2);
-      assert.equal(await popup.locator('.pv-seek[disabled]').count(), 2, 'seek starts disabled on every audio row');
-      assert.equal(await popup.locator('.pv-seek:not([disabled])').count(), 0);
+      assert.equal(await popup.locator('[data-act="play-audio"][data-key]').count(), 2, 'every audio play button carries its row key');
+      assert.equal(await popup.locator('.pv-seek:not([disabled])').count(), 1, 'only the range-advertising asset renders seek-enabled');
+      assert.equal(await popup.locator('.pv-seek[disabled]').count(), 1, 'the non-advertising asset starts locked');
       assert.equal(await popup.locator('.pv-vseek').count(), 0, 'no video seek bar is built ahead of playback');
-      return 'poster matched for HLS + video; 1 play affordance on progressive video; 2 locked audio sliders';
+      return 'poster matched for HLS + video; 1 play affordance on progressive video; seek enabled only where ranges were observed';
     } finally {
       await popup?.close().catch(() => {});
       await pv.close().catch(() => {});
@@ -787,7 +790,7 @@ try {
     }
   });
 
-  await step('(4l) a playing preview survives the refresh an action triggers, and seek unlocks only where ranges are answered', async () => {
+  await step('(4l) a playing preview survives the refresh an action triggers, and seek follows observed byte ranges', async () => {
     const pv = await context.newPage();
     let popup = null;
     try {
@@ -807,19 +810,35 @@ try {
       );
       popup = await openPopupOn(pvTab);
       await until(() => popup.locator('.media:has(.pv-audio)').count().then((c) => (c === 2 ? c : null)), 5000, 'both audio rows');
-      // Seek is locked until the sniffed response says byte ranges; both rows start locked, like any fresh page.
-      assert.equal(await popup.locator(`.media[data-key="${ranged}"] .pv-seek[disabled], .media[data-key="${plain}"] .pv-seek[disabled]`).count(), 2);
+      // Seek follows what the sniffer already saw on each asset's own responses: the advertising file's
+      // slider is live at first render, the non-advertising twin stays locked. No probe request exists.
+      const observed = await sw.evaluate(async ([id, a, b]) => {
+        const r = await chrome.runtime.sendMessage({ kind: 'probeRange', tabId: id, key: a });
+        const n = await chrome.runtime.sendMessage({ kind: 'probeRange', tabId: id, key: b });
+        return [r?.acceptRanges, n?.acceptRanges];
+      }, [pvTab, ranged, plain]);
+      assert.deepEqual(observed, [true, false], 'byte-range knowledge comes only from sniffed responses');
+      assert.equal(await popup.locator(`.media[data-key="${ranged}"] .pv-seek:not([disabled])`).count(), 1, 'the range-advertising row renders with seek enabled');
+      assert.ok(await popup.$eval(`.media[data-key="${plain}"] .pv-seek`, (el) => el.disabled), 'the non-advertising row renders locked');
       await popup.click(`.media[data-key="${ranged}"] [data-act="play-audio"]`);
-      await until(
-        () =>
-          popup.evaluate((k) => {
-            const el = document.querySelector(`.media[data-key="${k}"] .pv-seek`);
-            return el && !el.disabled ? true : null;
-          }, ranged),
-        6000,
-        'the range-advertising asset to unlock its slider',
-      );
+      await until(() => popup.evaluate((k) => (globalThis.__pvDebug().activeKey === k ? true : null), ranged), 4000, 'the first preview to start');
       assert.equal(await popup.evaluate((k) => globalThis.__pvDebug().activeKey, ranged), ranged, 'the registry owns the playing row');
+      assert.ok(await popup.$eval(`.media[data-key="${ranged}"]`, (el) => el.classList.contains('live')), 'a playing audio row shows the live state');
+      // The bar is wired to real playback: the fixture WAV decodes, so duration arrives and max opens up.
+      const wired = await until(
+        () =>
+          popup.$eval(`.media[data-key="${ranged}"] .pv-seek`, (el) => {
+            const max = Number(el.max);
+            return max > 0 && el.value === '0' && Number(getComputedStyle(el).getPropertyValue('--fill')) >= 0 ? max : null;
+          }),
+        8000,
+        'the seek bar to follow the decoded duration',
+      );
+      assert.ok(wired > 0, `seek bar wired to a ${wired}s duration`);
+      // Pause via the same button (it carries data-key, which is what makes the click resolve at all).
+      await popup.click(`.media[data-key="${ranged}"] [data-act="play-audio"]`);
+      await until(() => popup.evaluate(() => (globalThis.__pvDebug().activeKey === null ? true : null)), 4000, 'the pause to release the row');
+      assert.ok(!(await popup.$eval(`.media[data-key="${ranged}"]`, (el) => el.classList.contains('live'))), 'pausing clears the live state');
       // The other asset ignores byte ranges: it takes over playback and keeps its slider locked.
       await popup.click(`.media[data-key="${plain}"] [data-act="play-audio"]`);
       await until(() => popup.evaluate((k) => (globalThis.__pvDebug().activeKey === k ? true : null), plain), 4000, 'the second preview to take over');
