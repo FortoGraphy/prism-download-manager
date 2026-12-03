@@ -2,19 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { MAX_HEADER_RULES, buildModifyHeadersRule, lruPlace, nextRuleId, tableDrop } from '../src/background/preview-headers';
 
 describe('buildModifyHeadersRule', () => {
-  it('scopes an https asset to its request domain with a referer override', () => {
+  it('pins the rule to the exact asset url - the popup is the request initiator, not the page', () => {
     const r = buildModifyHeadersRule(7, 'https://cdn.gallery.test/a/pic.jpg', 'https://gallery.test/album/42');
     expect(r.id).toBe(7);
     expect(r.action.type).toBe('modifyHeaders');
     expect(r.action.requestHeaders).toEqual([{ header: 'Referer', operation: 'set', value: 'https://gallery.test/album/42' }]);
     expect(r.condition.requestDomains).toEqual(['cdn.gallery.test']);
-    // Scope by initiator too: the rule must never rewrite Referer for unrelated tabs on the same CDN.
-    expect(r.condition.initiatorDomains).toEqual(['gallery.test']);
-    const nested = buildModifyHeadersRule(8, 'https://cdn.corp.test/a.png', 'https://intranet.corp.test/page');
-    expect(nested.condition.initiatorDomains).toEqual(['intranet.corp.test']);
-    expect(r.condition.regexFilter).toBe('^https?://cdn\\.gallery\\.test/.*');
+    // initiatorDomains matches the *initiator* document, and preview bytes load inside the popup document
+    // (a chrome-extension/moz-extension initiator): a page-domain scoped rule can never fire for them.
+    expect(r.condition.initiatorDomains).toBeUndefined();
+    // Exact URL, not a host wildcard: only this asset gets its Referer rewritten, from any context.
+    expect(r.condition.regexFilter!).toBe('^https?://cdn\\.gallery\\.test/a/pic\\.jpg$');
     expect(r.condition.resourceTypes).toContain('image');
     expect(r.priority).toBe(1);
+  });
+
+  it('escapes signature-style query characters so a signed path cannot match other files', () => {
+    const r = buildModifyHeadersRule(8, 'https://cdn.test/a/b.mp4?sig=1.2&x=a*b', 'https://site.test/watch');
+    expect(r.condition.regexFilter!).toBe('^https?://cdn\\.test/a/b\\.mp4\\?sig\\=1\\.2\\&x\\=a\\*b$');
+  });
+
+  it('keeps bracketed IPv6 hosts out of RE2 character classes', () => {
+    const r = buildModifyHeadersRule(9, 'http://[::1]:8080/media/v.mp4', 'http://example.test/page');
+    expect(r.condition.regexFilter!).toBe('^https?://\\[\\:\\:1\\]\\:8080/media/v\\.mp4$');
   });
 
   it('adds Origin only when one is given', () => {

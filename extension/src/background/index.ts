@@ -19,7 +19,7 @@ import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus
 import { native } from './native';
 import { initRequestTracking } from './requests';
 import { initPreviews } from './posters';
-import { clearAllPreviewHeaders, clearStalePreviewHeaders, initPreviewHeaders } from './preview-headers';
+import { beginPreviewHeaderSweep, clearAllPreviewHeaders, initPreviewHeaders } from './preview-headers';
 import { getTabMedia, initSniffer } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
@@ -85,9 +85,10 @@ api.alarms?.onAlarm.addListener((a) => {
 });
 // Worker (re)start: open the port right away so the first capture is warm.
 helloQuietly();
-// Preview header rules outlive the service worker, so every start begins by dropping them all.
+// Preview header rules outlive the service worker, so every start begins by dropping them all. Rule installs
+// await this sweep (`beginPreviewHeaderSweep` gates `ensure`), so an early play cannot be swept away mid-flight.
 configurePreviewHeaderCleanup(clearAllPreviewHeaders);
-void clearStalePreviewHeaders().then(() => runPreviewTeardown());
+void beginPreviewHeaderSweep().then(() => runPreviewTeardown());
 
 // ---- internal messages ------------------------------------------------------------
 
