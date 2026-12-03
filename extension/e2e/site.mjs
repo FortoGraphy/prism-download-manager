@@ -8,9 +8,10 @@ const ZIP_SIZE = 2 * 1024 * 1024;
 const MP4_SIZES = { 'clip.mp4': 300 * 1024, 'ad.mp4': 900 * 1024, 'post-720p.mp4': 500 * 1024, 'post-640p.mp4': 400 * 1024, 'post-360p.mp4': 200 * 1024 };
 
 // Image fixtures are real decodable PNGs sized on purpose: everything that should survive popup tile
-// culling is a square of ≥80px (the floor in `shared/media-preview.ts`), and `/img/avatar.png` stays under
-// it, so "avatars drop out after decode" is proven against bytes, not against a mock decoder. Posters sit
-// in their stream's own directory so poster matching (`background/posters.ts`, tier 1) has an exact target.
+// culling is a square of ≥80px (the floor in `shared/media-preview.ts`), `/img/avatar.png` stays under it, and
+// `/img/gone.png` exists only as a *referenced* address (the handler 404s it) so failure paths run against real
+// responses. Posters sit in their stream's own directory so poster matching (`background/posters.ts`, tier 1) has
+// an exact target.
 const IMAGES = {
   '/img/a.png': [120, 120, '#5a7d9a'],
   '/img/b.png': [120, 120, '#6b8f5a'],
@@ -23,7 +24,6 @@ const IMAGES = {
   '/media/poster-clip.png': [640, 360, '#22364a'],
   '/media/poster-post.png': [640, 360, '#2f4a22'],
   '/media/poster-ad.png': [640, 360, '#4a2f22'],
-  '/hls/poster-stream.png': [640, 360, '#3a2450'],
 };
 
 /** Byte-range support per audio fixture: the popup enables its seek slider only where the server advertises ranges. */
@@ -71,6 +71,15 @@ function pngImage(width, height, hex) {
   PNG_CACHE.set(cacheKey, out);
   return out;
 }
+/**
+ * Per-path request counts, read directly by the driver (same process as the server): the preview scenarios use
+ * these to prove "each asset is tried once" across status refreshes — culled and dead assets must not be re-fetched.
+ */
+const HITS = new Map();
+export function hitCount(pathname) {
+  return HITS.get(pathname) ?? 0;
+}
+
 /** A real WAV container with silent PCM samples: Chromium decodes it and reports a duration, which is what the popup's audio row and seek slider need. */
 function wavBody() {
   const head = Buffer.alloc(44);
@@ -170,14 +179,14 @@ const hlsPage = (src) => `<!doctype html>
 <p style="height:600px">filler</p></body></html>`;
 
 // Preview fixtures, one page holding everything the popup's preview feature reads: a progressive video with
-// its own poster, an HLS manifest row whose only poster is page metadata (`twitter:image`, in the manifest's
-// directory), two audio files from servers that differ in exactly one header — byte ranges — and images sized
-// for the culling rule (five ≥80px plates plus a 40px avatar). The mp4 fixtures carry no frames, so scenarios
-// assert the play affordance's markup here, not decoded video.
+// its own poster, an HLS manifest row whose only declared poster is page metadata (`twitter:image`) that answers
+// **404** — so the poster-failure path (kind glyph inside the cell, heading count untouched, exactly one fetch)
+// runs against real bytes, two audio files from servers that differ in exactly one header (byte ranges), and images
+// sized for the culling rule: five ≥80px plates, a 40px avatar, and one address that no longer exists.
 const previewsPage = () => `<!doctype html>
 <html><head><meta charset="utf-8"><title>Previews | Prism e2e</title>
 <meta property="og:image" content="/media/poster-clip.png">
-<meta name="twitter:image" content="/hls/poster-stream.png">
+<meta name="twitter:image" content="/hls/gone.png">
 <style>body{font:15px system-ui;margin:24px;background:#f7f7f8} video,audio{display:block;margin:14px 0;background:#123}</style></head>
 <body>
   <h1>Previews</h1>
@@ -193,6 +202,7 @@ const previewsPage = () => `<!doctype html>
     <img src="/img/p4.png" alt="Plate four" width="200" height="200">
     <img src="/img/p5.png" alt="Plate five" width="200" height="200">
     <img src="/img/avatar.png" alt="Avatar" width="40" height="40">
+    <img src="/img/gone.png" alt="Gone plate" width="200" height="200">
   </div>
   <p style="height:600px">filler</p></body></html>`;
 
@@ -235,6 +245,7 @@ v720.m3u8
 export async function startSite() {
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
+    HITS.set(url.pathname, (HITS.get(url.pathname) ?? 0) + 1);
     const origin = `http://${req.headers.host}`;
     if (url.pathname === '/' || url.pathname === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': 'session=abc123; Path=/' });

@@ -252,10 +252,13 @@ with url/referrer/pageUrl/cookies/size/mime and the browser download cancelled+e
 click → app latency); Alt+click bypass; video button → sniffed stream `video`; video button on a
 video site → `probeVideo` formats → `video` with `formatId`; links/images/selection `batch`;
 popup connected state, media list and "All videos"; app down → fail-open + `!` badge + popup fix hint.
-Preview scenarios run right after the media-list step: `(4i)` tiles settle (real PNG fixtures, a 40 px
-avatar culled by decoded size) and a tile click yields a one-item `images` batch; `(4r)` row markup
-(progressive strip carrying its own click act + poster, HLS cell with poster and no click act at all, audio
-sliders enabled exactly where sniffed responses showed byte ranges); `(4o)` an excluded host shows the refusal panel and clicks produce no batch;
+Preview scenarios run right after the media-list step: `(4i)` tiles settle against real PNG bytes (a 40 px avatar
+culled, a 404 address removed, heading count subtracting both) and a tile click yields a one-item `images` batch —
+with the local site's per-path request counters proving neither failure is fetched twice across a status refresh;
+`(4r)` row markup (progressive strip carrying its own click act, hover → silent loop, click → sound + system
+controls; manifest strip with no click act whose declared 404 poster falls back to the kind glyph inside its cell
+without touching the images count; audio sliders enabled exactly where sniffed responses showed byte ranges);
+`(4o)` an excluded host shows the refusal panel and clicks produce no batch;
 `(4l)` observed byte-range support unlocks only the range-capable audio slider, the playing preview survives an
 action-triggered refresh (`__pvDebug()` tokens equal before/after), and screenshots are captured after
 `__pvDebug.stopAll()` so frames are settled (`popup-previews.png`, dark pair).

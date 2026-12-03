@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { startMockApp } from './mock-app.mjs';
-import { startSite, offsiteResponse } from './site.mjs';
+import { startSite, offsiteResponse, hitCount } from './site.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shots = join(here, 'artifacts');
@@ -660,10 +660,11 @@ try {
       popup = await openPopupOn(pvTab);
       const plates = ['p1', 'p2', 'p3', 'p4', 'p5'].map((n) => `${site.origin}/img/${n}.png`);
       const avatar = `${site.origin}/img/avatar.png`;
+      const dead = `${site.origin}/img/gone.png`;
       // The scan runs once when the popup opens (`scanPreviews`): normalised, deduped, DOM order, cap 60.
       await popup.locator('.imgs .tile[data-url]').first().waitFor({ timeout: 8000 });
       const seen = await popup.$$eval('.imgs .tile[data-url]', (els) => els.map((e) => e.dataset.url));
-      assert.deepEqual(seen, [...plates, avatar], `tiles are the fixture set in page order: ${seen}`);
+      assert.deepEqual(seen, [...plates, avatar, dead], `tiles are the fixture set in page order: ${seen}`);
       // Tiles load lazily through an IntersectionObserver queue; scroll the grid so every one settles.
       await popup.$eval('.imgs .grid', (el) => {
         el.scrollTop = el.scrollHeight;
@@ -684,6 +685,8 @@ try {
       assert.equal(settled.tiles, 5, 'the culled tile leaves the grid');
       assert.equal(settled.count, '5', 'the heading count subtracts the culled tile');
       assert.equal(await popup.locator(`.imgs .tile[data-url="${avatar}"]`).count(), 0, 'the 40px avatar is gone, so it cannot be hovered or clicked');
+      assert.equal(await popup.locator(`.imgs .tile[data-url="${dead}"]`).count(), 0, 'an unreachable address leaves no hole in the grid');
+      const fetchedBefore = { avatar: hitCount('/img/avatar.png'), dead: hitCount('/img/gone.png') };
       // A tile click is one `batch` item, same wire shape as "All images", carrying only the clicked URL.
       const target = `${site.origin}/img/p3.png`;
       const since = Date.now();
@@ -696,7 +699,17 @@ try {
       assert.equal(msg.items[0].filename, 'p3.png');
       assert.equal(msg.items[0].text, 'Plate three');
       await popup.locator('.toast.show', { hasText: 'Sent to Prism' }).waitFor({ timeout: 2000 });
-      return `${seen.length} tiles (${settled.ready} kept, ${settled.tiny} culled); "${target.slice(-9)}" sent as 1 batch item`;
+      // "Each asset is tried once", proven against request counts: the action above re-rendered the band from
+      // scratch, and neither the culled avatar nor the dead address may be fetched by that render.
+      await popup.waitForTimeout(900);
+      assert.equal(hitCount('/img/avatar.png'), fetchedBefore.avatar, 'a culled tile is never re-fetched on refresh');
+      assert.equal(hitCount('/img/gone.png'), fetchedBefore.dead, 'a dead tile is never re-fetched on refresh');
+      const bandAfter = await popup.evaluate(() => ({
+        count: Number(document.querySelector('[data-tile-count]')?.textContent ?? -1),
+        tiles: document.querySelectorAll('.imgs .tile').length,
+      }));
+      assert.deepEqual(bandAfter, { count: 5, tiles: 5 }, 'the replaced markup keeps the same grid and the same count');
+      return `${seen.length} tiles (${settled.ready} kept, ${settled.tiny} culled, ${settled.failed} dead); "${target.slice(-9)}" sent as 1 batch item; failures fetched exactly once`;
     } finally {
       await popup?.close().catch(() => {});
       await pv.close().catch(() => {});
@@ -736,8 +749,26 @@ try {
       await hlsCell.scrollIntoViewIfNeeded();
       assert.equal(await hlsCell.getAttribute('data-act'), null, 'a manifest row is never playable - its strip carries no click act');
       assert.equal((await hlsCell.locator('.pv-tag').textContent())?.trim(), 'Stream manifest · Download in Prism');
-      // `twitter:image` lives in the manifest's own directory, which is what tier-1 poster matching needs.
-      await hlsCell.locator('img.pv-img[src$="/hls/poster-stream.png"][data-state="ready"]').waitFor({ timeout: 8000 });
+      // The manifest's only declared poster is page metadata pointing at a route that answers 404. Inside a
+      // media cell a failure is the row's kind glyph - not an empty box, no hidden img, and no subtraction
+      // from the "Images on this page" heading (a poster is not a tile).
+      await hlsCell.locator('.pv-glyph[data-fallback]').waitFor({ timeout: 8000 });
+      const bandInvariant = () =>
+        popup.evaluate(() => ({
+          count: Number(document.querySelector('[data-tile-count]')?.textContent ?? -1),
+          tiles: document.querySelectorAll('.imgs .tile').length,
+        }));
+      const posterFetched = hitCount('/hls/gone.png');
+      // A Download click forces the full re-render every status refresh performs. After it: same glyph in the
+      // same cell, the dead poster must not be fetched again, and the image count must not have moved.
+      const sinceSend = Date.now();
+      await popup.click('.media [data-act="media"] >> nth=0');
+      await mock.waitFor((m) => m.type === 'download', 3000, { since: sinceSend }).catch(() => {});
+      await popup.waitForTimeout(900);
+      assert.equal(await hlsCell.locator('.pv-glyph[data-fallback]').count(), 1, 'the refreshed cell keeps its glyph fallback');
+      assert.equal(hitCount('/hls/gone.png'), posterFetched, 'a dead poster is never re-fetched on refresh');
+      const band = await bandInvariant();
+      assert.equal(band.count, band.tiles, 'poster failures leave the images heading count untouched');
       // Audio rows: Play exists on both. Seek state is whatever the sniffed responses proved - the file that
       // advertises byte ranges renders unlocked, the one that never advertised stays locked. No probe runs.
       await until(() => popup.locator('.media:has(.pv-audio)').count().then((c) => (c === 2 ? c : null)), 5000, 'both audio rows');
