@@ -6,12 +6,13 @@ and video downloads.
 ## Unreleased
 
 * **Media previews** ([#192](https://github.com/FortoGraphy/prism-download-manager/issues/192)). The popup's media
-  list now shows what each row is. Progressive video rows gain a full-width 94 px strip that plays a silent
-  loop while you hover it and plays with sound and controls when you click (no button over the poster); audio
-  rows get play
-  plus a seek slider once the file's server proves it serves byte ranges; HLS/DASH rows stay
-  metadata and poster only (**Stream manifest · Download in Prism**). One preview plays at a
-  time, nothing loads until the popup is open, and every failure falls back to today's kind icon.
+  list now shows what each row is. Progressive video rows gain a full-width 94 px strip that plays a silent loop
+  while you hover it and plays with sound when you click, on Prism's own seek bar — no browser player overlay, no
+  button over the poster. Audio rows get play/pause with a pause face while playing, plus a seek slider once the
+  file's server proves it serves byte ranges; HLS/DASH rows stay metadata and poster only
+  (**Stream manifest · Download in Prism**). One preview plays at a time, nothing loads until the popup is open,
+  every failure falls back to today's kind icon, and the rows belong to the current view: when a site changes
+  views without loading a new address, its streams leave the list instead of lingering in someone else's strip.
 * **Images band.** Under the streams, ~56 px thumbnails of the images on the page: hover blurs a
   tile and shows its name, one click sends that image to Prism like *All images* does. Avatars and
   tracking pixels are dropped after they decode, duplicates collapse, and the list caps at 60 per

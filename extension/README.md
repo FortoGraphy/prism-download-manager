@@ -71,12 +71,17 @@ of them can win, so disable them while using Prism.
 * **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
   per-item Download, "All links / images / videos", Open Prism, Options. Follows the system theme.
   Media rows carry previews: a full-width 94 px strip for progressive video — the strip is the control
-  (hover = silent loop, click = sound + controls, no button over the poster), play + Range-gated seek for
+  (hover = silent loop, click = sound on Prism's own bar, never browser player chrome, no button over the
+  poster), play + pause with Range-gated seek for
   audio, poster-only cells for HLS/DASH, and an images band of
   ~56 px tiles whose click sends that one image as a single-item `images` batch. Loads are lazy
-  (IntersectionObserver, ≤ 6 concurrent, one try each), one preview plays at a time, failures fall back
+  (IntersectionObserver, ≤ 6 concurrent **per open popup**, one try each — re-renders share one budget, and assets
+  that failed or were culled stay out of later renders), one preview plays at a time, failures fall back
   to the kind glyph, and excluded/locked sites render `Prism is off on this site.` instead of previews
-  (`src/popup/preview-view.ts`, `preview-play.ts`, `playback.ts`; policy in `playback-policy.ts`).
+  (`src/popup/preview-view.ts`, `preview-play.ts`, `playback.ts`; policy in `playback-policy.ts`). Rows belong to
+  the tab's current *view*: navigating clears them, and so does a single-page app changing views with
+  `history.pushState` — background history-state listeners drop media/posters/header rules and the popup re-reads
+  its tab every 2.5 s, so a previous view's rows and live preview leave on their own.
 * **Context menus** — Download with Prism (link/image/video/audio; a video that plays a `blob:`
   stream opens the Prism menu over it, or the app's video window without the in-page button), Download selection links,
   all links, all images, all videos (collected in every frame with `scripting.executeScript`).
@@ -255,13 +260,16 @@ popup connected state, media list and "All videos"; app down → fail-open + `!`
 Preview scenarios run right after the media-list step: `(4i)` tiles settle against real PNG bytes (a 40 px avatar
 culled, a 404 address removed, heading count subtracting both) and a tile click yields a one-item `images` batch —
 with the local site's per-path request counters proving neither failure is fetched twice across a status refresh;
-`(4r)` row markup (progressive strip carrying its own click act, hover → silent loop, click → sound + system
-controls; manifest strip with no click act whose declared 404 poster falls back to the kind glyph inside its cell
+`(4r)` row markup (progressive strip carrying its own click act, hover → silent loop, click → sound with native
+player chrome never opening and Prism's bar sitting on the strip's bottom edge, second click → the loop keeps
+playing; manifest strip with no click act whose declared 404 poster falls back to the kind glyph inside its cell
 without touching the images count; audio sliders enabled exactly where sniffed responses showed byte ranges);
 `(4o)` an excluded host shows the refusal panel and clicks produce no batch;
 `(4l)` observed byte-range support unlocks only the range-capable audio slider, the playing preview survives an
 action-triggered refresh (`__pvDebug()` tokens equal before/after), and screenshots are captured after
-`__pvDebug.stopAll()` so frames are settled (`popup-previews.png`, dark pair).
+`__pvDebug.stopAll()` so frames are settled (`popup-previews.png`, dark pair);
+`(4s)` a fixture page that changes view with `history.pushState` (no navigation event reaches the extension) drops
+its rows and releases its live preview by itself, and lists only what the new view requested.
 
 Env: `PRISM_E2E_HEADED=1`, `PRISM_HOST_EXE=…`, `PRISM_E2E_CHROME_PATH=…` (use a specific
 Chromium / Chrome-for-Testing binary; branded Chrome/Edge cannot side-load extensions any more),

@@ -97,12 +97,18 @@ row before committing a download. Previews are best effort: any failure falls ba
 kind icon, and nothing about them changes how capture, downloads or the badge work.
 
 * **Streams keep their row and their Download button.** Progressive video rows gain a full-width 94 px
-  strip — the strip is the control, there is no button on top of the poster: hovering plays a silent
-  looping preview, clicking it plays with sound and controls. Only one
-  preview plays at a time — starting another stops the previous one. Audio rows get a play button
-  plus a seek slider; the slider stays disabled until that file's own response shows byte-range support
-  (a partial reply or an `Accept-Ranges` advertisement — Prism never sends its own probe request).
-  Closing the popup ends playback (previews live inside the popup).
+  strip — the strip is the control, there is no button on top of the poster: hovering plays a silent looping
+  preview, clicking it plays with sound on Prism's own bar (the browser's player overlay never opens), clicking
+  again takes sound off and keeps the silent loop going. Starting a preview moves focus out of the page, so
+  keyboard input goes to the popup, not to the site behind it. Only one preview plays at a time — starting
+  another stops the previous one. Audio rows get a play/pause button plus a seek slider, and the button shows a
+  pause face while that row owns playback; the slider stays disabled until that file's own response shows
+  byte-range support (a partial reply or an `Accept-Ranges` advertisement — Prism never sends its own probe
+  request). Closing the popup ends playback (previews live inside the popup).
+* **Rows belong to the view you are looking at.** Media lists follow the tab: navigating clears them, and so does
+  a single-page app changing views without a navigation (`history.pushState`) — an open popup notices within a
+  few seconds, releases any preview from the previous view, and lists only what the new view asked for. Nothing
+  from a page you left keeps playing in a strip you are watching now.
 * **HLS/DASH rows stay metadata only**: name, quality, size and the poster the page declares
   (**Stream manifest · Download in Prism**). Prism never demuxes a manifest for a preview.
 * **Images band**: a grid of thumbnails under the streams, switched by *Show page images in
