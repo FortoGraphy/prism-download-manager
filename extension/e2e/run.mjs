@@ -916,6 +916,7 @@ try {
       await until(() => popup.evaluate((k) => (globalThis.__pvDebug().activeKey === k ? true : null), ranged), 4000, 'the first preview to start');
       assert.equal(await popup.evaluate((k) => globalThis.__pvDebug().activeKey, ranged), ranged, 'the registry owns the playing row');
       assert.ok(await popup.$eval(`.media[data-key="${ranged}"]`, (el) => el.classList.contains('live')), 'a playing audio row shows the live state');
+      assert.equal(await popup.$eval(`.media[data-key="${ranged}"] .pv-audio`, (el) => el.dataset.playing), '1', 'its button carries the playing state');
       // The bar is wired to real playback: the fixture WAV decodes, so duration arrives and max opens up.
       // Values are continuous (`step="any"`), so the thumb rides the same position as the painted fill.
       const wired = await until(
@@ -932,6 +933,7 @@ try {
       await popup.click(`.media[data-key="${ranged}"] [data-act="play-audio"]`);
       await until(() => popup.evaluate(() => (globalThis.__pvDebug().activeKey === null ? true : null)), 4000, 'the pause to release the row');
       assert.ok(!(await popup.$eval(`.media[data-key="${ranged}"]`, (el) => el.classList.contains('live'))), 'pausing clears the live state');
+      assert.equal(await popup.$eval(`.media[data-key="${ranged}"] .pv-audio`, (el) => el.dataset.playing), '0', 'and its button reads as stopped again');
       // The other asset ignores byte ranges: it takes over playback and keeps its slider locked.
       await popup.click(`.media[data-key="${plain}"] [data-act="play-audio"]`);
       await until(() => popup.evaluate((k) => (globalThis.__pvDebug().activeKey === k ? true : null), plain), 4000, 'the second preview to take over');
@@ -939,17 +941,28 @@ try {
       assert.equal(await popup.locator(`.media[data-key="${plain}"] .pv-seek:not([disabled])`).count(), 0);
       // An action ("All videos") ends with a status refresh (`refreshStatus` after every popup action): cell
       // identity must not be minted anew mid-play. Read the token map, prove both round trips happened, read again.
-      const before = await popup.evaluate(() => JSON.stringify(globalThis.__pvDebug()));
+      // The probe marks the *node itself*, so surviving in the registry and surviving in the DOM are proved apart:
+      // rebuilding rows from strings keeps tokens identical while destroying the playing markup underneath them.
+      const before = await popup.evaluate((k) => {
+        document.querySelector(`.media[data-key="${CSS.escape(k)}"]`)?.setAttribute('data-probe', 'live-row');
+        return JSON.stringify(globalThis.__pvDebug());
+      }, plain);
       const clicked = Date.now();
       await popup.click('[data-act="collect"][data-mode="videos"]');
       await mock.waitFor((m) => m.type === 'batch' && m.kind === 'videos', 3000, { since: clicked });
       const refreshed = await mock.waitFor((m) => m.type === 'status', 3000, { since: clicked });
       await sleep(300);
-      const after = await popup.evaluate(() => JSON.stringify(globalThis.__pvDebug()));
+      const after = await popup.evaluate((k) => ({
+        state: JSON.stringify(globalThis.__pvDebug()),
+        probe: document.querySelector(`.media[data-key="${CSS.escape(k)}"]`)?.getAttribute('data-probe') ?? null,
+        playing: document.querySelector(`.media[data-key="${CSS.escape(k)}"] .pv-audio`)?.dataset.playing ?? null,
+      }), plain);
       const b = JSON.parse(before);
-      const a = JSON.parse(after);
+      const a = JSON.parse(after.state);
       assert.deepEqual(a.cells, b.cells, 'a status refresh while playing kept every cell token');
       assert.equal(a.activeKey, plain, 'the refresh left the live preview owning the list');
+      assert.equal(after.probe, 'live-row', 'the playing row is the same node after the refresh, not rebuilt markup');
+      assert.equal(after.playing, '1', 'its control still reads as playing through the refresh');
       // Frozen capture: release everything the registry owns so no frame is caught mid-animation.
       await popup.evaluate(() => globalThis.__pvDebug?.stopAll());
       await sleep(250);
