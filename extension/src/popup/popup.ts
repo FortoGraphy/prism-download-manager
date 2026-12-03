@@ -231,19 +231,39 @@ async function softRefresh(): Promise<void> {
   const active = activePlaybackKey();
   const activeFam = active ? familyOfMember(groups, active)?.key : undefined;
   if (list && activeFam) {
-    const existing = new Map([...list.querySelectorAll<HTMLElement>('.media')].map((n) => [n.dataset.fam ?? '', n]));
-    // Appending in list order keeps newly sniffed streams where they belong; the active row keeps its node.
+    // Every stream gets exactly one card. Reuse whatever node already carries this family key - including the
+    // inactive ones - because appending a fresh copy next to the old one is how duplicate rows multiplied under
+    // playback: the removal pass only drops streams that vanished, so same-key copies survived every refresh.
+    const pool = new Map<string, HTMLElement[]>();
+    for (const n of [...list.querySelectorAll<HTMLElement>('.media')]) {
+      const fam = n.dataset.fam ?? '';
+      const bucket = pool.get(fam);
+      if (bucket) bucket.push(n);
+      else pool.set(fam, [n]);
+    }
+    const wanted: HTMLElement[] = [];
     for (const g of groups) {
-      let node = g.key === activeFam ? existing.get(g.key) : undefined;
+      const bucket = pool.get(g.key) ?? [];
+      let node = bucket.shift();
       if (!node) {
         const fresh = document.createElement('div');
         fresh.innerHTML = mediaRow(g);
         node = fresh.firstElementChild as HTMLElement;
+      } else if (g.key !== activeFam) {
+        // Inactive cards may be repainted in place (labels, quality chip, Download target): they own no playing
+        // element, and the live class belongs to preview-play.ts, which looks rows up by data-key.
+        const fresh = document.createElement('div');
+        fresh.innerHTML = mediaRow(g);
+        const src = fresh.firstElementChild as HTMLElement;
+        node.className = 'media';
+        node.dataset.key = src.dataset.key ?? '';
+        node.dataset.fam = src.dataset.fam ?? '';
+        node.innerHTML = src.innerHTML;
       }
-      list.append(node);
+      // Collapse any copies a previous build stacked under this key while we are here.
+      for (const extra of bucket) extra.remove();
+      wanted.push(node!);
     }
-    // Rows whose stream disappeared (segments pruned when a manifest arrives): drop the row and release every
-    // asset it offered, so nothing keeps playing invisibly.
     const live = new Set(groups.map((g) => g.key));
     for (const row of [...list.querySelectorAll<HTMLElement>('.media')]) {
       const fam = row.dataset.fam ?? '';
@@ -252,6 +272,8 @@ async function softRefresh(): Promise<void> {
         for (const key of renderedMembers.get(fam) ?? []) forgetCell(key);
       }
     }
+    // Appending moves existing nodes, which re-orders without ever destroying the playing element.
+    for (const node of wanted) list.append(node);
   } else if (list) {
     list.innerHTML = groups.map(mediaRow).join('') || `<div class="empty"><b>No media detected yet</b>Play a video or audio on the page and it will show up here.</div>`;
   }

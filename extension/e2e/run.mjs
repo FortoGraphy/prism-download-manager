@@ -963,13 +963,36 @@ try {
       assert.equal(a.activeKey, plain, 'the refresh left the live preview owning the list');
       assert.equal(after.probe, 'live-row', 'the playing row is the same node after the refresh, not rebuilt markup');
       assert.equal(after.playing, '1', 'its control still reads as playing through the refresh');
+      // Card-count parity is a separate promise from token survival: refreshing rows by appending fresh markup
+      // keeps the live node alive and *still* multiplies every inactive stream into stacked copies, which is what
+      // the owner saw as duplicates. Two refreshes, same set of cards, exactly one card per family key.
+      const sig = () =>
+        popup.evaluate(
+          (k) => ({
+            keys: [...document.querySelectorAll('.media')].map((n) => n.dataset.key ?? ''),
+            fams: [...document.querySelectorAll('.media')].map((n) => n.dataset.fam ?? ''),
+            probe: document.querySelector(`.media[data-key="${CSS.escape(k)}"]`)?.getAttribute('data-probe') ?? null,
+          }),
+          plain,
+        );
+      const firstSig = await sig();
+      const secondClick = Date.now();
+      await popup.click('[data-act="collect"][data-mode="links"]');
+      await mock.waitFor((m) => m.type === 'batch' && m.kind === 'links', 3000, { since: secondClick });
+      await mock.waitFor((m) => m.type === 'status', 3000, { since: secondClick });
+      await sleep(300);
+      const secondSig = await sig();
+      assert.deepEqual([...firstSig.keys].sort(), [...secondSig.keys].sort(), 'a refresh while playing moved no card identities');
+      assert.equal(new Set(secondSig.fams).size, secondSig.fams.length, 'no family key sits on more than one card after a refresh');
+      assert.equal(firstSig.fams.length, secondSig.fams.length, 'the list grew no cards across the refresh');
+      assert.equal(secondSig.probe, 'live-row', 'the preview row survived that refresh as the same node');
       // Frozen capture: release everything the registry owns so no frame is caught mid-animation.
       await popup.evaluate(() => globalThis.__pvDebug?.stopAll());
       await sleep(250);
       await popup.screenshot({ path: join(shots, 'popup-previews.png'), fullPage: true });
       await popup.emulateMedia({ colorScheme: 'dark' });
       await popup.screenshot({ path: join(shots, 'popup-previews-dark.png'), fullPage: true });
-      return `${Object.keys(b.cells).length} cell tokens unchanged by the refresh (status reply ${refreshed.receivedAt - clicked} ms after the click), active key ${plain.slice(-12)}, seek unlocked only on ${RANGED_AUDIO.slice(-9)}`;
+      return `${Object.keys(b.cells).length} cell tokens unchanged by the refresh (status reply ${refreshed.receivedAt - clicked} ms after the click), ${secondSig.fams.length} cards for ${new Set(secondSig.fams).size} streams with none stacked, active key ${plain.slice(-12)}, seek unlocked only on ${RANGED_AUDIO.slice(-9)}`;
     } finally {
       await popup?.close().catch(() => {});
       await pv.close().catch(() => {});
