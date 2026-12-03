@@ -53,6 +53,8 @@ describe('renderAudioRowControls', () => {
   it('carries the row key on the play button - a click must resolve to exactly one media item', () => {
     const html = renderAudioRowControls('https://cdn.test/a/track.mp3', true);
     expect(html).toContain('data-act="play-audio" data-key="https://cdn.test/a/track.mp3"');
+    // Continuous values keep the thumb in sync with the painted fill instead of jumping whole seconds.
+    expect(html).toContain('step="any"');
   });
 
   it('orders the controls as play, bar, time - the bar sits beside the button, not under it', () => {

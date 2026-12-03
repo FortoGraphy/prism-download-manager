@@ -59,7 +59,7 @@ export function renderAudioRowControls(key: string, ranged: boolean): string {
   const slider = seekAttrs(ranged);
   return `<span class="pv-audio">
         <button class="btn pv-play icon" data-act="play-audio" data-key="${esc(key)}" aria-label="Play preview" title="Play preview">${icons.play(12)}</button>
-        <input class="pv-seek" type="range" min="0" max="0" step="1" value="0" style="--fill:0" aria-label="Seek in preview"${slider}>
+        <input class="pv-seek" type="range" min="0" max="0" step="any" value="0" style="--fill:0" aria-label="Seek in preview"${slider}>
         <span class="pv-time">0:00</span>
       </span>`;
 }

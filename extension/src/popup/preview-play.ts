@@ -95,21 +95,27 @@ export function armSeekPolling(tabId: number, m: MediaItem, makeSlider: () => HT
   void tick();
 }
 
-/** Seek bar inside a progressive video cell; enabled once ranges were observed for that asset. */
+/**
+ * Seek bar inside a progressive video cell. It lives INSIDE the cell so its coordinates belong to the
+ * 94px strip - appended to the row it floats against whatever positioned ancestor the popup has, which is
+ * how the bars ended up painted over the images grid. Enabled once ranges were observed for that asset.
+ */
 function ensureVideoSeek(tabId: number, m: MediaItem, row: HTMLElement, rangedKnown: boolean): void {
-  if (row.querySelector('.pv-vseek')) return;
+  const cell = row.querySelector<HTMLElement>('.pv-cell');
+  if (!cell || cell.querySelector('.pv-vseek')) return;
   const slider = document.createElement('input');
   slider.type = 'range';
   slider.className = 'pv-seek pv-vseek';
   slider.min = '0';
   slider.max = '0';
-  slider.step = '1';
+  // Continuous values: the thumb must ride the same position as the painted fill, not jump whole seconds.
+  slider.step = 'any';
   slider.value = '0';
   slider.setAttribute('aria-label', 'Seek in preview');
   const seekable = canSeek(rangedKnown);
   slider.disabled = !seekable;
   if (!seekable) slider.setAttribute('aria-disabled', 'true');
-  row.append(slider);
+  cell.append(slider);
   if (!seekable) armSeekPolling(tabId, m, () => slider);
 
   const el = getMedia(m.key);
@@ -117,10 +123,11 @@ function ensureVideoSeek(tabId: number, m: MediaItem, row: HTMLElement, rangedKn
   if (!el || slider.dataset.wired) return;
   slider.dataset.wired = '1';
   const sync = (): void => {
-    slider.max = String(Math.floor(el.duration || 0));
-    if (document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
+    const duration = el.duration || 0;
+    slider.max = String(duration);
+    if (document.activeElement !== slider) slider.value = String(el.currentTime);
     if (time) time.textContent = mmss(el.currentTime);
-    paintSeek(slider, el.currentTime, el.duration || 0);
+    paintSeek(slider, el.currentTime, duration);
   };
   el.addEventListener('timeupdate', sync);
   el.addEventListener('durationchange', sync);
@@ -139,10 +146,11 @@ function wireAudioSeek(tabId: number, m: MediaItem, row: HTMLElement, el: HTMLMe
   slider.dataset.wired = '1';
   if (slider.disabled) armSeekPolling(tabId, m, () => slider);
   const sync = (): void => {
-    slider.max = String(Math.floor(el.duration || 0));
-    if (document.activeElement !== slider) slider.value = String(Math.floor(el.currentTime));
+    const duration = el.duration || 0;
+    slider.max = String(duration);
+    if (document.activeElement !== slider) slider.value = String(el.currentTime);
     if (time) time.textContent = mmss(el.currentTime);
-    paintSeek(slider, el.currentTime, el.duration || 0);
+    paintSeek(slider, el.currentTime, duration);
   };
   el.addEventListener('timeupdate', sync);
   el.addEventListener('durationchange', sync);

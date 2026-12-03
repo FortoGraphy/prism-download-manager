@@ -825,11 +825,12 @@ try {
       assert.equal(await popup.evaluate((k) => globalThis.__pvDebug().activeKey, ranged), ranged, 'the registry owns the playing row');
       assert.ok(await popup.$eval(`.media[data-key="${ranged}"]`, (el) => el.classList.contains('live')), 'a playing audio row shows the live state');
       // The bar is wired to real playback: the fixture WAV decodes, so duration arrives and max opens up.
+      // Values are continuous (`step="any"`), so the thumb rides the same position as the painted fill.
       const wired = await until(
         () =>
           popup.$eval(`.media[data-key="${ranged}"] .pv-seek`, (el) => {
             const max = Number(el.max);
-            return max > 0 && el.value === '0' && Number(getComputedStyle(el).getPropertyValue('--fill')) >= 0 ? max : null;
+            return max > 0 && el.step === 'any' ? max : null;
           }),
         8000,
         'the seek bar to follow the decoded duration',
