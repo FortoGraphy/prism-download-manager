@@ -20,6 +20,9 @@ let state: PopupState | null = null;
 let previews: TabPreviews | null = null;
 let busy = false;
 let stopLoading: (() => void) | null = null;
+// Assets this popup already saw fail or get culled. The renderer keeps offering their rows/tiles, so without
+// this the queue would re-fetch them on every status refresh — the docs promise "each asset is tried once".
+const droppedAssets = new Set<string>();
 
 const mediaByKey = (key: string): MediaItem | undefined => state?.media.find((m) => m.key === key);
 
@@ -82,7 +85,9 @@ function previewFor(m: MediaItem): string {
   mountCell(m.key, m.kind);
   if (m.kind === 'audio') return renderAudioRowControls(m.key, !!previews.ranges[m.key]);
   if (m.kind === 'segment') return '';
-  return renderVideoCell(m, previews.posters[m.key]);
+  const poster = previews.posters[m.key];
+  // A dead/culled poster stays a glyph: it must not be fetched again, and its row keeps its geometry.
+  return renderVideoCell(m, poster && !droppedAssets.has(m.key) ? poster : undefined);
 }
 
 function mediaRow(m: MediaItem): string {
@@ -98,7 +103,7 @@ function imagesHtml(): string {
   if (!previews) return '';
   if (previews.offSite) return renderPreviewOff(previews.offSite);
   if (state?.prefs?.showImages === false) return '';
-  return renderImagesBand(previews.images);
+  return renderImagesBand(previews.images.filter((t) => !droppedAssets.has(t.key)));
 }
 
 function render(): void {
@@ -146,8 +151,8 @@ function render(): void {
 function previewUrls(): Map<string, string> {
   const map = new Map<string, string>();
   if (!previews || previews.offSite) return map;
-  if (state?.prefs?.showImages !== false) for (const t of previews.images) map.set(t.key, t.url);
-  for (const [key, url] of Object.entries(previews.posters)) map.set(key, url);
+  if (state?.prefs?.showImages !== false) for (const t of previews.images) if (!droppedAssets.has(t.key)) map.set(t.key, t.url);
+  for (const [key, url] of Object.entries(previews.posters)) if (!droppedAssets.has(key)) map.set(key, url);
   return map;
 }
 
@@ -160,7 +165,7 @@ function startLazyLoading(): void {
   stopLoading = null;
   const urls = previewUrls();
   if (!urls.size) return;
-  stopLoading = startPreviewLoading(app, urls);
+  stopLoading = startPreviewLoading(app, urls, undefined, (key) => void droppedAssets.add(key));
 }
 
 /**
@@ -177,18 +182,22 @@ async function softRefresh(): Promise<void> {
   if (alert) alert.innerHTML = alertCard(state.connection);
   const count = document.querySelector('[data-media-count]');
   if (count) count.textContent = String(state.media.length);
-  // Rows that are not playing may be replaced; the active row keeps its node untouched.
+  // Rows that are not playing may be replaced; the active row keeps its node untouched. Appending in media-array
+  // order (re-parenting a live node is safe - it never reloads) also keeps newly sniffed rows in list order
+  // instead of dumping them at the bottom while something plays.
   const list = document.querySelector<HTMLElement>('[data-media-list]');
   const active = activePlaybackKey();
   if (list && active) {
     const live = new Set(state.media.map((m) => m.key));
+    const existing = new Map([...list.querySelectorAll<HTMLElement>('.media')].map((n) => [n.dataset.key ?? '', n]));
     for (const m of state.media) {
-      if (m.key === active) continue;
-      const row = list.querySelector<HTMLElement>(`.media[data-key="${CSS.escape(m.key)}"]`);
-      const fresh = document.createElement('div');
-      fresh.innerHTML = mediaRow(m);
-      if (row) row.replaceWith(fresh.firstElementChild!);
-      else list.append(fresh.firstElementChild!);
+      let node = m.key === active ? existing.get(m.key) : undefined;
+      if (!node) {
+        const fresh = document.createElement('div');
+        fresh.innerHTML = mediaRow(m);
+        node = fresh.firstElementChild as HTMLElement;
+      }
+      if (node) list.append(node);
     }
     // Rows whose media disappeared (segments pruned when a manifest arrives): drop the row *and* release
     // its registry entry, so nothing keeps playing invisibly.

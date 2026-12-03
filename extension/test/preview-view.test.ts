@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type MediaItem } from '../src/shared/media';
-import { type LoadRect, computeLoadQueue, renderAudioRowControls, renderImagesBand, renderPreviewOff, renderVideoCell } from '../src/popup/preview-view';
+import { type LoadRect, type TileState, computeLoadQueue, glyphMarkup, renderAudioRowControls, renderImagesBand, renderPreviewOff, renderVideoCell, settleAction } from '../src/popup/preview-view';
 import { activePlaybackKey, mountCell, setActivePlaybackKey } from '../src/popup/playback';
 
 const item = (over: Partial<MediaItem> & { url: string }): MediaItem => ({
@@ -90,7 +90,8 @@ describe('renderImagesBand', () => {
     expect(html).toContain('data-act="tile" data-url="https://cdn.test/a.png"');
     expect(html).toContain('title="The bay at dusk"');
     // Tiles are URL-carrying but src-less: the queue assigns src, so nothing fetches outside the cap.
-    expect(html).toContain('<img alt="" decoding="async" data-src="https://cdn.test/a.png" data-state="pending">');
+    // `no-referrer`: without it Chromium would send this popup's own address as Referer for every thumbnail.
+    expect(html).toContain('<img alt="" decoding="async" data-src="https://cdn.test/a.png" referrerpolicy="no-referrer" data-state="pending">');
     expect(html).toContain('>IMG_0204.jpg<');
     expect(html.match(/class="tile"/g)).toHaveLength(2);
   });
@@ -157,5 +158,31 @@ describe('playback registry tokens', () => {
     expect(activePlaybackKey()).toBe('x');
     setActivePlaybackKey(null);
     expect(activePlaybackKey()).toBeNull();
+  });
+});
+
+describe('failure surfaces - posters vs tiles', () => {
+  it('every preview failure shows the kind glyph the rows already used', () => {
+    expect(glyphMarkup('video')).toContain('<span class="pv-glyph" data-fallback="1">');
+    expect(glyphMarkup('audio')).toContain('data-fallback');
+    expect(glyphMarkup('hls')).toContain('data-fallback');
+    expect(glyphMarkup('dash')).not.toContain(glyphMarkup('video'));
+  });
+
+  it('a dead poster fills its cell with that glyph - never an empty box, and the image count is untouched', () => {
+    // Posters live inside `.pv-cell`, so they are not tiles: dropping them would steal from the heading count.
+    expect(settleAction('cell', 'failed')).toBe('glyph');
+    expect(settleAction('cell', 'tiny')).toBe('glyph');
+  });
+
+  it('culled/dead TILES leave the grid; a node replaced by a refresh touches nothing at all', () => {
+    expect(settleAction('tile', 'tiny')).toBe('drop');
+    expect(settleAction('tile', 'failed')).toBe('drop');
+    // A load whose tile was re-rendered away must not decrement the *new* generation's counter.
+    expect(settleAction('gone', 'failed')).toBe('none');
+    expect(settleAction('gone', 'tiny')).toBe('none');
+    const ready: TileState = 'ready';
+    expect(settleAction('cell', ready)).toBe('none');
+    expect(settleAction('tile', ready)).toBe('none');
   });
 });
