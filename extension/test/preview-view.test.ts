@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { icons } from '../src/shared/icons';
 import { type MediaItem } from '../src/shared/media';
 import { type LoadRect, type TileState, computeLoadQueue, glyphMarkup, renderAudioRowControls, renderImagesBand, renderPreviewOff, renderVideoCell, settleAction } from '../src/popup/preview-view';
 import { activePlaybackKey, mountCell, setActivePlaybackKey } from '../src/popup/playback';
@@ -75,6 +76,19 @@ describe('renderAudioRowControls', () => {
     const on = renderAudioRowControls('k', true);
     expect(on).not.toContain('aria-disabled="true"');
     expect(on).not.toContain('disabled');
+  });
+
+  it('renders the pause face while its own row owns playback - a refresh must not show "stopped"', () => {
+    // The popup rebuilds this markup during audio playback; without the playing flag the button flipped back to ▶
+    // and the accent styling never matched, so a playing row looked stopped.
+    const playing = renderAudioRowControls('k', true, true);
+    expect(playing).toContain('data-playing="1"');
+    expect(playing).toContain(icons.pause(12));
+    expect(playing).toContain('aria-label="Pause preview"');
+    const idle = renderAudioRowControls('k', true);
+    expect(idle).toContain('data-playing="0"');
+    expect(idle).toContain(icons.play(12));
+    expect(idle).toContain('aria-label="Play preview"');
   });
 });
 

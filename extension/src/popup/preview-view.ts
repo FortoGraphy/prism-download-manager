@@ -23,6 +23,10 @@ import { seekAttrs } from './playback-policy';
 export const MAX_CONCURRENT_LOADS = 6;
 /** Ceiling for a request that never answers, so one stalled CDN cannot occupy a load slot forever. */
 export const LOAD_WATCHDOG_MS = 6000;
+/** The concurrency budget of one preview surface. Owned by the caller so re-renders share it. */
+export interface LoadSlots {
+  running: number;
+}
 
 export interface LoadRect {
   key: string;
@@ -61,7 +65,7 @@ export function settleAction(host: SettleHost, state: TileState): 'drop' | 'glyp
 
 const MANIFEST_LABEL = 'Stream manifest · Download in Prism';
 
-/** Video/manifest row cell: poster thumbnail (or glyph fallback). Progressive strips are the control themselves — hover starts the silent loop, clicking turns sound and system controls on; manifests are never playable. */
+/** Video/manifest row cell: poster thumbnail (or glyph fallback). Progressive strips are the control themselves — hover starts the silent loop, clicking turns sound on (Prism's own bar, never native player chrome); manifests are never playable. */
 export function renderVideoCell(m: MediaItem, poster?: string): string {
   const manifest = m.kind === 'hls' || m.kind === 'dash';
   const inner = poster ? `<img class="pv-img" data-src="${esc(poster)}" alt="" decoding="async" referrerpolicy="no-referrer" data-state="pending">` : `<span class="pv-glyph" data-fallback="1">${icons.film(20)}</span>`;
@@ -76,13 +80,15 @@ export function renderVideoCell(m: MediaItem, poster?: string): string {
 
 /**
  * Audio row controls: play/pause button, seek bar, time readout - in that order, the bar riding beside the
- * button. The button carries the row key: a click must resolve to exactly one media item. Seek is disabled
+ * button. The button carries the row key: a click must resolve to exactly one media item, and its face shows
+ * what the click will do (`playing` renders the pause glyph, because the row owns playback). Seek is disabled
  * until byte-range support was observed on that asset (`seekAttrs`).
  */
-export function renderAudioRowControls(key: string, ranged: boolean): string {
+export function renderAudioRowControls(key: string, ranged: boolean, playing = false): string {
   const slider = seekAttrs(ranged);
-  return `<span class="pv-audio">
-        <button class="btn pv-play icon" data-act="play-audio" data-key="${esc(key)}" aria-label="Play preview" title="Play preview">${icons.play(12)}</button>
+  const label = playing ? 'Pause preview' : 'Play preview';
+  return `<span class="pv-audio" data-playing="${playing ? 1 : 0}">
+        <button class="btn pv-play icon" data-act="play-audio" data-key="${esc(key)}" aria-label="${label}" title="${label}">${playing ? icons.pause(12) : icons.play(12)}</button>
         <input class="pv-seek" type="range" min="0" max="0" step="any" value="0" style="--fill:0" aria-label="Seek in preview"${slider}>
         <span class="pv-time">0:00</span>
       </span>`;
@@ -205,12 +211,17 @@ export function loadImageTile(img: HTMLImageElement, url: string, key: string, h
  * Observe `.tile[data-url]` / `.pv-img[data-state=pending]` inside `root`, loading at most
  * MAX_CONCURRENT_LOADS images at a time as they enter the viewport. A slot is freed when its request settles;
  * the watchdog exists only so a request that never answers cannot occupy one forever. `onCull` reports assets
- * that ended tiny/failed, which the popup then stops offering. Returns a cleanup function.
+ * that ended tiny/failed, which the popup then stops offering.
+ *
+ * `slots` is the concurrency budget and it belongs to the **caller**: the popup re-renders constantly, and each
+ * render starts a new observer. A per-loader counter would allow six loads per render generation, so the caller
+ * passes one object for the whole document. Cleanup disconnects the observer and cancels outstanding watchdogs.
  */
-export function startPreviewLoading(root: HTMLElement, urlsByKey: Map<string, string>, minPx?: number, onCull?: (key: string) => void): () => void {
+export function startPreviewLoading(root: HTMLElement, urlsByKey: Map<string, string>, minPx?: number, onCull?: (key: string) => void, slots: LoadSlots = { running: 0 }): () => void {
   if (!('IntersectionObserver' in globalThis)) return () => {};
   const order: string[] = [];
-  let running = 0;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let dead = false;
   const io = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
@@ -227,12 +238,13 @@ export function startPreviewLoading(root: HTMLElement, urlsByKey: Map<string, st
   );
 
   const flush = (): void => {
+    if (dead) return;
     const rects: LoadRect[] = order.map((key) => {
       const node = root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
       const img = node?.querySelector<HTMLImageElement>('img[data-src]');
       return { key, visible: !!node, claimed: !!img?.dataset.req };
     });
-    for (const key of computeLoadQueue(rects, running)) {
+    for (const key of computeLoadQueue(rects, slots.running)) {
       const node = root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
       if (!node) continue;
       const img = node.querySelector<HTMLImageElement>('img[data-src]');
@@ -241,19 +253,23 @@ export function startPreviewLoading(root: HTMLElement, urlsByKey: Map<string, st
         if (img) setState(img, 'na');
         continue;
       }
-      running++;
+      slots.running++;
       let released = false;
       let watchdog: ReturnType<typeof setTimeout> | undefined;
       const release = (): void => {
         if (released) return;
         released = true;
-        if (watchdog !== undefined) clearTimeout(watchdog);
-        running = Math.max(0, running - 1);
+        if (watchdog !== undefined) {
+          clearTimeout(watchdog);
+          timers.delete(watchdog);
+        }
+        slots.running = Math.max(0, slots.running - 1);
         flush();
       };
       // Only a safety net: completion is what normally frees the slot, so "at most six at a time" holds even
       // for a CDN that keeps a connection open without answering.
       watchdog = setTimeout(release, LOAD_WATCHDOG_MS);
+      timers.add(watchdog);
       loadImageTile(img, url, key, {
         minPx,
         onSettle: (state, settledKey) => {
@@ -266,5 +282,12 @@ export function startPreviewLoading(root: HTMLElement, urlsByKey: Map<string, st
 
   for (const el of root.querySelectorAll<HTMLElement>('.tile, .pv-cell')) io.observe(el);
   flush();
-  return () => io.disconnect();
+  return () => {
+    // Requests already in flight keep their own callback and free their slot when they settle — the budget is
+    // shared, so the popup's next render generation sees them as still busy.
+    dead = true;
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+    io.disconnect();
+  };
 }

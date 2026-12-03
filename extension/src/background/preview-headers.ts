@@ -216,4 +216,8 @@ export function releasePreviewTab(tabId: number): Promise<void> {
 /** Registers tab-lifetime teardown; called from background wiring beside `initPreviews()`. */
 export function initPreviewHeaders(): void {
   api.tabs.onRemoved.addListener((tabId) => void releasePreviewTab(tabId));
+  // A route change means those streams belong to a view nobody is previewing any more.
+  api.webNavigation?.onHistoryStateUpdated.addListener((d) => {
+    if (d.frameId === 0) void releasePreviewTab(d.tabId);
+  });
 }

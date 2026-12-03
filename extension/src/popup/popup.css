@@ -69,7 +69,7 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .pv-glyph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); }
 .pv-img, .pv-cell video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .pv-img[data-state="pending"], .pv-img[data-state="failed"], .pv-img[data-state="tiny"] { visibility: hidden; }
-/* Progressive strips are their own control (hover = silent loop, click = sound + system controls); manifests carry no act. */
+/* Progressive strips are their own control (hover = silent loop, click = sound on Prism's own bar); manifests carry no act. */
 .pv-cell[data-act] { cursor: pointer; }
 .pv-tag {
   position: absolute; left: 7px; top: 7px; max-width: 78%; font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
@@ -83,7 +83,7 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .pv-audio .pv-play { position: static; width: 28px; height: 28px; flex: none; background: color-mix(in srgb, var(--accent) 16%, var(--field)); color: var(--text); }
 .pv-time { font-size: 11px; color: var(--text-2); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
 .pv-vtime { position: absolute; left: 8px; bottom: 11px; padding: 2px 6px; border-radius: 7px; background: rgba(12, 14, 24, .62); color: #fff; text-align: center; min-width: 38px; }
-.pv-vseek { position: absolute; left: 54px; right: 44px; width: auto; height: 18px; }
+.pv-vseek { position: absolute; left: 54px; right: 44px; bottom: 11px; width: auto; height: 18px; }
 
 /* The seek bar shows playback: `--fill` (percent, written by the player glue) paints the played portion. */
 .pv-seek { -webkit-appearance: none; appearance: none; flex: 1 1 90px; min-width: 0; height: 18px; margin: 0; background: transparent; cursor: pointer; }
@@ -94,7 +94,9 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .pv-seek::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 50%; background: var(--accent); }
 .pv-seek:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pv-seek[disabled] { opacity: .35; cursor: default; }
-.pv-audio.live .pv-play { background: var(--accent); color: #fff; }
+/* Playing audio row: the button shows its pause face and takes the accent. `data-playing` is written by
+   both the builder and the player glue, so a status re-render mid-playback keeps the same look. */
+.pv-audio[data-playing="1"] .pv-play { background: var(--accent); color: #fff; }
 
 .imgs { margin-top: 6px; }
 .imgs h2 { margin: 4px 8px 6px; }

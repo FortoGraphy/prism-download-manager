@@ -185,8 +185,11 @@ export function clearPosterTab(tabId: number): void {
 
 /** Registers cleanup for the previews key namespace, mirroring `sniffer.clearTab` conventions. */
 export function initPreviews(): void {
-  api.webNavigation?.onCommitted.addListener((d) => {
+  const dropTopFrame = (d: { tabId: number; frameId: number }): void => {
     if (d.frameId === 0) clearPosterTab(d.tabId);
-  });
+  };
+  api.webNavigation?.onCommitted.addListener(dropTopFrame);
+  // SPA routes declare new metadata (og:image and friends): the previous view's poster is not this view's poster.
+  api.webNavigation?.onHistoryStateUpdated.addListener(dropTopFrame);
   api.tabs.onRemoved.addListener((tabId) => clearPosterTab(tabId));
 }

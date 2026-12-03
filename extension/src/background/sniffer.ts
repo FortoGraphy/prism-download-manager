@@ -121,6 +121,11 @@ export function initSniffer(): void {
   api.webNavigation?.onCommitted.addListener((d) => {
     if (d.frameId === 0) clearTab(d.tabId, d.url);
   });
+  // Single-page apps change views with no commit event; the list belongs to the *view*, so a route change
+  // clears it exactly like a navigation does. Rows for a view nobody is looking at are stale by definition.
+  api.webNavigation?.onHistoryStateUpdated.addListener((d) => {
+    if (d.frameId === 0) clearTab(d.tabId, d.url);
+  });
   api.tabs.onRemoved.addListener((tabId) => {
     tabs.delete(tabId);
     session?.remove(keyFor(tabId)).catch(() => {});

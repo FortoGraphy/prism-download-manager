@@ -49,7 +49,11 @@ function stopNode(key: string): void {
 /** Apply one policy event and run its effects against live nodes. */
 function transition(event: Parameters<typeof applyPlayback>[1]): string | null {
   const res = applyPlayback({ active: activePlaybackKey() }, event);
-  for (const e of res.effects) stopNode(e.key);
+  for (const e of res.effects) {
+    // A row the policy stopped must stop looking live: it stays in the DOM, only its preview ends.
+    rowOf(e.key)?.classList.remove('live');
+    stopNode(e.key);
+  }
   setActivePlaybackKey(res.state.active);
   return res.state.active;
 }
@@ -169,7 +173,7 @@ function wireAudioSeek(tabId: number, m: MediaItem, row: HTMLElement, el: HTMLMe
   sync();
 }
 
-/** Video cell preview: muted loop from hover, unmuted + controls from a click. */
+/** Video cell preview: muted looping preview on hover, sound-only playback on click — Prism's own bar, never native chrome. */
 export async function playVideoPreview(tabId: number, m: MediaItem, opts: { muted: boolean; ranged?: boolean }): Promise<void> {
   const row = rowOf(m.key);
   const body = row ? cellBodyOf(row) : null;
@@ -195,7 +199,9 @@ export async function playVideoPreview(tabId: number, m: MediaItem, opts: { mute
   // Header replay must exist before the first byte leaves: `el.src = m.url` below starts the request.
   await armStreamRule(tabId, m);
   el.muted = opts.muted;
-  el.controls = !opts.muted;
+  // Never native player chrome: the strip has its own time readout and seek bar, and the browser's control
+  // overlay (pause / volume / fullscreen) covers the preview the row exists to show.
+  el.controls = false;
   el.loop = opts.muted;
   if (!el.src) el.src = m.url;
   try {
@@ -217,18 +223,62 @@ function stopVideo(key: string): void {
   if (activePlaybackKey() === key) setActivePlaybackKey(null);
 }
 
+/**
+ * The second click on a playing strip takes sound off and hands it back to its **silent looping** preview.
+ * It has to keep playing: Chrome sends no pointerover for a pointer already inside the cell, so stopping
+ * here left the strip frozen on one frame while looking interactive.
+ */
+export async function returnToSilentLoop(tabId: number, m: MediaItem): Promise<void> {
+  const row = rowOf(m.key);
+  const el = getMedia(m.key) as HTMLVideoElement | undefined;
+  if (!row || !el) return;
+  el.muted = true;
+  el.loop = true;
+  el.controls = false;
+  await armStreamRule(tabId, m);
+  try {
+    await el.play();
+    row.classList.add('live');
+  } catch {
+    row.classList.remove('live');
+    setActivePlaybackKey(null);
+    showGlyphFallback(row, m);
+    return;
+  }
+  ensureVideoSeek(tabId, m, row, !!m.ranged);
+}
+
 /** Audio row preview: play/pause toggle; the seek slider follows observed Range support. */
+/** Audio rows carry their own state marker; status re-renders replace the markup, only attributes survive them. */
+function paintAudioFace(key: string, playing: boolean): void {
+  const row = rowOf(key);
+  if (!row) return;
+  const controls = row.querySelector<HTMLElement>('.pv-audio');
+  const button = row.querySelector<HTMLButtonElement>('button[data-act="play-audio"]');
+  const label = playing ? 'Pause preview' : 'Play preview';
+  if (controls) controls.dataset.playing = playing ? '1' : '0';
+  if (!button) return;
+  button.innerHTML = playing ? icons.pause(12) : icons.play(12);
+  button.setAttribute('aria-label', label);
+  button.title = label;
+}
+
 export async function playAudioPreview(tabId: number, m: MediaItem): Promise<void> {
   const row = rowOf(m.key);
   if (!row || m.kind !== 'audio') return;
-  const button = row.querySelector<HTMLButtonElement>('button[data-act="play-audio"]');
 
   let el = getMedia(m.key) as HTMLAudioElement | undefined;
   if (!el) {
-    el = document.createElement('audio');
-    el.setAttribute('referrerpolicy', 'no-referrer'); // same origin-hygiene reason as video cells above
-    wireCommon(el, m.key, m, () => pauseAudio(m.key, button));
-    storeMedia(m.key, el);
+    const created = document.createElement('audio');
+    el = created;
+    created.setAttribute('referrerpolicy', 'no-referrer'); // same origin-hygiene reason as video cells above
+    wireCommon(created, m.key, m, () => pauseAudio(m.key));
+    storeMedia(m.key, created);
+    // Any pause ends the row's playing state - our own pause, the registry stopping it because another
+    // preview took over, or the engine ending the file. One listener keeps the button honest for all three.
+    created.addEventListener('pause', () => {
+      if (created.paused) paintAudioFace(m.key, false);
+    });
     // No visible box for audio: the engine element lives in the registry, unattached by design.
   }
 
@@ -236,7 +286,7 @@ export async function playAudioPreview(tabId: number, m: MediaItem): Promise<voi
     transition({ type: 'pause', key: m.key });
     el.pause();
     row.classList.remove('live');
-    if (button) button.innerHTML = icons.play(12);
+    paintAudioFace(m.key, false);
     return;
   }
 
@@ -246,7 +296,7 @@ export async function playAudioPreview(tabId: number, m: MediaItem): Promise<voi
   try {
     await el.play();
     row.classList.add('live');
-    if (button) button.innerHTML = icons.pause(12);
+    paintAudioFace(m.key, true);
   } catch {
     showGlyphFallback(row, m);
     setActivePlaybackKey(null);
@@ -255,11 +305,11 @@ export async function playAudioPreview(tabId: number, m: MediaItem): Promise<voi
   wireAudioSeek(tabId, m, row, el);
 }
 
-function pauseAudio(key: string, button: HTMLButtonElement | null): void {
+function pauseAudio(key: string): void {
   stopNode(key);
   const row = rowOf(key);
   if (row) row.classList.remove('live');
-  if (button) button.innerHTML = icons.play(12);
+  paintAudioFace(key, false);
   if (activePlaybackKey() === key) setActivePlaybackKey(null);
 }
 

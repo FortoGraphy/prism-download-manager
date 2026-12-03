@@ -10,8 +10,9 @@ import {
   renderPreviewOff,
   renderVideoCell,
   startPreviewLoading,
+  type LoadSlots,
 } from './preview-view';
-import { endHoverPreview, playAudioPreview, playVideoPreview, stopActivePreview } from './preview-play';
+import { endHoverPreview, playAudioPreview, playVideoPreview, returnToSilentLoop } from './preview-play';
 import { activePlaybackKey, forgetCell, getMedia, mountCell, shutdownPlayback } from './playback';
 
 const app = document.getElementById('app')!;
@@ -23,6 +24,12 @@ let stopLoading: (() => void) | null = null;
 // Assets this popup already saw fail or get culled. The renderer keeps offering their rows/tiles, so without
 // this the queue would re-fetch them on every status refresh — the docs promise "each asset is tried once".
 const droppedAssets = new Set<string>();
+// One concurrency budget for the whole document: every render creates a new IntersectionObserver, and a
+// per-loader counter would allow MAX_CONCURRENT_LOADS *per render generation*.
+const previewSlots: LoadSlots = { running: 0 };
+let stopPolling: (() => void) | null = null;
+/** How often an open popup asks whether its tab changed view — single-page apps navigate without events here. */
+const ROUTE_POLL_MS = 2500;
 
 const mediaByKey = (key: string): MediaItem | undefined => state?.media.find((m) => m.key === key);
 
@@ -83,7 +90,7 @@ function mediaMeta(m: MediaItem): string {
 function previewFor(m: MediaItem): string {
   if (!previews || previews.offSite) return '';
   mountCell(m.key, m.kind);
-  if (m.kind === 'audio') return renderAudioRowControls(m.key, !!previews.ranges[m.key]);
+  if (m.kind === 'audio') return renderAudioRowControls(m.key, !!previews.ranges[m.key], activePlaybackKey() === m.key);
   if (m.kind === 'segment') return '';
   const poster = previews.posters[m.key];
   // A dead/culled poster stays a glyph: it must not be fetched again, and its row keeps its geometry.
@@ -157,15 +164,16 @@ function previewUrls(): Map<string, string> {
 }
 
 /**
- * A single lazy loader owns every preview image in the popup, so MAX_CONCURRENT_LOADS really is the
- * ceiling for the whole popup (two loaders would each run six).
+ * One lazy loader owns every preview image against one shared budget (`previewSlots`), so MAX_CONCURRENT_LOADS
+ * bounds the whole document - not each render generation. Requests from a replaced render keep counting until
+ * they settle, which is what stops a status refresh from starting duplicate loads.
  */
 function startLazyLoading(): void {
   stopLoading?.();
   stopLoading = null;
   const urls = previewUrls();
   if (!urls.size) return;
-  stopLoading = startPreviewLoading(app, urls, undefined, (key) => void droppedAssets.add(key));
+  stopLoading = startPreviewLoading(app, urls, undefined, (key) => void droppedAssets.add(key), previewSlots);
 }
 
 /**
@@ -231,6 +239,23 @@ async function load(): Promise<void> {
   }
 }
 
+/**
+ * Re-read the tab without destroying live playback. Media lists belong to a page, and single-page apps move to
+ * another view with no navigation event reaching this window — so the popup asks on its own, and the previous
+ * view's rows (and their playing previews) go away instead of lingering until the next user action.
+ */
+async function reloadFromTab(): Promise<void> {
+  const s = await sendInternal<PopupState>({ kind: 'popupState', tabId });
+  if (!s) return;
+  state = s;
+  const scan = await sendInternal<TabPreviews>({ kind: 'scanPreviews', tabId });
+  if (scan) previews = scan;
+  // The active row keeps its node; rows whose media vanished are removed by softRefresh, which also releases
+  // their registry entries, so nothing from the previous view keeps playing.
+  if (activePlaybackKey()) await softRefresh();
+  else render();
+}
+
 async function refreshStatus(): Promise<void> {
   const c = await sendInternal<ConnectionInfo>({ kind: 'refreshStatus' });
   if (!c || !state) return;
@@ -259,12 +284,10 @@ async function act(el: HTMLElement): Promise<void> {
         const m = mediaByKey(el.dataset.key ?? '');
         if (m) {
           const live = getMedia(m.key);
-          if (live && !live.paused && !live.muted) {
-            stopActivePreview();
-            live.pause();
-            live.muted = true;
-            live.controls = false;
-          } else await playVideoPreview(tabId, m, { muted: false, ranged: !!previews?.ranges[m.key] });
+          // One strip, two modes: click for sound, click again straight back to the silent loop - both paths
+          // keep playback running, because a paused "silent mode" is what looked broken in practice.
+          if (live && !live.paused && !live.muted) await returnToSilentLoop(tabId, m);
+          else await playVideoPreview(tabId, m, { muted: false, ranged: !!previews?.ranges[m.key] });
         }
         r = { ok: true };
         break;
@@ -340,6 +363,8 @@ app.addEventListener('change', async (e) => {
  * backstop for anything that never arrived.
  */
 function teardownPreviews(): void {
+  stopPolling?.();
+  stopPolling = null;
   void shutdownPlayback(async () => sendInternal({ kind: 'previewsGone' }));
 }
 document.addEventListener('visibilitychange', () => {
@@ -356,4 +381,34 @@ window.addEventListener('pagehide', teardownPreviews);
   }
   await load();
   await refreshStatus();
+  // A popup window can't be told when an SPA changes view, so it asks politely: one cheap `tabs.get` per tick,
+  // and a re-read of previews only when the address actually moved. Sites that load normally are unaffected.
+  let knownUrl: string | undefined;
+  let routeCheckRunning = false;
+  const pollRoute = async (): Promise<void> => {
+    // Overlapping ticks are normal (a slow status reply outlasts the interval), so only one check runs at a time.
+    if (routeCheckRunning || busy || document.visibilityState !== 'visible') return;
+    routeCheckRunning = true;
+    try {
+      let url: string | undefined;
+      try {
+        url = (await api.tabs.get(tabId)).url;
+      } catch {
+        return; // tab closed: show what we have until the window closes
+      }
+      if (knownUrl === undefined) {
+        knownUrl = url;
+        return;
+      }
+      if (url !== knownUrl) {
+        knownUrl = url;
+        await reloadFromTab();
+      }
+    } finally {
+      routeCheckRunning = false;
+    }
+  };
+  void pollRoute();
+  const timer = setInterval(() => void pollRoute(), ROUTE_POLL_MS);
+  stopPolling = () => clearInterval(timer);
 })();
