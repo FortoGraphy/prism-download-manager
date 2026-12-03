@@ -3,7 +3,7 @@ import { fitColumns, gridTemplate, minRowWidth, resolveColumns, toggleColumn } f
 import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
-import { clickSelect, moveSelect } from "./selection";
+import { clickSelect, dragSelect, moveSelect } from "./selection";
 import { buildTree, nodeState } from "./tree";
 import type { DownloadItem } from "./types";
 
@@ -71,6 +71,16 @@ describe("selection", () => {
     s = moveSelect(order, s, "pageUp", false, 3);
     expect(s.selection).toEqual(["b"]);
     expect(moveSelect([], s, "down")).toEqual({ selection: [], anchor: null });
+  });
+  it("dragging across rows selects them (#208)", () => {
+    expect(dragSelect(order, [], 1, 3)).toEqual({ selection: ["b", "c", "d"], anchor: "b" });
+    // Upwards: the row under the pointer is the last one (keyboard moves go on from it).
+    expect(dragSelect(order, [], 3, 1)).toEqual({ selection: ["d", "c", "b"], anchor: "d" });
+    // Past either end of the list: up to its first or last row.
+    expect(dragSelect(order, [], 2, 99).selection).toEqual(["c", "d", "e"]);
+    expect(dragSelect(order, [], 2, -5).selection).toEqual(["c", "b", "a"]);
+    // With Ctrl: added to what was selected, nothing twice.
+    expect(dragSelect(order, ["a", "c"], 2, 3).selection).toEqual(["a", "c", "d"]);
   });
 });
 

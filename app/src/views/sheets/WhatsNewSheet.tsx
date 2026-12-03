@@ -11,7 +11,7 @@ import { useUi } from "../../lib/ui";
 import { versionNewer } from "../../lib/version";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 
-type Change = { since: string; icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" };
+type Change = { since: string; icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" | "automation" };
 
 /**
  * What this version brings (shown once after an update, and from About Prism), then what the
@@ -19,6 +19,33 @@ type Change = { since: string; icon: IconName; title: string; body: string; cred
  * where they're shown; `since` is the version that brought it; `credit` is the contributor's handle.
  */
 const CHANGES: Change[] = [
+  {
+    since: "1.3.0",
+    icon: "terminal",
+    title: tk("Prism for AI agents"),
+    body: tk("Claude, Cursor and other AI agents can download with Prism through its MCP server, and your scripts through the command line. Off until you turn it on."),
+    action: "automation",
+  },
+  {
+    since: "1.3.0",
+    icon: "start-all",
+    title: tk("Start all"),
+    body: tk("A toolbar button starts every paused or failed download at once."),
+  },
+  {
+    since: "1.3.0",
+    icon: "check",
+    title: tk("Select by dragging"),
+    body: tk("Drag over the list to select downloads. The box in the header selects them all."),
+  },
+  {
+    since: "1.3.0",
+    icon: "globe",
+    title: tk("Japanese"),
+    body: tk("Prism and its browser extension speak Japanese."),
+    credit: "syumari",
+  },
+  // 1.2.17
   {
     since: "1.2.17",
     icon: "stats",
@@ -45,25 +72,6 @@ const CHANGES: Change[] = [
     title: tk("Missing files at a glance"),
     body: tk("Missing above the list shows the finished downloads whose file was moved or deleted."),
   },
-  // 1.2.15
-  {
-    since: "1.2.15",
-    icon: "copy",
-    title: tk("Already in your list"),
-    body: tk("The download window tells you when you've downloaded that address before, and shows you where."),
-  },
-  {
-    since: "1.2.15",
-    icon: "options",
-    title: tk("Toolbar buttons"),
-    body: tk("Settings › Appearance hides the buttons you don't use, and Show categories hides categories everywhere."),
-  },
-  {
-    since: "1.2.15",
-    icon: "delete-completed",
-    title: tk("A list that tidies itself"),
-    body: tk("Finished downloads can leave the list after a day, a week or a month. Their files stay."),
-  },
 ];
 
 /** An update from `seen` brings something listed here (a release of fixes alone opens nothing). */
@@ -88,7 +96,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Download statistics, an interface size of your own and Download again.")}</p>
+          <p className="text-secondary">{t("AI agents and the command line, Start all, selecting by dragging and Japanese.")}</p>
         </div>
       </header>
 
@@ -158,6 +166,11 @@ function ChangeList({ changes }: { changes: Change[] }) {
               {c.action === "appearance" && (
                 <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "settings", section: "appearance" })}>
                   {t("Try it")}
+                </button>
+              )}
+              {c.action === "automation" && (
+                <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "settings", section: "automation" })}>
+                  {t("Set it up")}
                 </button>
               )}
               {c.action === "statistics" && (

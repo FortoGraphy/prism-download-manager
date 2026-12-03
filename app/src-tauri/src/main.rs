@@ -275,6 +275,7 @@ fn main() {
             commands::open_details,
             commands::open_window,
             commands::toggle_mini,
+            commands::dispose_window,
             commands::toggle_dropzone,
             commands::show_main,
             commands::main_window_starts_visible,

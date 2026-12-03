@@ -15,6 +15,7 @@ import { keyLabel } from "../lib/platform";
 /** Toolbar buttons Settings › Appearance can hide (#224, #222); Add URL, Resume, Pause and Delete
  *  always stay. */
 export const TOOLBAR_TOOLS = [
+  ["start-all", tk("Start all")],
   ["stop-all", tk("Stop all")],
   ["remove-completed", tk("Remove completed from the list")],
   ["queue", tk("Start and stop queue")],
@@ -38,6 +39,10 @@ export function Toolbar() {
   const hiddenTools = useApp((s) => s.settings?.appearance.hiddenTools);
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const hasFinished = useApp((s) => Object.values(s.items).some((i) => i.status === "completed" && !i.trashed));
+  // What "Start all" starts (as the core's resume_all picks them).
+  const hasStartable = useApp((s) => Object.values(s.items).some((i) => !i.trashed && (i.status === "paused" || i.status === "failed" || i.status === "idle")));
+  // What "Stop all" stops (running or waiting in a queue, as the core's pause_all picks them).
+  const hasStoppable = useApp((s) => Object.values(s.items).some((i) => canPause(i.status)));
   const ui = useUi.getState;
 
   const queue = queues.find((q) => q.id === (view.kind === "queue" ? view.id : "main")) ?? queues[0];
@@ -58,7 +63,8 @@ export function Toolbar() {
       </button>
       <IconButton icon="resume" label={t("Resume")} kbd="Space" disabled={!anyResumable} onClick={() => actions.resume(selection)} />
       <IconButton icon="pause" label={t("Pause")} kbd="Space" disabled={!anyPausable} onClick={() => actions.pause(selection)} />
-      {show("stop-all") && <IconButton icon="stop-all" label={t("Stop all")} onClick={actions.pauseAll} />}
+      {show("start-all") && <IconButton icon="start-all" label={t("Start all")} disabled={!hasStartable} onClick={actions.resumeAll} />}
+      {show("stop-all") && <IconButton icon="stop-all" label={t("Stop all")} disabled={!hasStoppable} onClick={actions.pauseAll} />}
       <span className="tb-sep" />
       <IconButton icon="delete" label={t("Delete")} kbd="Del" disabled={!selection.length} onClick={() => actions.requestDelete(selection)} />
       {show("remove-completed") && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type MediaItem, addMedia, classifyMedia, elementMedia, elementSources, humanSize, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, totalSize, visibleMedia } from '../src/shared/media';
+import { type MediaItem, addMedia, classifyMedia, elementMedia, elementSources, familyKeyOf, groupStreams, humanSize, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, streamHeight, streamRowCount, totalSize, variantLabel, visibleMedia } from '../src/shared/media';
 
 const LI = 'https://dms.licdn.com/playlist/vid/v2/D5610AQFKo9M0zqY2_g';
 
@@ -242,5 +242,49 @@ describe('linkedinCommentaryPath (LinkedIn newer UI: the post text block)', () =
   });
   it('the paths count as single posts', () => {
     expect(postUrl('/feed/update/urn:li:share:7400000000000000123/', 'https://www.linkedin.com/search/results/content/')).toBe('https://www.linkedin.com/feed/update/urn:li:share:7400000000000000123');
+  });
+});
+
+describe('stream families (one row per stream, every address kept; Dragonchan12, #230)', () => {
+  const master = item({ url: 'https://cdn.x.test/hls/master.m3u8', kind: 'hls', streamKind: 'hls', name: 'master.m3u8', ts: 10 });
+  const r720 = item({ url: 'https://cdn.x.test/hls/v720.m3u8', kind: 'hls', streamKind: 'hls', name: 'v720.m3u8', ts: 11 });
+  const r1080 = item({ url: 'https://cdn.x.test/hls/v1080.m3u8', kind: 'hls', streamKind: 'hls', name: 'v1080.m3u8', size: 9_000_000, ts: 12 });
+
+  it('groups an HLS directory into one family, best rendition first', () => {
+    const [g] = groupStreams([master, r720, r1080]);
+    expect(g!.ordered.length).toBe(3);
+    expect(g!.ordered.map(variantLabel)).toEqual(['1080p', '720p', 'master']);
+    expect(g!.primary.url).toContain('v1080');
+    expect(groupStreams([r1080, r720, master]).map((x) => x.key)).toEqual([g!.key]);
+    expect(groupStreams([r720])[0]!.key).toBe(g!.key);
+  });
+
+  it('joins height-named files and re-signed copies of one address', () => {
+    const p720 = item({ url: 'https://cdn.x.test/media/post-720p.mp4', name: 'post-720p.mp4' });
+    const p640 = item({ url: 'https://cdn.x.test/media/post-640p.mp4', name: 'post-640p.mp4' });
+    expect(groupStreams([p640, p720])[0]!.ordered.map((m) => m.url)).toEqual([p720.url, p640.url]);
+    expect(streamHeight(p640)).toBe(640);
+    const a = item({ url: 'https://cdn.x.test/media/clip.mp4?st=aaaa', size: 3_000_000, ts: 1 });
+    const b = item({ url: 'https://cdn.x.test/media/clip.mp4?st=bbbb', size: 5_000_000, ts: 2 });
+    const [g] = groupStreams([a, b]);
+    expect(g!.ordered.length).toBe(2);
+    expect(g!.primary.size).toBe(5_000_000);
+  });
+
+  it('keeps different videos apart, years in names included', () => {
+    const clip = item({ url: 'https://cdn.x.test/media/clip.mp4', name: 'clip.mp4' });
+    const ad = item({ url: 'https://cdn.x.test/media/ad.mp4', name: 'ad.mp4' });
+    const ep1 = item({ url: 'https://cdn.x.test/audio/ep-001.wav', kind: 'audio', streamKind: 'direct', name: 'ep-001.wav' });
+    const ep2 = item({ url: 'https://cdn.x.test/audio/ep-002.wav', kind: 'audio', streamKind: 'direct', name: 'ep-002.wav' });
+    const y1 = item({ url: 'https://cdn.x.test/media/recap-2024.mp4', name: 'recap-2024.mp4' });
+    const y2 = item({ url: 'https://cdn.x.test/media/recap-2025.mp4', name: 'recap-2025.mp4' });
+    for (const g of groupStreams([clip, ad, ep1, ep2, y1, y2])) expect(g.ordered.length).toBe(1);
+    expect(groupStreams([clip, ad]).map((g) => g.primary.url)).toEqual([clip.url, ad.url]);
+  });
+
+  it('gives non-http addresses their own row and counts rows for the badge', () => {
+    expect(familyKeyOf(item({ url: 'blob:https://x.test/abc' }))).toBeUndefined();
+    expect(groupStreams([item({ url: 'blob:https://x.test/abc', key: 'b1' }), item({ url: 'blob:https://x.test/def', key: 'b2' })]).length).toBe(2);
+    expect(streamRowCount([master, r720, r1080, item({ url: 'https://cdn.x.test/hls/s1.ts', key: 's1', kind: 'segment' })])).toBe(1);
   });
 });

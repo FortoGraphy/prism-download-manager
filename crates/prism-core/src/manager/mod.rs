@@ -7,6 +7,7 @@
 //! (250 ms), resume checkpoints (2 s) and queue/schedule evaluation (1 s).
 
 mod capture;
+mod control;
 mod grab;
 mod jobs;
 mod peek;
@@ -1409,6 +1410,8 @@ impl Core {
         }
         s.video.ytdlp_path = current.video.ytdlp_path;
         s.video.ffmpeg_path = current.video.ffmpeg_path;
+        // Nor whether agents and scripts may control Prism (#232).
+        s.automation = current.automation;
         self.replace_settings(s)
     }
 

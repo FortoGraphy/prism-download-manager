@@ -112,6 +112,16 @@ export async function startSite() {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(timeline());
     }
+    // A single-page app (#230): one post in two qualities and a clip; the test moves it to another
+    // view with history.pushState and plays more there.
+    if (url.pathname === '/spa.html' || url.pathname.startsWith('/spa/')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><meta charset="utf-8"><title>SPA | Prism e2e</title>
+<video id="a" src="/media/post-720p.mp4" width="320" height="180" muted preload="auto"></video>
+<video id="b" src="/media/post-360p.mp4" width="320" height="180" muted preload="auto"></video>
+<video id="c" src="/media/clip.mp4?spa=1" width="320" height="180" muted preload="auto"></video>
+<script>window.play = (src) => { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = src; document.body.append(v); };</script>`);
+    }
     if (url.pathname === '/feed.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(feed());

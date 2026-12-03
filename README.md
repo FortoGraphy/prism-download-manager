@@ -25,6 +25,7 @@
   <a href="https://youtu.be/IkZu0XN2lLQ"><b>▶&nbsp;Watch&nbsp;the&nbsp;film</b></a> ·
   <a href="docs/guide/installation.md">Install&nbsp;guide</a> ·
   <a href="docs/guide/browser-extension.md">Browser&nbsp;extension</a> ·
+  <a href="docs/guide/agents-and-command-line.md">AI&nbsp;agents&nbsp;&amp;&nbsp;CLI</a> ·
   <a href="https://ko-fi.com/prismdownloadmanager"><b>☕&nbsp;Buy&nbsp;me&nbsp;a&nbsp;beam</b></a>
 </p>
 
@@ -52,9 +53,10 @@ Free, open source, no ads, no accounts, no telemetry.
 | 🌐 **Lives in your browser** | Chrome, Edge, Brave, Opera, Vivaldi and Firefox. Downloads jump into Prism in about a quarter of a second. |
 | 🎬 **Video & music** | YouTube and [1,800+ sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md): MP4 up to 8K/HDR or MP3 only, with subtitles, chapters and SponsorBlock. |
 | 🧲 **Every protocol** | HTTP(S), FTP/FTPS, HLS and DASH streams, BitTorrent and magnet links. |
+| 🦾 **For AI agents** | An MCP server and a command line: Claude, Cursor, VS Code and other agents (or your scripts) can download files, videos and magnet links with Prism, follow them and wait until they finish. Off until you turn it on ([guide](docs/guide/agents-and-command-line.md)). |
 | 🤖 **AI models** | Download models from [Hugging Face](https://huggingface.co) by name, link or search. Prism picks the files you need (one GGUF version, the weights in one format), downloads them over many connections and checks each against its SHA-256. Gated models, mirrors like hf-mirror.com and LM Studio's folder work too. |
 | 🗂 **Organised** | Categories, queues with schedules and speed limits, "shut down when done", site grabber, batch downloads, clipboard monitor. |
-| 🌍 **Your language** | English, Czech, German, Spanish, French, Italian, Indonesian, Brazilian Portuguese, Turkish, Vietnamese, Simplified Chinese and Arabic. Prism follows your system's language, or pick one in Settings. |
+| 🌍 **Your language** | English, Czech, German, Spanish, French, Italian, Indonesian, Japanese, Brazilian Portuguese, Turkish, Vietnamese, Simplified Chinese and Arabic. Prism follows your system's language, or pick one in Settings. |
 | 🎨 **Gorgeous** | Liquid-glass design, dark & light themes, six accent colours, a mini window — and fast with thousands of downloads. |
 
 <p align="center">

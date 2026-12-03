@@ -18,7 +18,7 @@ import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
 import type { Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
-import { pickFile, pickFolder, pickSavePath } from "../../lib/win";
+import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
 import { IS_MAC, keyLabel } from "../../lib/platform";
@@ -43,6 +43,7 @@ export const SECTIONS: Section[] = (
     { id: "scheduler", label: tk("Scheduler"), icon: "scheduler" },
     { id: "sounds", label: tk("Notifications & sounds"), icon: "bell", group: true },
     { id: "security", label: tk("Security & antivirus"), icon: "shield" },
+    { id: "automation", label: tk("MCP & CLI"), icon: "terminal" },
     { id: "advanced", label: tk("Advanced"), icon: "options" },
     { id: "shortcuts", label: tk("Keyboard shortcuts"), icon: "list" },
     { id: "statistics", label: tk("Statistics"), icon: "stats" },
@@ -591,6 +592,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Row>
         </Group>
       );
+    case "automation":
+      return <Automation s={s} />;
     case "advanced":
       return <Advanced s={s} />;
     case "shortcuts":
@@ -1353,6 +1356,68 @@ function Advanced({ s }: { s: Settings }) {
             {t("Start")}
           </button>
         </Row>
+      </Group>
+    </>
+  );
+}
+
+/** A setting whose value is text to copy: an MCP config, a command. */
+function CodeRow({ title, hint, code }: { title: string; hint?: ReactNode; code: string }) {
+  const copy = async () => {
+    if (await copyText(code)) toast(t("Copied"), { kind: "success", ms: 2200 });
+  };
+  return (
+    <div className="srow srow--code">
+      <div className="srow__txt">
+        <div className="srow__t1">{title}</div>
+        {hint && <div className="srow__t2">{hint}</div>}
+        <div className="codebox">
+          <pre className="codebox__text">{code}</pre>
+          <button type="button" className="btn btn--sm codebox__copy" onClick={() => void copy()}>
+            <Icon name="copy" size={14} /> {t("Copy")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** AI agents (MCP) and scripts (the command line) control Prism through its helper program
+ *  (prism-native-host), once the user lets them (#232). */
+function Automation({ s }: { s: Settings }) {
+  const [host, setHost] = useState<string | null>(null);
+  useEffect(() => {
+    void api.integrationStatus().then(
+      (st) => setHost(st.hostPath ?? null),
+      () => undefined,
+    );
+  }, []);
+  const path = host || "prism-native-host";
+  const mcp = JSON.stringify({ mcpServers: { prism: { command: path, args: ["mcp"] } } }, null, 2).replace(/\[\s+"mcp"\s+\]/, '["mcp"]');
+  const examples = [
+    "prism-native-host add https://example.com/file.zip --wait",
+    "prism-native-host list --status active",
+    "prism-native-host limit 2M",
+    "prism-native-host help commands",
+  ].join("\n");
+  return (
+    <>
+      <Group>
+        <Toggle
+          title={t("Let AI agents and scripts use Prism")}
+          hint={t("They can add downloads, follow them, and pause, resume or take them off the list. Files are never deleted.")}
+          value={!!s.automation?.enabled}
+          onChange={(v) => save({ automation: { enabled: v } })}
+        />
+      </Group>
+      <Group title={t("AI agents (MCP)")}>
+        <CodeRow title={t("MCP server")} hint={t("Add this to your agent's MCP settings (Claude, Cursor, VS Code and other apps with MCP).")} code={mcp} />
+        <CodeRow title="Claude Code" code={`claude mcp add prism -- "${path}" mcp`} />
+        <Row title={t("What agents can do")} hint={t("Download files, videos and magnet links, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.")} />
+      </Group>
+      <Group title={t("Command line")}>
+        <CodeRow title={t("Program")} hint={t("Prism's helper program, also used by the browser extension")} code={path} />
+        <CodeRow title={t("Examples")} hint={t("Run them with the program's full path, or from its folder.")} code={examples} />
       </Group>
     </>
   );

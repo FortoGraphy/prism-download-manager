@@ -37,9 +37,19 @@ pub enum Invocation {
         manifest_dir: Option<PathBuf>,
         host_path: Option<PathBuf>,
     },
+    /// `mcp`: the MCP server for AI agents (#232).
+    Mcp,
+    /// `add`, `list`, ...: Prism from the command line (#232); the command and what follows it.
+    Command(Vec<String>),
     Help,
     Version,
 }
+
+/// The commands for agents and scripts (#232), besides `mcp`.
+pub const COMMANDS: &[&str] = &[
+    "add", "list", "get", "wait", "pause", "resume", "remove", "stats", "limit", "queues", "queue",
+    "open",
+];
 
 pub const USAGE: &str = "\
 prism-native-host — Prism browser integration bridge
@@ -52,7 +62,10 @@ USAGE (normally started by the browser through native messaging):
   prism-native-host --version | --help
 
 Browsers: chrome, chromium, edge, brave, vivaldi, opera, chrome-for-testing, firefox, zen, waterfox, all.
-`status` prints a JSON array of per-browser registration states.";
+`status` prints a JSON array of per-browser registration states.
+
+Prism from the command line and for AI agents: `prism-native-host add <url>`, `list`, `mcp`, ...
+(`prism-native-host help commands` lists them).";
 
 fn is_subcommand(s: &str) -> bool {
     matches!(
@@ -66,7 +79,8 @@ fn is_subcommand(s: &str) -> bool {
             | "--version"
             | "-V"
             | "version"
-    )
+            | "mcp"
+    ) || COMMANDS.contains(&s)
 }
 
 /// Classifies `args` (without argv[0]).
@@ -80,7 +94,14 @@ pub fn classify(args: &[String]) -> Result<Invocation, String> {
         });
     }
     let rest = &args[1..];
+    if COMMANDS.contains(&first.as_str()) {
+        return Ok(Invocation::Command(args.to_vec()));
+    }
     match first.as_str() {
+        "mcp" => Ok(Invocation::Mcp),
+        "help" | "--help" | "-h" if rest.first().map(String::as_str) == Some("commands") => {
+            Ok(Invocation::Command(Vec::new()))
+        }
         "help" | "--help" | "-h" => Ok(Invocation::Help),
         "version" | "--version" | "-V" => Ok(Invocation::Version),
         cmd => {

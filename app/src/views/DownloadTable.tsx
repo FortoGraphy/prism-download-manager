@@ -11,7 +11,7 @@ import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/for
 import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
 import { shortcutKey } from "../lib/platform";
-import { clickSelect, type MoveKey, moveSelect } from "../lib/selection";
+import { clickSelect, dragSelect, type MoveKey, moveSelect } from "../lib/selection";
 import { useApp, useCategoriesShown } from "../lib/store";
 import { useUi } from "../lib/ui";
 import { EmptyState } from "./EmptyState";
@@ -89,11 +89,68 @@ export function DownloadTable() {
     e.preventDefault();
   };
 
+  // Holding the mouse button and moving across the rows selects them (#208): from the row
+  // pressed (or the list's end, pressed below it) to the row under the pointer; with Ctrl it adds
+  // to the selection. It starts only once the pointer reaches another row, so clicks stay clicks;
+  // near the list's top or bottom edge the list scrolls along.
+  const rowAt = (clientY: number) => {
+    const inner = scrollRef.current?.querySelector<HTMLElement>(".table__inner");
+    if (!inner) return -1;
+    return Math.floor((clientY - inner.getBoundingClientRect().top) / rowH);
+  };
+  const startDragSelect = (e: React.MouseEvent, base: string[]) => {
+    const body = scrollRef.current;
+    if (e.button !== 0 || e.shiftKey || !body || !ids.length) return;
+    const order = ids;
+    const from = Math.max(0, Math.min(order.length - 1, rowAt(e.clientY)));
+    let y = e.clientY;
+    let dragging = false;
+    let frame = 0;
+    const update = () => {
+      const to = rowAt(y);
+      if (!dragging && Math.max(0, Math.min(order.length - 1, to)) === from) return;
+      if (!dragging) {
+        dragging = true;
+        document.body.classList.add("is-drag-selecting");
+      }
+      const next = dragSelect(order, base, from, to);
+      useApp.getState().select(next.selection, next.anchor);
+    };
+    const edgeScroll = () => {
+      frame = 0;
+      if (!dragging) return;
+      const r = body.getBoundingClientRect();
+      const head = body.querySelector<HTMLElement>(".thead")?.offsetHeight ?? 0;
+      const top = r.top + head;
+      const delta = y < top + 24 ? -Math.min(24, top + 24 - y) : y > r.bottom - 24 ? Math.min(24, y - (r.bottom - 24)) : 0;
+      if (!delta) return;
+      body.scrollTop += delta;
+      update();
+      frame = requestAnimationFrame(edgeScroll);
+    };
+    const move = (ev: MouseEvent) => {
+      y = ev.clientY;
+      update();
+      if (dragging && !frame) frame = requestAnimationFrame(edgeScroll);
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      if (frame) cancelAnimationFrame(frame);
+      document.body.classList.remove("is-drag-selecting");
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
+
   const onRowMouseDown = (e: React.MouseEvent, id: string) => {
     if (e.button === 2 && selected.has(id)) return; // right-click keeps a multi-selection
     const st = useApp.getState();
-    const next = clickSelect(ids, { selection: st.selection, anchor: st.anchor }, id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+    const ctrl = e.ctrlKey || e.metaKey;
+    const before = st.selection;
+    const next = clickSelect(ids, { selection: st.selection, anchor: st.anchor }, id, { ctrl, shift: e.shiftKey });
     st.select(next.selection, next.anchor);
+    startDragSelect(e, ctrl ? before : []);
   };
 
   const onContextMenu = (e: React.MouseEvent, id: string) => {
@@ -116,10 +173,14 @@ export function DownloadTable() {
         tabIndex={0}
         onKeyDown={onKeyDown}
         onMouseDown={(e) => {
-          if (e.target === e.currentTarget) useApp.getState().select([]);
+          if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains("table__inner")) return;
+          const ctrl = e.ctrlKey || e.metaKey;
+          const before = useApp.getState().selection;
+          if (!ctrl) useApp.getState().select([]);
+          startDragSelect(e, ctrl ? before : []);
         }}
       >
-        <Header cols={cols} />
+        <Header cols={cols} ids={ids} />
         <div className="table__inner" style={{ height: virt.getTotalSize() }}>
           {virt.getVirtualItems().map((v) => {
             const id = ids[v.index];
@@ -145,8 +206,15 @@ export function DownloadTable() {
   );
 }
 
-function Header({ cols }: { cols: ColumnDef[] }) {
+function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
   const sort = useApp((s) => s.sort);
+  // How many of the listed downloads are selected, for the select-all box (#227).
+  const picked = useApp((s) => {
+    if (!s.selection.length) return 0;
+    const sel = new Set(s.selection);
+    return ids.reduce((n, id) => n + (sel.has(id) ? 1 : 0), 0);
+  });
+  const all = ids.length > 0 && picked === ids.length;
   const startResize = (e: React.PointerEvent, col: ColumnDef) => {
     e.preventDefault();
     e.stopPropagation();
@@ -167,7 +235,17 @@ function Header({ cols }: { cols: ColumnDef[] }) {
   };
   return (
     <div className="thead cols" role="row">
-      <div role="columnheader" aria-label={t("Selection")} />
+      {/* Selects (or unselects) everything the list shows, like Ctrl+A (#227). */}
+      <div role="columnheader" aria-label={t("Selection")} className={`chk chk--all${picked ? " chk--some" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
+        {ids.length > 0 && (
+          <Checkbox
+            checked={all}
+            indeterminate={picked > 0 && !all}
+            label={all ? t("Select none") : t("Select all")}
+            onChange={() => useApp.getState().select(all ? [] : ids)}
+          />
+        )}
+      </div>
       {cols.map((c) => {
         const active = c.sort && sort.key === c.sort;
         return (

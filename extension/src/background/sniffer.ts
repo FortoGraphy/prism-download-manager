@@ -2,10 +2,10 @@
  * Media sniffing: observes responses (non-blocking `webRequest`) and keeps a
  * per-tab list of media (HLS/DASH manifests, progressive video/audio) in
  * `storage.session` so it survives service-worker restarts. Cleared when the
- * tab navigates.
+ * tab navigates, also when a single-page app moves to another view (#230).
  */
 import { api } from '../shared/api';
-import { type MediaItem, addMedia, classifyMedia, isIgnoredMediaUrl, mediaKey, mediaName, qualityFromUrl, totalSize, visibleMedia } from '../shared/media';
+import { type MediaItem, addMedia, classifyMedia, isIgnoredMediaUrl, mediaKey, mediaName, qualityFromUrl, streamRowCount, totalSize } from '../shared/media';
 import { setTabCount } from './badge';
 import { requestById } from './requests';
 
@@ -17,6 +17,28 @@ const persistTimers = new Map<number, ReturnType<typeof setTimeout>>();
 const session = (api.storage as typeof api.storage & { session?: chrome.storage.StorageArea }).session;
 
 const keyFor = (tabId: number) => `media:${tabId}`;
+
+/** The page each tab shows (without its #fragment), to tell a single-page app's new view from a scroll. */
+const pages = new Map<number, string>();
+const pageOf = (url: string) => url.split('#')[0]!;
+
+type TabMediaListener = (tabId: number) => void;
+const listeners = new Set<TabMediaListener>();
+
+/** Called when a tab's list changes (a stream arrives, a navigation clears it): an open popup follows the page. */
+export function onTabMediaChanged(cb: TabMediaListener): void {
+  listeners.add(cb);
+}
+
+function notify(tabId: number): void {
+  for (const cb of listeners) {
+    try {
+      cb(tabId);
+    } catch {
+      // The badge and the other listeners still run.
+    }
+  }
+}
 
 /** The tab's media list (loads from session storage after a worker restart). */
 export function getTabMedia(tabId: number): Promise<MediaItem[]> {
@@ -58,7 +80,8 @@ export function clearTab(tabId: number, keepUrl?: string): void {
   const kept = keepUrl ? cur.filter((m) => m.url === keepUrl) : [];
   tabs.set(tabId, kept);
   persist(tabId);
-  setTabCount(tabId, visibleMedia(kept).length);
+  setTabCount(tabId, streamRowCount(kept));
+  if (cur.length !== kept.length) notify(tabId);
 }
 
 async function record(tabId: number, item: MediaItem): Promise<void> {
@@ -67,7 +90,9 @@ async function record(tabId: number, item: MediaItem): Promise<void> {
   if (!changed) return;
   tabs.set(tabId, list);
   persist(tabId);
-  setTabCount(tabId, visibleMedia(list).length);
+  setTabCount(tabId, streamRowCount(list));
+  // HLS segments never show in the popup: only what does is worth a refresh.
+  if (item.kind !== 'segment') notify(tabId);
 }
 
 function header(headers: chrome.webRequest.HttpHeader[] | undefined, name: string): string | undefined {
@@ -111,10 +136,23 @@ export function initSniffer(): void {
 
   // New document in the tab → forget the previous page's media.
   api.webNavigation?.onCommitted.addListener((d) => {
-    if (d.frameId === 0) clearTab(d.tabId, d.url);
+    if (d.frameId !== 0) return;
+    pages.set(d.tabId, pageOf(d.url));
+    clearTab(d.tabId, d.url);
+  });
+  // A single-page app shows another view without loading a page (Dragonchan12, #230): the list
+  // belongs to the view. Only a new address counts, a #fragment change doesn't; nor does the first
+  // change after a worker restart, when the previous address isn't known.
+  api.webNavigation?.onHistoryStateUpdated?.addListener((d) => {
+    if (d.frameId !== 0) return;
+    const page = pageOf(d.url);
+    const before = pages.get(d.tabId);
+    pages.set(d.tabId, page);
+    if (before !== undefined && before !== page) clearTab(d.tabId, d.url);
   });
   api.tabs.onRemoved.addListener((tabId) => {
     tabs.delete(tabId);
+    pages.delete(tabId);
     session?.remove(keyFor(tabId)).catch(() => {});
   });
 }

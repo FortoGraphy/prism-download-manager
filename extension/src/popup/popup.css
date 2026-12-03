@@ -33,6 +33,17 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .media .name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .media .meta { display: block; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .media .btn { height: 28px; padding: 0 10px; font-size: 12px; }
+/* Clear (#234) and the quality of a stream seen in several (#230). */
+.section h2 .spacer { flex: 1; }
+.section h2 .btn { height: 22px; padding: 0 8px; font-size: 11.5px; text-transform: none; letter-spacing: 0; }
+/* The quality picker sits on the meta line, so every row stays two lines tall. */
+.media .meta.has-variant { display: flex; align-items: center; gap: 6px; overflow: visible; }
+.media .meta.has-variant > span { flex: none; }
+.media .variant {
+  min-width: 0; max-width: 100%; height: 20px; margin: 0; padding: 0 4px; border-radius: 6px;
+  border: 1px solid var(--field-border); background: var(--field); color: var(--text); font: inherit; font-size: 11px;
+}
+.media .variant:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .empty { padding: 14px 10px 16px; text-align: center; color: var(--text-2); font-size: 12px; }
 .empty b { display: block; color: var(--text); margin-bottom: 2px; }
 .grab { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

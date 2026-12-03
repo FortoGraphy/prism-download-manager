@@ -7,7 +7,9 @@ The extension is what makes Prism feel like magic in the browser:
 * a **Download video** button appears over video players — choose **MP4 + quality** or
   **MP3**,
 * right-click menu: *Download with Prism*, *Download all links / images / videos*,
-* the toolbar popup lists every video and audio stream found on the page.
+* the toolbar popup lists every video and audio stream found on the page, one row per stream
+  with its qualities to pick from; it follows the page as you move around a site, and **Clear**
+  empties it.
 
 > The Prism **app must be installed first** — the extension talks to it through a small
 > helper that the installer registers. Prism → **Settings → Browser integration** shows the

@@ -27,6 +27,19 @@ export function clickSelect(order: string[], state: SelectionState, id: string, 
   return { selection: [id], anchor: id };
 }
 
+/** Selection while dragging across the rows from index `from` to index `to` (#208): the rows in
+ *  between, the one under the pointer last; with Ctrl (`base`) added to what was selected. */
+export function dragSelect(order: string[], base: string[], from: number, to: number): SelectionState {
+  const last = order.length - 1;
+  const a = Math.max(0, Math.min(last, from));
+  const b = Math.max(0, Math.min(last, to));
+  const step = a <= b ? 1 : -1;
+  const range: string[] = [];
+  for (let i = a; i !== b + step; i += step) range.push(order[i]);
+  const picked = new Set(range);
+  return { selection: [...base.filter((id) => !picked.has(id)), ...range], anchor: order[a] ?? null };
+}
+
 export type MoveKey = "up" | "down" | "home" | "end" | "pageUp" | "pageDown";
 
 /** Keyboard navigation. `page` = rows per page. Shift extends from the anchor. */

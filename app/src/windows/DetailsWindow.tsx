@@ -20,7 +20,6 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
   const settings = useApp((s) => s.settings);
   const details = useItemDetails(id, 500);
   const [pinned, setPinned] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
   const [limitDraft, setLimitDraft] = useState<number | null>(null);
 
   if (!item)
@@ -191,23 +190,21 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
         </label>
         {limit > 0 && <RateField value={limit} onCommit={setLimit} label={t("Speed limit")} width={120} />}
         <span className="spacer" />
-        {status !== "completed" &&
-          (confirmCancel ? (
-            <button
-              type="button"
-              className="btn btn--danger-solid"
-              onClick={async () => {
-                await attempt(api.deleteItems([id], true, false), t("Could not cancel"));
-                void win.close();
-              }}
-            >
-              {t("Delete partial file")}
-            </button>
-          ) : (
-            <button type="button" className="btn btn--ghost btn--danger" onClick={() => setConfirmCancel(true)}>
-              {t("Cancel")}
-            </button>
-          ))}
+        {/* Cancel stops the download and closes the window, like other download managers (#224);
+            the download stays in the list, to resume or delete it there. */}
+        {status !== "completed" && (
+          <button
+            type="button"
+            className="btn btn--ghost"
+            data-tip={t("Stops the download and closes this window. It stays in the list, to resume or delete it there.")}
+            onClick={async () => {
+              if (canPause(status)) await attempt(api.pauseItems([id]), t("Could not pause"));
+              void win.close();
+            }}
+          >
+            {t("Cancel")}
+          </button>
+        )}
         <button type="button" className="btn" onClick={() => void attempt(api.revealItem(id), t("Could not open the folder"))}>
           <Icon name="folder-open" size={15} /> {t("Folder")}
         </button>

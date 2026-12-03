@@ -41,6 +41,8 @@ export type InternalMessage =
   | { kind: 'popupState'; tabId: number }
   | { kind: 'refreshStatus' }
   | { kind: 'downloadMedia'; tabId: number; key: string }
+  /** The popup's Clear: forget the media found on this tab so far (#234). */
+  | { kind: 'clearMedia'; tabId: number }
   | { kind: 'collect'; tabId: number; mode: BatchKind; frameId?: number }
   | { kind: 'setPaused'; paused: boolean }
   | { kind: 'openApp'; page?: 'main' | 'browserIntegration' | 'settings' }

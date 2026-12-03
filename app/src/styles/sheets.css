@@ -31,6 +31,13 @@
 .srow > .textarea { width: 340px; flex: none; }
 .srow .withbtn { width: 380px; flex: none; }
 .srow--actions { justify-content: flex-end; gap: 8px; }
+/* Text to copy under a setting (Settings › MCP & CLI). */
+.codebox { position: relative; margin-top: 8px; border-radius: 9px; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.codebox__text {
+  margin: 0; padding: 9px 12px; padding-inline-end: 96px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+  color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text;
+}
+.codebox__copy { position: absolute; top: 5px; inset-inline-end: 5px; }
 /* Settings that match the search. */
 .srow[data-hit] { background: var(--accent-softer); }
 .srow[data-hit]:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }

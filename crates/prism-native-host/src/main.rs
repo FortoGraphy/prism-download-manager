@@ -29,6 +29,8 @@ fn main() -> ExitCode {
     };
     match inv {
         Invocation::Host { caller } => ExitCode::from(host::run(caller) as u8),
+        Invocation::Mcp => ExitCode::from(prism_native_host::mcp::run() as u8),
+        Invocation::Command(args) => ExitCode::from(prism_native_host::cli::run(&args) as u8),
         Invocation::Help => {
             println!("{}", args::USAGE);
             ExitCode::SUCCESS

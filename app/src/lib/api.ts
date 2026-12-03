@@ -323,6 +323,8 @@ export const api = {
   openDetails: (id: string) => invoke<void>("open_details", { id }),
   openWindow: (kind: string, id?: string) => invoke<void>("open_window", { kind, id }),
   toggleMini: () => invoke<boolean>("toggle_mini"),
+  /** Closes the calling window for good (hidden first on macOS, #233). */
+  disposeWindow: () => invoke<void>("dispose_window"),
   toggleDropzone: () => invoke<boolean>("toggle_dropzone"),
   showMain: () => invoke<void>("show_main"),
   mainWindowStartsVisible: () => invoke<boolean>("main_window_starts_visible"),

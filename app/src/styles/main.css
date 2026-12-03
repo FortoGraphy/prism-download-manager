@@ -175,6 +175,8 @@
 .chk { display: grid; place-items: center; }
 .chk .checkbox { opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
 .row:hover .chk .checkbox, .row.is-selected .chk .checkbox, .chk .checkbox:focus-visible { opacity: 1; }
+/* The header's select-all box (#227): shown while the pointer is over the list, or something is selected. */
+.table__body:hover .chk--all .checkbox, .chk--some .checkbox { opacity: 1; }
 .namecell { display: flex; align-items: center; gap: 12px; }
 .row-lead { width: 44px; height: 28px; display: grid; place-items: center; flex: none; }
 .name { display: grid; gap: 2px; min-width: 0; }

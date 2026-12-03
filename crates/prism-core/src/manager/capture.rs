@@ -2233,6 +2233,11 @@ impl IpcHandler for Core {
         let core = self.clone();
         Box::pin(async move { core.handle_message(message).await })
     }
+
+    fn control(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value> {
+        let core = self.clone();
+        Box::pin(async move { core.handle_control(message).await })
+    }
 }
 
 #[cfg(test)]

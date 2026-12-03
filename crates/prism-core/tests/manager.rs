@@ -1764,3 +1764,128 @@ async fn imported_settings_dont_choose_the_programs_prism_runs() {
     assert_eq!(s.antivirus.kind, AntivirusKind::ClamAv);
     assert_eq!(s.antivirus.command, "my-scanner");
 }
+
+/// Agents and scripts (#232): nothing works until Settings allows it; then a link is added and
+/// finishes, shows up in the list with its progress, can be paused, resumed and taken off the
+/// list (its file stays), and bad requests get plain answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agents_and_scripts_control_prism_once_allowed() {
+    use serde_json::json;
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+
+    let info = core.control(json!({"type": "info"})).await;
+    assert_eq!(info["ok"], true);
+    assert_eq!(info["enabled"], false);
+    let off = core.control(json!({"type": "list"})).await;
+    assert_eq!(off["ok"], false);
+    assert_eq!(off["error"]["code"], "disabled");
+
+    core.update_settings(&json!({"automation": {"enabled": true}}))
+        .unwrap();
+    // Settings files from elsewhere don't turn it on (or off).
+    let mut exported = serde_json::to_value(core.settings()).unwrap();
+    exported["automation"]["enabled"] = json!(false);
+    core.import_settings(&exported.to_string()).unwrap();
+    assert!(core.settings().automation.enabled);
+
+    let size = 300_000u64;
+    let folder = tmp.path().join("agent");
+    let added = core
+        .control(json!({"type": "add", "url": server.url(&format!("/file/agent.bin?size={size}&seed=4")), "folder": folder}))
+        .await;
+    assert_eq!(added["ok"], true, "{added}");
+    let id = added["added"][0]["id"].as_str().unwrap().to_string();
+    let path = wait_completed(&mut rx, &id).await;
+    assert_eq!(path.parent().unwrap(), folder);
+    assert_eq!(sha256_file(&path), expected_sha256(4, size));
+
+    let got = core.control(json!({"type": "get", "id": id})).await;
+    assert_eq!(got["download"]["status"], "completed");
+    assert_eq!(got["download"]["percent"], 100.0);
+    assert_eq!(got["download"]["path"], json!(path));
+    let listed = core
+        .control(json!({"type": "list", "status": "finished", "search": "agent"}))
+        .await;
+    assert_eq!(listed["total"], 1);
+    assert_eq!(
+        core.control(json!({"type": "list", "status": "failed"}))
+            .await["total"],
+        0
+    );
+
+    // Added for later, then started and paused by id.
+    let later = core
+        .control(json!({"type": "add", "url": server.url("/file/later.bin?size=50000000&seed=5&throttle=1M"), "start": "later"}))
+        .await;
+    let later_id = later["added"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(later["added"][0]["status"], "idle");
+    assert_eq!(
+        core.control(json!({"type": "resume", "ids": [later_id]}))
+            .await["count"],
+        1
+    );
+    wait_downloaded(&core, &later_id, 1).await;
+    assert_eq!(
+        core.control(json!({"type": "pause", "ids": [later_id]}))
+            .await["count"],
+        1
+    );
+    wait_paused(&core, &later_id).await;
+
+    // Off the list; the finished file stays on disk.
+    assert_eq!(
+        core.control(json!({"type": "remove", "ids": [id, later_id]}))
+            .await["ok"],
+        true
+    );
+    assert!(path.exists());
+    assert_eq!(core.control(json!({"type": "list"})).await["total"], 0);
+
+    // Plain answers for what can't be done.
+    for (req, code) in [
+        (json!({"type": "add", "url": "notes.txt"}), "bad_request"),
+        (
+            json!({"type": "add", "url": "https://example.com/a", "folder": "relative/dir"}),
+            "bad_request",
+        ),
+        (
+            json!({"type": "add", "url": "https://example.com/a", "queue": "nope"}),
+            "not_found",
+        ),
+        (json!({"type": "get", "id": "nope"}), "not_found"),
+        (json!({"type": "pause", "ids": ["nope"]}), "not_found"),
+        (json!({"type": "list", "status": "sideways"}), "bad_request"),
+        (json!({"type": "fly"}), "bad_request"),
+    ] {
+        let r = core.control(req.clone()).await;
+        assert_eq!(r["ok"], false, "{req}");
+        assert_eq!(r["error"]["code"], code, "{req}: {r}");
+    }
+
+    // The speed limit and the queues.
+    let limit = core
+        .control(json!({"type": "limit", "bytesPerSecond": 2_000_000}))
+        .await;
+    assert_eq!(limit["enabled"], true);
+    assert_eq!(core.settings().downloads.speed_limit, 2_000_000);
+    assert_eq!(
+        core.control(json!({"type": "limit", "bytesPerSecond": 0}))
+            .await["enabled"],
+        false
+    );
+    let queues = core.control(json!({"type": "queues"})).await;
+    assert!(
+        queues["queues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|q| q["id"] == "main")
+    );
+    assert_eq!(
+        core.control(json!({"type": "stats"})).await["statistics"]["total"]["files"],
+        1
+    );
+}

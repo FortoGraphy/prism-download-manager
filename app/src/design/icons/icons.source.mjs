@@ -132,6 +132,8 @@ export const groups = {
     pause: [r(6.25, 5, 4, 14, 1.25), r(13.75, 5, 4, 14, 1.25)],
     stop: [r(5.5, 5.5, 13, 13, 2.5)],
     "stop-all": [r(3.5, 8.5, 12, 12, 2.5), p("M7.5 5.5A2 2 0 0 1 9.5 3.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2")],
+    // Start all (#224): the stacked cards of "stop-all", a play sign on the front one.
+    "start-all": [r(3.5, 8.5, 12, 12, 2.5), p("M7.5 5.5A2 2 0 0 1 9.5 3.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2"), p(roundedPoly([[7.75, 11.25], [12.5, 14.5], [7.75, 17.75]], 0.8))],
     delete: [p(TRASH_LID), p(TRASH_HANDLE), p(TRASH_BODY), p("M10 10.5v6M14 10.5v6")],
     "delete-completed": [p(TRASH_LID), p(TRASH_HANDLE), p(TRASH_BODY), p("M9.5 13.4l1.75 1.75 3.25-3.5")],
     options: [p("M4 7h9M17 7h3M4 17h3M11 17h9"), c(15, 7, 2), c(9, 17, 2)],
@@ -224,6 +226,8 @@ export const groups = {
     "sound-off": [p("M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"), p("M15.5 9.5l5 5M20.5 9.5l-5 5")],
     clipboard: [p("M9 4.5H7.5A2.5 2.5 0 0 0 5 7v11.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V7a2.5 2.5 0 0 0-2.5-2.5H15"), r(9, 3, 6, 3.5, 1.25), p("M8.75 12h6.5M8.75 15.5h4")],
     browser: [r(3, 4.5, 18, 15, 2.5), p("M3 9h18"), dot(6, 6.75, 0.85), dot(8.5, 6.75, 0.85)],
+    // Settings › MCP & CLI: a prompt in a window.
+    terminal: [r(3, 4.5, 18, 15, 2.5), p("M7.25 9.75l3 2.5-3 2.5"), p("M12.75 15.25h4")],
     puzzle: [p("M6 6h3.75a2.25 2.25 0 0 1 4.5 0h2.25A1.5 1.5 0 0 1 18 7.5v2.25a2.25 2.25 0 0 1 0 4.5V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V7.5A1.5 1.5 0 0 1 6 6z")],
     globe: [RING, ["ellipse", { cx: 12, cy: 12, rx: 3.75, ry: 9 }], p("M3 12h18")],
     proxy: [c(5, 12, 2), c(19, 12, 2), r(9.25, 9.25, 5.5, 5.5, 1.5), p("M7 12h2.25M14.75 12H17")],

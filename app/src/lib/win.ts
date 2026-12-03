@@ -1,6 +1,6 @@
 // Current-window controls. All are no-ops outside Tauri (browser preview).
 
-import { inTauri } from "./api";
+import { api, inTauri } from "./api";
 import { demoHost } from "./demoHost";
 
 async function current() {
@@ -24,7 +24,7 @@ export const win = {
     const w = await current();
     if (!w) return;
     if (w.label === "main") await w.close();
-    else await w.destroy();
+    else await api.disposeWindow().catch(() => w.destroy());
   },
   minimize: async () => (await current())?.minimize(),
   toggleMaximize: async () => (await current())?.toggleMaximize(),

@@ -121,7 +121,8 @@
   box-shadow: inset 0 0 0 1.5px var(--border-strong);
   color: var(--accent-contrast);
 }
-.checkbox[aria-checked="true"] { background: var(--accent-solid); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
+.checkbox[aria-checked="true"],
+.checkbox[aria-checked="mixed"] { background: var(--accent-solid); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
 .checkbox .icon { width: 12px; height: 12px; }
 
 /* ---- Switch -------------------------------------------------------------------- */

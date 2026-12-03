@@ -46,6 +46,14 @@ const step = async (name, fn) => {
   }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** A popup screenshot at the size the browser opens it: its width, as tall as its content. */
+async function popupShot(popup, path) {
+  await popup.setViewportSize({ width: 368, height: 120 });
+  const h = await popup.evaluate(() => Math.min(600, document.documentElement.scrollHeight));
+  await popup.setViewportSize({ width: 368, height: h });
+  await sleep(350); // buttons fade to a new colour scheme in .15s
+  await popup.screenshot({ path });
+}
 async function until(fn, timeoutMs = 5000, what = 'condition') {
   const end = Date.now() + timeoutMs;
   for (;;) {
@@ -434,6 +442,18 @@ try {
     return `menu: ${labels.join(' | ')}`;
   });
 
+  // LinkedIn locks accounts whose session is used elsewhere (ACCOUNT_LOCK_SITES, 1.2.14): Prism never
+  // reads its pages ahead (no probeVideo), the menu lists the hovered video's own sources and the
+  // pick sends that file. Which post a card belongs to is covered by the linkedin* unit tests.
+  const pickOnLinkedIn = async (p, since) => {
+    const item = p.locator('[data-prism-video-button] .item').first();
+    await item.waitFor({ state: 'visible', timeout: 3000 });
+    await item.click();
+    const { msg } = await mock.waitFor((m) => m.type === 'video', 3000, { since });
+    assert.ok(!mock.messages.some((m) => m.receivedAt >= since && m.msg.type === 'probeVideo'), 'LinkedIn is never read ahead');
+    return /\/media\/([\w-]+\.mp4)/.exec(JSON.stringify(msg))?.[1];
+  };
+
   await step('(2c) on a video-site timeline the app reads the hovered post, not the timeline page', async () => {
     await sw.evaluate(async () => {
       const k = 'prism.state';
@@ -481,11 +501,16 @@ try {
         await pl.waitFor({ state: 'visible', timeout: 3000 });
         const t = Date.now();
         await pl.click();
+        if (sel === '#post') {
+          probed.push(await pickOnLinkedIn(p, t));
+          await p.close();
+          continue;
+        }
         const { msg: pr } = await mock.waitFor((m) => m.type === 'probeVideo', 3000, { since: t });
-        probed.push(pr.pageUrl.replace(site.origin, '').replace('https://www.linkedin.com', ''));
-        if (sel === '#post') await p.close();
+        probed.push(pr.pageUrl.replace(site.origin, ''));
       }
-      assert.deepEqual(probed, ['/reel/R1abc', '/feed/update/urn:li:activity:7000000000000000002']);
+      // The feed post offers its best quality first (its data-sources).
+      assert.deepEqual(probed, ['/reel/R1abc', 'post-720p.mp4']);
       // LinkedIn's newer UI, served as www.linkedin.com/search/...: the id comes from the text
       // block in the video's own card, never from a neighbouring card; in a repost the original
       // post (closest to the video); without any text the page itself.
@@ -508,11 +533,11 @@ try {
         const pl = li.locator('[data-prism-video-button] .pill');
         await pl.waitFor({ state: 'visible', timeout: 3000 });
         await pl.click();
-        const { msg: pr } = await mock.waitFor((m) => m.type === 'probeVideo', 3000, { since: t });
-        fromCards.push(pr.pageUrl.replace('https://www.linkedin.com', ''));
+        fromCards.push(await pickOnLinkedIn(li, t));
       }
       await li.close();
-      assert.deepEqual(fromCards, ['/feed/update/urn:li:share:7500000000000000033', '/feed/update/urn:li:ugcPost:7500000000000000011', '/search/results/content/?keywords=demo']);
+      // Each card's own video, never a neighbour's.
+      assert.deepEqual(fromCards, ['post-360p.mp4', 'clip.mp4', 'post-640p.mp4']);
       // While a slow post is being read, "Best quality" is offered at once and sends `best`.
       const slow = await context.newPage();
       await slow.goto(`${site.origin}/home`);
@@ -629,13 +654,60 @@ try {
     await popup.click('[data-act="collect"][data-mode="videos"]');
     const { msg } = await mock.waitFor((m) => m.type === 'batch' && m.kind === 'videos', 3000, { since });
     assert.ok(msg.items.some((i) => i.url.endsWith('/media/clip.mp4')));
-    await popup.setViewportSize({ width: 368, height: 600 });
-    await popup.screenshot({ path: join(shots, 'popup-connected.png'), fullPage: true });
+    await popupShot(popup, join(shots, 'popup-connected.png'));
     await popup.emulateMedia({ colorScheme: 'dark' });
-    await popup.screenshot({ path: join(shots, 'popup-connected-dark.png'), fullPage: true });
+    await popupShot(popup, join(shots, 'popup-connected-dark.png'));
     await popup.emulateMedia({ colorScheme: 'light' });
     await popup.close();
     return chipText.trim();
+  });
+
+  await step('(4b) popup: one row per stream with its qualities, follows a single-page app, Clear', async () => {
+    const spa = await context.newPage();
+    const popup = await context.newPage();
+    try {
+      await spa.goto(`${site.origin}/spa.html`);
+      const spaTab = await sw.evaluate(async (origin) => (await chrome.tabs.query({ url: `${origin}/spa*` }))[0]?.id, site.origin);
+      const sniffed = () => sw.evaluate(async (id) => (await globalThis.__prism.getTabMedia(id)).map((m) => m.url), spaTab);
+      await until(async () => (await sniffed()).length >= 3, 5000, 'three sniffed videos');
+      await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${spaTab}`);
+      await popup.locator('.media').first().waitFor({ timeout: 4000 });
+      assert.equal(await popup.locator('.media').count(), 2, 'the two qualities share a row');
+      assert.equal(await popup.locator('#media-count').textContent(), '2');
+      const picker = popup.locator('.media select.variant');
+      assert.deepEqual((await picker.locator('option').allTextContents()).map((s) => s.split(' · ')[0]), ['720p', '360p']);
+      await picker.selectOption({ index: 1 });
+      const row = popup.locator('.media', { has: popup.locator('select.variant') });
+      assert.match(await row.locator('.name').textContent(), /post-360p/);
+      let since = Date.now();
+      await row.locator('[data-act="media"]').click();
+      const { msg } = await mock.waitFor((m) => JSON.stringify(m).includes('post-360p.mp4'), 3000, { since });
+      // After the "Sent to Prism" note has gone.
+      await popup.locator('.toast.show').waitFor({ state: 'detached', timeout: 4000 }).catch(() => {});
+      await until(async () => !(await popup.locator('.toast.show').count()), 4000, 'the toast to go');
+      await popupShot(popup, join(shots, 'popup-streams.png'));
+      await popup.emulateMedia({ colorScheme: 'dark' });
+      await popupShot(popup, join(shots, 'popup-streams-dark.png'));
+      await popup.emulateMedia({ colorScheme: 'light' });
+      // A #fragment isn't another view; pushState to another address is: the open popup empties itself.
+      await spa.evaluate(() => (location.hash = 'comments'));
+      await sleep(400);
+      assert.equal((await sniffed()).length >= 3, true, 'a #fragment change keeps the list');
+      await spa.evaluate(() => history.pushState({}, '', '/spa/other'));
+      await popup.locator('.empty').waitFor({ timeout: 3000 });
+      await spa.evaluate(() => window.play('/media/ad.mp4?spa=2'));
+      await popup.locator('.media .name', { hasText: 'ad.mp4' }).waitFor({ timeout: 4000 });
+      // Clear empties the list and the toolbar badge.
+      await popup.click('[data-act="clear"]');
+      await popup.locator('.empty').waitFor({ timeout: 2000 });
+      assert.equal((await sniffed()).length, 0);
+      const badge = await sw.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), spaTab);
+      assert.equal(badge, '');
+      return `2 rows (720p/360p picker), sent ${msg.type} for post-360p, followed pushState, Clear`;
+    } finally {
+      await popup.close();
+      await spa.close();
+    }
   });
 
   await step('(5) app down → capture fails open (browser keeps the download) and popup shows the fix hint', async () => {
@@ -667,8 +739,7 @@ try {
     await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${tabId}`);
     await popup.locator('#conn[data-state="app_down"]').waitFor({ timeout: 4000 });
     await popup.locator('#fix').waitFor();
-    await popup.setViewportSize({ width: 368, height: 600 });
-    await popup.screenshot({ path: join(shots, 'popup-disconnected.png'), fullPage: true });
+    await popupShot(popup, join(shots, 'popup-disconnected.png'));
     await popup.close();
     return `${lc.result} after ${Math.round(lc.deliveredMs)} ms; browser download ${items.join(',')}; badge "${badge}"`;
   });

@@ -26,6 +26,8 @@ export const actions = {
     else actions.resume(ids);
   },
   pauseAll: () => void attempt(api.pauseAll(), t("Could not stop downloads")),
+  /** Starts every paused, failed or not-yet-started download (#224). */
+  resumeAll: () => void attempt(api.resumeAll(), t("Could not start downloads")),
 
   /** Delete honoring settings.general.confirmDelete; items in trash are deleted permanently. */
   requestDelete: (ids: string[], withFiles = false) => {

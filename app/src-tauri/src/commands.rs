@@ -918,6 +918,15 @@ pub async fn open_window(app: AppHandle, kind: String, id: Option<String>) -> Cm
     windows::open(&app, &kind, id.as_deref()).map_err(err)
 }
 
+/// Closes the calling window for good (a dialog; the main window has its own close request).
+#[tauri::command]
+pub async fn dispose_window(window: tauri::WebviewWindow) -> CmdResult<()> {
+    if window.label() != "main" {
+        windows::dispose(&window);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn toggle_mini(app: AppHandle) -> CmdResult<bool> {
     windows::toggle_mini(&app).map_err(err)

@@ -23,10 +23,21 @@ pub struct Settings {
     pub antivirus: Antivirus,
     pub video: Video,
     pub hugging_face: HuggingFace,
+    /// AI agents (MCP) and scripts controlling Prism (#232).
+    pub automation: Automation,
     pub shortcuts: BTreeMap<String, String>,
     pub onboarding_done: bool,
     /// The app version whose "What's new" the user has seen ("" before 1.1.0).
     pub last_seen_version: String,
+}
+
+/// AI agents and scripts controlling Prism (#232): `prism-native-host mcp` (an MCP server) and
+/// its commands (`add`, `list`, ...) talk to the running app; see `manager::control`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Automation {
+    /// Off until turned on in Settings; until then they only learn that it's off.
+    pub enabled: bool,
 }
 
 /// Downloading models from Hugging Face (see `crate::huggingface`).
@@ -74,7 +85,7 @@ pub struct General {
     /// Finished downloads leave the list this many days after they finished (0 = never, #224);
     /// their files stay, and so do downloads kept with "Keep in list".
     pub remove_finished_after_days: u32,
-    /// UI language code ("en", "cs", "de", "es", "fr", "it", "id", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
+    /// UI language code ("en", "cs", "de", "es", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
     /// the system's language.
     pub language: String,
     /// macOS (#34): no Dock icon while Prism waits in the menu bar (it's back while the main

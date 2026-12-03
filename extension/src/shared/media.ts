@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { StreamKind } from './protocol';
 import { fileExtension, filenameFromUrl } from './rules';
 
@@ -277,8 +278,8 @@ export function mediaDetail(m: MediaItem): string {
 export function mediaLabel(m: MediaItem): string {
   // Container from the extension, else from the MIME type (CDN URLs often have no extension).
   const container = fileExtension(m.url) || MIME_CONTAINERS[m.mime?.toLowerCase() ?? ''];
-  const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : container || (m.kind === 'audio' ? 'Audio' : 'Video');
-  const parts = [m.quality ?? (m.kind === 'audio' ? 'Audio' : m.kind === 'hls' || m.kind === 'dash' ? 'Stream' : 'Video'), kind];
+  const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : container || (m.kind === 'audio' ? t('audio') : t('video'));
+  const parts = [m.quality ?? (m.kind === 'audio' ? t('audio') : m.kind === 'hls' || m.kind === 'dash' ? t('stream') : t('video')), kind];
   const size = humanSize(m.size);
   if (size) parts.push(size);
   return parts.join(' · ');
@@ -364,4 +365,123 @@ export function addMedia(list: MediaItem[], item: MediaItem, maxItems = 100): { 
 /** Number of user-meaningful items (segments excluded). */
 export function visibleMedia(list: MediaItem[]): MediaItem[] {
   return list.filter((m) => m.kind !== 'segment');
+}
+
+/**
+ * One playable stream, seen through every address the site asked for it (Dragonchan12, #230).
+ *
+ * Sites fetch a video many times: HLS/DASH renditions beside the master (`v720.m3u8`, `n_1080.m3u8`), progressive
+ * files named after their height (`post-720p.mp4`), signed variants of one file (`x.mp4?st=aa…` then `?st=bb…`).
+ * A family keeps every address (each stays downloadable, headers included) and the popup shows one row for it,
+ * with a picker for the rendition.
+ */
+export interface StreamFamily {
+  /** Stable across refreshes: derived from the URLs' shape, never from whichever member leads. */
+  key: string;
+  /** Best first: highest quality, then largest size, then first seen. */
+  ordered: MediaItem[];
+  primary: MediaItem;
+}
+
+const MANIFEST_KINDS = new Set(['hls', 'dash']);
+/** Trailing rendition markers (`-720p`, `_1080`, `.640p`). */
+const RENDITION_TAIL = /[-_. ]?(\d{3,4})(?:p|i|k)?$/i;
+/** A number a player would call a height; years (`clip-2024`) aren't. */
+const isHeight = (n: number): boolean => n >= 120 && n <= 4320 && !(n >= 1950 && n <= 2099);
+
+const dirOf = (pathname: string): string => pathname.slice(0, pathname.lastIndexOf('/'));
+const baseOf = (pathname: string): string => pathname.slice(pathname.lastIndexOf('/') + 1).toLowerCase();
+const stemOf = (pathname: string): string => {
+  const base = baseOf(pathname);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(0, dot) : base;
+};
+
+/** Peels the height tokens off a file name: `post-720p` → core `post`, height 720. */
+function nameHeight(stem: string): { core: string; height: number } {
+  let core = stem;
+  let height = 0;
+  for (;;) {
+    const m = RENDITION_TAIL.exec(core);
+    if (!m) break;
+    const n = Number(m[1]);
+    if (!isHeight(n)) break;
+    height = Math.max(height, n);
+    core = core.slice(0, core.length - m[0].length);
+  }
+  return { core, height };
+}
+
+/** The height an item claims, from its quality, its URL or its file name. */
+export function streamHeight(m: MediaItem): number {
+  const fromMeta = qualityHeight(m.quality ?? qualityFromUrl(m.url));
+  try {
+    return Math.max(fromMeta, nameHeight(stemOf(new URL(m.url).pathname)).height);
+  } catch {
+    return fromMeta;
+  }
+}
+
+function rank(a: MediaItem, b: MediaItem): number {
+  return streamHeight(b) - streamHeight(a) || (b.size ?? 0) - (a.size ?? 0) || a.ts - b.ts;
+}
+
+/**
+ * The family an item belongs to, from its URL alone (so a row keeps its key when a better rendition shows up).
+ * HLS/DASH: one directory holds one stream's manifests. Files: the same directory, kind and file name without its
+ * height tokens - `post-720p.mp4` joins `post-640p.mp4` and `clip.mp4?st=…` joins its re-signed copies, while
+ * `clip.mp4` stays apart from `ad.mp4` and `ep-001.wav` from `ep-002.wav`.
+ */
+export function familyKeyOf(m: MediaItem): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(m.url);
+  } catch {
+    return undefined;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
+  const dir = dirOf(u.pathname);
+  if (MANIFEST_KINDS.has(m.kind)) return `${u.host}|${dir}|manifest`;
+  const stem = stemOf(u.pathname);
+  const { core, height } = nameHeight(stem);
+  return `${u.host}|${dir}|${m.kind}|${height > 0 ? core : stem}`;
+}
+
+/** The popup's rows: one per stream, in the order the streams were first seen. */
+export function groupStreams(items: MediaItem[]): StreamFamily[] {
+  const buckets = new Map<string, MediaItem[]>();
+  const order: string[] = [];
+  for (const m of items) {
+    const key = familyKeyOf(m) ?? `item|${m.key}`;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(m);
+    else {
+      buckets.set(key, [m]);
+      order.push(key);
+    }
+  }
+  return order.map((key) => {
+    const ordered = buckets.get(key)!.slice().sort(rank);
+    return { key, ordered, primary: ordered[0]! };
+  });
+}
+
+/** A rendition's name in the picker: its quality, else its height, else its file name. */
+export function variantLabel(m: MediaItem): string {
+  const q = m.quality ?? qualityFromUrl(m.url);
+  if (q) return q;
+  const h = streamHeight(m);
+  if (h) return `${h}p`;
+  try {
+    const base = decodeURIComponent(baseOf(new URL(m.url).pathname));
+    const dot = base.lastIndexOf('.');
+    return dot > 0 ? base.slice(0, dot) : base;
+  } catch {
+    return m.name;
+  }
+}
+
+/** How many rows the popup shows for a tab: the number on the toolbar icon. */
+export function streamRowCount(items: MediaItem[]): number {
+  return groupStreams(visibleMedia(items)).length;
 }

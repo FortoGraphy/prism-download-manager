@@ -108,7 +108,8 @@ export async function startMockApp(dataDir) {
         const w = { pred: (m) => pred(m), resolve, timer: null };
         w.timer = setTimeout(() => {
           waiters.splice(waiters.indexOf(w), 1);
-          reject(new Error(`mock app: no matching message within ${timeoutMs} ms`));
+          const recent = messages.filter((m) => m.receivedAt >= since).map((m) => m.msg.type);
+          reject(new Error(`mock app: no message matching ${pred} within ${timeoutMs} ms (got: ${recent.join(', ') || 'nothing'})`));
         }, timeoutMs);
         waiters.push(w);
       });

@@ -420,13 +420,35 @@ pub fn open_progress(app: &AppHandle, id: &str) -> tauri::Result<()> {
 /// finishes — the completion dialog takes over, so the simpler popup doesn't need to linger).
 pub fn close_progress(app: &AppHandle, id: &str) {
     if let Some(w) = app.get_webview_window(&format!("progress-{id}")) {
-        let _ = w.close();
+        dispose(&w);
+    }
+}
+
+/// How long a closed window stays hidden on macOS before it's destroyed (#233).
+const DISPOSE_AFTER: Duration = Duration::from_millis(800);
+
+/// Closes a window other than the main one for good. macOS (#233): WebKit could still refresh
+/// the layers of a page it had just torn down and crash the whole app (a short-lived "Download
+/// complete" window), so there the window is hidden first and destroyed once nothing draws it.
+/// One opened again meanwhile (same label, shown again by `claim`) is kept.
+pub fn dispose(window: &WebviewWindow) {
+    if cfg!(target_os = "macos") {
+        let _ = window.hide();
+        let w = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(DISPOSE_AFTER);
+            if !w.is_visible().unwrap_or(false) {
+                let _ = w.destroy();
+            }
+        });
+    } else {
+        let _ = window.destroy();
     }
 }
 
 fn toggle(app: &AppHandle, kind: &str) -> tauri::Result<bool> {
     if let Some(w) = app.get_webview_window(kind) {
-        w.close()?;
+        dispose(&w);
         Ok(false)
     } else {
         open(app, kind, None)?;
