@@ -96,6 +96,8 @@ fn main() {
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
+            #[cfg(windows)]
+            register_completion_taps(&handle)?;
             spawn_event_forwarder(handle.clone(), core.clone());
 
             let settings = core.settings();
@@ -670,6 +672,33 @@ fn maybe_open_progress_window(
     }
 }
 
+#[cfg(windows)]
+const COMPLETED_DOWNLOAD_ID: &str = "completedDownloadId";
+
+#[cfg(windows)]
+fn register_completion_taps(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
+    let handle = app.clone();
+    app.notification().on_action(move |action| {
+        if action.action_id() != "tap" {
+            return;
+        }
+        let Some(id) = action
+            .notification()
+            .and_then(|note| note.extra().get(COMPLETED_DOWNLOAD_ID))
+            .and_then(|value| value.as_str())
+        else {
+            return;
+        };
+        let app = handle.clone();
+        let id = id.to_owned();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = commands::open_item(app.state::<Core>(), app.clone(), id).await {
+                tracing::warn!("could not open completed download: {e}");
+            }
+        });
+    })
+}
+
 fn side_effects(
     app: &AppHandle,
     core: &Core,
@@ -724,6 +753,20 @@ fn side_effects(
             {
                 let _ = windows::open(app, "complete", Some(&item.id));
             } else if bursts.notes.allow(NOTES_PER_BURST, NOTE_BURST) {
+                #[cfg(windows)]
+                if settings.general.notifications {
+                    if let Err(e) = app
+                        .notification()
+                        .builder()
+                        .title(i18n::tr("Download complete", &[]))
+                        .body(&item.file_name)
+                        .extra(COMPLETED_DOWNLOAD_ID, &item.id)
+                        .show()
+                    {
+                        tracing::warn!("could not show completion notification: {e}");
+                    }
+                }
+                #[cfg(not(windows))]
                 notify("Download complete", &item.file_name);
             }
         }
