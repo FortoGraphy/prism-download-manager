@@ -206,6 +206,23 @@ const previewsPage = () => `<!doctype html>
   </div>
   <p style="height:600px">filler</p></body></html>`;
 
+// Single-page-app fixture: `/spa.html` changes "view" with `history.pushState` and swaps its player, exactly like
+// a viewer SPA does — no commit event ever reaches the extension, so this is what proves the list follows the view.
+const spaPage = () => `<!doctype html>
+<html><head><meta charset="utf-8"><title>Viewer | Prism e2e</title></head>
+<body style="margin:24px;font:15px system-ui">
+  <h1>First view</h1>
+  <div id="root">
+    <audio id="aud-one" src="/audio/track.wav" preload="auto" controls></audio>
+    <button id="next-view">Next view</button>
+  </div>
+  <script>document.getElementById('next-view').onclick = () => {
+    history.pushState({}, '', '/viewer/second');
+    document.title = 'Second view';
+    document.getElementById('root').innerHTML = '<audio id="aud-two" src="/audio/norange.wav" preload="auto" controls></audio>';
+  };</script>
+  <p style="height:400px">filler</p></body></html>`;
+
 // Excluded-domain fixture for the preview refusal scenario (`never-capture.test`, the literal in
 // `mock-app.mjs` MOCK_SETTINGS). Playwright fulfils these bytes for that host, so the popup runs against a
 // page whose previews the site policy must refuse. The images are here on purpose: tiles *would* exist if the
@@ -269,6 +286,11 @@ export async function startSite() {
     if (url.pathname === '/previews.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(previewsPage());
+    }
+    // The pushed route answers too, so reloading inside the fixture SPA keeps working.
+    if (url.pathname === '/spa.html' || url.pathname === '/viewer/second') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(spaPage());
     }
     if (url.pathname === '/cards.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

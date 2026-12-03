@@ -776,15 +776,28 @@ try {
       assert.equal(await popup.locator('.pv-seek:not([disabled])').count(), 1, 'only the range-advertising asset renders seek-enabled');
       assert.equal(await popup.locator('.pv-seek[disabled]').count(), 1, 'the non-advertising asset starts locked');
       assert.equal(await popup.locator('.pv-vseek').count(), 0, 'no video seek bar is built ahead of playback');
-      // Hover starts the silent loop; clicking the same strip takes over with sound and system controls,
-      // clicking again hands the row back to silent mode. All through the delegated `[data-act]` router.
+      // Hover starts the silent loop; clicking the same strip takes over with sound on Prism's own bar - the
+      // browser's player overlay never opens - and clicking again returns it to the silent loop, still playing.
       const clipKey = await clipCell.getAttribute('data-key');
       const stateOf = () =>
         popup.evaluate(
           (k) => {
-            const v = document.querySelector(`.media[data-key="${CSS.escape(k)}"] video`);
-            if (!v) return null;
-            return { paused: v.paused, muted: v.muted, controls: v.controls, live: !!document.querySelector(`.media[data-key="${CSS.escape(k)}"].live`) };
+            const cell = document.querySelector(`.media[data-key="${CSS.escape(k)}"] .pv-cell`);
+            const v = cell?.querySelector('video');
+            const bar = cell?.querySelector<HTMLElement>('.pv-vseek');
+            if (!v || !cell) return null;
+            const strip = cell.getBoundingClientRect();
+            const barBox = bar?.getBoundingClientRect();
+            return {
+              paused: v.paused,
+              muted: v.muted,
+              loop: v.loop,
+              controls: v.controls,
+              live: !!document.querySelector(`.media[data-key="${CSS.escape(k)}"].live`),
+              // The strip's own bar belongs at the bottom of the strip, over the picture: its centre has to sit
+              // in the lower third, which no absolute box lacking a vertical anchor can fake.
+              barInStrip: barBox ? barBox.bottom <= strip.bottom + 2 && (barBox.top - strip.top) / strip.height > 0.6 : false,
+            };
           },
           clipKey,
         );
@@ -799,13 +812,21 @@ try {
       await clipCell.click();
       const clicked = await until(
         () =>
-          stateOf().then((s) => (s && !s.paused && !s.muted && s.controls ? s : null)),
+          stateOf().then((s) => (s && !s.paused && !s.muted && !s.controls && s.barInStrip ? s : null)),
         6000,
-        'the click to turn on sound and system controls',
+        'the click to take over with sound inside Prism\u2019s own bar',
       );
       assert.ok(clicked, JSON.stringify(clicked));
       assert.equal(await clipCell.locator('.pv-vseek').count(), 1, 'playing video gains its own seek bar inside the strip');
-      return 'poster matched for HLS + video; strip plays on hover and unmutes on click; seek enabled only where ranges were observed';
+      await clipCell.click();
+      const back = await until(
+        () =>
+          stateOf().then((s) => (s && !s.paused && s.muted && s.loop && !s.controls ? s : null)),
+        6000,
+        'the second click to resume the silent looping preview',
+      );
+      assert.ok(back, JSON.stringify(back));
+      return 'poster matched for HLS + video; strip plays on hover, sounds on click inside its own bar, loops again on the second click; seek enabled only where ranges were observed';
     } finally {
       await popup?.close().catch(() => {});
       await pv.close().catch(() => {});
@@ -928,6 +949,58 @@ try {
       await popup.emulateMedia({ colorScheme: 'dark' });
       await popup.screenshot({ path: join(shots, 'popup-previews-dark.png'), fullPage: true });
       return `${Object.keys(b.cells).length} cell tokens unchanged by the refresh (status reply ${refreshed.receivedAt - clicked} ms after the click), active key ${plain.slice(-12)}, seek unlocked only on ${RANGED_AUDIO.slice(-9)}`;
+    } finally {
+      await popup?.close().catch(() => {});
+      await pv.close().catch(() => {});
+    }
+  });
+
+  await step('(4s) an SPA changing view without navigating drops that view’s media, live preview included', async () => {
+    const pv = await context.newPage();
+    let popup = null;
+    try {
+      await pv.goto(`${site.origin}/spa.html`);
+      const pvTab = await tabIdFor(`${site.origin}/spa.html`);
+      const first = `${site.origin}/audio/track.wav`;
+      await until(
+        () =>
+          sw.evaluate(async ([id, a]) => {
+            const list = (await chrome.storage.session.get(`media:${id}`))[`media:${id}`] ?? [];
+            return list.some((m) => m.url === a) ? list : null;
+          }, [pvTab, first]),
+        8000,
+        'the first view stream sniffed',
+      );
+      popup = await openPopupOn(pvTab);
+      assert.equal(await popup.locator('.media').count(), 1, 'one row for one view');
+      // Play it, then let the page move on by itself: `history.pushState` hands this window no navigation event.
+      await popup.click(`.media[data-key="${first}"] [data-act="play-audio"]`);
+      await until(() => popup.evaluate((k) => (globalThis.__pvDebug().activeKey === k ? true : null), first), 4000, 'that row to be playing');
+      const startedClear = Date.now();
+      await pv.click('#next-view');
+      const cleared = await until(
+        () =>
+          popup.evaluate(() => {
+            const s = { rows: document.querySelectorAll('.media').length, active: globalThis.__pvDebug().activeKey };
+            return s.rows === 0 && s.active === null ? s : null;
+          }),
+        15000,
+        'the previous view to leave the popup with no user interaction',
+      );
+      const elapsedMs = Date.now() - startedClear;
+      // The new view earns a row from its own requests - leftovers never play in someone else's strip.
+      const second = `${site.origin}/audio/norange.wav`;
+      await pv.waitForSelector('#aud-two', { timeout: 5000 });
+      const listed = await until(
+        () =>
+          popup.evaluate((u) => {
+            const rows = [...document.querySelectorAll('.media')].map((n) => n.dataset.key);
+            return rows.length === 1 && rows[0] === u ? rows : null;
+          }, second),
+        20000,
+        'only the new view’s stream listed',
+      );
+      return `route change released ${cleared.rows} stale rows + the live preview in ${elapsedMs} ms; new view lists ${listed[0].slice(-16)} only`;
     } finally {
       await popup?.close().catch(() => {});
       await pv.close().catch(() => {});
