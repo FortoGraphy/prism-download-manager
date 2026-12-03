@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { startMockApp } from './mock-app.mjs';
-import { startSite, offsiteResponse, hitCount } from './site.mjs';
+import { startSite, offsiteResponse, hitCount, lastHeaders } from './site.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shots = join(here, 'artifacts');
@@ -704,12 +704,20 @@ try {
       await popup.waitForTimeout(900);
       assert.equal(hitCount('/img/avatar.png'), fetchedBefore.avatar, 'a culled tile is never re-fetched on refresh');
       assert.equal(hitCount('/img/gone.png'), fetchedBefore.dead, 'a dead tile is never re-fetched on refresh');
+      // Zero-cookie promise measured on real request headers, plus what the browser really advertises as Referer
+      // for these requests (recorded verbatim into the log line, so the privacy copy can be checked against fact).
+      const previewReq = lastHeaders('/img/p3.png') ?? {};
+      assert.ok(!previewReq.cookie, 'image previews carry no cookie');
+      const refs = JSON.stringify({
+        '/img/p3.png': previewReq.referer ?? null,
+        '/img/avatar.png': lastHeaders('/img/avatar.png')?.referer ?? null,
+      });
       const bandAfter = await popup.evaluate(() => ({
         count: Number(document.querySelector('[data-tile-count]')?.textContent ?? -1),
         tiles: document.querySelectorAll('.imgs .tile').length,
       }));
       assert.deepEqual(bandAfter, { count: 5, tiles: 5 }, 'the replaced markup keeps the same grid and the same count');
-      return `${seen.length} tiles (${settled.ready} kept, ${settled.tiny} culled, ${settled.failed} dead); "${target.slice(-9)}" sent as 1 batch item; failures fetched exactly once`;
+      return `${seen.length} tiles (${settled.ready} kept, ${settled.tiny} culled, ${settled.failed} dead); "${target.slice(-9)}" sent as 1 batch item; failures fetched exactly once; referers ${refs}`;
     } finally {
       await popup?.close().catch(() => {});
       await pv.close().catch(() => {});

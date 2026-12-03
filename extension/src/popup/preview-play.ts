@@ -185,8 +185,9 @@ export async function playVideoPreview(tabId: number, m: MediaItem, opts: { mute
     el.muted = true;
     el.playsInline = true;
     el.loop = true;
-    // Without this the browser sends *this popup's own address* as Referer for every preview byte
-    // (`chrome-extension://…/`). Header replay rules set Referer explicitly where it is needed anyway.
+    // Image links, frames and scripts honour `referrerpolicy`; media elements are not in that list, so on
+    // engines that skip it here the request falls back to the browser's default referrer - this popup's bare
+    // origin, never a page address. Header rules write an explicit Referer where a stream needs one anyway.
     el.setAttribute('referrerpolicy', 'no-referrer');
     wireCommon(el, m.key, m, () => stopVideo(m.key));
     storeMedia(m.key, el);

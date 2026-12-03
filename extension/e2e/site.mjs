@@ -74,10 +74,18 @@ function pngImage(width, height, hex) {
 /**
  * Per-path request counts, read directly by the driver (same process as the server): the preview scenarios use
  * these to prove "each asset is tried once" across status refreshes — culled and dead assets must not be re-fetched.
+ * `lastHeaders` records what the client actually sent, which is how the harness proves previews carry no
+ * cookie and never advertise the extension origin.
  */
 const HITS = new Map();
+/** @type {Map<string, Record<string, string>>} */
+const HEADERS = new Map();
 export function hitCount(pathname) {
   return HITS.get(pathname) ?? 0;
+}
+/** Last request headers seen for a path, so scenarios can assert what previews actually send. */
+export function lastHeaders(pathname) {
+  return HEADERS.get(pathname);
 }
 
 /** A real WAV container with silent PCM samples: Chromium decodes it and reports a duration, which is what the popup's audio row and seek slider need. */
@@ -263,6 +271,7 @@ export async function startSite() {
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     HITS.set(url.pathname, (HITS.get(url.pathname) ?? 0) + 1);
+    HEADERS.set(url.pathname, { ...req.headers });
     const origin = `http://${req.headers.host}`;
     if (url.pathname === '/' || url.pathname === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': 'session=abc123; Path=/' });

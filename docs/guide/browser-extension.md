@@ -121,10 +121,13 @@ kind icon, and nothing about them changes how capture, downloads or the badge wo
 * **Nothing loads until the popup is open**, at most six requests at a time, and each asset is
   tried once: an expired or signed link that fails gets a glyph, not a retry loop. A heavy page is
   not slowed down by previews.
-* **Privacy**: preview fetches attach **no** cookies collected by Prism, they send no Referer of their
-  own (`no-referrer`, so this popup's own address never leaves it), and they reuse only the
-  Referrer/Origin the page's own player already sent for that stream — replayed for exactly the file
-  address being previewed, never for other files on that host. On sites you excluded
+* **Privacy**: preview fetches attach **no** cookies collected by Prism and carry no Referrer of their own:
+  image tiles ask for none (`referrerpolicy="no-referrer"`), and header-replay rules write an explicit Referer
+  where a stream needs one. HTML defines that attribute for links, images, frames and scripts rather than media
+  elements, so on engines that ignore it for `<video>`/`<audio>` the fallback is the browser's default — this
+  popup's bare origin, never a page address inside it. Previews reuse only the Referrer/Origin the page's own
+  player already sent for that stream — replayed for exactly the file address being previewed, never for other
+  files on that host. On sites you excluded
   (*Excluded sites* in the options) and on the account-lock sites Prism refuses for video,
   previews do not enumerate, load, inject headers, or accept clicks — the section reads
   **“Prism is off on this site.”**

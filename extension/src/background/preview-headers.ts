@@ -99,6 +99,10 @@ class PreviewHeaderManager {
   // Worker-start sweep must finish before any rule is installed: dynamic rules survive restarts, and a rule
   // added during the sweep window would be deleted by it (silent missing override that looks like a CDN 403).
   private ready: Promise<void> = Promise.resolve();
+  // Rule allocation is serialized: ids are picked, evicted and installed across awaits, so two previews starting
+  // at once would otherwise choose the same id and one install would be rejected - that row loses its replay
+  // silently and falls back to a glyph on exactly the CDNs this feature exists for.
+  private chain: Promise<void> = Promise.resolve();
 
   beginStartupSweep(): Promise<void> {
     this.ready = this.clearStaleOnStartup();
@@ -107,6 +111,15 @@ class PreviewHeaderManager {
 
   /** Returns the live rule id, or 0 when no override is needed/possible. Idempotent per asset+headers. */
   async ensure(tabId: number | undefined, url: string, headers: Record<string, string> | undefined): Promise<number> {
+    const run = this.chain.then(() => this.ensureNow(tabId, url, headers));
+    this.chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async ensureNow(tabId: number | undefined, url: string, headers: Record<string, string> | undefined): Promise<number> {
     await this.ready.catch(() => {});
     const referer = headers?.Referer ?? headers?.referer;
     if (!referer) return 0;
@@ -128,8 +141,8 @@ class PreviewHeaderManager {
     }
 
     // Bounded allocation: free id first, otherwise evict the least recently used one and reuse its id.
-    const liveIds = [...this.live.keys()];
-    let id = nextRuleId(liveIds);
+    const pickFreeId = (): number | null => nextRuleId([...this.live.keys()]);
+    let id = pickFreeId();
     if (id === null) {
       const victim = this.order[0];
       if (victim === undefined) {
@@ -142,7 +155,9 @@ class PreviewHeaderManager {
         id = 1;
       } else {
         await this.remove(victim);
-        id = victim;
+        // Every await here lets another click's arm() run to completion, so the table has to be read again:
+        // reusing `victim` blind can hand out an id someone else just installed, and the add gets rejected.
+        id = pickFreeId() ?? victim;
       }
     }
 
