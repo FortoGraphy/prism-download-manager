@@ -133,8 +133,12 @@ class PreviewHeaderManager {
     if (id === null) {
       const victim = this.order[0];
       if (victim === undefined) {
+        // Should be unreachable (live entries always have an order id), but never leak: untracking live rules
+        // without removing them would leave dynamic rules mutating requests after this worker is gone.
+        const stranded = [...this.live.keys()];
         this.order = [];
         this.live.clear();
+        if (stranded.length) await api.declarativeNetRequest.updateDynamicRules({ removeRuleIds: stranded }).catch(() => {});
         id = 1;
       } else {
         await this.remove(victim);

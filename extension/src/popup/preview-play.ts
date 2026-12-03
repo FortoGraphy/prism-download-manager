@@ -12,6 +12,7 @@ import { icons } from '../shared/icons';
 import type { MediaItem } from '../shared/media';
 import { activePlaybackKey, getMedia, setActivePlaybackKey, storeMedia } from './playback';
 import { applyPlayback, canSeek, hoverPlayable } from './playback-policy';
+import { glyphMarkup } from './preview-view';
 
 const mmss = (t: number): string => {
   if (!isFinite(t) || t < 0) return '0:00';
@@ -32,8 +33,7 @@ function paintSeek(slider: HTMLInputElement, current: number, duration: number):
 /** A row whose media stopped working: kind glyph inside the same geometry, marked as a fallback. */
 export function showGlyphFallback(row: HTMLElement, m: MediaItem): void {
   const body = cellBodyOf(row);
-  const glyph = m.kind === 'audio' ? icons.audio(20) : m.kind === 'hls' || m.kind === 'dash' ? icons.stream(20) : icons.film(20);
-  if (body) body.innerHTML = `<span class="pv-glyph" data-fallback="1">${glyph}</span>`;
+  if (body) body.innerHTML = glyphMarkup(m.kind);
 }
 
 function stopNode(key: string): void {
@@ -72,10 +72,16 @@ function wireCommon(el: HTMLMediaElement, key: string, m: MediaItem, onFail: () 
   });
 }
 
-/** Replay this row's recorded Referer/Origin only while its preview can use it. Never awaited by a click. */
-function armStreamRule(tabId: number, m: MediaItem): void {
-  if (!m.headers?.Referer && !m.headers?.referer) return;
-  void sendInternal({ kind: 'streamRule', tabId, key: m.key });
+/**
+ * Replay this row's recorded Referer/Origin only while its preview can use it, **awaited**.
+ * Assigning `src` fires the metadata GET synchronously; the rule reaches declarativeNetRequest only after a
+ * message round trip through the worker. On a referer-gating CDN that race loses the very first request
+ * (403 → `error` → the row falls back to a glyph for the whole session) — and referer-gating streams are the
+ * exact reason this code exists. `sendInternal` never resolves-rejected, so at worst a click pays ~1 ms extra.
+ */
+function armStreamRule(tabId: number, m: MediaItem): Promise<void> {
+  if (!m.headers?.Referer && !m.headers?.referer) return Promise.resolve();
+  return sendInternal({ kind: 'streamRule', tabId, key: m.key }).then(() => undefined);
 }
 
 /** Poll recorded observations until byte-range support shows up, then enable the slider on that row. */
@@ -175,6 +181,9 @@ export async function playVideoPreview(tabId: number, m: MediaItem, opts: { mute
     el.muted = true;
     el.playsInline = true;
     el.loop = true;
+    // Without this the browser sends *this popup's own address* as Referer for every preview byte
+    // (`chrome-extension://…/`). Header replay rules set Referer explicitly where it is needed anyway.
+    el.setAttribute('referrerpolicy', 'no-referrer');
     wireCommon(el, m.key, m, () => stopVideo(m.key));
     storeMedia(m.key, el);
   }
@@ -183,7 +192,8 @@ export async function playVideoPreview(tabId: number, m: MediaItem, opts: { mute
   if (el.parentElement !== body) body.replaceChildren(el);
 
   transition({ type: 'play', key: m.key });
-  armStreamRule(tabId, m);
+  // Header replay must exist before the first byte leaves: `el.src = m.url` below starts the request.
+  await armStreamRule(tabId, m);
   el.muted = opts.muted;
   el.controls = !opts.muted;
   el.loop = opts.muted;
@@ -216,6 +226,7 @@ export async function playAudioPreview(tabId: number, m: MediaItem): Promise<voi
   let el = getMedia(m.key) as HTMLAudioElement | undefined;
   if (!el) {
     el = document.createElement('audio');
+    el.setAttribute('referrerpolicy', 'no-referrer'); // same origin-hygiene reason as video cells above
     wireCommon(el, m.key, m, () => pauseAudio(m.key, button));
     storeMedia(m.key, el);
     // No visible box for audio: the engine element lives in the registry, unattached by design.
@@ -230,7 +241,7 @@ export async function playAudioPreview(tabId: number, m: MediaItem): Promise<voi
   }
 
   transition({ type: 'play', key: m.key });
-  armStreamRule(tabId, m);
+  await armStreamRule(tabId, m); // installed before src, so a gating CDN sees the replayed Referer
   if (!el.src) el.src = m.url;
   try {
     await el.play();
