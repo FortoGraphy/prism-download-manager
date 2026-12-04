@@ -147,6 +147,10 @@
 .th.sortable:hover { color: var(--text-secondary); }
 .th.sorted { color: var(--text-secondary); }
 .th__label { overflow: hidden; text-overflow: ellipsis; }
+/* Dragging a header (#224): it dims, and the column it would land on shows a bar on the side it goes. */
+.th--drag { opacity: 0.45; }
+.th--drop::before { content: ""; position: absolute; inset-inline-start: 0; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--accent); }
+.th--drop-after::before { inset-inline-start: auto; inset-inline-end: 0; }
 .th__resize { position: absolute; inset-inline-end: -4px; top: 6px; bottom: 6px; width: 8px; cursor: col-resize; z-index: 1; }
 .th__resize::after { content: ""; position: absolute; inset-inline-start: 3.5px; top: 2px; bottom: 2px; width: 1px; background: var(--divider); }
 .th:hover .th__resize::after, .th__resize:hover::after { background: var(--border-strong); }
