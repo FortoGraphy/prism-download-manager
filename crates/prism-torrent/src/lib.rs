@@ -5,7 +5,6 @@
 //! info-hash (hex), which the app core stores with the download item.
 
 use anyhow::{Context, Result};
-use librqbit::ListenerOptions;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
@@ -13,6 +12,7 @@ use librqbit::{
     ManagedTorrent, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
     TorrentStatsState, ValidatedTorrentMetaV1Info,
 };
+use librqbit::{ListenerMode, ListenerOptions};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
@@ -193,6 +193,9 @@ impl TorrentEngine {
             ..Default::default()
         };
         let listener = |port| ListenerOptions {
+            // uTP (over UDP) next to TCP: many peers prefer it, and some speak nothing else.
+            // librqbit calls peers over uTP only while it listens for it.
+            mode: ListenerMode::TcpAndUtp,
             listen_addr: (Ipv6Addr::UNSPECIFIED, port).into(),
             enable_upnp_port_forwarding: true,
             ..Default::default()
@@ -883,6 +886,7 @@ mod tests {
             ..Default::default()
         };
         let local = |port| ListenerOptions {
+            mode: ListenerMode::TcpAndUtp,
             listen_addr: (std::net::Ipv4Addr::LOCALHOST, port).into(),
             ..Default::default()
         };
@@ -894,8 +898,9 @@ mod tests {
         let addr = engine.listen_addr().expect("the session listens");
         assert_ne!(addr.port(), LISTEN_PORT);
         assert_ne!(addr.port(), 0);
-        // Peers can call it.
+        // Peers can call it, over TCP and over uTP (UDP, on the same port).
         std::net::TcpStream::connect(addr).unwrap();
+        assert!(std::net::UdpSocket::bind(addr).is_err(), "no uTP listener");
         engine.shutdown().await;
         drop(taken);
     }
