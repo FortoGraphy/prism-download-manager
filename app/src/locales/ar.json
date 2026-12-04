@@ -628,6 +628,8 @@
   "Proxy": "الوكيل",
   "Take over downloads from the browser": "تولّي التنزيلات من المتصفح",
   "Skip with key": "التخطي بمفتاح",
+  "Capture only with the key": "الالتقاط عند الضغط على المفتاح فقط",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "تبقى التنزيلات في المتصفح ما لم تضغط على المفتاح أثناء النقر. يتطلب مفتاحًا غير «بلا».",
   "Hold this key while clicking to let the browser download instead": "اضغط مع الاستمرار على هذا المفتاح أثناء النقر ليتولى المتصفح التنزيل بدلًا من Prism",
   "Bypass key": "مفتاح التخطي",
   "Speed & queues": "السرعة وقوائم الانتظار",

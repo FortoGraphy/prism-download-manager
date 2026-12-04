@@ -552,6 +552,8 @@
   "Proxy": "Proxy",
   "Take over downloads from the browser": "Tiếp nhận lượt tải từ trình duyệt",
   "Skip with key": "Phím bỏ qua",
+  "Capture only with the key": "Chỉ bắt khi giữ phím",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "Tệp tải xuống ở lại trình duyệt trừ khi bạn giữ phím khi nhấp. Cần một phím khác ngoài “Không”.",
   "Hold this key while clicking to let the browser download instead": "Giữ phím này khi nhấp để để trình duyệt tự tải như bình thường",
   "Bypass key": "Phím bỏ qua",
   "Speed & queues": "Tốc độ & hàng đợi",

@@ -129,6 +129,7 @@ export interface CaptureCandidate {
 
 export interface CaptureContext {
   paused: boolean;
+  /** The bypass key was held on the click that started the download. */
   bypass: boolean;
 }
 
@@ -156,7 +157,10 @@ export function decideCapture(c: CaptureCandidate, s: CaptureSettings, ctx: Capt
   const no = (reason: string): CaptureDecision => ({ capture: false, reason });
   if (!s.captureEnabled) return no('capture disabled');
   if (ctx.paused) return no('capture paused');
-  if (ctx.bypass) return no('bypass key held');
+  // Hold-to-capture (#191) turns the key around; with no key there is nothing to hold, so it stays off.
+  const hold = s.holdToCapture && s.bypassKey !== 'none';
+  if (hold && !ctx.bypass) return no('key not held (hold to capture)');
+  if (!hold && ctx.bypass) return no('bypass key held');
   const target = c.finalUrl || c.url;
   if (!isHandoffUrl(c.url) || !isHandoffUrl(target)) return no('unsupported URL scheme');
   if (c.method && c.method.toUpperCase() !== 'GET') return no(`${c.method.toUpperCase()} request`);

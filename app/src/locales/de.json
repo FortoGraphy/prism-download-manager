@@ -567,6 +567,8 @@
   "Proxy": "Proxy",
   "Take over downloads from the browser": "Downloads aus dem Browser übernehmen",
   "Skip with key": "Überspringen mit Taste",
+  "Capture only with the key": "Nur mit Taste übernehmen",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "Downloads bleiben im Browser, außer du hältst beim Klicken die Taste gedrückt. Braucht eine andere Taste als „Keine“.",
   "Hold this key while clicking to let the browser download instead": "Halten Sie diese Taste beim Klicken gedrückt, damit der Browser selbst herunterlädt",
   "Bypass key": "Taste zum Überspringen",
   "Speed & queues": "Tempo & Warteschlangen",

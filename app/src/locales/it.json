@@ -578,6 +578,8 @@
   "Proxy": "Proxy",
   "Take over downloads from the browser": "Cattura i download dal browser",
   "Skip with key": "Ignora con il tasto",
+  "Capture only with the key": "Cattura solo con il tasto",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "I download restano nel browser a meno che tu non tenga premuto il tasto mentre fai clic. Richiede un tasto diverso da «Nessuno».",
   "Hold this key while clicking to let the browser download instead": "Tieni premuto questo tasto mentre fai clic per lasciare il download al browser",
   "Bypass key": "Tasto per ignorare",
   "Speed & queues": "Velocità e code",

@@ -71,6 +71,7 @@ export const DEFAULT_SETTINGS: CaptureSettings = {
   minSize: 0,
   excludedSites: [],
   bypassKey: 'alt',
+  holdToCapture: false,
   showVideoButton: true,
   videoButtonStyle: 'full',
   videoSites: DEFAULT_VIDEO_SITES,
@@ -103,6 +104,7 @@ export function normalizeSettings(input: unknown, base: CaptureSettings = DEFAUL
     minSize,
     excludedSites: stringList(p.excludedSites, base.excludedSites, (s) => s.toLowerCase()),
     bypassKey,
+    holdToCapture: bool('holdToCapture', base.holdToCapture),
     showVideoButton: bool('showVideoButton', base.showVideoButton),
     videoButtonStyle:
       p.videoButtonStyle === 'compact' || p.videoButtonStyle === 'full' ? p.videoButtonStyle : base.videoButtonStyle,

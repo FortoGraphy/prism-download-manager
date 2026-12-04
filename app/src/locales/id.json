@@ -558,6 +558,8 @@
   "Proxy": "Proxy",
   "Take over downloads from the browser": "Ambil alih unduhan dari browser",
   "Skip with key": "Lewati dengan tombol",
+  "Capture only with the key": "Tangkap hanya dengan tombol",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "Unduhan tetap di peramban kecuali Anda menahan tombol saat mengeklik. Perlu tombol selain “Tidak ada”.",
   "Hold this key while clicking to let the browser download instead": "Tahan tombol ini sambil mengeklik agar browser yang mengunduh",
   "Bypass key": "Tombol pengecualian",
   "Speed & queues": "Kecepatan & antrean",
