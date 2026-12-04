@@ -1,4 +1,9 @@
 {
+  "Surface style": "Surface style",
+  "Classic": "Classic",
+  "Liquid Glass": "Liquid Glass",
+  "Background blur": "Background blur",
+  "Controls blur and translucency on glass surfaces.": "Controls blur and translucency on glass surfaces.",
   "{count} segments": {
     "one": "{count} segment",
     "other": "{count} segments"

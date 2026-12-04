@@ -1,0 +1,318 @@
+/* The Liquid Glass finish is independent of light/dark color mode. It extends
+   the shared glass material in design/base.css with mode-aware refraction,
+   specular edges, pearlescent light and floating control surfaces. */
+[data-glass-style="liquid-glass"] {
+  --blur-sm: 14px;
+  --blur-md: 28px;
+  --blur-lg: 46px;
+  --blur-xl: 68px;
+  --glass-saturate: 185%;
+  --radius-control: 999px;
+  --radius-row: 12px;
+  --radius-panel: 18px;
+  --radius-dialog: 24px;
+  --radius-menu: 16px;
+  --statusbar-h: 46px;
+
+  --state-hover: rgb(var(--accent-rgb) / 0.09);
+  --state-pressed: rgb(var(--accent-rgb) / 0.15);
+  --state-selected: rgb(var(--accent-rgb) / 0.14);
+  --state-selected-hover: rgb(var(--accent-rgb) / 0.19);
+  --state-selected-border: rgb(var(--accent-rgb) / 0.36);
+
+  --glass-rim: linear-gradient(145deg, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.42) 20%, rgb(255 255 255 / 0.08) 52%, rgb(255 255 255 / 0.58) 82%, rgb(255 255 255 / 0.82));
+  --glass-caustic: radial-gradient(110% 75% at 4% -5%, rgb(255 255 255 / 0.46), transparent 63%), radial-gradient(90% 70% at 100% 105%, rgb(var(--accent-rgb) / 0.13), transparent 70%);
+  --glass-fallback: var(--liquid-glass-fallback);
+  --glass-fallback-strong: var(--liquid-glass-fallback-strong);
+  --liquid-glass-fallback: #e8edf5;
+  --liquid-glass-fallback-strong: #f4f6fb;
+  --liquid-sheet-fallback: #f2f5fa;
+  --liquid-pane-fallback: #e9eef6;
+  --liquid-card-fallback: #f6f8fc;
+
+  --liquid-sheet: rgb(247 249 253 / 0.76);
+  --liquid-pane: rgb(240 245 252 / 0.64);
+  --liquid-card: rgb(250 252 255 / 0.58);
+  --liquid-card-edge: rgb(255 255 255 / 0.82);
+  --liquid-control: rgb(255 255 255 / 0.36);
+  --liquid-shadow: 0 2px 5px rgb(39 58 91 / 0.06), 0 18px 48px -18px rgb(39 58 91 / 0.28);
+  --liquid-inner-light: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(255 255 255 / 0.26);
+}
+
+[data-theme="light"][data-glass-style="liquid-glass"] {
+  color-scheme: light;
+  --bg-canvas: #dce5f1;
+  --bg-ambient: radial-gradient(62% 70% at 2% 0%, rgb(148 184 255 / 0.64), transparent 72%), radial-gradient(55% 65% at 100% 4%, rgb(205 177 247 / 0.48), transparent 74%), radial-gradient(72% 58% at 72% 100%, rgb(137 216 233 / 0.45), transparent 72%), radial-gradient(50% 54% at 0% 100%, rgb(251 205 212 / 0.30), transparent 74%);
+  --glass-tint: rgb(245 249 255 / 0.31);
+  --glass-tint-strong: rgb(247 250 255 / 0.62);
+  --glass-tint-subtle: rgb(242 247 255 / 0.19);
+  --glass-sheen: linear-gradient(142deg, rgb(255 255 255 / 0.68) 0%, rgb(255 255 255 / 0.20) 38%, rgb(208 224 255 / 0.10) 70%, rgb(255 255 255 / 0.35) 100%);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.96), inset 0 -1px 0 rgb(122 152 199 / 0.13), inset 0 0 0 0.5px rgb(255 255 255 / 0.56);
+  --glass-shadow: 0 2px 5px rgb(39 58 91 / 0.06), 0 18px 48px -18px rgb(39 58 91 / 0.27);
+  --glass-rim: linear-gradient(145deg, rgb(255 255 255 / 0.98), rgb(255 255 255 / 0.68) 23%, rgb(255 255 255 / 0.16) 54%, rgb(164 187 223 / 0.31) 78%, rgb(255 255 255 / 0.83));
+  --glass-caustic: radial-gradient(110% 75% at 4% -5%, rgb(255 255 255 / 0.8), transparent 63%), radial-gradient(90% 70% at 100% 105%, rgb(133 166 255 / 0.15), transparent 70%);
+  --surface-base: rgb(248 250 254 / 0.83);
+  --surface-raised: rgb(250 252 255 / 0.75);
+  --surface-overlay: rgb(247 250 255 / 0.9);
+  --border-default: rgb(51 73 111 / 0.13);
+  --border-strong: rgb(51 73 111 / 0.22);
+  --control-bg: rgb(255 255 255 / 0.44);
+  --control-bg-hover: rgb(255 255 255 / 0.70);
+  --control-bg-pressed: rgb(219 231 250 / 0.55);
+  --control-border: rgb(70 91 128 / 0.12);
+  --input-bg: rgb(255 255 255 / 0.54);
+  --input-border: rgb(70 91 128 / 0.18);
+  --track-bg: rgb(54 78 116 / 0.12);
+  --scrim: rgb(35 51 79 / 0.32);
+}
+
+[data-theme="dark"][data-glass-style="liquid-glass"] {
+  color-scheme: dark;
+  --bg-canvas: #080b14;
+  --bg-ambient: radial-gradient(65% 72% at 0% 0%, rgb(70 92 196 / 0.52), transparent 72%), radial-gradient(56% 62% at 100% 3%, rgb(139 65 178 / 0.32), transparent 72%), radial-gradient(72% 60% at 72% 100%, rgb(24 141 174 / 0.32), transparent 72%), radial-gradient(48% 54% at 0% 100%, rgb(54 103 176 / 0.24), transparent 75%);
+  --glass-tint: rgb(15 20 34 / 0.43);
+  --glass-tint-strong: rgb(17 22 38 / 0.74);
+  --glass-tint-subtle: rgb(16 23 40 / 0.26);
+  --glass-sheen: linear-gradient(142deg, rgb(255 255 255 / 0.20) 0%, rgb(196 212 255 / 0.06) 35%, rgb(104 128 207 / 0.04) 70%, rgb(255 255 255 / 0.10) 100%);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.48), inset 0 -1px 0 rgb(151 175 235 / 0.12), inset 0 0 0 0.5px rgb(255 255 255 / 0.10);
+  --glass-shadow: 0 2px 5px rgb(0 0 0 / 0.18), 0 20px 52px -18px rgb(0 0 0 / 0.68);
+  --glass-rim: linear-gradient(145deg, rgb(255 255 255 / 0.83), rgb(198 217 255 / 0.38) 20%, rgb(255 255 255 / 0.07) 53%, rgb(126 151 218 / 0.20) 78%, rgb(255 255 255 / 0.58));
+  --glass-caustic: radial-gradient(110% 75% at 4% -5%, rgb(193 213 255 / 0.25), transparent 63%), radial-gradient(90% 70% at 100% 105%, rgb(78 124 255 / 0.14), transparent 70%);
+  --surface-base: rgb(13 17 28 / 0.82);
+  --surface-raised: rgb(25 30 45 / 0.76);
+  --surface-overlay: rgb(25 31 47 / 0.93);
+  --border-default: rgb(220 231 255 / 0.11);
+  --border-strong: rgb(220 231 255 / 0.20);
+  --control-bg: rgb(255 255 255 / 0.075);
+  --control-bg-hover: rgb(255 255 255 / 0.13);
+  --control-bg-pressed: rgb(255 255 255 / 0.18);
+  --control-border: rgb(230 237 255 / 0.10);
+  --input-bg: rgb(6 9 17 / 0.36);
+  --input-border: rgb(230 237 255 / 0.15);
+  --track-bg: rgb(255 255 255 / 0.10);
+  --scrim: rgb(1 3 9 / 0.60);
+  --liquid-sheet: rgb(13 17 29 / 0.79);
+  --liquid-pane: rgb(16 21 35 / 0.70);
+  --liquid-card: rgb(27 33 50 / 0.62);
+  --liquid-card-edge: rgb(255 255 255 / 0.17);
+  --liquid-control: rgb(255 255 255 / 0.085);
+  --liquid-shadow: 0 2px 6px rgb(0 0 0 / 0.2), 0 18px 48px -18px rgb(0 0 0 / 0.6);
+  --liquid-inner-light: inset 0 1px 0 rgb(255 255 255 / 0.24), inset 0 -1px 0 rgb(255 255 255 / 0.045);
+  --liquid-glass-fallback: #171c2b;
+  --liquid-glass-fallback-strong: #202637;
+  --liquid-sheet-fallback: #101521;
+  --liquid-pane-fallback: #171d2b;
+  --liquid-card-fallback: #202637;
+}
+
+/* The sidebar and status strip already use the five-layer .glass material.
+   This theme makes them read as curved, floating glass in both color modes. */
+[data-glass-style="liquid-glass"] .sidebar {
+  border-radius: 20px;
+  box-shadow: var(--glass-highlight), 0 18px 50px -20px rgb(21 35 69 / 0.42);
+}
+[data-glass-style="liquid-glass"] .side-item {
+  height: 32px;
+  border-radius: 999px;
+  transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
+}
+/* Match the default theme's navigation type scale. */
+[data-glass-style="liquid-glass"] .sidebar .side-item,
+[data-glass-style="liquid-glass"] .snav .side-item,
+[data-glass-style="liquid-glass"] .snav__none {
+  font-size: var(--text-base);
+  line-height: var(--leading-snug);
+}
+[data-glass-style="liquid-glass"] .side-item[aria-current="true"] {
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.55), rgb(var(--accent-rgb) / 0.12) 60%, rgb(255 255 255 / 0.20));
+  border: 1px solid var(--state-selected-border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.72), inset 0 0 0 0.5px rgb(255 255 255 / 0.24), 0 5px 16px -10px rgb(var(--accent-rgb) / 0.55);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+}
+[data-theme="dark"][data-glass-style="liquid-glass"] .side-item[aria-current="true"] {
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.15), rgb(var(--accent-rgb) / 0.22) 60%, rgb(255 255 255 / 0.07));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), inset 0 0 0 0.5px rgb(255 255 255 / 0.11), 0 5px 18px -10px rgb(var(--accent-rgb) / 0.7);
+}
+[data-glass-style="liquid-glass"] .side-item:hover:not([aria-current="true"]) {
+  transform: translateX(1px);
+  background: var(--state-hover);
+}
+
+/* A lightly frosted content pane lets the ambient field glow around the list
+   while the opaque sticky header and row labels remain easy to read. */
+[data-glass-style="liquid-glass"] .sheet {
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: var(--liquid-sheet);
+  -webkit-backdrop-filter: blur(30px) saturate(145%);
+  backdrop-filter: blur(30px) saturate(145%);
+  box-shadow: var(--liquid-shadow), inset 0 1px 0 rgb(255 255 255 / 0.53);
+}
+[data-glass-style="liquid-glass"] .toolbar {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.035));
+  border-bottom-color: var(--border-default);
+}
+[data-glass-style="liquid-glass"] .toolbar .tb-btn { border-radius: 999px; }
+[data-glass-style="liquid-glass"] .titlerow {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.16), transparent);
+}
+[data-glass-style="liquid-glass"] .thead {
+  background: color-mix(in srgb, var(--surface-base) 90%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+[data-glass-style="liquid-glass"] .row {
+  transition: background-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
+}
+[data-glass-style="liquid-glass"] .row.is-selected {
+  background-image: linear-gradient(112deg, rgb(255 255 255 / 0.10), transparent 42%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.17), inset 0 0 0 1px var(--state-selected-border), 0 5px 16px -13px rgb(var(--accent-rgb) / 0.8);
+}
+[data-glass-style="liquid-glass"] .row.is-selected:hover {
+  background-color: var(--state-selected-hover);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 0 0 1px var(--state-selected-border), 0 7px 18px -12px rgb(var(--accent-rgb) / 0.9);
+}
+[data-glass-style="liquid-glass"] .pane {
+  background: var(--liquid-pane);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+}
+[data-glass-style="liquid-glass"] .statusbar {
+  inset-inline-start: 12px;
+  inset-inline-end: 12px;
+  bottom: 9px;
+  height: 34px;
+  padding-inline: 14px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background-image: var(--glass-caustic), var(--glass-sheen);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+[data-glass-style="liquid-glass"] .statusbar::before { padding: 1px; border-radius: inherit; }
+
+/* Floating data cards and form controls carry a separate edge highlight. */
+[data-glass-style="liquid-glass"] .speedcard,
+[data-glass-style="liquid-glass"] .card {
+  position: relative;
+  border: 1px solid var(--liquid-card-edge);
+  border-radius: var(--radius-panel);
+  background: var(--liquid-card);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  backdrop-filter: blur(24px) saturate(155%);
+  box-shadow: var(--liquid-inner-light), var(--liquid-shadow);
+}
+[data-theme="dark"][data-glass-style="liquid-glass"] .speedcard,
+[data-theme="dark"][data-glass-style="liquid-glass"] .card {
+  border-color: var(--liquid-card-edge);
+}
+[data-glass-style="liquid-glass"] .scontent,
+[data-glass-style="liquid-glass"] .sched__pane {
+  background: var(--liquid-pane);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  backdrop-filter: blur(24px) saturate(145%);
+}
+[data-glass-style="liquid-glass"] .btn:not(.btn--primary),
+[data-glass-style="liquid-glass"] .input,
+[data-glass-style="liquid-glass"] .segmented {
+  box-shadow: var(--liquid-inner-light), inset 0 0 0 1px var(--control-border);
+}
+[data-glass-style="liquid-glass"] .btn--primary {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.25), transparent 65%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.40), inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 4px 14px -7px rgb(var(--accent-rgb) / 0.65);
+}
+[data-glass-style="liquid-glass"] .input { border-radius: 12px; }
+[data-glass-style="liquid-glass"] .segmented { padding: 3px; gap: 3px; border-radius: 999px; }
+[data-glass-style="liquid-glass"] .segmented__item { border-radius: 999px; }
+[data-glass-style="liquid-glass"] .file-tile {
+  background: color-mix(in srgb, var(--tint) 12%, var(--surface-raised));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.70), inset 0 0 0 1px color-mix(in srgb, var(--tint) 20%, transparent);
+}
+
+/* Style picker previews show the same material refracting both light and dark. */
+.themes--surface-style { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.themes--surface-style .tcard { min-width: 0; }
+.surface-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px;
+  background: linear-gradient(145deg, #dfe8f7 0 50%, #141927 50%);
+}
+.surface-preview__left, .surface-preview__right {
+  display: block;
+  width: 40%;
+  height: 40px;
+  border-radius: 999px;
+}
+.surface-preview--classic .surface-preview__left { background: #fff; box-shadow: inset 0 0 0 1px rgb(30 47 75 / 0.10); }
+.surface-preview--classic .surface-preview__right { background: #222735; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); }
+.surface-preview--liquid .surface-preview__left {
+  background: linear-gradient(145deg, rgb(255 255 255 / 0.82), rgb(255 255 255 / 0.36));
+  border: 1px solid rgb(255 255 255 / 0.82);
+  box-shadow: inset 0 1px 0 #fff, 0 6px 16px rgb(58 80 119 / 0.18);
+  -webkit-backdrop-filter: blur(12px) saturate(170%); backdrop-filter: blur(12px) saturate(170%);
+}
+.surface-preview--liquid .surface-preview__right {
+  background: linear-gradient(145deg, rgb(255 255 255 / 0.24), rgb(109 129 183 / 0.08));
+  border: 1px solid rgb(255 255 255 / 0.43);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 6px 16px rgb(0 0 0 / 0.3);
+  -webkit-backdrop-filter: blur(12px) saturate(170%); backdrop-filter: blur(12px) saturate(170%);
+}
+
+/* Keep text on a readable solid tint when transparency is disabled, requested
+   by the OS, or unsupported by the webview. The specular edge stays visible. */
+[data-glass-style="liquid-glass"].no-blur {
+  --glass-tint: var(--liquid-glass-fallback);
+  --glass-tint-strong: var(--liquid-glass-fallback-strong);
+  --liquid-sheet: var(--liquid-sheet-fallback);
+  --liquid-pane: var(--liquid-pane-fallback);
+  --liquid-card: var(--liquid-card-fallback);
+  --control-bg: var(--surface-raised);
+  --control-bg-hover: var(--surface-overlay);
+  --input-bg: var(--surface-raised);
+}
+[data-glass-style="liquid-glass"].no-blur .sheet,
+[data-glass-style="liquid-glass"].no-blur .card,
+[data-glass-style="liquid-glass"].no-blur .speedcard,
+[data-glass-style="liquid-glass"].no-blur .thead,
+[data-glass-style="liquid-glass"].no-blur .pane,
+[data-glass-style="liquid-glass"].no-blur .scontent,
+[data-glass-style="liquid-glass"].no-blur .sched__pane,
+[data-glass-style="liquid-glass"].no-blur .side-item[aria-current="true"] { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) {
+  [data-glass-style="liquid-glass"] {
+    --glass-tint: var(--liquid-glass-fallback);
+    --glass-tint-strong: var(--liquid-glass-fallback-strong);
+    --liquid-sheet: var(--liquid-sheet-fallback);
+    --liquid-pane: var(--liquid-pane-fallback);
+    --liquid-card: var(--liquid-card-fallback);
+    --control-bg: var(--surface-raised);
+    --control-bg-hover: var(--surface-overlay);
+    --input-bg: var(--surface-raised);
+  }
+  [data-glass-style="liquid-glass"] .sheet,
+  [data-glass-style="liquid-glass"] .card,
+  [data-glass-style="liquid-glass"] .speedcard,
+  [data-glass-style="liquid-glass"] .thead,
+  [data-glass-style="liquid-glass"] .pane,
+  [data-glass-style="liquid-glass"] .scontent,
+  [data-glass-style="liquid-glass"] .sched__pane,
+  [data-glass-style="liquid-glass"] .side-item[aria-current="true"] { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-glass-style="liquid-glass"] {
+    --glass-tint: var(--liquid-glass-fallback);
+    --glass-tint-strong: var(--liquid-glass-fallback-strong);
+    --liquid-sheet: var(--liquid-sheet-fallback);
+    --liquid-pane: var(--liquid-pane-fallback);
+    --liquid-card: var(--liquid-card-fallback);
+    --liquid-sheet: var(--liquid-sheet-fallback);
+    --liquid-pane: var(--liquid-pane-fallback);
+    --liquid-card: var(--liquid-card-fallback);
+    --control-bg: var(--surface-raised);
+    --control-bg-hover: var(--surface-overlay);
+    --input-bg: var(--surface-raised);
+  }
+}

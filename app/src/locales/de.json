@@ -1,4 +1,8 @@
 {
+  "Surface style": "Oberflächenstil",
+  "Liquid Glass": "Liquid Glass",
+  "Background blur": "Hintergrundunschärfe",
+  "Controls blur and translucency on glass surfaces.": "Steuert Weichzeichnung und Transparenz von Glasflächen.",
   "Prism could not start": "Prism konnte nicht starten",
   "Decrease {label}": "{label} verringern",
   "Increase {label}": "{label} erhöhen",
@@ -626,8 +630,6 @@
   "Accent colour": "Akzentfarbe",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Die Akzentfarbe färbt Auswahl, Fokusrahmen, Fortschritt und das Umgebungslicht des Fensters. Statusfarben ändern sich nie.",
   "Materials & motion": "Materialien & Animation",
-  "Liquid glass": "Liquid Glass",
-  "Frosted, translucent sidebar & toolbars": "Mattierte, durchscheinende Seitenleiste & Symbolleisten",
   "Window material": "Fenstermaterial",
   "Mica / vibrancy behind the window (restart window)": "Mica / Vibrancy hinter dem Fenster (Fenster neu öffnen)",
   "Vibrancy behind the window (restart window)": "Vibrancy hinter dem Fenster (Fenster neu öffnen)",

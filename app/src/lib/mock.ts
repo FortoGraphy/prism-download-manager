@@ -18,6 +18,7 @@ import type {
   SegmentInfo,
   Settings,
   Status,
+  GlassStyle,
   VideoCapture,
   ZipFile,
 } from "./types";
@@ -165,9 +166,18 @@ function demoParam(name: string): string | null {
   return typeof location === "undefined" ? null : new URLSearchParams(location.search).get(name);
 }
 
+function demoTheme(): Settings["appearance"]["theme"] {
+  const theme = demoParam("theme");
+  return theme === "dark" || theme === "light" ? theme : "system";
+}
+
+function demoGlassStyle(): GlassStyle {
+  return demoParam("glass") === "liquid-glass" ? "liquid-glass" : "classic";
+}
+
 const settings: Settings = {
   general: { launchAtStartup: true, startMinimized: false, closeToTray: true, hideTrayIcon: false, showCaptureDialog: true, skipDialogForCategorized: false, showProgressWindow: false, progressWindowInBackgroundOnly: false, showCompletionDialog: true, notifications: true, confirmDelete: true, useTrash: true, checkUpdates: true, language: "", removeDeletedFiles: false, hideDockIcon: false },
-  appearance: { theme: (demoParam("theme") as "dark" | "light" | null) ?? "system", accent: "prism", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1", showCategories: true },
+  appearance: { theme: demoTheme(), glassStyle: demoGlassStyle(), accent: "prism", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1", showCategories: true },
   downloads: { defaultDir: "C:\\Users\\you\\Downloads", useCategoryFolders: true, defaultConnections: 8, maxConnections: 32, conflict: "ask", maxRetries: 20, maxSimultaneous: 0, speedLimit: 5 * MB, speedLimiterEnabled: false, verifyChecksums: true, autoStart: true, useServerTimestamp: false },
   connection: { userAgent: "", connectTimeoutSecs: 15, readTimeoutSecs: 30, httpVersion: "http1", maxConnectionsPerHost: 0 },
   proxy: { mode: "system", address: "", username: "", password: "", bypass: [] },

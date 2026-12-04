@@ -32,6 +32,15 @@ import "./design/components.css";
 <html data-theme="dark" data-accent="prism" data-density="comfortable" class="">  <!-- add "no-blur" / "reduce-motion" from settings -->
 ```
 
+Prism's colour theme and glass surface style are independent. Settings → Appearance → Theme
+continues to select System, Light or Dark. Settings → Appearance → Surface style selects
+`classic` or `liquid-glass` through the persisted `appearance.glassStyle` setting, which defaults
+to `classic`. Liquid Glass adds reflective glass surfaces that follow the active system, light or
+dark palette, including its text and accent colours. Its Background blur control adjusts the blur
+and translucency of glass surfaces through the existing Reduce Transparency preference.
+Disabling Background blur uses solid surface fallbacks while preserving the selected style
+and palette. The existing Motion preference applies to either style.
+
 ---
 
 ## 1. Colour

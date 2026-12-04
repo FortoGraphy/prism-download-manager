@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { handleEvent, useApp } from "./store";
-import type { DownloadItem, Progress, Status } from "./types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { handleEvent, applyAppearance, useApp } from "./store";
+import type { DownloadItem, Progress, Settings, Status } from "./types";
+import { accentVars } from "./color";
 
 const item = (status: Status): DownloadItem => ({
   id: "a",
@@ -48,5 +49,57 @@ describe("live progress (#41)", () => {
     handleEvent({ type: "itemsAdded", payload: [item("completed")] });
     expect(useApp.getState().progress.a).toBeUndefined();
     expect(useApp.getState().items.a.status).toBe("completed");
+  });
+});
+
+describe("appearance theme application", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("applies Liquid Glass independently of light and dark color modes", () => {
+    const customAccent = "#173cbd";
+    const vars = new Map<string, string>();
+    const root = {
+      dataset: {} as DOMStringMap,
+      classList: { toggle: vi.fn() },
+      style: {
+        setProperty: vi.fn((name: string, value: string) => vars.set(name, value)),
+        removeProperty: vi.fn((name: string) => vars.delete(name)),
+      },
+    } as unknown as HTMLElement;
+    vi.stubGlobal("document", { documentElement: root });
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+
+    const makeSettings = (theme: Settings["appearance"]["theme"], glassStyle: Settings["appearance"]["glassStyle"]): Settings =>
+      ({
+        appearance: {
+          theme,
+          glassStyle,
+          accent: "custom",
+          customAccent,
+          density: "comfortable",
+          motion: "system",
+          reduceTransparency: true,
+          windowMaterial: true,
+          uiScale: 100,
+        },
+      }) as Settings;
+
+    applyAppearance(makeSettings("light", "liquid-glass"));
+    expect(root.dataset.theme).toBe("light");
+    expect(root.dataset.glassStyle).toBe("liquid-glass");
+    for (const [name, value] of Object.entries(accentVars(customAccent, "light"))) {
+      expect(vars.get(name)).toBe(value);
+    }
+    expect(root.classList.toggle).toHaveBeenCalledWith("no-blur", true);
+    expect(root.classList.toggle).toHaveBeenCalledWith("reduce-motion", false);
+    expect(root.classList.toggle).toHaveBeenCalledWith("window-material", true);
+
+    applyAppearance(makeSettings("dark", "liquid-glass"));
+    expect(root.dataset.theme).toBe("dark");
+    expect(root.dataset.glassStyle).toBe("liquid-glass");
+
+    applyAppearance(makeSettings("dark", "classic"));
+    expect(root.dataset.theme).toBe("dark");
+    expect(root.dataset.glassStyle).toBe("classic");
   });
 });

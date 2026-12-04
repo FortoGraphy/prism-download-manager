@@ -1,4 +1,8 @@
 {
+  "Surface style": "Yüzey stili",
+  "Liquid Glass": "Sıvı Cam",
+  "Background blur": "Arka plan bulanıklığı",
+  "Controls blur and translucency on glass surfaces.": "Cam yüzeylerdeki bulanıklığı ve yarı saydamlığı ayarlar.",
   "Prism could not start": "Prism başlatılamadı",
   "Decrease {label}": "Azalt: {label}",
   "Increase {label}": "Artır: {label}",
@@ -624,8 +628,6 @@
   "Accent colour": "Vurgu rengi",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Seçim, odak halkaları, ilerleme ve pencerenin ortam ışığı vurgu rengiyle renklenir. Durum renkleri hiç değişmez.",
   "Materials & motion": "Malzeme ve animasyon",
-  "Liquid glass": "Sıvı cam",
-  "Frosted, translucent sidebar & toolbars": "Buzlu, yarı saydam kenar çubuğu ve araç çubukları",
   "Window material": "Pencere malzemesi",
   "Mica / vibrancy behind the window (restart window)": "Pencerenin arkasında Mica / vibrancy (pencereyi yeniden açın)",
   "Vibrancy behind the window (restart window)": "Pencerenin arkasında vibrancy (pencereyi yeniden açın)",

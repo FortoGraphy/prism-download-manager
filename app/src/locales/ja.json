@@ -1,4 +1,8 @@
 {
+  "Surface style": "表面スタイル",
+  "Liquid Glass": "Liquid Glass",
+  "Background blur": "背景のぼかし",
+  "Controls blur and translucency on glass surfaces.": "ガラス面のぼかしと半透明度を調整します。",
   "Prism could not start": "Prism を起動できませんでした",
   "Decrease {label}": "{label}を減らす",
   "Increase {label}": "{label}を増やす",
@@ -611,8 +615,6 @@
   "Accent colour": "アクセントカラー",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "選択範囲、フォーカス枠、進捗、ウィンドウの光に色を付けます。状態を示す色は共通です。",
   "Materials & motion": "素材とアニメーション",
-  "Liquid glass": "リキッドガラス",
-  "Frosted, translucent sidebar & toolbars": "すりガラス風の半透明なサイドバーとツールバー",
   "Window material": "ウィンドウの素材",
   "Mica / vibrancy behind the window (restart window)": "ウィンドウの背景に Mica / Vibrancy を使う（ウィンドウの開き直しが必要）",
   "Vibrancy behind the window (restart window)": "ウィンドウの背景に Vibrancy を使う（ウィンドウの開き直しが必要）",

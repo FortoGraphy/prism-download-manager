@@ -1,4 +1,8 @@
 {
+  "Surface style": "Kiểu bề mặt",
+  "Liquid Glass": "Kính lỏng",
+  "Background blur": "Làm mờ nền",
+  "Controls blur and translucency on glass surfaces.": "Điều chỉnh độ mờ và độ trong mờ của bề mặt kính.",
   "Prism could not start": "Không thể khởi động Prism",
   "Decrease {label}": "Giảm {label}",
   "Increase {label}": "Tăng {label}",
@@ -611,8 +615,6 @@
   "Accent colour": "Màu nhấn",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Màu nhấn áp dụng cho mục đang chọn, viền tiêu điểm, thanh tiến trình và ánh sáng nền cửa sổ. Màu trạng thái luôn giữ nguyên.",
   "Materials & motion": "Hiệu ứng & chuyển động",
-  "Liquid glass": "Hiệu ứng kính mờ",
-  "Frosted, translucent sidebar & toolbars": "Thanh bên và thanh công cụ trong suốt kiểu kính mờ",
   "Window material": "Chất liệu cửa sổ",
   "Mica / vibrancy behind the window (restart window)": "Hiệu ứng Mica / nền mờ sau cửa sổ (cần mở lại cửa sổ)",
   "Vibrancy behind the window (restart window)": "Hiệu ứng nền mờ sau cửa sổ (cần mở lại cửa sổ)",

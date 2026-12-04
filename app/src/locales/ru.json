@@ -1,4 +1,8 @@
 {
+  "Surface style": "Стиль поверхности",
+  "Liquid Glass": "Жидкое стекло",
+  "Background blur": "Размытие фона",
+  "Controls blur and translucency on glass surfaces.": "Настраивает размытие и прозрачность стеклянных поверхностей.",
   "Prism could not start": "Не удалось запустить Prism",
   "Decrease {label}": "Уменьшить: {label}",
   "Increase {label}": "Увеличить: {label}",
@@ -650,8 +654,6 @@
   "Accent colour": "Акцентный цвет",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Акцент окрашивает выделение, рамки фокуса, прогресс и мягкое свечение окна. Цвета статусов никогда не меняются.",
   "Materials & motion": "Материалы и анимация",
-  "Liquid glass": "Жидкое стекло",
-  "Frosted, translucent sidebar & toolbars": "Матовые полупрозрачные боковая панель и панели инструментов",
   "Window material": "Материал окна",
   "Mica / vibrancy behind the window (restart window)": "Mica / вибрация за окном (перезапустите окно)",
   "Vibrancy behind the window (restart window)": "Вибрация за окном (перезапустите окно)",

@@ -1,4 +1,8 @@
 {
+  "Surface style": "Estilo de superficie",
+  "Liquid Glass": "Cristal líquido",
+  "Background blur": "Desenfoque del fondo",
+  "Controls blur and translucency on glass surfaces.": "Controla el desenfoque y la translucidez de las superficies de cristal.",
   "Prism could not start": "Prism no pudo iniciarse",
   "Decrease {label}": "Reducir {label}",
   "Increase {label}": "Aumentar {label}",
@@ -637,8 +641,6 @@
   "Accent colour": "Color de énfasis",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "El color de énfasis tiñe la selección, los anillos de foco, el progreso y la luz ambiental de la ventana. Los colores de estado nunca cambian.",
   "Materials & motion": "Materiales y movimiento",
-  "Liquid glass": "Cristal líquido",
-  "Frosted, translucent sidebar & toolbars": "Barra lateral y barras de herramientas esmeriladas y translúcidas",
   "Window material": "Material de la ventana",
   "Mica / vibrancy behind the window (restart window)": "Mica / vibrancy detrás de la ventana (hay que reabrir la ventana)",
   "Vibrancy behind the window (restart window)": "Vibrancy detrás de la ventana (hay que reabrir la ventana)",
