@@ -187,6 +187,8 @@
 /* A finished download whose file is gone (#225): a quiet word before the meta line, or a dot on
    the file's icon in compact rows. */
 .name__missing { color: rgb(var(--warning-rgb) / 0.8); }
+.row-lead.is-draggable { cursor: grab; }
+.row-lead.is-draggable:active { cursor: grabbing; }
 .row-lead--missing { position: relative; }
 .row-lead--missing::after { content: ""; position: absolute; inset-inline-end: 1px; bottom: -1px; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--warning-rgb) / 0.85); box-shadow: 0 0 0 2px var(--surface-base); }
 .num { text-align: end; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }

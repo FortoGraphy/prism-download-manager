@@ -267,6 +267,8 @@ export const api = {
   openItem: (id: string) => invoke<void>("open_item", { id }),
   revealItem: (id: string) => invoke<void>("reveal_item", { id }),
   startFileDrag: (id: string) => invoke<void>("start_file_drag", { id }),
+  /** Same, for the finished files among `ids` (dragging out of the main list). */
+  startFilesDrag: (ids: string[]) => invoke<void>("start_files_drag", { ids }),
   /** Shows a file selected in its folder. */
   openPath: (path: string) => invoke<void>("open_path", { path }),
   /** A newer Prism release, or null when up to date. */

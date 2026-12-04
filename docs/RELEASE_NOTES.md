@@ -1,7 +1,35 @@
-# Prism 1.3.0 — One beam. Many rays.
+# Prism 1.3.1 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.3.1
+
+* **Drag files out of the list** ([#245](https://github.com/FortoGraphy/prism-download-manager/issues/245), [#48](https://github.com/FortoGraphy/prism-download-manager/issues/48), [#64](https://github.com/FortoGraphy/prism-download-manager/issues/64), [#169](https://github.com/FortoGraphy/prism-download-manager/issues/169)). Drag a finished download by
+  its icon into a folder, a chat, an e-mail or a video editor. When its row is selected, every
+  selected finished file goes along. The rest of the row still selects by dragging. Windows and
+  macOS.
+* **Open the file from its notification** ([#124](https://github.com/FortoGraphy/prism-download-manager/issues/124)). On Windows, clicking the *Download
+  complete* notification opens the file, while the notification is on screen. Thanks to
+  mvanhorn ([PR #237](https://github.com/FortoGraphy/prism-download-manager/pull/237))!
+* **Source page opens in the browser** ([#224](https://github.com/FortoGraphy/prism-download-manager/issues/224)). The *Source page* row under the list has a
+  button that opens the page.
+* **Toolbar buttons show their icons** in Settings → Appearance, and *Stop all* has a pause sign
+  like *Start all*'s play sign ([#224](https://github.com/FortoGraphy/prism-download-manager/issues/224)).
+
+### Fixes
+
+* **Windows**: Prism no longer turns itself back on in the startup apps after you turned it off in
+  Windows (Task Manager or Settings → Apps → Startup). Prism's own setting now follows Windows
+  ([#247](https://github.com/FortoGraphy/prism-download-manager/issues/247)).
+* **macOS**: long MP4 videos no longer lose their sound after about 5 minutes in QuickTime and other
+  Apple players. ffmpeg 9.1 stopped writing the movie timescale Apple expects. Prism now sets it
+  for every MP4 and M4A it writes, including what yt-dlp merges ([#241](https://github.com/FortoGraphy/prism-download-manager/issues/241)). Thanks to
+  Stelf4659 for finding the cause, and to JlassiRafet ([PR #246](https://github.com/FortoGraphy/prism-download-manager/pull/246))!
+* **Windows**: the installer shows what it's doing instead of hiding it behind *Show details*
+  ([#242](https://github.com/FortoGraphy/prism-download-manager/issues/242)). Thanks to JlassiRafet ([PR #248](https://github.com/FortoGraphy/prism-download-manager/pull/248))!
+* When a file can't be prepared for dragging out of Prism, the drag now stops and the log says
+  why, instead of Prism closing.
 
 ## What's new in 1.3.0
 

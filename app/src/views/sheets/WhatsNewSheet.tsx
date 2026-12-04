@@ -20,6 +20,19 @@ type Change = { since: string; icon: IconName; title: string; body: string; cred
  */
 const CHANGES: Change[] = [
   {
+    since: "1.3.1",
+    icon: "drag-handle",
+    title: tk("Drag files out of the list"),
+    body: tk("Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once."),
+  },
+  {
+    since: "1.3.1",
+    icon: "bell",
+    title: tk("Open from the notification"),
+    body: tk("On Windows, clicking the Download complete notification opens the file."),
+  },
+  // 1.3.0
+  {
     since: "1.3.0",
     icon: "terminal",
     title: tk("Prism for AI agents"),
@@ -45,33 +58,6 @@ const CHANGES: Change[] = [
     body: tk("Prism and its browser extension speak Japanese."),
     credit: "syumari",
   },
-  // 1.2.17
-  {
-    since: "1.2.17",
-    icon: "stats",
-    title: tk("Statistics"),
-    body: tk("Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only."),
-    action: "statistics",
-  },
-  {
-    since: "1.2.17",
-    icon: "search",
-    title: tk("Interface size"),
-    body: tk("Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too."),
-    action: "appearance",
-  },
-  {
-    since: "1.2.17",
-    icon: "download-again",
-    title: tk("Download again"),
-    body: tk("Right-click any download › Download again starts it over from the beginning."),
-  },
-  {
-    since: "1.2.17",
-    icon: "filter",
-    title: tk("Missing files at a glance"),
-    body: tk("Missing above the list shows the finished downloads whose file was moved or deleted."),
-  },
 ];
 
 /** An update from `seen` brings something listed here (a release of fixes alone opens nothing). */
@@ -96,7 +82,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("AI agents and the command line, Start all, selecting by dragging and Japanese.")}</p>
+          <p className="text-secondary">{t("Drag finished files out of the list, and open them from their notification.")}</p>
         </div>
       </header>
 

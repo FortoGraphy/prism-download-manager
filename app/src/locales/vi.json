@@ -1241,11 +1241,6 @@
   "Downloads removed from the list stay counted.": "Các mục đã xóa khỏi danh sách vẫn được tính.",
   "Clear": "Xóa",
   "Clear statistics…": "Xóa thống kê…",
-  "Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only.": "Cài đặt › Thống kê cho biết bạn đã tải xuống bao nhiêu, khi nào và từ đâu, chỉ đếm trên máy tính này.",
-  "Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too.": "Cài đặt › Giao diện phóng to hoặc thu nhỏ mọi cửa sổ Prism. Ctrl+cộng và Ctrl+trừ cũng làm được.",
-  "Right-click any download › Download again starts it over from the beginning.": "Nhấp chuột phải vào bất kỳ tải xuống nào › Tải lại sẽ bắt đầu lại từ đầu.",
-  "Missing files at a glance": "Tệp bị thiếu trong nháy mắt",
-  "Missing above the list shows the finished downloads whose file was moved or deleted.": "Chưa có ở phía trên danh sách hiện các mục đã tải xong có tệp bị di chuyển hoặc xóa.",
   "Take a look": "Xem thử",
   "Could not start downloads": "Không thể bắt đầu tải xuống",
   "MCP & CLI": "MCP & CLI",
@@ -1269,7 +1264,12 @@
   "Drag over the list to select downloads. The box in the header selects them all.": "Kéo chuột qua danh sách để chọn tệp tải xuống. Ô ở tiêu đề chọn tất cả.",
   "Japanese": "Tiếng Nhật",
   "Prism and its browser extension speak Japanese.": "Prism và tiện ích trình duyệt của nó giờ đã có tiếng Nhật.",
-  "AI agents and the command line, Start all, selecting by dragging and Japanese.": "Tác tử AI và dòng lệnh, Bắt đầu tất cả, chọn bằng cách kéo và tiếng Nhật.",
   "Set it up": "Thiết lập",
-  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Dừng tải xuống và đóng cửa sổ này. Tệp vẫn nằm trong danh sách, nơi bạn có thể tiếp tục hoặc xóa."
+  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Dừng tải xuống và đóng cửa sổ này. Tệp vẫn nằm trong danh sách, nơi bạn có thể tiếp tục hoặc xóa.",
+  "Open in browser": "Mở trong trình duyệt",
+  "Drag files out of the list": "Kéo tệp ra khỏi danh sách",
+  "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Kéo một bản tải xuống đã xong bằng biểu tượng của nó vào thư mục, khung chat hoặc trình biên tập video. Chọn nhiều tệp để kéo tất cả cùng lúc.",
+  "Open from the notification": "Mở từ thông báo",
+  "On Windows, clicking the Download complete notification opens the file.": "Trên Windows, nhấp vào thông báo Tải xuống hoàn tất sẽ mở tệp.",
+  "Drag finished files out of the list, and open them from their notification.": "Kéo các tệp đã tải xong ra khỏi danh sách và mở chúng từ thông báo."
 }

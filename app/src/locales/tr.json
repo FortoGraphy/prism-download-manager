@@ -1265,11 +1265,6 @@
   "Downloads removed from the list stay counted.": "Listeden kaldırılan indirmeler sayılmaya devam eder.",
   "Clear": "Temizle",
   "Clear statistics…": "İstatistikleri temizle…",
-  "Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only.": "Ayarlar › İstatistikler ne kadar, ne zaman ve nereden indirdiğinizi gösterir; yalnızca bu bilgisayarda sayılır.",
-  "Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too.": "Ayarlar › Görünüm tüm Prism pencerelerini büyütür veya küçültür. Ctrl+artı ve Ctrl+eksi de aynısını yapar.",
-  "Right-click any download › Download again starts it over from the beginning.": "Herhangi bir indirmeye sağ tıklayın › Yeniden indir onu baştan başlatır.",
-  "Missing files at a glance": "Eksik dosyalar bir bakışta",
-  "Missing above the list shows the finished downloads whose file was moved or deleted.": "Listenin üstündeki Eksik, dosyası taşınmış veya silinmiş tamamlanan indirmeleri gösterir.",
   "Take a look": "Göz atın",
   "Could not start downloads": "İndirmeler başlatılamadı",
   "MCP & CLI": "MCP ve CLI",
@@ -1293,7 +1288,12 @@
   "Drag over the list to select downloads. The box in the header selects them all.": "İndirmeleri seçmek için listenin üzerinde sürükleyin. Başlıktaki kutu hepsini seçer.",
   "Japanese": "Japonca",
   "Prism and its browser extension speak Japanese.": "Prism ve tarayıcı uzantısı artık Japonca konuşuyor.",
-  "AI agents and the command line, Start all, selecting by dragging and Japanese.": "Yapay zekâ ajanları ve komut satırı, Tümünü başlat, sürükleyerek seçme ve Japonca.",
   "Set it up": "Ayarlayın",
-  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "İndirmeyi durdurur ve bu pencereyi kapatır. İndirme listede kalır; oradan sürdürebilir veya silebilirsiniz."
+  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "İndirmeyi durdurur ve bu pencereyi kapatır. İndirme listede kalır; oradan sürdürebilir veya silebilirsiniz.",
+  "Open in browser": "Tarayıcıda aç",
+  "Drag files out of the list": "Dosyaları listeden sürükleyin",
+  "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Tamamlanan bir indirmeyi simgesinden tutup bir klasöre, sohbete veya video düzenleyiciye sürükleyin. Birkaçını seçerek hepsini birden sürükleyebilirsiniz.",
+  "Open from the notification": "Bildirimden açın",
+  "On Windows, clicking the Download complete notification opens the file.": "Windows'ta İndirme tamamlandı bildirimine tıklamak dosyayı açar.",
+  "Drag finished files out of the list, and open them from their notification.": "Tamamlanan dosyaları listeden sürükleyin ve bildirimlerinden açın."
 }

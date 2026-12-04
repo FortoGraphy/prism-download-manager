@@ -12,8 +12,9 @@ import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
 import { shortcutKey } from "../lib/platform";
 import { clickSelect, dragSelect, type MoveKey, moveSelect } from "../lib/selection";
+import { api } from "../lib/api";
 import { useApp, useCategoriesShown } from "../lib/store";
-import { useUi } from "../lib/ui";
+import { attempt, useUi } from "../lib/ui";
 import { EmptyState } from "./EmptyState";
 import { itemMenu } from "./itemMenu";
 import { useVisibleIds } from "./useListing";
@@ -279,6 +280,38 @@ interface RowProps {
   onContextMenu: (e: React.MouseEvent, id: string) => void;
 }
 
+// A finished file drags out of the list by its icon (#245), into a chat, an e-mail, a folder or
+// a video editor; when its row is selected, every selected finished file goes along. The rest of
+// the row still selects by dragging (#208). Not on Linux yet.
+const CAN_DRAG_OUT = typeof navigator !== "undefined" && !/Linux/i.test(navigator.userAgent);
+
+function dragOutProps(id: string) {
+  const plain = (e: React.MouseEvent) => !(e.ctrlKey || e.metaKey || e.shiftKey);
+  return {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.preventDefault();
+      const st = useApp.getState();
+      const pick = st.selection.includes(id) ? st.selection : [id];
+      const files = pick.filter((x) => st.items[x]?.status === "completed" && !st.missing[x]);
+      void attempt(api.startFilesDrag(files.length ? files : [id]), t("Could not drag the file"));
+    },
+    // Pressing the icon keeps a selection it belongs to (to drag all of it) and doesn't start
+    // selecting by dragging; with Ctrl or Shift it's a click on the row.
+    onMouseDown: (e: React.MouseEvent) => {
+      if (e.button !== 0 || !plain(e)) return;
+      e.stopPropagation();
+      const st = useApp.getState();
+      if (!st.selection.includes(id)) st.select([id], id);
+    },
+    // Let go without dragging: just this row, as a click on the row would.
+    onClick: (e: React.MouseEvent) => {
+      const st = useApp.getState();
+      if (plain(e) && (st.selection.length !== 1 || st.selection[0] !== id)) st.select([id], id);
+    },
+  };
+}
+
 const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, onMouseDown, onContextMenu }: RowProps) {
   const item = useApp((s) => s.items[id]);
   const progress = useApp((s) => s.progress[id]);
@@ -294,13 +327,18 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
   // Finished, but the file is no longer where it was saved (#225): a quiet word under the name
   // (a dot on the file's icon in compact rows); the status stays Completed.
   const missing = gone && status === "completed";
+  const dragOut = CAN_DRAG_OUT && status === "completed" && !gone;
 
   const cell = (c: ColumnDef) => {
     switch (c.key) {
       case "name":
         return (
           <div className="namecell" key="name">
-            <span className={`row-lead${missing && compact ? " row-lead--missing" : ""}`} data-tip={missing && compact ? t("Moved or deleted since it was downloaded.") : undefined}>
+            <span
+              className={`row-lead${missing && compact ? " row-lead--missing" : ""}${dragOut ? " is-draggable" : ""}`}
+              data-tip={missing && compact ? t("Moved or deleted since it was downloaded.") : undefined}
+              {...(dragOut ? dragOutProps(id) : {})}
+            >
               <FileTile item={item} size={compact ? 20 : 28} thumbWidth={compact ? 28 : 44} />
             </span>
             <div className="name">

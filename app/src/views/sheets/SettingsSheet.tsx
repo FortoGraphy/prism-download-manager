@@ -880,15 +880,24 @@ function Appearance({ s }: { s: Settings }) {
         </Group>
       </div>
       <Group title={t("Toolbar buttons")}>
-        {TOOLBAR_TOOLS.map(([id, label]) => {
+        {/* Each with its toolbar icon, to tell which button it is (#224). */}
+        {TOOLBAR_TOOLS.map(([id, label, icon]) => {
           const hidden = s.appearance.hiddenTools ?? [];
           return (
-            <Toggle
+            <Row
               key={id}
-              title={t(label)}
-              value={!hidden.includes(id)}
-              onChange={(v) => save({ appearance: { hiddenTools: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
-            />
+              title={
+                <span className="inline">
+                  <Icon name={icon} size={16} /> {t(label)}
+                </span>
+              }
+            >
+              <Switch
+                checked={!hidden.includes(id)}
+                label={t(label)}
+                onChange={(v) => save({ appearance: { hiddenTools: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
+              />
+            </Row>
           );
         })}
       </Group>

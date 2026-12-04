@@ -131,7 +131,8 @@ export const groups = {
     resume: [p(roundedPoly([[8, 4.75], [20.25, 12], [8, 19.25]], 1.6))],
     pause: [r(6.25, 5, 4, 14, 1.25), r(13.75, 5, 4, 14, 1.25)],
     stop: [r(5.5, 5.5, 13, 13, 2.5)],
-    "stop-all": [r(3.5, 8.5, 12, 12, 2.5), p("M7.5 5.5A2 2 0 0 1 9.5 3.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2")],
+    // Stop all pauses every download: a pause sign on the front card, like "start-all" (#224).
+    "stop-all": [r(3.5, 8.5, 12, 12, 2.5), p("M7.5 5.5A2 2 0 0 1 9.5 3.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2"), p("M8 12v5M11 12v5")],
     // Start all (#224): the stacked cards of "stop-all", a play sign on the front one.
     "start-all": [r(3.5, 8.5, 12, 12, 2.5), p("M7.5 5.5A2 2 0 0 1 9.5 3.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2"), p(roundedPoly([[7.75, 11.25], [12.5, 14.5], [7.75, 17.75]], 0.8))],
     delete: [p(TRASH_LID), p(TRASH_HANDLE), p(TRASH_BODY), p("M10 10.5v6M14 10.5v6")],

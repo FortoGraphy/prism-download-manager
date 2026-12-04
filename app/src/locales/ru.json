@@ -1313,11 +1313,6 @@
   "Downloads removed from the list stay counted.": "Скачивания, убранные из списка, остаются в статистике.",
   "Clear": "Очистить",
   "Clear statistics…": "Очистить статистику…",
-  "Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only.": "«Настройки › Статистика» показывают, сколько вы скачали, когда и откуда. Считается только на этом компьютере.",
-  "Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too.": "«Настройки › Внешний вид» делают все окна Prism крупнее или мельче. Ctrl+плюс и Ctrl+минус тоже работают.",
-  "Right-click any download › Download again starts it over from the beginning.": "Правый клик по любой загрузке › «Скачать заново» начнёт её с самого начала.",
-  "Missing files at a glance": "Пропавшие файлы с первого взгляда",
-  "Missing above the list shows the finished downloads whose file was moved or deleted.": "«Отсутствует» над списком показывает завершённые загрузки, чей файл перемещён или удалён.",
   "Take a look": "Посмотреть",
   "Could not start downloads": "Не удалось запустить загрузки",
   "MCP & CLI": "MCP и CLI",
@@ -1341,7 +1336,12 @@
   "Drag over the list to select downloads. The box in the header selects them all.": "Проведите мышью по списку, чтобы выбрать загрузки. Флажок в заголовке выбирает все.",
   "Japanese": "Японский",
   "Prism and its browser extension speak Japanese.": "Prism и его расширение для браузера теперь говорят по-японски.",
-  "AI agents and the command line, Start all, selecting by dragging and Japanese.": "ИИ-агенты и командная строка, «Запустить все», выбор перетаскиванием и японский.",
   "Set it up": "Настроить",
-  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Останавливает загрузку и закрывает это окно. Загрузка остаётся в списке, где её можно продолжить или удалить."
+  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Останавливает загрузку и закрывает это окно. Загрузка остаётся в списке, где её можно продолжить или удалить.",
+  "Open in browser": "Открыть в браузере",
+  "Drag files out of the list": "Перетаскивание файлов из списка",
+  "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Перетащите завершённую загрузку за её значок в папку, чат или видеоредактор. Выберите несколько, чтобы перетащить их все сразу.",
+  "Open from the notification": "Открытие из уведомления",
+  "On Windows, clicking the Download complete notification opens the file.": "В Windows щелчок по уведомлению «Скачивание завершено» открывает файл.",
+  "Drag finished files out of the list, and open them from their notification.": "Перетаскивайте готовые файлы из списка и открывайте их из уведомления."
 }

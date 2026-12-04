@@ -1313,11 +1313,6 @@
   "Downloads removed from the list stay counted.": "Stahování odebraná ze seznamu zůstávají započítaná.",
   "Clear": "Vymazat",
   "Clear statistics…": "Vymazat statistiky…",
-  "Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only.": "Nastavení › Statistiky ukazují, kolik jste stáhli, kdy a odkud. Počítá se jen v tomto počítači.",
-  "Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too.": "Nastavení › Vzhled zvětší nebo zmenší všechna okna Prismu. Totéž udělá Ctrl+plus a Ctrl+minus.",
-  "Right-click any download › Download again starts it over from the beginning.": "Klikněte pravým na jakékoli stahování › Stáhnout znovu a začne znovu od začátku.",
-  "Missing files at a glance": "Chybějící soubory na první pohled",
-  "Missing above the list shows the finished downloads whose file was moved or deleted.": "Chybí nad seznamem ukáže dokončená stahování, jejichž soubor byl přesunut nebo smazán.",
   "Take a look": "Podívat se",
   "Could not start downloads": "Stahování se nepodařilo spustit",
   "MCP & CLI": "MCP a CLI",
@@ -1341,7 +1336,12 @@
   "Drag over the list to select downloads. The box in the header selects them all.": "Táhnutím myši přes seznam vyberete stahování. Políčko v záhlaví vybere všechna.",
   "Japanese": "Japonština",
   "Prism and its browser extension speak Japanese.": "Prism i jeho rozšíření do prohlížeče mluví japonsky.",
-  "AI agents and the command line, Start all, selecting by dragging and Japanese.": "AI agenti a příkazový řádek, Spustit vše, výběr tažením a japonština.",
   "Set it up": "Nastavit",
-  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Zastaví stahování a zavře toto okno. Stahování zůstane v seznamu, kde ho můžete obnovit nebo smazat."
+  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Zastaví stahování a zavře toto okno. Stahování zůstane v seznamu, kde ho můžete obnovit nebo smazat.",
+  "Open in browser": "Otevřít v prohlížeči",
+  "Drag files out of the list": "Přetahování souborů ze seznamu",
+  "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Dokončené stahování přetáhnete za jeho ikonu do složky, chatu nebo střihového programu. Když jich vyberete víc, přetáhnete je všechna najednou.",
+  "Open from the notification": "Otevření z oznámení",
+  "On Windows, clicking the Download complete notification opens the file.": "Ve Windows otevře kliknutí na oznámení Stahování dokončeno rovnou soubor.",
+  "Drag finished files out of the list, and open them from their notification.": "Přetahování dokončených souborů ze seznamu a jejich otevření z oznámení."
 }

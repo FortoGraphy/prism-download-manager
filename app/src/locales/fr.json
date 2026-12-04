@@ -1289,11 +1289,6 @@
   "Downloads removed from the list stay counted.": "Les téléchargements retirés de la liste restent comptés.",
   "Clear": "Effacer",
   "Clear statistics…": "Effacer les statistiques…",
-  "Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only.": "Réglages › Statistiques montre ce que vous avez téléchargé, quand et d’où, compté uniquement sur cet ordinateur.",
-  "Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too.": "Réglages › Apparence agrandit ou réduit toutes les fenêtres de Prism. Ctrl+plus et Ctrl+moins le font aussi.",
-  "Right-click any download › Download again starts it over from the beginning.": "Clic droit sur n’importe quel téléchargement › Télécharger à nouveau le reprend depuis le début.",
-  "Missing files at a glance": "Les fichiers manquants en un coup d’œil",
-  "Missing above the list shows the finished downloads whose file was moved or deleted.": "Manquant, au-dessus de la liste, montre les téléchargements terminés dont le fichier a été déplacé ou supprimé.",
   "Take a look": "Y jeter un œil",
   "Could not start downloads": "Impossible de lancer les téléchargements",
   "MCP & CLI": "MCP et CLI",
@@ -1317,7 +1312,12 @@
   "Drag over the list to select downloads. The box in the header selects them all.": "Faites glisser la souris sur la liste pour sélectionner des téléchargements. La case de l’en-tête les sélectionne tous.",
   "Japanese": "Japonais",
   "Prism and its browser extension speak Japanese.": "Prism et son extension de navigateur parlent japonais.",
-  "AI agents and the command line, Start all, selecting by dragging and Japanese.": "Agents IA et ligne de commande, Tout lancer, sélection par glisser et japonais.",
   "Set it up": "Le configurer",
-  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Arrête le téléchargement et ferme cette fenêtre. Il reste dans la liste, où vous pouvez le reprendre ou le supprimer."
+  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "Arrête le téléchargement et ferme cette fenêtre. Il reste dans la liste, où vous pouvez le reprendre ou le supprimer.",
+  "Open in browser": "Ouvrir dans le navigateur",
+  "Drag files out of the list": "Glisser des fichiers hors de la liste",
+  "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Faites glisser un téléchargement terminé par son icône dans un dossier, une discussion ou un logiciel de montage. Sélectionnez-en plusieurs pour les glisser tous à la fois.",
+  "Open from the notification": "Ouvrir depuis la notification",
+  "On Windows, clicking the Download complete notification opens the file.": "Sous Windows, un clic sur la notification Téléchargement terminé ouvre le fichier.",
+  "Drag finished files out of the list, and open them from their notification.": "Glissez les fichiers terminés hors de la liste et ouvrez-les depuis leur notification."
 }

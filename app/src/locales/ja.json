@@ -1241,11 +1241,6 @@
   "Downloads removed from the list stay counted.": "一覧から削除したダウンロードも集計に含みます。",
   "Clear": "消去",
   "Clear statistics…": "統計を消去…",
-  "Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only.": "「設定 → 統計」で、このコンピューターのダウンロード量、日時、取得元を確認できます。",
-  "Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too.": "「設定 → 外観」で Prism のすべてのウィンドウを拡大・縮小できます。Ctrl と + または − でも調整できます。",
-  "Right-click any download › Download again starts it over from the beginning.": "ダウンロードを右クリックして「再ダウンロード」を選ぶと、最初からやり直します。",
-  "Missing files at a glance": "見つからないファイルを確認",
-  "Missing above the list shows the finished downloads whose file was moved or deleted.": "一覧の上にある「ファイルが見つかりません」を選ぶと、完了後に移動または削除されたファイルが表示されます。",
   "Take a look": "確認する",
   "Could not start downloads": "ダウンロードを開始できませんでした",
   "MCP & CLI": "MCP と CLI",
@@ -1269,7 +1264,12 @@
   "Drag over the list to select downloads. The box in the header selects them all.": "リスト上をドラッグしてダウンロードを選択できます。ヘッダーのチェックボックスですべて選択できます。",
   "Japanese": "日本語",
   "Prism and its browser extension speak Japanese.": "Prism とブラウザー拡張機能が日本語に対応しました。",
-  "AI agents and the command line, Start all, selecting by dragging and Japanese.": "AI エージェントとコマンドライン、すべて開始、ドラッグでの選択、そして日本語。",
   "Set it up": "設定する",
-  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "ダウンロードを停止してこのウィンドウを閉じます。ダウンロードはリストに残り、そこから再開または削除できます。"
+  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "ダウンロードを停止してこのウィンドウを閉じます。ダウンロードはリストに残り、そこから再開または削除できます。",
+  "Open in browser": "ブラウザーで開く",
+  "Drag files out of the list": "リストからファイルをドラッグ",
+  "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "完了したダウンロードをアイコンからフォルダー、チャット、動画編集ソフトにドラッグできます。複数選択すると、まとめてドラッグできます。",
+  "Open from the notification": "通知から開く",
+  "On Windows, clicking the Download complete notification opens the file.": "Windows では、「ダウンロード完了」の通知をクリックするとファイルが開きます。",
+  "Drag finished files out of the list, and open them from their notification.": "完了したファイルをリストからドラッグしたり、通知から開いたりできます。"
 }

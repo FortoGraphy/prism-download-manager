@@ -11,7 +11,8 @@ import { displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { useApp, useCategoriesShown } from "../lib/store";
 import type { ItemDetails } from "../lib/types";
-import { useUi } from "../lib/ui";
+import { openUrl } from "../lib/links";
+import { attempt, useUi } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText } from "../lib/win";
 
@@ -162,11 +163,12 @@ function InfoTab({ id }: { id: string }) {
   const showCats = useCategoriesShown();
   if (!item) return null;
   const p = progressOf(item, progress);
-  const rows: [string, ReactNode, string?][] = [
+  // [label, value, text to copy, the value is a web page to open (#224)]
+  const rows: [string, ReactNode, string?, boolean?][] = [
     [t("Address"), item.url, item.url],
     ...(item.finalUrl && item.finalUrl !== item.url ? ([[t("Final address"), item.finalUrl, item.finalUrl]] as [string, ReactNode, string][]) : []),
     // The page the download came from (#224).
-    ...(item.referer && item.referer !== item.url ? ([[t("Source page"), item.referer, item.referer]] as [string, ReactNode, string][]) : []),
+    ...(item.referer && item.referer !== item.url ? ([[t("Source page"), item.referer, item.referer, true]] as [string, ReactNode, string, boolean][]) : []),
     [t("Saved to"), fullPath(item.saveDir, item.fileName), fullPath(item.saveDir, item.fileName)],
     ...(item.media?.section
       ? ([[t("Part of the video"), `${ltr(formatRange(item.media.section))} · ${formatClock(item.media.section.end - item.media.section.start)}`]] as [string, ReactNode][])
@@ -185,11 +187,16 @@ function InfoTab({ id }: { id: string }) {
   ];
   return (
     <dl className="kv">
-      {rows.map(([k, v, copy]) => (
+      {rows.map(([k, v, copy, page]) => (
         <div key={k} className="kv__row">
           <dt>{k}</dt>
           <dd className={copy ? "t-mono selectable" : "selectable"}>
             {v}
+            {page && copy && /^https?:\/\//i.test(copy) && (
+              <button type="button" className="kv__copy" aria-label={t("Open in browser")} data-tip={t("Open in browser")} onClick={() => void attempt(openUrl(copy))}>
+                <Icon name="external" size={13} />
+              </button>
+            )}
             {copy && (
               <button type="button" className="kv__copy" aria-label={t("Copy {field}", { field: k })} data-tip={t("Copy")} onClick={() => void copyText(copy)}>
                 <Icon name="copy" size={13} />

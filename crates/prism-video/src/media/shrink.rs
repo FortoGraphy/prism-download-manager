@@ -24,6 +24,7 @@ use super::{
     finish_output, path_arg, run_mapped, s, temp_output,
 };
 use crate::error::{Result, VideoError};
+use crate::ffmpeg::mov_flags;
 
 /// Share of the limit the streams aim at (the rest: container overhead, encoder overshoot).
 pub const SAFETY: f64 = 0.95;
@@ -408,13 +409,8 @@ pub fn video_args(
         ]);
     }
     a.extend([s("-sn"), s("-dn"), s("-map_chapters"), s("-1")]);
-    a.extend([
-        s("-movflags"),
-        s("+faststart"),
-        s("-f"),
-        s("mp4"),
-        path_arg(out),
-    ]);
+    a.extend(mov_flags());
+    a.extend([s("-f"), s("mp4"), path_arg(out)]);
     a
 }
 
@@ -432,7 +428,8 @@ pub fn audio_args(info: &MediaInfo, ext: &str, kbps: u32, out: &Path) -> Vec<Str
         a.extend([s("-ac"), s("1")]);
     }
     if ext == "m4a" {
-        a.extend([s("-movflags"), s("+faststart"), s("-f"), s("ipod")]);
+        a.extend(mov_flags());
+        a.extend([s("-f"), s("ipod")]);
     } else {
         a.extend([s("-id3v2_version"), s("3"), s("-f"), s("mp3")]);
     }
@@ -844,6 +841,38 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["-passlogfile:v", "/t/log"]));
         assert!(args.ends_with(&[s("-an"), s("-sn"), s("-dn"), s("-f"), s("null"), s("-")]));
         assert!(args.contains(&s("scale=trunc(iw/2)*2:trunc(ih/2)*2")));
+    }
+
+    #[test]
+    fn mp4_and_m4a_outputs_pin_the_movie_timescale() {
+        // ffmpeg 9.1 picks the movie timescale itself; a long file then gets 64-bit edit lists
+        // that Apple's players truncate (audio stops early), so the muxer is told 1000.
+        let v = video(180.0, 1080, 1920, 300 * MB);
+        let p = plan(&v, 25 * MB);
+        let args = video_args(&v, &p, 2, 1000, Path::new("/t/log"), Path::new("/d/o.mp4"));
+        let tail: Vec<&str> = args[args.len() - 7..].iter().map(String::as_str).collect();
+        assert_eq!(
+            tail,
+            [
+                "-movie_timescale",
+                "1000",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                "/d/o.mp4"
+            ]
+        );
+        let a = audio_args(&v, "m4a", 64, Path::new("/d/o.m4a"));
+        assert!(a.windows(6).any(|w| w
+            == [
+                "-movie_timescale",
+                "1000",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "ipod"
+            ]));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { IconButton } from "../components/IconButton";
-import { Icon } from "../design/icons";
+import { Icon, type IconName } from "../design/icons";
 import { actions } from "../lib/actions";
 import { api } from "../lib/api";
 import { formatBytes } from "../lib/format";
@@ -15,17 +15,17 @@ import { keyLabel } from "../lib/platform";
 /** Toolbar buttons Settings › Appearance can hide (#224, #222); Add URL, Resume, Pause and Delete
  *  always stay. */
 export const TOOLBAR_TOOLS = [
-  ["start-all", tk("Start all")],
-  ["stop-all", tk("Stop all")],
-  ["remove-completed", tk("Remove completed from the list")],
-  ["queue", tk("Start and stop queue")],
-  ["scheduler", tk("Scheduler")],
-  ["grabber", tk("Site grabber")],
-  ["batch", tk("Batch download")],
-  ["model", tk("Download a model from Hugging Face")],
-  ["limiter", tk("Speed limit")],
-  ["mini", tk("Mini window")],
-] as const;
+  ["start-all", tk("Start all"), "start-all"],
+  ["stop-all", tk("Stop all"), "stop-all"],
+  ["remove-completed", tk("Remove completed from the list"), "delete-completed"],
+  ["queue", tk("Start and stop queue"), "start-queue"],
+  ["scheduler", tk("Scheduler"), "scheduler"],
+  ["grabber", tk("Site grabber"), "grabber"],
+  ["batch", tk("Batch download"), "batch"],
+  ["model", tk("Download a model from Hugging Face"), "model"],
+  ["limiter", tk("Speed limit"), "speed-limiter"],
+  ["mini", tk("Mini window"), "mini-mode"],
+] as const satisfies readonly (readonly [string, string, IconName])[];
 export type ToolbarTool = (typeof TOOLBAR_TOOLS)[number][0];
 
 export function Toolbar() {

@@ -563,11 +563,32 @@ pub async fn start_file_drag(
     if !path.exists() {
         return Err("file not found".into());
     }
-    start_native_drag(window, path)
+    start_native_drag(window, vec![path])
+}
+
+/// Drags finished downloads out of the main list (#245): the files of `ids` that are finished and
+/// still there. Like [`start_file_drag`], called from the webview's `dragstart`.
+#[tauri::command]
+pub async fn start_files_drag(
+    core: State<'_, Core>,
+    window: tauri::WebviewWindow,
+    ids: Vec<String>,
+) -> CmdResult<()> {
+    let paths: Vec<PathBuf> = ids
+        .iter()
+        .filter_map(|id| core.item(id))
+        .filter(|item| item.status == prism_core::model::Status::Completed)
+        .map(|item| item.path())
+        .filter(|path| path.exists())
+        .collect();
+    if paths.is_empty() {
+        return Err("file not found".into());
+    }
+    start_native_drag(window, paths)
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn start_native_drag(window: tauri::WebviewWindow, path: PathBuf) -> CmdResult<()> {
+fn start_native_drag(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> CmdResult<()> {
     const DRAG_ICON: &[u8] = include_bytes!("../icons/64x64.png");
     let target = window.clone();
     // OLE DoDragDrop (Windows) and NSDraggingSession (macOS) both have to run on the UI thread.
@@ -581,14 +602,21 @@ fn start_native_drag(window: tauri::WebviewWindow, path: PathBuf) -> CmdResult<(
                 tracing::debug!("file drag: the mouse button is up, nothing to drag");
                 return;
             }
-            if let Err(e) = drag::start_drag(
-                &target,
-                drag::DragItem::Files(vec![path]),
-                drag::Image::Raw(DRAG_ICON.to_vec()),
-                |_result, _cursor| {},
-                drag::Options::default(),
-            ) {
-                tracing::warn!("file drag failed: {e}");
+            // The drag library unwraps when Windows can't make the shell's data for a file: a
+            // panic here would end the app (#245), so it ends only the drag (the log has it).
+            let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                drag::start_drag(
+                    &target,
+                    drag::DragItem::Files(paths),
+                    drag::Image::Raw(DRAG_ICON.to_vec()),
+                    |_result, _cursor| {},
+                    drag::Options::default(),
+                )
+            }));
+            match started {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("file drag failed: {e}"),
+                Err(_) => tracing::error!("file drag failed: the drag library panicked"),
             }
         })
         .map_err(err)
@@ -606,7 +634,7 @@ fn mouse_button_down() -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn start_native_drag(_window: tauri::WebviewWindow, _path: PathBuf) -> CmdResult<()> {
+fn start_native_drag(_window: tauri::WebviewWindow, _paths: Vec<PathBuf>) -> CmdResult<()> {
     Err("dragging files out is not supported on this platform yet".into())
 }
 

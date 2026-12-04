@@ -2,6 +2,9 @@
 ; Registers the browser native messaging host and the magnet: link handler for the
 ; current user, and removes them again on uninstall.
 
+; Show the install log on the progress page instead of hiding it behind "Show details".
+ShowInstDetails show
+
 ; The browser keeps the native messaging host running while the extension is connected, which
 ; locks prism-native-host.exe. Stop it before files are replaced or removed; the extension
 ; reconnects on its own afterwards. Copies moved aside by an earlier update (see below) go too.

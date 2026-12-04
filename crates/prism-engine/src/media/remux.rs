@@ -1,5 +1,6 @@
 //! ffmpeg invocation for remuxing/muxing media tracks into MP4.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -34,21 +35,60 @@ pub(crate) async fn available(ffmpeg: &Path) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// Whether `ffmpeg`'s MP4 muxer knows `-movie_timescale` (ffmpeg 5.0 and newer). An older one
+/// (Ubuntu 22.04 ships 4.4) stops at the unknown option, and writes 1000 by itself anyway.
+/// The answer is kept per executable; a failed check isn't kept.
+async fn knows_movie_timescale(ffmpeg: &Path) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static KNOWN: LazyLock<Mutex<HashMap<PathBuf, bool>>> = LazyLock::new(Default::default);
+    if let Some(known) = KNOWN.lock().ok().and_then(|k| k.get(ffmpeg).copied()) {
+        return known;
+    }
+    let Ok(out) = command(ffmpeg)
+        .args(["-hide_banner", "-h", "muxer=mp4"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .await
+    else {
+        return false;
+    };
+    let known = [&out.stdout, &out.stderr]
+        .iter()
+        .any(|o| String::from_utf8_lossy(o).contains("-movie_timescale"));
+    if let Ok(mut k) = KNOWN.lock() {
+        k.insert(ffmpeg.to_path_buf(), known);
+    }
+    known
+}
+
+/// The ffmpeg arguments for [`mux`]; `timescale`: the ffmpeg knows `-movie_timescale`.
+fn mux_args(inputs: &[PathBuf], out: &Path, timescale: bool) -> Vec<OsString> {
+    let mut a: Vec<OsString> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
+        .map(OsString::from)
+        .into();
+    for i in inputs {
+        a.extend(["-i".into(), i.into()]);
+    }
+    let audio_from = if inputs.len() == 1 { "0:a?" } else { "1:a?" };
+    a.extend(["-map", "0:v?", "-map", audio_from].map(OsString::from));
+    a.extend(["-c", "copy"].map(OsString::from));
+    if timescale {
+        // ffmpeg 9.1's automatic movie timescale breaks the audio of long files on Apple's
+        // players (64-bit edit lists, #241).
+        a.extend(["-movie_timescale", "1000"].map(OsString::from));
+    }
+    a.extend(["-movflags", "+faststart", "-f", "mp4"].map(OsString::from));
+    a.push(out.into());
+    a
+}
+
 /// Muxes one track (video, possibly with audio) or two tracks (video + separate audio) into
 /// an MP4 at `out` without re-encoding.
 pub(crate) async fn mux(ffmpeg: &Path, inputs: &[PathBuf], out: &Path) -> Result<(), EngineError> {
-    let mut cmd = command(ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
-    for i in inputs {
-        cmd.arg("-i").arg(i);
-    }
-    match inputs.len() {
-        1 => cmd.args(["-map", "0:v?", "-map", "0:a?"]),
-        _ => cmd.args(["-map", "0:v?", "-map", "1:a?"]),
-    };
-    cmd.args(["-c", "copy", "-movflags", "+faststart", "-f", "mp4"])
-        .arg(out);
-    let output = cmd
+    let output = command(ffmpeg)
+        .args(mux_args(inputs, out, knows_movie_timescale(ffmpeg).await))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
@@ -73,4 +113,40 @@ pub(crate) async fn mux(ffmpeg: &Path, inputs: &[PathBuf], out: &Path) -> Result
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mux_args_pin_the_movie_timescale() {
+        // ffmpeg 9.1 picks the timescale itself; a long file then gets 64-bit edit lists that
+        // Apple's players truncate, cutting the audio short.
+        let a = mux_args(
+            &[PathBuf::from("v.mp4"), PathBuf::from("a.m4a")],
+            Path::new("o.mp4"),
+            true,
+        );
+        let a: Vec<&str> = a.iter().map(|s| s.to_str().unwrap()).collect();
+        assert_eq!(
+            &a[a.len() - 9..],
+            [
+                "-c",
+                "copy",
+                "-movie_timescale",
+                "1000",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                "o.mp4"
+            ]
+        );
+        assert_eq!(&a[5..9], ["-i", "v.mp4", "-i", "a.m4a"]);
+        // ffmpeg 4.4 doesn't know the option and writes 1000 anyway.
+        let a = mux_args(&[PathBuf::from("v.mp4")], Path::new("o.mp4"), false);
+        assert!(!a.iter().any(|s| s == "-movie_timescale"));
+        assert!(a.iter().any(|s| s == "+faststart"));
+    }
 }

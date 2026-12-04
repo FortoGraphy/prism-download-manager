@@ -1241,11 +1241,6 @@
   "Downloads removed from the list stay counted.": "从列表中移除的下载仍计入统计。",
   "Clear": "清除",
   "Clear statistics…": "清除统计…",
-  "Settings › Statistics shows how much you downloaded, when and from where, counted on this computer only.": "“设置 › 统计”显示你下载了多少、何时下载、从哪里下载，仅在这台电脑上统计。",
-  "Settings › Appearance makes every Prism window bigger or smaller. Ctrl+plus and Ctrl+minus do it too.": "“设置 › 外观”可以放大或缩小 Prism 的所有窗口，Ctrl+加号和 Ctrl+减号也可以。",
-  "Right-click any download › Download again starts it over from the beginning.": "右键点击任意下载 ›“重新下载”即可从头开始。",
-  "Missing files at a glance": "缺失文件一目了然",
-  "Missing above the list shows the finished downloads whose file was moved or deleted.": "列表上方的“缺失”会显示文件已被移动或删除的已完成下载。",
   "Take a look": "看一看",
   "Could not start downloads": "无法开始下载",
   "MCP & CLI": "MCP 与 CLI",
@@ -1269,7 +1264,12 @@
   "Drag over the list to select downloads. The box in the header selects them all.": "在列表上拖动即可选择下载。表头中的复选框可全选。",
   "Japanese": "日语",
   "Prism and its browser extension speak Japanese.": "Prism 及其浏览器扩展现已支持日语。",
-  "AI agents and the command line, Start all, selecting by dragging and Japanese.": "AI 智能体与命令行、全部开始、拖动选择和日语。",
   "Set it up": "去设置",
-  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "停止下载并关闭此窗口。下载仍保留在列表中，可在那里继续或删除。"
+  "Stops the download and closes this window. It stays in the list, to resume or delete it there.": "停止下载并关闭此窗口。下载仍保留在列表中，可在那里继续或删除。",
+  "Open in browser": "在浏览器中打开",
+  "Drag files out of the list": "从列表中拖出文件",
+  "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "按住已完成下载的图标，将其拖到文件夹、聊天或视频编辑软件中。选中多个即可一次全部拖出。",
+  "Open from the notification": "从通知打开",
+  "On Windows, clicking the Download complete notification opens the file.": "在 Windows 上，点击“下载完成”通知即可打开文件。",
+  "Drag finished files out of the list, and open them from their notification.": "从列表中拖出已完成的文件，并从通知中打开它们。"
 }

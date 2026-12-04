@@ -11,6 +11,7 @@ use super::{
     run_mapped, s, temp_output,
 };
 use crate::error::{Result, VideoError};
+use crate::ffmpeg::mov_flags;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -204,7 +205,8 @@ pub fn convert_args(
                     let b = if high { "256k" } else { "192k" };
                     a.extend([s("-c:a"), s("aac"), s("-b:a"), s(b)]);
                 }
-                a.extend([s("-movflags"), s("+faststart"), s("-f"), s("ipod")]);
+                a.extend(mov_flags());
+                a.extend([s("-f"), s("ipod")]);
             }
             Target::Wav => a.extend([s("-c:a"), s("pcm_s16le"), s("-f"), s("wav")]),
             Target::Flac => a.extend([s("-c:a"), s("flac"), s("-f"), s("flac")]),
@@ -264,7 +266,8 @@ pub fn convert_args(
                     s("-c"),
                     s("copy"),
                 ]);
-                a.extend([s("-movflags"), s("+faststart"), s("-f"), s("mp4")]);
+                a.extend(mov_flags());
+                a.extend([s("-f"), s("mp4")]);
             }
             Target::Webm if copies_into(Target::Webm, info) => {
                 a.extend([
@@ -300,7 +303,8 @@ pub fn convert_args(
                     let b = if high { "192k" } else { "160k" };
                     a.extend([s("-c:a"), s("aac"), s("-b:a"), s(b), s("-ac"), s("2")]);
                 }
-                a.extend([s("-movflags"), s("+faststart"), s("-f"), s("mp4")]);
+                a.extend(mov_flags());
+                a.extend([s("-f"), s("mp4")]);
             }
             Target::Webm => {
                 a.extend([s("-map"), s("0:v:0"), s("-map"), s("0:a:0?")]);
@@ -470,6 +474,17 @@ mod tests {
         assert!(has(&a, &["-c", "copy"]));
         assert!(!a.contains(&s("libx264")));
         assert_eq!(a.last().unwrap(), "/d/out.mp4");
+        assert!(has(
+            &a,
+            &[
+                "-movie_timescale",
+                "1000",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4"
+            ]
+        ));
         let a = convert_args(
             &video("hevc", Some("opus")),
             Target::Mp4,
@@ -483,7 +498,17 @@ mod tests {
         ));
         assert!(has(&a, &["-c:a", "aac", "-b:a", "160k"]));
         assert!(has(&a, &["-pix_fmt", "yuv420p"]));
-        assert!(has(&a, &["-movflags", "+faststart", "-f", "mp4"]));
+        assert!(has(
+            &a,
+            &[
+                "-movie_timescale",
+                "1000",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4"
+            ]
+        ));
         let a = convert_args(&video("hevc", Some("aac")), Target::Mp4, Quality::High, out).unwrap();
         assert!(has(&a, &["-preset", "medium", "-crf", "20"]));
         assert!(has(&a, &["-c:a", "copy"]));
@@ -574,7 +599,17 @@ mod tests {
         assert!(has(&a, &["-c:a", "pcm_s16le", "-f", "wav"]));
         let a = convert_args(&song, Target::M4a, Quality::Standard, Path::new("o.m4a")).unwrap();
         assert!(has(&a, &["-c:a", "aac", "-b:a", "192k"]));
-        assert!(has(&a, &["-f", "ipod"]));
+        assert!(has(
+            &a,
+            &[
+                "-movie_timescale",
+                "1000",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "ipod"
+            ]
+        ));
     }
 
     #[test]

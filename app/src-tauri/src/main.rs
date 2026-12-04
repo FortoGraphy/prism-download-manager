@@ -96,7 +96,21 @@ fn main() {
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
+            #[cfg(windows)]
+            register_completion_taps(&handle)?;
             spawn_event_forwarder(handle.clone(), core.clone());
+
+            // Startup turned off in Windows (Task Manager, Settings › Apps › Startup) is the
+            // user's choice: the setting follows it instead of turning it back on (#247).
+            if core.settings().general.launch_at_startup
+                && packaged::autostart_enabled().is_none()
+                && startup_turned_off_in_windows(&handle)
+                && let Err(e) = core.update_settings(&serde_json::json!({
+                    "general": { "launchAtStartup": false }
+                }))
+            {
+                tracing::warn!("could not record that startup is off: {e:#}");
+            }
 
             let settings = core.settings();
             if let Some(main) = app.get_webview_window("main") {
@@ -238,6 +252,7 @@ fn main() {
             commands::open_item,
             commands::reveal_item,
             commands::start_file_drag,
+            commands::start_files_drag,
             commands::open_path,
             commands::assign_to_queue,
             commands::move_to_folder,
@@ -361,12 +376,17 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
         {
             tracing::warn!("startup task: {e}");
         }
-    } else if settings.general.launch_at_startup != al.is_enabled().unwrap_or(false) {
-        let _ = if settings.general.launch_at_startup {
-            al.enable()
-        } else {
-            al.disable()
-        };
+    } else {
+        let on = al.is_enabled().unwrap_or(false);
+        if settings.general.launch_at_startup && !on {
+            // Not when the user turned it off in Windows: every settings change (after an
+            // update, What's new saves one) used to turn it back on (#247).
+            if !startup_turned_off_in_windows(app) {
+                let _ = al.enable();
+            }
+        } else if !settings.general.launch_at_startup && on {
+            let _ = al.disable();
+        }
     }
     if let Some(main) = app.get_webview_window("main") {
         apply_window_material(&main, settings);
@@ -375,6 +395,29 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
     windows::update_dock(app, windows::main_is_open(app));
     tray::refresh(app);
     tray::sync_visibility(app, settings.general.hide_tray_icon);
+}
+
+/// Whether Prism's startup entry is turned off in Task Manager or Settings › Apps › Startup.
+/// Windows keeps that choice beside the Run entry; the first byte is odd when it's off.
+#[cfg(windows)]
+fn startup_turned_off_in_windows(app: &AppHandle) -> bool {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    let name = &app.package_info().name;
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .any(|root| {
+            RegKey::predef(root)
+                .open_subkey(KEY)
+                .and_then(|k| k.get_raw_value(name))
+                .is_ok_and(|v| v.bytes.first().is_some_and(|b| b & 1 == 1))
+        })
+}
+
+#[cfg(not(windows))]
+fn startup_turned_off_in_windows(_app: &AppHandle) -> bool {
+    false
 }
 
 /// Whether the OS puts a material behind the window: Mica on Windows 11, vibrancy on macOS. On
@@ -671,6 +714,35 @@ fn maybe_open_progress_window(
     }
 }
 
+/// The download a "Download complete" notification belongs to.
+const COMPLETED_DOWNLOAD_ID: &str = "completedDownloadId";
+
+/// Windows: a click on a "Download complete" notification opens the file (#124). Windows reports
+/// the click only while the notification is on screen, not from the Action Center.
+#[cfg(windows)]
+fn register_completion_taps(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
+    let handle = app.clone();
+    app.notification().on_action(move |action| {
+        if action.action_id() != "tap" {
+            return;
+        }
+        let Some(id) = action
+            .notification()
+            .and_then(|note| note.extra().get(COMPLETED_DOWNLOAD_ID))
+            .and_then(|value| value.as_str())
+        else {
+            return;
+        };
+        let app = handle.clone();
+        let id = id.to_owned();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = commands::open_item(app.state::<Core>(), app.clone(), id).await {
+                tracing::warn!("could not open the finished download: {e}");
+            }
+        });
+    })
+}
+
 fn side_effects(
     app: &AppHandle,
     core: &Core,
@@ -681,12 +753,18 @@ fn side_effects(
     bursts: &mut Bursts,
 ) {
     let settings = core.settings();
-    let notify = |title: &str, body: &str| {
+    // `item`: the download the notification opens when it's clicked (Windows, #124).
+    let notify_about = |title: &str, body: &str, item: Option<&str>| {
         if settings.general.notifications {
             let title = i18n::tr(title, &[]);
-            let _ = app.notification().builder().title(title).body(body).show();
+            let mut note = app.notification().builder().title(title).body(body);
+            if let Some(id) = item {
+                note = note.extra(COMPLETED_DOWNLOAD_ID, id);
+            }
+            let _ = note.show();
         }
     };
+    let notify = |title: &str, body: &str| notify_about(title, body, None);
     match event {
         CoreEvent::ItemsAdded(items) => {
             for item in items {
@@ -725,7 +803,7 @@ fn side_effects(
             {
                 let _ = windows::open(app, "complete", Some(&item.id));
             } else if bursts.notes.allow(NOTES_PER_BURST, NOTE_BURST) {
-                notify("Download complete", &item.file_name);
+                notify_about("Download complete", &item.file_name, Some(&item.id));
             }
         }
         CoreEvent::Failed(item) => {
