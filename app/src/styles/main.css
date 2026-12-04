@@ -71,6 +71,32 @@
 /* Compact view: no sidebar, the list takes the whole window. */
 .win--compact .sheet { inset-inline-start: 8px; }
 
+/* Icon rail (#239): the sidebar narrowed to its icons; the sheet moves in with it. */
+.win--rail .sheet { inset-inline-start: calc(var(--sidebar-w-collapsed) + 16px); }
+.sidebar[data-collapsed] { width: var(--sidebar-w-collapsed); }
+.sidebar[data-collapsed] .brand { flex-direction: column; height: auto; gap: 4px; padding: 10px 0 6px; }
+.sidebar[data-collapsed] .brand__name,
+.sidebar[data-collapsed] .side-item__label,
+.sidebar[data-collapsed] .side-item .count,
+.sidebar[data-collapsed] .q-time,
+.sidebar[data-collapsed] .side-section .t-overline,
+.sidebar[data-collapsed] .side-section__add,
+.sidebar[data-collapsed] .speedcard__top,
+.sidebar[data-collapsed] .speedcard .spark,
+.sidebar[data-collapsed] .speedcard__row,
+.sidebar[data-collapsed] .side-foot__status .ellipsis { display: none; }
+.sidebar[data-collapsed] .nav { padding-inline: 7px; }
+.sidebar[data-collapsed] .side-item { justify-content: center; padding-inline: 0; }
+/* A running queue keeps its live dot, without the number. */
+.sidebar[data-collapsed] .q-live { font-size: 0; gap: 0; }
+.sidebar[data-collapsed] .side-section { padding: 7px 10px; }
+.sidebar[data-collapsed] .side-section::before { content: ""; flex: 1; height: 1px; background: var(--divider); }
+.sidebar[data-collapsed] .speedcard { margin-inline: 6px; padding: 8px 2px; text-align: center; }
+.sidebar[data-collapsed] .speedcard__val { font-size: 13px; margin-top: 0; }
+.sidebar[data-collapsed] .speedcard__val small { display: block; margin: 0; font-size: 9px; }
+.sidebar[data-collapsed] .side-foot { flex-direction: column; gap: 4px; padding-inline: 0; }
+.sidebar[data-collapsed] .side-foot__status { flex: none; padding: 6px; }
+
 .toolbar {
   display: flex;
   align-items: center;
