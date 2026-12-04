@@ -11,7 +11,7 @@ use crate::hostlimits::{HostLimit, HostLimits};
 use crate::http::remote::RemoteFile;
 use crate::job::{DownloadHandle, JobShared};
 use crate::limiter::RateLimiter;
-use crate::progress::ProbeInfo;
+use crate::progress::{ProbeInfo, TryReport};
 use crate::request::{DownloadRequest, MediaRequest};
 use crate::resume::{ResumeKind, ResumeState};
 use crate::{ftp, http, media};
@@ -166,33 +166,62 @@ impl Engine {
     /// Sends the first request of `req` (HTTP: `GET Range: bytes=0-…`; FTP: `SIZE`) and
     /// returns what the server reports, without creating any file.
     pub async fn probe(&self, req: &DownloadRequest) -> Result<ProbeInfo, EngineError> {
+        self.probe_inner(req).await.0
+    }
+
+    /// [`Self::probe`], with every request it took: the `User-Agent` each went out under and
+    /// the status that came back ([`crate::progress::Attempt`]). For an address that is tried
+    /// and not downloaded yet — the user is still choosing what to send with it.
+    pub async fn try_request(&self, req: &DownloadRequest) -> TryReport<ProbeInfo> {
+        let (result, ctx) = self.probe_inner(req).await;
+        let attempts = ctx.map(|c| c.identity.attempts()).unwrap_or_default();
+        TryReport { attempts, result }
+    }
+
+    /// [`Self::probe`], with the context its HTTP requests went through: its identity keeps
+    /// their trail while the probe runs.
+    async fn probe_inner(
+        &self,
+        req: &DownloadRequest,
+    ) -> (Result<ProbeInfo, EngineError>, Option<Arc<http::HttpCtx>>) {
         match req.url.scheme() {
             "http" | "https" => {
-                let ctx = http::download::build_ctx(&self.inner, req, req.url.clone(), None)?;
-                let mut f = http::fetcher::HttpFetcher::new(ctx, 0);
+                let ctx = match http::download::build_ctx(&self.inner, req, req.url.clone(), None) {
+                    Ok(ctx) => ctx,
+                    Err(e) => return (Err(e), None),
+                };
+                ctx.identity.record();
+                let mut f = http::fetcher::HttpFetcher::new(ctx.clone(), 0);
                 let (min_request, _) = self.inner.request_sizes(req.max_request_size);
-                let probe = f
-                    .probe(
-                        Some(min_request),
-                        req.method == crate::request::HttpMethod::Get,
-                    )
-                    .await
-                    .map_err(|e| e.error)?;
-                let mut info = probe.info;
-                if let Some(name) = req
-                    .destination
-                    .file_name
-                    .as_deref()
-                    .filter(|n| !n.trim().is_empty())
-                {
-                    info.file_name = crate::filename::sanitize(name);
+                let probed = async {
+                    let probe = f
+                        .probe(
+                            Some(min_request),
+                            req.method == crate::request::HttpMethod::Get,
+                        )
+                        .await
+                        .map_err(|e| e.error)?;
+                    let mut info = probe.info;
+                    if let Some(name) = req
+                        .destination
+                        .file_name
+                        .as_deref()
+                        .filter(|n| !n.trim().is_empty())
+                    {
+                        info.file_name = crate::filename::sanitize(name);
+                    }
+                    Ok(info)
                 }
-                Ok(info)
+                .await;
+                (probed, Some(ctx))
             }
-            "ftp" | "ftps" => ftp::probe(&self.inner, req).await,
-            s => Err(EngineError::InvalidUrl {
-                message: format!("unsupported scheme {s}"),
-            }),
+            "ftp" | "ftps" => (ftp::probe(&self.inner, req).await, None),
+            s => (
+                Err(EngineError::InvalidUrl {
+                    message: format!("unsupported scheme {s}"),
+                }),
+                None,
+            ),
         }
     }
 

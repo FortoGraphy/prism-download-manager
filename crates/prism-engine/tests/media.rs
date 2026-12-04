@@ -10,8 +10,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use common::*;
 use prism_engine::{
-    DownloadState, EngineError, MediaKind, MediaRequest, ResumeKind, ResumeState, Url,
-    VariantSelection,
+    Attempt, DownloadState, EngineError, MediaKind, MediaRequest, ResumeKind, ResumeState,
+    TryReport, Url, VariantProbeRequest, VariantSelection, try_manifest,
 };
 use prism_testserver::{DashFixture, DashRepresentation, HlsFixture, HlsVariant, ServerConfig};
 
@@ -289,6 +289,322 @@ async fn dash_synthetic_template_and_timeline() {
             DashFixture::expected_bytes(&fixture.audio[0])
         );
     }
+}
+
+/// A browser's User-Agent: what a stream sniffed in one comes with.
+const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
+
+/// The `User-Agent`s of the requests the server saw, in order.
+fn user_agents(srv: &prism_testserver::TestServer) -> Vec<Option<String>> {
+    srv.stats()
+        .requests
+        .into_iter()
+        .map(|r| r.user_agent)
+        .collect()
+}
+
+/// The CDN refuses the browser's User-Agent the stream comes with (Cloudflare's rules in front
+/// of video CDNs: a browser's name over Prism's connections): the master playlist is asked again
+/// as Prism, and every playlist, key and segment after — the quality list of the page menu too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_stream_with_a_refused_user_agent() {
+    let own = format!("Prism/{}", env!("CARGO_PKG_VERSION"));
+    let mut fixture = HlsFixture::synthetic(2, 8, 30_000, 3);
+    fixture.key = Some(*b"0123456789abcdef");
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let url = srv.url("/hls/master.m3u8");
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = media_request(&url, dir.path(), false);
+    req.user_agent = Some(BROWSER.into());
+    let done = wait(&engine().start_media(req, None, vec![]), 60)
+        .await
+        .unwrap();
+    assert_eq!(
+        sha256_file(&done.path),
+        sha256(&fixture.expected_variant_bytes(1))
+    );
+
+    let probe = prism_engine::VariantProbeRequest {
+        url: Url::parse(&url).unwrap(),
+        kind: MediaKind::Auto,
+        headers: Vec::new(),
+        cookies: None,
+        referer: None,
+        user_agent: Some(BROWSER.into()),
+        proxy: None,
+    };
+    let cfg = prism_engine::EngineConfig::default();
+    let variants = prism_engine::list_variants(&cfg, &probe).await.unwrap();
+    assert_eq!(variants.len(), fixture.variants.len());
+    assert_eq!(variants[1].height, Some(720));
+
+    // Under the browser's name, the master playlist of the download and of the quality list,
+    // once each; everything else as Prism.
+    let requests = srv.stats().requests;
+    let refused: Vec<&str> = requests
+        .iter()
+        .filter(|r| r.user_agent.as_deref() == Some(BROWSER))
+        .map(|r| r.uri.as_str())
+        .collect();
+    assert_eq!(refused, vec!["/hls/master.m3u8", "/hls/master.m3u8"]);
+    assert!(
+        requests
+            .iter()
+            .filter(|r| r.user_agent.as_deref() != Some(BROWSER))
+            .all(|r| r.user_agent.as_deref() == Some(own.as_str())),
+        "{requests:?}"
+    );
+    assert!(requests.iter().any(|r| r.uri == "/hls/key.bin"));
+}
+
+/// A resumed stream is asked for by a new run, which starts with the name given: refused under
+/// it once more, then as Prism.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_stream_with_a_refused_user_agent_resumes() {
+    let own = format!("Prism/{}", env!("CARGO_PKG_VERSION"));
+    let fixture = HlsFixture::synthetic(1, 40, 64 * 1024, 5);
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = media_request(&srv.url("/hls/master.m3u8"), dir.path(), false);
+    req.user_agent = Some(BROWSER.into());
+    req.speed_limit = 256 * 1024;
+    let h = engine().start_media(req.clone(), None, vec![]);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let state = h.pause().await.expect("state");
+    assert_eq!(h.state(), DownloadState::Paused);
+    let media = state.media.clone().unwrap();
+    assert!(!media.completed.is_empty() && media.completed.len() < 40);
+    let state = ResumeState::from_json(&state.to_json()).unwrap();
+    req.speed_limit = 0;
+    let done = wait(&engine().start_media(req, Some(state), vec![]), 60)
+        .await
+        .unwrap();
+    assert_eq!(
+        sha256_file(&done.path),
+        sha256(&fixture.expected_variant_bytes(0))
+    );
+    let uas = user_agents(&srv);
+    let requests = srv.stats().requests;
+    let refused: Vec<&str> = requests
+        .iter()
+        .filter(|r| r.user_agent.as_deref() == Some(BROWSER))
+        .map(|r| r.uri.as_str())
+        .collect();
+    assert_eq!(
+        refused,
+        vec!["/hls/master.m3u8", "/hls/master.m3u8"],
+        "{uas:?}"
+    );
+    assert!(
+        uas.iter()
+            .all(|ua| { ua.as_deref() == Some(BROWSER) || ua.as_deref() == Some(own.as_str()) })
+    );
+}
+
+/// The same for a DASH stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dash_stream_with_a_refused_user_agent() {
+    let own = format!("Prism/{}", env!("CARGO_PKG_VERSION"));
+    let fixture = DashFixture::synthetic(2, 8, 40_000, 4);
+    let srv = server(ServerConfig {
+        dash: Some(fixture.clone()),
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = media_request(&srv.url("/dash/manifest.mpd"), dir.path(), false);
+    req.kind = MediaKind::Auto;
+    req.user_agent = Some(BROWSER.into());
+    let done = wait(&engine().start_media(req, None, vec![]), 60)
+        .await
+        .unwrap();
+    assert_eq!(done.path, dir.path().join("manifest.mp4"));
+    assert_eq!(
+        sha256_file(&done.path),
+        sha256(&DashFixture::expected_bytes(&fixture.video[1]))
+    );
+    assert_eq!(done.extra_files.len(), 1);
+    assert_eq!(
+        std::fs::read(&done.extra_files[0]).unwrap(),
+        DashFixture::expected_bytes(&fixture.audio[0])
+    );
+    let uas = user_agents(&srv);
+    assert_eq!(
+        uas.iter()
+            .filter(|ua| ua.as_deref() == Some(BROWSER))
+            .count(),
+        1,
+        "the manifest, once"
+    );
+    assert!(
+        uas[1..]
+            .iter()
+            .all(|ua| ua.as_deref() == Some(own.as_str()))
+    );
+}
+
+fn attempt(user_agent: &str, status: u16) -> Attempt {
+    Attempt {
+        user_agent: user_agent.into(),
+        status,
+    }
+}
+
+/// What the "test" of the Download File window sends for a stream.
+fn probe(url: &str, user_agent: &str, referer: Option<&str>) -> VariantProbeRequest {
+    VariantProbeRequest {
+        url: Url::parse(url).unwrap(),
+        kind: MediaKind::Auto,
+        headers: Vec::new(),
+        cookies: None,
+        referer: referer.map(str::to_string),
+        user_agent: Some(user_agent.into()),
+        proxy: None,
+    }
+}
+
+/// [`try_manifest`] goes as far as a download would start — the manifest, the playlist it
+/// picks, the first segment's key and one byte of that segment — and puts each request on
+/// record with its User-Agent and status.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trying_a_manifest_goes_as_far_as_the_first_segment() {
+    let own = format!("Prism/{}", env!("CARGO_PKG_VERSION"));
+    let cfg = prism_engine::EngineConfig::default();
+    let mut fixture = HlsFixture::synthetic(2, 8, 30_000, 3);
+    fixture.key = Some(*b"0123456789abcdef");
+    let protect = || ServerConfig {
+        require_headers: vec![("referer".into(), "https://example.com/".into())],
+        ..Default::default()
+    };
+
+    // The browser's name refused: the master is asked for twice, the rest as Prism.
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let r: TryReport<_> =
+        try_manifest(&cfg, &probe(&srv.url("/hls/master.m3u8"), BROWSER, None)).await;
+    let m = r.result.unwrap();
+    assert_eq!(m.kind, MediaKind::Hls);
+    assert_eq!(m.variants.len(), 2);
+    assert_eq!(m.variants[1].height, Some(720));
+    assert_eq!(
+        r.attempts,
+        vec![
+            attempt(BROWSER, 403),
+            attempt(&own, 200),
+            attempt(&own, 200),
+            attempt(&own, 200),
+            attempt(&own, 206)
+        ]
+    );
+    // One byte of the first segment, not the segment.
+    let segments = srv.stats().requests;
+    assert!(
+        segments
+            .iter()
+            .filter(|r| r.uri.contains("/seg"))
+            .all(|r| r.range.as_deref() == Some("bytes=0-0")),
+        "{segments:?}"
+    );
+
+    // Hotlink protection on everything: without the page's address nothing is taken …
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..protect()
+    })
+    .await;
+    let r = try_manifest(&cfg, &probe(&srv.url("/hls/master.m3u8"), BROWSER, None)).await;
+    assert_eq!(r.result.unwrap_err(), EngineError::Http { status: 403 });
+    assert_eq!(r.attempts, vec![attempt(BROWSER, 403), attempt(&own, 403)]);
+    // … with it, everything at once.
+    let r = try_manifest(
+        &cfg,
+        &probe(
+            &srv.url("/hls/master.m3u8"),
+            BROWSER,
+            Some("https://example.com/watch"),
+        ),
+    )
+    .await;
+    assert_eq!(r.result.unwrap().variants.len(), 2);
+    assert_eq!(
+        r.attempts,
+        vec![
+            attempt(BROWSER, 200),
+            attempt(BROWSER, 200),
+            attempt(BROWSER, 200),
+            attempt(BROWSER, 206)
+        ]
+    );
+
+    // The manifest is free and the segments are not: found where a look at the manifest alone
+    // would say the stream is fine.
+    let segments = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..protect()
+    })
+    .await;
+    let site = server(ServerConfig::default()).await;
+    let master = format!(
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nhttp://localhost:{}/hls/v0/media.m3u8\n",
+        segments.addr().port()
+    );
+    site.put_blob("master.m3u8", master, "application/vnd.apple.mpegurl");
+    let r = try_manifest(&cfg, &probe(&site.url("/blob/master.m3u8"), BROWSER, None)).await;
+    assert_eq!(r.result.unwrap_err(), EngineError::Http { status: 403 });
+    assert_eq!(
+        r.attempts,
+        vec![
+            attempt(BROWSER, 200),
+            attempt(BROWSER, 403),
+            attempt(&own, 403)
+        ]
+    );
+    let r = try_manifest(
+        &cfg,
+        &probe(
+            &site.url("/blob/master.m3u8"),
+            BROWSER,
+            Some("https://example.com/watch"),
+        ),
+    )
+    .await;
+    assert_eq!(r.result.unwrap().variants.len(), 1);
+
+    // DASH the same way.
+    let fixture = DashFixture::synthetic(2, 8, 40_000, 4);
+    let srv = server(ServerConfig {
+        dash: Some(fixture),
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let r = try_manifest(&cfg, &probe(&srv.url("/dash/manifest.mpd"), BROWSER, None)).await;
+    let m = r.result.unwrap();
+    assert_eq!(m.kind, MediaKind::Dash);
+    assert_eq!(m.variants.len(), 2);
+    assert_eq!(
+        r.attempts,
+        vec![
+            attempt(BROWSER, 403),
+            attempt(&own, 200),
+            attempt(&own, 206)
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

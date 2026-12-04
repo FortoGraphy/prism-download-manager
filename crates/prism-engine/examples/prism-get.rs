@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! cargo run --release -p prism-engine --example prism-get -- <url> [-c N] [-o DIR]
-//!     [--limit RATE] [--sha256 HEX] [--http2|--http3] [--hls|--dash] [--no-remux]
+//!     [--limit RATE] [--sha256 HEX] [--user-agent UA] [--referer URL]
+//!     [--http2|--http3] [--hls|--dash] [--no-remux]
 //! ```
 //! `--http3` needs `--features http3` and `RUSTFLAGS="--cfg reqwest_unstable"`.
 //! `RATE` accepts K/M/G suffixes (bytes per second, binary multiples).
@@ -22,6 +23,8 @@ struct Args {
     dir: PathBuf,
     limit: u64,
     sha256: Option<String>,
+    user_agent: Option<String>,
+    referer: Option<String>,
     http: HttpPreference,
     media: Option<MediaKind>,
     remux: bool,
@@ -41,7 +44,7 @@ fn parse_rate(s: &str) -> Result<u64, String> {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let usage = "usage: prism-get <url> [-c N] [-o DIR] [--limit RATE] [--sha256 HEX] [--http2|--http3] [--hls|--dash] [--no-remux]";
+    let usage = "usage: prism-get <url> [-c N] [-o DIR] [--limit RATE] [--sha256 HEX] [--user-agent UA] [--referer URL] [--http2|--http3] [--hls|--dash] [--no-remux]";
     let mut url = None;
     let mut a = Args {
         url: Url::parse("http://localhost/").expect("static"),
@@ -49,6 +52,8 @@ fn parse_args() -> Result<Args, String> {
         dir: PathBuf::from("."),
         limit: 0,
         sha256: None,
+        user_agent: None,
+        referer: None,
         http: HttpPreference::Http1Only,
         media: None,
         remux: true,
@@ -64,6 +69,8 @@ fn parse_args() -> Result<Args, String> {
             "-o" | "--output" => a.dir = PathBuf::from(value("-o")?),
             "--limit" => a.limit = parse_rate(&value("--limit")?)?,
             "--sha256" => a.sha256 = Some(value("--sha256")?),
+            "--user-agent" => a.user_agent = Some(value("--user-agent")?),
+            "--referer" => a.referer = Some(value("--referer")?),
             "--http2" => a.http = HttpPreference::Auto,
             "--http3" => a.http = HttpPreference::Http3Experimental,
             "--hls" => a.media = Some(MediaKind::Hls),
@@ -153,6 +160,8 @@ async fn main() -> ExitCode {
             req.kind = kind;
             req.connections = args.connections;
             req.speed_limit = args.limit;
+            req.referer = args.referer.clone();
+            req.user_agent = args.user_agent.clone();
             req.remux = args.remux;
             engine.start_media(req, None, vec![])
         }
@@ -160,6 +169,8 @@ async fn main() -> ExitCode {
             let mut req = DownloadRequest::new(args.url.clone(), &args.dir);
             req.connections = args.connections;
             req.speed_limit = args.limit;
+            req.referer = args.referer;
+            req.user_agent = args.user_agent;
             req.http = args.http;
             req.checksum = args.sha256.map(|hex| ExpectedChecksum {
                 algo: ChecksumAlgo::Sha256,

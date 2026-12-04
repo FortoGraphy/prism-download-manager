@@ -10,7 +10,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use url::Url;
 
 use super::auth::AuthState;
-use super::client::ClientSpec;
+use super::client::{ClientSpec, Identity};
 use super::fetcher::{HttpFactory, HttpFetcher, ProbeMode};
 use super::{HttpCtx, Sources, Validators, base_headers, strong_etag};
 use crate::backoff::Backoff;
@@ -65,11 +65,14 @@ pub(crate) fn build_ctx(
         tls: engine.tls()?,
         pool_max_idle: 1,
     };
+    let headers = base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref())?;
+    let identity = Identity::new(&headers, &spec.user_agent);
     Ok(Arc::new(HttpCtx {
         spec,
         method: req.method,
         body: req.body.clone(),
-        headers: base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref())?,
+        headers,
+        identity,
         auth: AuthState::new(req.auth.clone()),
         sources: Sources::new(url, final_url, &req.mirrors),
         validators: Default::default(),

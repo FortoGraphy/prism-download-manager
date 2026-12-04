@@ -56,10 +56,10 @@ pub use hostlimits::HostLimit;
 pub use http::remote::{RemoteFile, RemoteStream};
 pub use job::DownloadHandle;
 pub use limiter::{MAX_ACQUIRE, RateLimiter};
-pub use media::{VariantInfo, list_variants};
+pub use media::{ManifestTry, VariantInfo, list_variants, try_manifest};
 pub use progress::{
-    Completed, DownloadEvent, DownloadState, ProbeInfo, ProgressSnapshot, SegmentStatus,
-    SegmentView,
+    Attempt, Completed, DownloadEvent, DownloadState, ProbeInfo, ProgressSnapshot, SegmentStatus,
+    SegmentView, TryReport,
 };
 pub use request::{
     AuthScheme, ChecksumAlgo, ConflictPolicy, Credentials, Destination, DownloadRequest,

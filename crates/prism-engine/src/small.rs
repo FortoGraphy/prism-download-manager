@@ -6,7 +6,7 @@ use url::Url;
 use crate::config::EngineConfig;
 use crate::error::EngineError;
 use crate::http::base_headers;
-use crate::http::client::{ClientSpec, base_tls_config, build_client};
+use crate::http::client::{ClientSpec, Identity, Name, base_tls_config, build_client};
 use crate::http::fetcher::error_chain;
 use crate::request::DownloadRequest;
 
@@ -90,13 +90,18 @@ pub async fn fetch_small(
         pool_max_idle: 1,
     };
     let client = build_client(&spec)?;
-    let headers = base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref())?;
-    let mut resp = client
-        .get(req.url.clone())
-        .headers(headers)
-        .send()
-        .await
-        .map_err(|e| EngineError::network(error_chain(&e)))?;
+    let mut headers = base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref())?;
+    let identity = Identity::new(&headers, &spec.user_agent);
+    let name = identity.name();
+    let mut resp = send_get(&client, &req.url, &headers).await?;
+    if resp.status() == reqwest::StatusCode::FORBIDDEN && identity.on_forbidden(name) {
+        // Refused under the User-Agent it was given (a browser's name over Prism's
+        // connections): once more as Prism itself.
+        if let Some(ua) = identity.user_agent(Name::Prism) {
+            headers.insert(reqwest::header::USER_AGENT, ua.clone());
+        }
+        resp = send_get(&client, &req.url, &headers).await?;
+    }
     let status = resp.status().as_u16();
     let ok = (200..300).contains(&status);
     let too_large = || EngineError::Unsupported {
@@ -128,4 +133,18 @@ pub async fn fetch_small(
         bytes,
         final_url,
     })
+}
+
+/// GETs `url` with `headers`.
+async fn send_get(
+    client: &reqwest::Client,
+    url: &Url,
+    headers: &reqwest::header::HeaderMap,
+) -> Result<reqwest::Response, EngineError> {
+    client
+        .get(url.clone())
+        .headers(headers.clone())
+        .send()
+        .await
+        .map_err(|e| EngineError::network(error_chain(&e)))
 }

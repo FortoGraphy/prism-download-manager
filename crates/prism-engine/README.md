@@ -18,6 +18,12 @@ Engine::global_limiter(&self) -> Arc<RateLimiter>
 Engine::host_limits(&self) -> Vec<HostLimit>           // learned per-host connection limits
 Engine::set_host_limit(&self, host: &str, connections: Option<u32>)
 async Engine::probe(&self, req: &DownloadRequest) -> Result<ProbeInfo, EngineError>
+async Engine::try_request(&self, req: &DownloadRequest) -> TryReport<ProbeInfo>
+                                                   // the probe, with each request's User-Agent and status
+async try_manifest(cfg: &EngineConfig, probe: &VariantProbeRequest) -> TryReport<ManifestTry>
+                                                   // a stream's manifest, playlists and first segment, tried the same way
+async list_variants(cfg: &EngineConfig, probe: &VariantProbeRequest) -> Vec<VariantInfo>
+                                                   // a manifest's variants, numbered for VariantSelection::Index
 Engine::start(&self, req: DownloadRequest, resume: Option<ResumeState>,
               extra_limiters: Vec<Arc<RateLimiter>>) -> DownloadHandle      // http(s), ftp(s)
 Engine::start_media(&self, req: MediaRequest, resume: Option<ResumeState>,
@@ -61,6 +67,15 @@ Data types (all `serde` Serialize/Deserialize):
 * `MediaRequest`: `url`, `kind` (Auto|Hls|Dash), `variant` (Best | MaxHeight(h) |
   Index(i)), `headers`, `cookies`, `referer`, `user_agent`, `proxy`, `destination`,
   `connections` (parallel segments), `remux` (default true), `speed_limit`, `max_retries`.
+* `user_agent` (`None` = the engine's) is the name the requests go out under. A server that
+  answers `403` before anything went through under it is asked again as Prism's own
+  (`Prism/<version>`, whatever `EngineConfig::user_agent` says), and the download stays as
+  Prism: servers compare a browser's name with the non-browser fingerprint of the engine's
+  connections. A `403` after the given name was accepted is not the name's doing (an expired
+  link) and changes nothing.
+* `TryReport<T> {attempts: Vec<Attempt {user_agent, status}>, result: Result<T, EngineError>}`,
+  what `Engine::try_request` (of `ProbeInfo`) and `try_manifest` (of `ManifestTry {kind,
+  variants}`) return: every request the try took, in order, and what came of it.
 * `ResumeState`: `version`, `kind` (Http|Ftp|Media), `url`, `final_url`, `part_path`,
   `final_path`, `total_size`, `etag`, `last_modified`, `resumable`,
   `segments: Vec<SegmentState {start, pos, end}>`, `media: Option<MediaResumeState>`. Also

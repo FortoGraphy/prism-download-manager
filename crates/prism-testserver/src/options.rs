@@ -195,6 +195,15 @@ pub struct ServerConfig {
     pub hls: Option<HlsFixture>,
     /// Optional DASH fixture served under `/dash/`.
     pub dash: Option<DashFixture>,
+    /// Requests whose `User-Agent` contains this text are answered `403 Forbidden`, whatever the
+    /// route: a firewall's bot rule, as Cloudflare's in front of video CDNs (a browser's name
+    /// over a scripting library's connections is refused; the same request as a downloader goes
+    /// through).
+    pub refuse_user_agent: Option<String>,
+    /// Headers every request must carry, whatever the route — hotlink protection, as a video
+    /// CDN's "only from our own pages" rule on the `Referer`. A request without one of them, or
+    /// whose value doesn't contain the given text, is answered `403 Forbidden`.
+    pub require_headers: Vec<(String, String)>,
 }
 
 impl Default for ServerConfig {
@@ -209,6 +218,8 @@ impl Default for ServerConfig {
             file_defaults: FileOptions::default(),
             hls: None,
             dash: None,
+            refuse_user_agent: None,
+            require_headers: Vec::new(),
         }
     }
 }

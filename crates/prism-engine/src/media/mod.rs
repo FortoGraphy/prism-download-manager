@@ -27,16 +27,17 @@ use crate::config::EngineConfig;
 use crate::engine::EngineInner;
 use crate::error::EngineError;
 use crate::filename::{self, part_path_for};
-use crate::http::client::{ClientSpec, base_tls_config, build_client};
+use crate::http::client::{ClientSpec, Identity, Name, base_tls_config, build_client};
 use crate::http::fetcher::error_chain;
 use crate::http::{base_headers, header_string, parse_content_range};
 use crate::job::{Command, JobShared, ProgressSource, StopReason};
 use crate::limiter::{RateLimiter, acquire_all};
 use crate::progress::{
-    Completed, DownloadEvent, DownloadState, ProbeInfo, SegmentStatus, SegmentView,
+    Attempt, Completed, DownloadEvent, DownloadState, ProbeInfo, SegmentStatus, SegmentView,
+    TryReport,
 };
 use crate::request::{
-    ConflictPolicy, HttpPreference, MediaKind, MediaRequest, VariantProbeRequest,
+    ConflictPolicy, HttpPreference, MediaKind, MediaRequest, VariantProbeRequest, VariantSelection,
 };
 use crate::resume::{MediaResumeState, RESUME_STATE_VERSION, ResumeKind, ResumeState};
 use crate::storage;
@@ -118,7 +119,7 @@ pub(crate) struct Variant {
 
 /// A manifest-declared variant, as returned by [`list_variants`]. `index` is exactly what
 /// [`crate::request::VariantSelection::Index`] expects in a later [`MediaRequest`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VariantInfo {
     /// Position in the manifest's variant list (matches `VariantSelection::Index`).
@@ -140,6 +141,17 @@ pub async fn list_variants(
     cfg: &EngineConfig,
     probe: &VariantProbeRequest,
 ) -> Result<Vec<VariantInfo>, EngineError> {
+    let (client, headers) = manifest_client(cfg, probe)?;
+    let (text, manifest_url) = fetch_text(&client, &headers, &probe.url).await?;
+    let kind = detect_kind(probe.kind, &manifest_url, &text)?;
+    variants_of(kind, &text, &manifest_url)
+}
+
+/// A client for the requests a manifest leads to, with the headers they go out under.
+fn manifest_client(
+    cfg: &EngineConfig,
+    probe: &VariantProbeRequest,
+) -> Result<(reqwest::Client, StreamHeaders), EngineError> {
     let spec = ClientSpec {
         proxy: probe
             .proxy
@@ -159,16 +171,27 @@ pub async fn list_variants(
         pool_max_idle: 1,
     };
     let client = build_client(&spec)?;
-    let headers = base_headers(
-        &probe.headers,
-        probe.cookies.as_deref(),
-        probe.referer.as_deref(),
-    )?;
-    let (text, manifest_url) = fetch_text(&client, &headers, &probe.url).await?;
-    let kind = detect_kind(probe.kind, &manifest_url, &text)?;
+    let headers = StreamHeaders::new(
+        base_headers(
+            &probe.headers,
+            probe.cookies.as_deref(),
+            probe.referer.as_deref(),
+        )?,
+        probe.url.clone(),
+        &spec.user_agent,
+    );
+    Ok((client, headers))
+}
+
+/// The variants a manifest declares, numbered as [`VariantSelection::Index`] expects.
+fn variants_of(
+    kind: MediaKind,
+    text: &str,
+    manifest_url: &Url,
+) -> Result<Vec<VariantInfo>, EngineError> {
     let variants = match kind {
-        MediaKind::Dash => dash::list_variants(&text, &manifest_url)?,
-        _ => hls::list_variants(&text, &manifest_url)?,
+        MediaKind::Dash => dash::list_variants(text, manifest_url)?,
+        _ => hls::list_variants(text, manifest_url)?,
     };
     Ok(variants
         .into_iter()
@@ -183,6 +206,96 @@ pub async fn list_variants(
         .collect())
 }
 
+/// What trying a manifest found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManifestTry {
+    /// HLS or DASH.
+    pub kind: MediaKind,
+    /// The variants the manifest declares, as [`list_variants`] numbers them.
+    pub variants: Vec<VariantInfo>,
+}
+
+/// Tries the manifest at `probe.url` the way a download of the stream would start, without
+/// downloading anything: the manifest is read, with the playlists it points to; then the first
+/// segment is asked for — one byte of it — and its key, when it has one. Servers often keep the
+/// segments behind rules the manifest is free of, so the manifest alone proves little. Each
+/// request's `User-Agent` and the status it got come back in [`TryReport::attempts`].
+pub async fn try_manifest(
+    cfg: &EngineConfig,
+    probe: &VariantProbeRequest,
+) -> TryReport<ManifestTry> {
+    let (client, headers) = match manifest_client(cfg, probe) {
+        Ok(x) => x,
+        Err(e) => {
+            return TryReport {
+                attempts: Vec::new(),
+                result: Err(e),
+            };
+        }
+    };
+    headers.record();
+    let result = try_manifest_inner(&client, &headers, probe).await;
+    TryReport {
+        attempts: headers.attempts(),
+        result,
+    }
+}
+
+async fn try_manifest_inner(
+    client: &reqwest::Client,
+    headers: &StreamHeaders,
+    probe: &VariantProbeRequest,
+) -> Result<ManifestTry, EngineError> {
+    let (text, manifest_url) = fetch_text(client, headers, &probe.url).await?;
+    let kind = detect_kind(probe.kind, &manifest_url, &text)?;
+    let variants = variants_of(kind, &text, &manifest_url)?;
+    let plan = match kind {
+        MediaKind::Dash => {
+            dash::plan(
+                client,
+                &headers.for_url(&probe.url),
+                &manifest_url,
+                &text,
+                VariantSelection::Best,
+            )
+            .await?
+        }
+        _ => {
+            hls::plan(
+                client,
+                headers,
+                &manifest_url,
+                &text,
+                VariantSelection::Best,
+            )
+            .await?
+        }
+    };
+    let first = plan.tracks.iter().flat_map(|t| t.segments.iter()).next();
+    let Some(seg) = first else {
+        return Err(EngineError::Unsupported {
+            message: "the stream has no segments".into(),
+        });
+    };
+    let refused = |status: u16| EngineError::Http { status };
+    if let Some(k) = &seg.key {
+        let status = headers.get(client, &k.uri, None).await?.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(refused(status));
+        }
+    }
+    let status = headers
+        .get(client, &seg.url, Some((0, 1)))
+        .await?
+        .status()
+        .as_u16();
+    if !(200..300).contains(&status) {
+        return Err(refused(status));
+    }
+    Ok(ManifestTry { kind, variants })
+}
+
 /// A stream's request headers, and the address the cookies and credentials among them were
 /// given for (the stream's own link). A manifest can send the requests anywhere: to another CDN,
 /// to a key server of its choosing. Each request takes only what a browser would send there
@@ -191,15 +304,26 @@ pub async fn list_variants(
 /// `media.example.com` for `www.example.com` keeps them, as a site-wide cookie in a browser
 /// does: streams often keep their segments there), never from https down to http. A server the
 /// link redirects to is not the link's site.
-#[derive(Debug, Clone)]
+///
+/// A request refused with `403` under the `User-Agent` the stream was given is asked once more
+/// as Prism itself, like one of a file download ([`Identity`]).
+#[derive(Debug)]
 pub(crate) struct StreamHeaders {
     headers: HeaderMap,
     own: Url,
+    /// The name the requests go out under: the `User-Agent` given, or Prism's own once a
+    /// server refused that one.
+    identity: Identity,
 }
 
 impl StreamHeaders {
-    pub(crate) fn new(headers: HeaderMap, own: Url) -> Self {
-        Self { headers, own }
+    pub(crate) fn new(headers: HeaderMap, own: Url, user_agent: &str) -> Self {
+        let identity = Identity::new(&headers, user_agent);
+        Self {
+            headers,
+            own,
+            identity,
+        }
     }
 
     /// The headers for a request to `url`.
@@ -213,20 +337,78 @@ impl StreamHeaders {
         }
         h
     }
+
+    /// [`Self::for_url`] with the `User-Agent` of the name the request goes out as, and that
+    /// name.
+    fn request_headers(&self, url: &Url) -> (HeaderMap, Name) {
+        let mut h = self.for_url(url);
+        let name = self.identity.name();
+        // As Prism once the given User-Agent was refused; it replaces the client's own.
+        if let Some(ua) = self.identity.user_agent(name) {
+            h.insert(header::USER_AGENT, ua.clone());
+        }
+        (h, name)
+    }
+
+    /// GETs `url` (`Range: bytes=a-b` for `Some((a, b))`).
+    pub(crate) async fn get(
+        &self,
+        client: &reqwest::Client,
+        url: &Url,
+        range: Option<(u64, u64)>,
+    ) -> Result<reqwest::Response, EngineError> {
+        let (headers, name) = self.request_headers(url);
+        let mut resp = send_get(client, url, headers, range).await?;
+        self.identity.answered(name, resp.status().as_u16());
+        if resp.status() == reqwest::StatusCode::FORBIDDEN && self.identity.on_forbidden(name) {
+            // Refused under the User-Agent it was given (a browser's name over Prism's
+            // connections): once more as Prism itself.
+            tracing::debug!("refused under the given User-Agent; asking again as Prism");
+            let (headers, name) = self.request_headers(url);
+            resp = send_get(client, url, headers, range).await?;
+            self.identity.answered(name, resp.status().as_u16());
+        }
+        Ok(resp)
+    }
+
+    /// Keeps every answer from now on, for a manifest that is tried and not downloaded.
+    pub(crate) fn record(&self) {
+        self.identity.record();
+    }
+
+    /// The answers so far, in order ([`Self::record`]).
+    pub(crate) fn attempts(&self) -> Vec<Attempt> {
+        self.identity.attempts()
+    }
+}
+
+/// GETs `url` with `headers`.
+async fn send_get(
+    client: &reqwest::Client,
+    url: &Url,
+    headers: HeaderMap,
+    range: Option<(u64, u64)>,
+) -> Result<reqwest::Response, EngineError> {
+    let mut rb = client.get(url.clone()).headers(headers);
+    if let Some((a, b)) = range {
+        rb = rb.header(header::RANGE, format!("bytes={a}-{}", b - 1));
+    }
+    rb.send().await.map_err(|e| {
+        if e.is_timeout() {
+            EngineError::Timeout
+        } else {
+            EngineError::network(error_chain(&e))
+        }
+    })
 }
 
 /// Fetches a small text resource (manifest).
 pub(crate) async fn fetch_text(
     client: &reqwest::Client,
-    headers: &HeaderMap,
+    headers: &StreamHeaders,
     url: &Url,
 ) -> Result<(String, Url), EngineError> {
-    let mut resp = client
-        .get(url.clone())
-        .headers(headers.clone())
-        .send()
-        .await
-        .map_err(|e| EngineError::network(error_chain(&e)))?;
+    let mut resp = headers.get(client, url, None).await?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(match status {
@@ -419,13 +601,7 @@ impl Fetch {
         if let Some(k) = keys.get(uri) {
             return Ok(*k);
         }
-        let resp = self
-            .client
-            .get(uri.clone())
-            .headers(self.headers.for_url(uri))
-            .send()
-            .await
-            .map_err(|e| EngineError::network(error_chain(&e)))?;
+        let resp = self.headers.get(&self.client, uri, None).await?;
         if !resp.status().is_success() {
             return Err(EngineError::Http {
                 status: resp.status().as_u16(),
@@ -444,20 +620,7 @@ impl Fetch {
 
     /// Downloads one segment into memory (rate limited), decrypting if needed.
     async fn download(&self, seg: &MediaSegment) -> Result<Vec<u8>, EngineError> {
-        let mut rb = self
-            .client
-            .get(seg.url.clone())
-            .headers(self.headers.for_url(&seg.url));
-        if let Some((a, b)) = seg.range {
-            rb = rb.header(header::RANGE, format!("bytes={a}-{}", b - 1));
-        }
-        let mut resp = rb.send().await.map_err(|e| {
-            if e.is_timeout() {
-                EngineError::Timeout
-            } else {
-                EngineError::network(error_chain(&e))
-            }
-        })?;
+        let mut resp = self.headers.get(&self.client, &seg.url, seg.range).await?;
         let status = resp.status().as_u16();
         let skip = match (status, seg.range) {
             (206, Some((a, _))) => {
@@ -719,19 +882,19 @@ async fn run_inner(
     let headers = StreamHeaders::new(
         base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref()).map_err(fail)?,
         req.url.clone(),
+        &spec.user_agent,
     );
 
     // Resolve the manifest.
-    let own_headers = headers.for_url(&req.url);
     let (text, manifest_url) = tokio::select! {
-        r = fetch_text(&client, &own_headers, &req.url) => r.map_err(fail)?,
+        r = fetch_text(&client, &headers, &req.url) => r.map_err(fail)?,
         _ = job.stop.cancelled() => return Err(Box::new((stopped(job), None))),
     };
     let kind = detect_kind(req.kind, &manifest_url, &text).map_err(fail)?;
     let plan = tokio::select! {
         r = async {
             match kind {
-                MediaKind::Dash => dash::plan(&client, &own_headers, &manifest_url, &text, req.variant).await,
+                MediaKind::Dash => dash::plan(&client, &headers.for_url(&req.url), &manifest_url, &text, req.variant).await,
                 _ => hls::plan(&client, &headers, &manifest_url, &text, req.variant).await,
             }
         } => r.map_err(fail)?,
@@ -1087,7 +1250,7 @@ mod tests {
         h.insert(header::AUTHORIZATION, "Bearer tok".parse().unwrap());
         h.insert(header::REFERER, "https://www.example.com/".parse().unwrap());
         let own = Url::parse("https://www.example.com/video/master.m3u8").unwrap();
-        let headers = StreamHeaders::new(h, own);
+        let headers = StreamHeaders::new(h, own, "Mozilla/5.0 (browser)");
         let sent = |url: &str| {
             let h = headers.for_url(&Url::parse(url).unwrap());
             assert!(h.contains_key(header::REFERER), "{url}");

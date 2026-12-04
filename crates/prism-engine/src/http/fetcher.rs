@@ -9,7 +9,7 @@ use reqwest::header::{self, HeaderValue};
 use url::Url;
 
 use super::auth::ChallengeAction;
-use super::client::build_client;
+use super::client::{Name, build_client};
 use super::{
     HttpCtx, SourceRef, Validators, header_string, parse_content_range, parse_unsatisfied_range,
     retry_after, strong_etag,
@@ -149,6 +149,7 @@ impl HttpFetcher {
         range: Option<(u64, Option<u64>)>,
         if_range: Option<&str>,
         authorization: Option<String>,
+        name: Name,
     ) -> reqwest::RequestBuilder {
         let method = match self.ctx.method {
             HttpMethod::Get => reqwest::Method::GET,
@@ -156,6 +157,10 @@ impl HttpFetcher {
         };
         let own_site = self.ctx.sources.is_own_site(url);
         let mut headers = self.ctx.headers.clone();
+        // As Prism once the given User-Agent was refused; it replaces the client's own.
+        if let Some(ua) = self.ctx.identity.user_agent(name) {
+            headers.insert(header::USER_AGENT, ua.clone());
+        }
         if !own_site {
             // A redirect target on another server (a CDN's signed link) doesn't get the site's
             // credentials, the same as the redirect itself (reqwest drops them across sites).
@@ -251,19 +256,31 @@ impl HttpFetcher {
         let own_site = self.ctx.sources.is_own_site(url);
         let mut rounds = 0;
         loop {
+            let name = self.ctx.identity.name();
             let resp = if own_site && self.ctx.auth.uses_ntlm() && !self.ntlm_ready {
-                self.ntlm_handshake(&client, url, range, if_range).await?
+                self.ntlm_handshake(&client, url, range, if_range, name)
+                    .await?
             } else {
                 let auth = if own_site {
                     self.ctx.auth.authorization(method, url)
                 } else {
                     None
                 };
-                self.request(&client, url, range, if_range, auth)
+                self.request(&client, url, range, if_range, auth, name)
                     .send()
                     .await
                     .map_err(map_send_error)?
             };
+            self.ctx.identity.answered(name, resp.status().as_u16());
+            if resp.status() == StatusCode::FORBIDDEN
+                && self.ctx.identity.on_forbidden_while_untested(name)
+            {
+                // Refused under the User-Agent it was given (a browser's name over Prism's
+                // connections): once more as Prism itself.
+                tracing::debug!("refused under the given User-Agent; asking again as Prism");
+                continue;
+            }
+            self.ctx.identity.accepted(name);
             if own_site
                 && resp.status() == StatusCode::UNAUTHORIZED
                 && rounds < 2
@@ -298,6 +315,7 @@ impl HttpFetcher {
         url: &Url,
         range: Option<(u64, Option<u64>)>,
         if_range: Option<&str>,
+        name: Name,
     ) -> Result<reqwest::Response, FetchError> {
         let negotiate = self
             .ctx
@@ -305,7 +323,7 @@ impl HttpFetcher {
             .ntlm_negotiate()
             .ok_or_else(|| FetchError::fatal(EngineError::AuthRequired))?;
         let r1 = self
-            .request(client, url, range, if_range, Some(negotiate))
+            .request(client, url, range, if_range, Some(negotiate), name)
             .send()
             .await
             .map_err(map_send_error)?;
@@ -327,7 +345,7 @@ impl HttpFetcher {
             .auth
             .ntlm_authenticate(&challenge)
             .ok_or_else(|| FetchError::fatal(EngineError::AuthRequired))?;
-        self.request(client, url, range, if_range, Some(authenticate))
+        self.request(client, url, range, if_range, Some(authenticate), name)
             .send()
             .await
             .map_err(map_send_error)
