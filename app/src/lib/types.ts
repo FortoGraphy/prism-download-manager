@@ -356,6 +356,39 @@ export interface Settings {
   onboardingDone: boolean;
   /** The app version whose "What's new" was shown ("" before 1.1.0). */
   lastSeenVersion: string;
+  /** What Prism remembers about sites (absent in settings saved before it). */
+  sites?: {
+    /** Saved from the Download File window with "Always use these headers for this site". */
+    headerRules?: HeaderRule[];
+  };
+}
+
+/** The request headers of a download as the Download File window shows them (prism-core's `HeaderSet`). */
+export interface HeaderSet {
+  /** The page the link was on, sent as Referer. */
+  referer?: string | null;
+  /** Absent: the default. */
+  userAgent?: string | null;
+  cookies?: string | null;
+  /** Every other header, as `[name, value]` pairs. */
+  headers?: [string, string][];
+}
+
+/** A site whose request headers Prism remembers. */
+export interface HeaderRule {
+  /** The host they are for: itself and the names below it. */
+  host: string;
+  headers: HeaderSet;
+}
+
+/** What came of testing a download's request headers (prism-core's `HeaderTest`). */
+export interface HeaderTest {
+  /** Each request the test sent, in order. A download goes out under the last one's name. */
+  attempts: { userAgent: string; status: number }[];
+  file: { size: number | null; resumable: boolean; mime: string | null } | null;
+  stream: { kind: "hls" | "dash"; variants: { index: number; url: string; bandwidth: number | null; width: number | null; height: number | null }[] } | null;
+  /** Why it can't be downloaded, when it can't. */
+  error: string | null;
 }
 
 export type CaptureSource = "manual" | "browser" | "clipboard" | "batch" | "grabber";
@@ -372,7 +405,12 @@ export interface CaptureInfo {
   resumable?: boolean | null;
   category: string;
   saveDir: string;
+  /** The request headers the download goes out with as the window opens: what the browser
+   * sent, what a remembered site has. */
   referer?: string | null;
+  userAgent?: string | null;
+  cookies?: string | null;
+  headers?: [string, string][];
   pageUrl?: string | null;
   description: string;
   probing: boolean;

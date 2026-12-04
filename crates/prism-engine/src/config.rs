@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::request::ProxyConfig;
 
+/// Prism's own `User-Agent`: the default of [`EngineConfig::user_agent`], and the name a
+/// download takes when a server refuses the one it was given.
+pub(crate) const OWN_USER_AGENT: &str = concat!("Prism/", env!("CARGO_PKG_VERSION"));
+
 /// Engine-wide settings. Per-download settings live in [`crate::DownloadRequest`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -55,7 +59,7 @@ pub struct EngineConfig {
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
-            user_agent: format!("Prism/{}", env!("CARGO_PKG_VERSION")),
+            user_agent: OWN_USER_AGENT.to_string(),
             max_connections_cap: 32,
             default_connections: 8,
             initial_connections: 4,

@@ -201,6 +201,7 @@ fn main() {
             commands::confirm_capture,
             commands::cancel_capture,
             commands::reprobe_capture,
+            commands::test_capture_headers,
             commands::zip_contents,
             commands::extract_zip_file,
             commands::cancel_zip_file,

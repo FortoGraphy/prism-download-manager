@@ -32,7 +32,15 @@ pub struct CaptureInfo {
     pub resumable: Option<bool>,
     pub category: String,
     pub save_dir: PathBuf,
+    /// The request headers the download goes out with as the window opens: what the browser
+    /// sent, what the user typed, what a remembered site has.
     pub referer: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub cookies: Option<String>,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
     pub page_url: Option<String>,
     pub description: String,
     /// The server probe is still running (size/name may change).

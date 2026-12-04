@@ -12,6 +12,8 @@ import type {
   DownloadItem,
   GrabberConfig,
   GrabberProject,
+  HeaderSet,
+  HeaderTest,
   ItemDetails,
   Queue,
   Settings,
@@ -75,6 +77,10 @@ export interface CaptureDecision {
   password?: string;
   rememberDir?: boolean;
   conflict?: "rename" | "overwrite";
+  /** The request headers typed in the window: the download goes out with exactly these. */
+  headers?: HeaderSet;
+  /** Remember them for the site, for the next link pasted for it. */
+  rememberHeaders?: boolean;
 }
 
 export interface ItemPatch {
@@ -189,6 +195,8 @@ export const api = {
   cancelCapture: (id: string) => invoke<void>("cancel_capture", { id }),
   reprobeCapture: (id: string, username?: string, password?: string) =>
     invoke<void>("reprobe_capture", { id, username, password }),
+  /** The "Test" of the Download File window's request headers: they become the capture's, the address is asked for again, and every request comes back with its User-Agent and status. */
+  testCaptureHeaders: (id: string, headers: HeaderSet) => invoke<HeaderTest>("test_capture_headers", { id, headers }),
   /** The files in a captured ZIP, read from its end. Rejects with a code: `zip:noRanges`, `zip:notZip`, `zip:split`, `zip:tooBig`, `zip:protected`, `zip:changed`, `zip:network`, `zip:damaged`, `zip:server`. */
   zipContents: (id: string) => invoke<ZipFile[]>("zip_contents", { id }),
   /** Downloads one file of it into `dir` and returns its path (progress: `zipProgress` events). Also rejects with `zip:disk`, `zip:threat`, `zip:cancelled`. */

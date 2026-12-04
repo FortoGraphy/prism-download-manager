@@ -19,7 +19,9 @@
 //! | `/hls/...` | [`HlsFixture`] |
 //! | `/dash/...` | [`DashFixture`] |
 //!
-//! Server-wide behaviour (connection limits, credentials, defaults) lives in [`ServerConfig`].
+//! Server-wide behaviour lives in [`ServerConfig`]: connection limits, credentials, defaults,
+//! `refuse_user_agent` (a firewall's answer, `403`, to the given User-Agents) and
+//! `require_headers` (`403` to a request without them: hotlink protection).
 //! [`TestServer::stats`] exposes per-connection request counts (keyed by peer address) and a
 //! request log, so tests can assert connection reuse, headers and URLs.
 //!

@@ -126,6 +126,27 @@ pub struct ProbeInfo {
     pub accept_ranges: bool,
 }
 
+/// One request the engine sent while trying an address, and what came back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attempt {
+    /// The `User-Agent` the request went out under.
+    pub user_agent: String,
+    /// The HTTP status of the answer.
+    pub status: u16,
+}
+
+/// What trying an address came to ([`crate::Engine::try_request`],
+/// [`crate::try_manifest`]): every request it took, in order, and the result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TryReport<T> {
+    /// Each request: the name it went out under and the status that came back. A download goes
+    /// out under the name of the last of them.
+    pub attempts: Vec<Attempt>,
+    /// What the address has, or why it can't be downloaded.
+    pub result: Result<T, EngineError>,
+}
+
 /// Successful completion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Completed {

@@ -97,7 +97,7 @@ sequenceDiagram
 * **Resume.** `ResumeState` holds URL, final URL, total size, ETag, Last-Modified and the segment list. On resume, the first request carries `If-Range` (ETag if strong, else Last-Modified); if the server answers `200` instead of `206`, or size/ETag changed, the engine reports `ValidatorMismatch` and the manager asks the user to restart. State is checkpointed by the manager: `snapshot → fsync data → persist snapshot`, so the persisted state never claims bytes that are not on disk (crash and power-loss safe).
 * **Disk I/O.** Data goes straight into `<final name>.prismpart` at its final offset (no temp-segment files, no slow merge/copy step); on completion it's fsynced and atomically renamed. Writes are positioned (`seek_write` on Windows, `write_all_at` on Unix) from a blocking pool in buffered chunks (default 1 MiB per worker). Windows: the file is marked **sparse** before `set_len` to avoid NTFS zero-fill stalls on out-of-order writes; Linux: `fallocate`. A free-space check runs before allocation.
 * **Speed limiting.** Hierarchical token buckets: each worker acquires bytes from `[download, queue, global]` limiters (≤ 16 KiB per acquire). Limits are live-adjustable; `0` = unlimited.
-* **Redirects, cookies, auth, proxy.** Redirects followed (max 10) and the final URL is reused by workers (falling back to the original URL if a signed redirect target expires). Cookies, Referer, User-Agent and arbitrary headers forwarded from the browser. Basic auth (reqwest), Digest (`digest_auth`, challenge/response), NTLM (`ntlmclient`, per-connection handshake — works because each worker owns one connection). Proxy: none / system / HTTP(S) / SOCKS5(h), per download or global.
+* **Redirects, cookies, auth, proxy.** Redirects followed (max 10) and the final URL is reused by workers (falling back to the original URL if a signed redirect target expires). Cookies, Referer, User-Agent and arbitrary headers forwarded from the browser. Every request of a download goes out under one `Identity` (`http::client`): the `User-Agent` given, or Prism's own once a server answered `403` before anything went through under the given one — it compared a browser's name with the non-browser fingerprint of Prism's connections, as Cloudflare in front of video CDNs does; a `403` after the given name was accepted keeps its meaning (expired link, connection limit). Basic auth (reqwest), Digest (`digest_auth`, challenge/response), NTLM (`ntlmclient`, per-connection handshake — works because each worker owns one connection). Proxy: none / system / HTTP(S) / SOCKS5(h), per download or global.
 * **Mirrors & URL refresh.** Workers are distributed round-robin across validated mirrors (same size/validators); a failing mirror is benched. `change_url()` swaps the address of a running/paused download after validating size (IDM's "Refresh download address").
 * **No range support.** Single connection; on failure the download restarts from 0 (reported as `resumable: false`).
 * **Integrity.** Optional MD5/SHA-1/SHA-256 verification after completion (streaming hash).
@@ -113,7 +113,12 @@ impl Engine {
     pub fn start(&self, req: DownloadRequest, resume: Option<ResumeState>,
                  limiters: Vec<Arc<RateLimiter>>) -> DownloadHandle;
     pub async fn probe(&self, req: &DownloadRequest) -> Result<ProbeInfo, EngineError>;
+    pub async fn try_request(&self, req: &DownloadRequest) -> TryReport<ProbeInfo>;
+    //                 ^ the probe, with every request it took: the User-Agent each went out
+    //                   under and the status it got (the "Test" of the Download File window)
 }
+pub async fn try_manifest(cfg: &EngineConfig, probe: &VariantProbeRequest) -> TryReport<ManifestTry>;
+    // a stream's manifest, the playlists it points to and its first segment, tried the same way
 pub struct DownloadHandle {                 // control + observation of one job
     pub fn id(&self) -> Uuid;
     pub fn pause(&self);                    // graceful: workers stop, state flushed
@@ -139,6 +144,7 @@ Full Rust docs live in the crate (`cargo doc -p prism-engine`).
 | `queue` / `scheduler` | Multiple queues with concurrency, speed limit, ordering; schedules (start/stop time, weekdays, once/daily); post-queue actions (exit, sleep, hibernate, shutdown, lock, command, sound). |
 | `categories` | Built-in + custom categories, extension rules, per-category save folders. |
 | `settings` | Typed settings with defaults; import/export JSON. |
+| `headers` | The request headers of a download as the Download File window shows them (`HeaderSet`), the sites they are remembered for (`HeaderRule`, in `settings.sites`), and what testing them came to (`HeaderTest`). |
 | `ipc` | Loopback HTTP server (axum) for the native host; writes `ipc.json` (port + token) to the app data dir. |
 | `video` | yt-dlp/ffmpeg locate/download/verify/update; `yt-dlp -J` format resolution; accelerated download path (engine for HTTP formats + ffmpeg mux/embeds) and yt-dlp fallback path. |
 | `torrent` | librqbit session for magnet/.torrent. |

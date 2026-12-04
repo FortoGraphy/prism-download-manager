@@ -224,6 +224,15 @@ fn fake_ytdlp(dir: &Path, fixture: &str) -> PathBuf {
     }
 }
 
+/// What the stand-in above was asked so far. Its Windows form writes in the console's code
+/// page, so an argument with a character outside ASCII (a part's `1m23s–2m45s`) does not come
+/// out as UTF-8 there: the bytes are read as what they are, lossily.
+fn asked(args_file: &Path) -> String {
+    std::fs::read(args_file)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default()
+}
+
 /// A core whose yt-dlp is the fake above (and whose other video tools exist), so nothing is
 /// downloaded from the internet.
 async fn core_with_fake_tools(dir: &Path, fixture: &str) -> Core {
@@ -386,7 +395,7 @@ async fn a_part_of_a_video_keeps_its_range_across_a_restart() {
     core.start_items(std::slice::from_ref(&id));
     let args = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let text = std::fs::read_to_string(&args_file).unwrap_or_default();
+            let text = asked(&args_file);
             if let Some(line) = text.lines().find(|l| l.contains("--download-sections")) {
                 return line.to_string();
             }
@@ -416,7 +425,7 @@ async fn a_video_named_in_the_window_is_saved_under_that_name() {
     core.start_items(std::slice::from_ref(&id));
     let args = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let text = std::fs::read_to_string(&args_file).unwrap_or_default();
+            let text = asked(&args_file);
             if let Some(line) = text.lines().find(|l| l.contains("--download-sections")) {
                 return line.to_string();
             }
@@ -514,7 +523,7 @@ async fn the_name_template_gets_the_pages_fields_when_the_download_starts() {
         async move {
             tokio::time::timeout(Duration::from_secs(30), async {
                 loop {
-                    let text = std::fs::read_to_string(&args_file).unwrap_or_default();
+                    let text = asked(&args_file);
                     if let Some(l) = text
                         .lines()
                         .find(|l| l.contains("PRISMFILE") && l.contains(needle))
@@ -559,7 +568,7 @@ async fn the_name_template_gets_the_pages_fields_when_the_download_starts() {
     downloaded("Bunny, my way.")
         .await
         .expect("yt-dlp was not asked to download the typed name");
-    let all = std::fs::read_to_string(&args_file).unwrap_or_default();
+    let all = asked(&args_file);
     assert!(!all.contains("Blender - Bunny"), "{all}");
     assert_eq!(core.item(&ids[1]).unwrap().file_name, "Bunny, my way.mp4");
     core.shutdown().await;

@@ -10,6 +10,7 @@ import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatDate } from "../../lib/format";
+import { headerNames } from "../../lib/headers";
 import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
@@ -390,7 +391,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Group>
         </>
       );
-    case "connection":
+    case "connection": {
+      const rules = s.sites?.headerRules ?? [];
       return (
         <>
         <Group>
@@ -425,8 +427,29 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <ListField value={s.connection.torrentTrackers ?? []} onCommit={(v) => save({ connection: { torrentTrackers: v } })} label={t("Extra trackers")} placeholder="udp://tracker.example.org:1337/announce" rows={3} />
           </Row>
         </Group>
+        {/* Saved from the Download File window; to change them, save the site again there. */}
+        <Group title={t("Remembered sites")}>
+          {rules.length === 0 ? (
+            <Row title={t("No sites yet")} hint={t("In the Download File window, fill in the headers a site needs and tick “Always use these headers”.")} />
+          ) : (
+            rules.map((rule) => (
+              <Row key={rule.host} title={rule.host} hint={<span className="t-mono">{headerNames(rule.headers).join(" · ")}</span>} align="start">
+                <button
+                  type="button"
+                  className="btn btn--sm btn--ghost"
+                  aria-label={t("Forget this site")}
+                  data-tip={t("Forget this site")}
+                  onClick={() => void attempt(api.updateSettings({ sites: { headerRules: rules.filter((r) => r.host !== rule.host) } }), t("Could not save the changes"))}
+                >
+                  <Icon name="trash" size={15} />
+                </button>
+              </Row>
+            ))
+          )}
+        </Group>
         </>
       );
+      }
     case "proxy":
       return (
         <Group>

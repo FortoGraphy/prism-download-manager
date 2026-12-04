@@ -18,7 +18,7 @@ use crate::error::EngineError;
 use crate::request::HttpMethod;
 use crate::segmented::table::WorkerId;
 use auth::AuthState;
-use client::ClientSpec;
+use client::{ClientSpec, Identity};
 
 /// How long a failing mirror is not used.
 const MIRROR_BENCH: Duration = Duration::from_secs(60);
@@ -196,6 +196,9 @@ pub(crate) struct HttpCtx {
     pub method: HttpMethod,
     pub body: Option<String>,
     pub headers: HeaderMap,
+    /// The name the requests go out under: the `User-Agent` given, or Prism's own once a
+    /// server refused that one ([`Identity`]).
+    pub identity: Identity,
     pub auth: AuthState,
     pub sources: Sources,
     pub validators: Mutex<Validators>,

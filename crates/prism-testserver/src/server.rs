@@ -328,6 +328,26 @@ fn challenge() -> Response<Body> {
     r
 }
 
+/// What Cloudflare's firewall answers a client its rules refuse (a bot, or a browser's name over
+/// a scripting library's connections): `403` and a "blocked" page. Nothing to pass, unlike
+/// [`challenge`]: only another client gets through.
+fn blocked() -> Response<Body> {
+    let page = "<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title></head>\
+        <body><h1>Sorry, you have been blocked</h1></body></html>";
+    let mut r = Response::new(full(Bytes::from_static(page.as_bytes())));
+    *r.status_mut() = StatusCode::FORBIDDEN;
+    let h = r.headers_mut();
+    h.insert(
+        header::SERVER,
+        header::HeaderValue::from_static("cloudflare"),
+    );
+    h.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("text/html; charset=UTF-8"),
+    );
+    r
+}
+
 fn header_str(req: &Request<Incoming>, name: header::HeaderName) -> Option<String> {
     req.headers()
         .get(name)
@@ -358,6 +378,20 @@ async fn handle(
         accept_encoding: header_str(&req, header::ACCEPT_ENCODING),
         authorization: req.headers().contains_key(header::AUTHORIZATION),
     });
+    if let Some(text) = &state.config.refuse_user_agent
+        && header_str(&req, header::USER_AGENT).is_some_and(|ua| ua.contains(text))
+    {
+        return blocked();
+    }
+    // Every header the server wants must be there, with its text in it.
+    if state.config.require_headers.iter().any(|(name, text)| {
+        !req.headers()
+            .get(name.as_str())
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains(text))
+    }) {
+        return blocked();
+    }
     let path = req.uri().path().to_string();
     let query: HashMap<String, String> = req
         .uri()

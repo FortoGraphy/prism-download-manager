@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use prism_engine::{
-    AuthScheme, ChecksumAlgo, ConflictPolicy, Credentials, DownloadEvent, DownloadState,
+    Attempt, AuthScheme, ChecksumAlgo, ConflictPolicy, Credentials, DownloadEvent, DownloadState,
     EngineError, ExpectedChecksum, HttpMethod, ResumeState, SegmentStatus, Url,
 };
 use prism_testserver::{LimitMode, ServerConfig, expected_bytes, expected_sha256, versioned_seed};
@@ -1132,6 +1132,291 @@ async fn browser_check_fails_at_once_without_a_file() {
         .probe(&request(&srv.url("/challenge"), dir.path(), 8))
         .await;
     assert_eq!(probe.unwrap_err(), EngineError::BrowserCheck);
+}
+
+/// A browser's User-Agent: what a link captured from one comes with.
+const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
+
+fn prisms_own() -> String {
+    format!("Prism/{}", env!("CARGO_PKG_VERSION"))
+}
+
+fn user_agents(srv: &prism_testserver::TestServer) -> Vec<Option<String>> {
+    srv.stats()
+        .requests
+        .into_iter()
+        .map(|r| r.user_agent)
+        .collect()
+}
+
+/// A server refuses the browser's User-Agent the download came with (Cloudflare's rules in front
+/// of video CDNs: a browser's name over Prism's connections): the request is asked again as
+/// Prism, and every request after — from the request's own User-Agent as from the engine's
+/// default one, which the app sets to a browser's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_user_agent_is_left_for_prisms_own() {
+    init_tracing();
+    let own = prisms_own();
+    let srv = server(ServerConfig {
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let size = 6 * MIB;
+    let url = srv.url(&format!("/file/v.bin?size={size}&seed=9"));
+    for from_request in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut req = request(&url, dir.path(), 4);
+        // Small requests so every worker asks for its own.
+        req.max_request_size = Some(512 * 1024);
+        let eng = if from_request {
+            req.user_agent = Some(BROWSER.into());
+            engine()
+        } else {
+            prism_engine::Engine::new(prism_engine::EngineConfig {
+                user_agent: BROWSER.into(),
+                connect_timeout: Duration::from_secs(5),
+                read_timeout: Duration::from_secs(10),
+                ..Default::default()
+            })
+        };
+        let done = wait(&eng.start(req, None, vec![]), 60).await.unwrap();
+        assert_eq!(sha256_file(&done.path), expected_sha256(9, size));
+        // The link check of the Download dialog goes the same way.
+        let mut probe = request(&url, dir.path(), 1);
+        if from_request {
+            probe.user_agent = Some(BROWSER.into());
+        }
+        assert_eq!(eng.probe(&probe).await.unwrap().size, Some(size));
+        let uas = user_agents(&srv);
+        assert_eq!(
+            uas[0].as_deref(),
+            Some(BROWSER),
+            "from request {from_request}"
+        );
+        let refused = uas
+            .iter()
+            .filter(|ua| ua.as_deref() == Some(BROWSER))
+            .count();
+        assert_eq!(
+            refused, 2,
+            "the download's first request and the link check"
+        );
+        assert!(
+            uas.iter().all(|ua| {
+                ua.as_deref() == Some(BROWSER) || ua.as_deref() == Some(own.as_str())
+            }),
+            "no other name: {uas:?}"
+        );
+        assert!(uas.len() > 4, "several requests as Prism: {uas:?}");
+        srv.reset_stats();
+    }
+}
+
+/// The name given is kept while the server takes it, and Prism's own has no second name to
+/// offer. A server that refuses both is asked twice: the download's error is the same `403`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_user_agent_the_server_takes_is_kept_and_prisms_own_has_no_fallback() {
+    init_tracing();
+    let own = prisms_own();
+    // The server takes a browser's name only: none needed, none tried.
+    let srv = server(ServerConfig {
+        refuse_user_agent: Some("Prism/".into()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = request(&srv.url("/file/b.bin?size=2M&seed=3"), dir.path(), 4);
+    req.user_agent = Some(BROWSER.into());
+    req.max_request_size = Some(512 * 1024);
+    wait(&engine().start(req, None, vec![]), 60).await.unwrap();
+    let uas = user_agents(&srv);
+    assert!(uas.len() > 1 && uas.iter().all(|ua| ua.as_deref() == Some(BROWSER)));
+
+    // Prism's own refused: there is nothing to fall back to; asked once.
+    let dir = tempfile::tempdir().unwrap();
+    srv.reset_stats();
+    let req = request(&srv.url("/file/p.bin?size=2M&seed=3"), dir.path(), 4);
+    let err = wait(&engine().start(req, None, vec![]), 60)
+        .await
+        .unwrap_err();
+    assert_eq!(err, EngineError::Http { status: 403 });
+    assert_eq!(user_agents(&srv), vec![Some(own.clone())]);
+    assert!(
+        std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+        "no file created"
+    );
+
+    // Both refused: the browser's name, then Prism's; then the same error.
+    let srv = server(ServerConfig {
+        refuse_user_agent: Some("/".into()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = request(&srv.url("/file/x.bin?size=2M&seed=3"), dir.path(), 4);
+    req.user_agent = Some(BROWSER.into());
+    let err = wait(&engine().start(req, None, vec![]), 60)
+        .await
+        .unwrap_err();
+    assert_eq!(err, EngineError::Http { status: 403 });
+    assert_eq!(
+        user_agents(&srv),
+        vec![Some(BROWSER.into()), Some(own.clone())]
+    );
+}
+
+/// A `403` after requests went through under the given name is not the name's doing (a signed
+/// link expired): the name stays, as before — here a server that takes the browser's name only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_403_after_the_name_was_accepted_is_not_the_names() {
+    init_tracing();
+    let srv = server(ServerConfig {
+        refuse_user_agent: Some("Prism/".into()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 8 * MIB;
+    // Each pass through /redirect yields a fresh /expiring/k{n} URL valid for 700 ms.
+    let target = format!("/expiring/k{{n}}?size={size}&seed=8&throttle=2M&ttl_ms=700");
+    let enc: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
+    let mut req = request(&srv.url(&format!("/redirect/1?to={enc}")), dir.path(), 4);
+    req.user_agent = Some(BROWSER.into());
+    // Small requests so workers keep issuing new ones.
+    req.max_request_size = Some(512 * 1024);
+    let done = wait(&engine().start(req, None, vec![]), 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(8, size));
+    assert!(srv.stats().requests_to("/redirect/1") >= 2);
+    let uas = user_agents(&srv);
+    assert!(
+        uas.iter().all(|ua| ua.as_deref() == Some(BROWSER)),
+        "{uas:?}"
+    );
+}
+
+/// A resumed download starts with the name given (a new run knows nothing of the switch): the
+/// refused request is again asked as Prism.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resumed_download_switches_names_again() {
+    init_tracing();
+    let own = prisms_own();
+    let srv = server(ServerConfig {
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 16 * MIB;
+    let url = srv.url(&format!("/file/r.bin?size={size}&seed=16&throttle=4M"));
+    let mut req = request(&url, dir.path(), 4);
+    req.user_agent = Some(BROWSER.into());
+    let h = engine().start(req.clone(), None, vec![]);
+    wait_for_progress(&h, 4 * MIB).await;
+    let state = h.pause().await.expect("resume state");
+    assert_eq!(wait(&h, 5).await.unwrap_err(), EngineError::Paused);
+    drop(h);
+    let state = ResumeState::from_json(&state.to_json()).unwrap();
+    srv.reset_stats();
+    let done = wait(&engine().start(req, Some(state.clone()), vec![]), 120)
+        .await
+        .unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(16, size));
+    let requests = srv.stats().requests;
+    assert!(requests[0].if_range.is_some(), "resume must send If-Range");
+    let uas = user_agents(&srv);
+    assert_eq!(uas[0].as_deref(), Some(BROWSER));
+    assert_eq!(
+        uas.iter()
+            .filter(|ua| ua.as_deref() == Some(BROWSER))
+            .count(),
+        1
+    );
+    assert!(
+        uas[1..]
+            .iter()
+            .all(|ua| ua.as_deref() == Some(own.as_str()))
+    );
+}
+
+fn attempt(user_agent: &str, status: u16) -> Attempt {
+    Attempt {
+        user_agent: user_agent.into(),
+        status,
+    }
+}
+
+/// [`Engine::try_request`] is the link check with the record of what it sent: each request's
+/// User-Agent and the status it got — through the refused-name retry, and when the address
+/// can't be downloaded at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trying_an_address_reports_each_request() {
+    init_tracing();
+    let own = prisms_own();
+    let dir = tempfile::tempdir().unwrap();
+
+    // Taken under the given name at once: one request, nothing written.
+    let plain = default_server().await;
+    let mut req = request(&plain.url("/file/a.bin?size=3M&seed=4"), dir.path(), 1);
+    req.user_agent = Some(BROWSER.into());
+    let r = engine().try_request(&req).await;
+    assert_eq!(r.attempts, vec![attempt(BROWSER, 206)]);
+    assert_eq!(r.result.unwrap().size, Some(3 * MIB));
+    assert!(
+        std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+        "nothing written"
+    );
+
+    // Refused under the given name, taken as Prism: both requests.
+    let srv = server(ServerConfig {
+        refuse_user_agent: Some("Mozilla/".into()),
+        ..Default::default()
+    })
+    .await;
+    let mut req = request(&srv.url("/file/b.bin?size=3M&seed=4"), dir.path(), 1);
+    req.user_agent = Some(BROWSER.into());
+    let r = engine().try_request(&req).await;
+    assert_eq!(r.attempts, vec![attempt(BROWSER, 403), attempt(&own, 206)]);
+    assert_eq!(r.result.unwrap().size, Some(3 * MIB));
+
+    // Refused under both names: the error, with the record of it.
+    let srv = server(ServerConfig {
+        refuse_user_agent: Some("/".into()),
+        ..Default::default()
+    })
+    .await;
+    let mut req = request(&srv.url("/file/c.bin?size=3M&seed=4"), dir.path(), 1);
+    req.user_agent = Some(BROWSER.into());
+    let r = engine().try_request(&req).await;
+    assert_eq!(r.result.unwrap_err(), EngineError::Http { status: 403 });
+    assert_eq!(r.attempts, vec![attempt(BROWSER, 403), attempt(&own, 403)]);
+
+    // No answer at all: nothing to record but the error.
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let req = request(&format!("http://127.0.0.1:{port}/x.bin"), dir.path(), 1);
+    let r = engine().try_request(&req).await;
+    assert!(matches!(r.result, Err(EngineError::Network { .. })));
+    assert!(r.attempts.is_empty());
+
+    // Hotlink protection: without the page's address the file is refused under both names …
+    let srv = server(ServerConfig {
+        require_headers: vec![("referer".into(), "https://example.com/".into())],
+        ..Default::default()
+    })
+    .await;
+    let mut req = request(&srv.url("/file/d.bin?size=3M&seed=4"), dir.path(), 1);
+    req.user_agent = Some(BROWSER.into());
+    let r = engine().try_request(&req).await;
+    assert_eq!(r.result.unwrap_err(), EngineError::Http { status: 403 });
+    assert_eq!(r.attempts, vec![attempt(BROWSER, 403), attempt(&own, 403)]);
+    // … and with it, taken at once.
+    req.referer = Some("https://example.com/watch".into());
+    let r = engine().try_request(&req).await;
+    assert_eq!(r.attempts, vec![attempt(BROWSER, 206)]);
+    assert_eq!(r.result.unwrap().size, Some(3 * MIB));
 }
 
 /// A small web page where a file (`setup.exe`) was expected fails with `WebPage` instead of being
