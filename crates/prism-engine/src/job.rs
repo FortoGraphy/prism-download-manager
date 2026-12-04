@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::error::EngineError;
 use crate::limiter::RateLimiter;
 use crate::media::MediaProgress;
+use crate::net::NetworkPool;
 use crate::progress::{Completed, DownloadEvent, DownloadState, ProgressSnapshot};
 use crate::resume::{RESUME_STATE_VERSION, ResumeKind, ResumeState};
 use crate::segmented::table::SegmentTable;
@@ -74,6 +75,8 @@ pub(crate) struct JobShared {
     stop_reason: Mutex<Option<StopReason>>,
     pub meta: Mutex<JobMeta>,
     source: Mutex<Option<ProgressSource>>,
+    /// The networks this run is spread over, once they are known.
+    networks: Mutex<Option<Arc<NetworkPool>>>,
     final_state: Mutex<Option<ResumeState>>,
     result: watch::Sender<Option<Result<Completed, EngineError>>>,
 }
@@ -114,6 +117,7 @@ impl JobShared {
                 meter: SpeedMeter::default(),
             }),
             source: Mutex::new(None),
+            networks: Mutex::new(None),
             final_state: Mutex::new(None),
             result,
         });
@@ -146,6 +150,11 @@ impl JobShared {
 
     pub(crate) fn source(&self) -> Option<ProgressSource> {
         self.source.lock().expect("source lock").clone()
+    }
+
+    /// Records the networks this run uses (for per-network progress).
+    pub(crate) fn set_networks(&self, pool: Arc<NetworkPool>) {
+        *self.networks.lock().expect("networks lock") = Some(pool);
     }
 
     pub(crate) fn request_stop(&self, reason: StopReason) {
@@ -248,6 +257,13 @@ impl JobShared {
             Some(ProgressSource::Media(m)) => (m.downloaded(), m.views(), m.total_estimate()),
             None => (0, Vec::new(), None),
         };
+        let networks = self
+            .networks
+            .lock()
+            .expect("networks lock")
+            .as_ref()
+            .map(|p| p.snapshot())
+            .unwrap_or_default();
         let m = self.meta();
         ProgressSnapshot {
             state: m.state,
@@ -267,6 +283,7 @@ impl JobShared {
             final_url: m.final_url.clone(),
             elapsed: self.started.elapsed(),
             segments,
+            networks,
         }
     }
 
