@@ -73,6 +73,21 @@ fn proxy_url(
 /// concurrent request, which — with one client per worker — means one socket per worker,
 /// reused across that worker's sequential range requests.
 pub(crate) fn build_client(spec: &ClientSpec) -> Result<reqwest::Client, EngineError> {
+    build_client_with_redirect(spec, Policy::limited(MAX_REDIRECTS))
+}
+
+/// Builds a client whose redirects are handled by the caller, so every hop can pass through
+/// destination-specific policy checks.
+pub(crate) fn build_client_no_redirects(
+    spec: &ClientSpec,
+) -> Result<reqwest::Client, EngineError> {
+    build_client_with_redirect(spec, Policy::none())
+}
+
+fn build_client_with_redirect(
+    spec: &ClientSpec,
+    redirect: Policy,
+) -> Result<reqwest::Client, EngineError> {
     let mut tls = spec.tls.clone();
     tls.alpn_protocols = match spec.http {
         HttpPreference::Http1Only => vec![b"http/1.1".to_vec()],
@@ -86,7 +101,7 @@ pub(crate) fn build_client(spec: &ClientSpec) -> Result<reqwest::Client, EngineE
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
         .tcp_keepalive(Duration::from_secs(30))
-        .redirect(Policy::limited(MAX_REDIRECTS))
+        .redirect(redirect)
         .referer(false)
         .user_agent(spec.user_agent.clone());
     b = match spec.http {

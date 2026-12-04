@@ -567,12 +567,22 @@ pub(crate) async fn probe(
 
 // ----- spawning -----------------------------------------------------------------------------
 
-pub(crate) fn spawn(core: &Core, item: &DownloadItem) -> Result<Job> {
+pub(crate) fn spawn(
+    core: &Core,
+    item: &DownloadItem,
+    site_permit: Option<prism_engine::SiteDownloadPermit>,
+) -> Result<Job> {
     match item.kind {
-        ItemKind::Http | ItemKind::Ftp => spawn_engine(core, item, false),
-        ItemKind::Hls | ItemKind::Dash => spawn_engine(core, item, true),
-        ItemKind::Video => Ok(VideoJob::spawn(core, item)),
-        ItemKind::Torrent => Ok(TorrentJob::spawn(core, item)),
+        ItemKind::Http | ItemKind::Ftp => spawn_engine(core, item, false, site_permit),
+        ItemKind::Hls | ItemKind::Dash => spawn_engine(core, item, true, site_permit),
+        ItemKind::Video => {
+            drop(site_permit);
+            Ok(VideoJob::spawn(core, item))
+        }
+        ItemKind::Torrent => {
+            drop(site_permit);
+            Ok(TorrentJob::spawn(core, item))
+        }
     }
 }
 
@@ -615,7 +625,12 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     Ok(req)
 }
 
-fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
+fn spawn_engine(
+    core: &Core,
+    item: &DownloadItem,
+    media: bool,
+    site_permit: Option<prism_engine::SiteDownloadPermit>,
+) -> Result<Job> {
     let settings = core.settings();
     let req = build_request(item, &settings)?;
     std::fs::create_dir_all(&item.save_dir)
@@ -651,9 +666,9 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         {
             m.variant = sel;
         }
-        core.0.engine.start_media(m, resume, limiters)
+        core.0.engine.start_media_with_site_permit(m, resume, limiters, site_permit)
     } else {
-        core.0.engine.start(req, resume, limiters)
+        core.0.engine.start_with_site_permit(req, resume, limiters, site_permit)
     };
     let job = Arc::new(EngineJob {
         handle: handle.clone(),

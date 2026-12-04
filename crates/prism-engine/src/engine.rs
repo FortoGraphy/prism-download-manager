@@ -13,6 +13,7 @@ use crate::job::{DownloadHandle, JobShared};
 use crate::limiter::RateLimiter;
 use crate::progress::ProbeInfo;
 use crate::request::{DownloadRequest, MediaRequest};
+use crate::site_policy::{SiteAdmission, SiteDownloadPermit};
 use crate::resume::{ResumeKind, ResumeState};
 use crate::{ftp, http, media};
 
@@ -150,6 +151,13 @@ impl Engine {
         self.inner.global.clone()
     }
 
+    /// Reserves a site-specific download slot immediately when the URL has a policy.
+    /// `AtCapacity` means the caller should leave the item queued rather than occupying a
+    /// global download slot. URLs without a policy return `NotLimited`.
+    pub fn try_site_download_permit(&self, url: &url::Url) -> SiteAdmission {
+        crate::site_policy::try_reserve_download(url)
+    }
+
     /// Learned per-host connection limits (persist them to start below a server's limit next
     /// time; import with [`Engine::set_host_limit`]).
     pub fn host_limits(&self) -> Vec<HostLimit> {
@@ -211,6 +219,18 @@ impl Engine {
         resume: Option<ResumeState>,
         extra_limiters: Vec<Arc<RateLimiter>>,
     ) -> DownloadHandle {
+        self.start_with_site_permit(req, resume, extra_limiters, None)
+    }
+
+    /// Starts a download with an optional site slot already reserved by the caller. When no
+    /// reservation is supplied, direct engine callers wait for a matching site's available slot.
+    pub fn start_with_site_permit(
+        &self,
+        req: DownloadRequest,
+        resume: Option<ResumeState>,
+        extra_limiters: Vec<Arc<RateLimiter>>,
+        site_permit: Option<SiteDownloadPermit>,
+    ) -> DownloadHandle {
         let scheme = req.url.scheme().to_string();
         let kind = if scheme.starts_with("ftp") {
             ResumeKind::Ftp
@@ -223,6 +243,10 @@ impl Engine {
         };
         let engine = self.inner.clone();
         tokio::spawn(async move {
+            let _site_permit = match site_permit {
+                Some(permit) => Some(permit),
+                None => crate::site_policy::acquire_download(&req.url).await,
+            };
             let (result, state) = match scheme.as_str() {
                 "http" | "https" => {
                     http::download::run(engine, job.clone(), req, resume, extra_limiters, cmd_rx)
@@ -250,12 +274,28 @@ impl Engine {
         resume: Option<ResumeState>,
         extra_limiters: Vec<Arc<RateLimiter>>,
     ) -> DownloadHandle {
+        self.start_media_with_site_permit(req, resume, extra_limiters, None)
+    }
+
+    /// Starts a media download with an optional site slot already reserved by the caller.
+    /// Direct engine callers wait for a matching site's available slot.
+    pub fn start_media_with_site_permit(
+        &self,
+        req: MediaRequest,
+        resume: Option<ResumeState>,
+        extra_limiters: Vec<Arc<RateLimiter>>,
+        site_permit: Option<SiteDownloadPermit>,
+    ) -> DownloadHandle {
         let (job, cmd_rx) = JobShared::new(req.url.clone(), ResumeKind::Media, req.speed_limit);
         let handle = DownloadHandle {
             shared: job.clone(),
         };
         let engine = self.inner.clone();
         tokio::spawn(async move {
+            let _site_permit = match site_permit {
+                Some(permit) => Some(permit),
+                None => crate::site_policy::acquire_download(&req.url).await,
+            };
             let (result, state) = if matches!(req.url.scheme(), "http" | "https") {
                 media::run(engine, job.clone(), req, resume, extra_limiters, cmd_rx).await
             } else {
