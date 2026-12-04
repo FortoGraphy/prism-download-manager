@@ -1414,6 +1414,7 @@ impl Core {
             "excludedSites": s.capture.excluded_sites,
             "minSize": s.capture.min_size_kb * 1024,
             "bypassKey": s.capture.bypass_key,
+            "holdToCapture": s.capture.hold_to_capture,
             "showVideoButton": s.capture.video_button,
             "videoButtonStyle": s.capture.video_button_style,
             "videoSites": VIDEO_SITES,

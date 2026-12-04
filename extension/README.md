@@ -46,7 +46,8 @@ of them can win, so disable them while using Prism.
   dialog. **Fail open:** if the host/app is unreachable or the app declines, the browser keeps the
   download and the toolbar shows a red `!` badge.
 * **Bypass key** (default Alt, configurable): a content script reports links clicked with the key
-  held (URL + timestamp, sent on `mousedown`, before the navigation starts).
+  held (URL + timestamp, sent on `mousedown`, before the navigation starts). With `holdToCapture`
+  the key is inverted (#191): the browser keeps every download unless the key is held on the click.
 * **Media sniffing** — non-blocking `webRequest.onHeadersReceived`: HLS/DASH manifests,
   progressive video/audio (≥ 64 KiB), size from `Content-Length`/`Content-Range`; segments
   (`.ts`, `.m4s`) are dropped once a manifest is known; googlevideo chunks are ignored (YouTube is
@@ -118,13 +119,14 @@ Reply:
     "minSize": 0,
     "excludedSites": ["example.com", "*.bank.com", "https://x.com/dl/*"],
     "bypassKey": "alt",
+    "holdToCapture": false,
     "showVideoButton": true,
     "videoSites": ["youtube.com", "vimeo.com", "…"] } }
 ```
 All `settings` fields are optional (missing → extension defaults, see `src/shared/settings.ts`).
 `extensions`: upper-case, no dot, `*`/`?` wildcards. `mimeTypes`: entries ending in `/`, `-` or
 `*` are prefixes, others exact. `minSize`: bytes, 0 = none. `excludedSites`: `host` (incl.
-subdomains), `*.host`, or a URL glob. `bypassKey`: `alt|shift|ctrl|meta|none`. The extension
+subdomains), `*.host`, or a URL glob. `bypassKey`: `alt|shift|ctrl|meta|none`. `holdToCapture`: boolean, needs a key other than `none`. The extension
 applies app settings unless the user saved local overrides in Options (*Sync from Prism* reverts
 to the app's).
 

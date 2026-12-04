@@ -552,6 +552,8 @@
   "Proxy": "プロキシ",
   "Take over downloads from the browser": "ブラウザーのダウンロードを引き継ぐ",
   "Skip with key": "キーを押して取り込みをスキップ",
+  "Capture only with the key": "キーを押したときだけ取り込む",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "クリック中にキーを押さない限り、ダウンロードはブラウザーに残ります。「なし」以外のキーが必要です。",
   "Hold this key while clicking to let the browser download instead": "このキーを押しながらクリックすると、ブラウザーでダウンロードします",
   "Bypass key": "取り込みをスキップするキー",
   "Speed & queues": "速度とキュー",

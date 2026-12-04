@@ -565,6 +565,8 @@
   "Proxy": "Proxy",
   "Take over downloads from the browser": "İndirmeleri tarayıcıdan devral",
   "Skip with key": "Atlama tuşu",
+  "Capture only with the key": "Yalnızca tuşla yakala",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "Tıklarken tuşu basılı tutmazsanız indirmeler tarayıcıda kalır. “Yok” dışında bir tuş gerekir.",
   "Hold this key while clicking to let the browser download instead": "Dosyayı tarayıcının indirmesi için tıklarken bu tuşu basılı tutun",
   "Bypass key": "Atlama tuşu",
   "Speed & queues": "Hız ve kuyruklar",

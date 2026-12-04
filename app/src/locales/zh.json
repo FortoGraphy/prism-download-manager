@@ -552,6 +552,8 @@
   "Proxy": "代理",
   "Take over downloads from the browser": "接管浏览器中的下载",
   "Skip with key": "跳过按键",
+  "Capture only with the key": "仅在按住按键时接管",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "除非点击时按住该按键，否则下载仍由浏览器处理。需要选择“无”以外的按键。",
   "Hold this key while clicking to let the browser download instead": "点击时按住此键，改由浏览器下载",
   "Bypass key": "跳过按键",
   "Speed & queues": "速度和队列",

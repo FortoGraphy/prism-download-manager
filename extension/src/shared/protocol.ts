@@ -27,8 +27,10 @@ export interface CaptureSettings {
   minSize: number;
   /** Sites never captured: `example.com` (incl. subdomains), `*.example.com`, or a URL glob `https://x.com/dl/*`. */
   excludedSites: string[];
-  /** Holding this key while clicking a link lets the browser handle the download. */
+  /** Holding this key while clicking a link lets the browser handle the download (or, with `holdToCapture`, sends it to Prism). */
   bypassKey: BypassKey;
+  /** Inverts the key (#191): the browser keeps every download unless the key is held while clicking. Needs a key other than `none`. */
+  holdToCapture: boolean;
   /** Show the floating "Download this video" button. */
   showVideoButton: boolean;
   /** `full`: the "Download" pill; `compact`: a small round Prism button (#215). */

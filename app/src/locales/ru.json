@@ -591,6 +591,8 @@
   "Proxy": "Прокси",
   "Take over downloads from the browser": "Забирать скачивания у браузера",
   "Skip with key": "Пропускать по клавише",
+  "Capture only with the key": "Перехватывать только с клавишей",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "Загрузки остаются в браузере, если при щелчке не удерживать клавишу. Нужна клавиша, отличная от «Нет».",
   "Hold this key while clicking to let the browser download instead": "Удерживайте эту клавишу при щелчке, чтобы файл скачал браузер",
   "Bypass key": "Клавиша пропуска",
   "Speed & queues": "Скорость и очереди",

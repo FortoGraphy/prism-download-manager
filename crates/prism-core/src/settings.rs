@@ -370,6 +370,8 @@ pub struct Capture {
     /// Do not capture files smaller than this (KiB, 0 = no minimum).
     pub min_size_kb: u64,
     pub bypass_key: BypassKey,
+    /// Invert the key (#191): the browser keeps every download unless the key is held on the click.
+    pub hold_to_capture: bool,
     pub video_button: bool,
     /// "full" (the "Download" pill) or "compact" (a small round Prism button, #215).
     pub video_button_style: String,
@@ -414,6 +416,7 @@ impl Default for Capture {
             ],
             min_size_kb: 0,
             bypass_key: BypassKey::Alt,
+            hold_to_capture: false,
             video_button: true,
             video_button_style: "full".into(),
             video_min_duration_secs: 0,

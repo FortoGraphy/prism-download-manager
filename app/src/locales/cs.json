@@ -591,6 +591,8 @@
   "Proxy": "Proxy",
   "Take over downloads from the browser": "Přebírat stahování z prohlížeče",
   "Skip with key": "Klávesa pro přeskočení",
+  "Capture only with the key": "Zachytávat jen s klávesou",
+  "Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.": "Stahování zůstává v prohlížeči, pokud při kliknutí nedržíte klávesu. Vyžaduje jinou klávesu než „Žádný“.",
   "Hold this key while clicking to let the browser download instead": "Když ji při kliknutí podržíte, stáhne soubor prohlížeč",
   "Bypass key": "Klávesa pro přeskočení",
   "Speed & queues": "Rychlost a fronty",
