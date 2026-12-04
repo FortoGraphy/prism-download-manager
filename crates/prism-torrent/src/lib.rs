@@ -8,8 +8,9 @@ use anyhow::{Context, Result};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, ManagedTorrent, Session,
-    SessionOptions, SessionPersistenceConfig, TorrentStatsState, ValidatedTorrentMetaV1Info,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, ListenerOptions,
+    ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig, TorrentStatsState,
+    ValidatedTorrentMetaV1Info,
 };
 use std::str::FromStr;
 
@@ -19,6 +20,8 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+mod web_seed;
 
 /// Where a torrent comes from.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -151,6 +154,7 @@ pub struct TorrentPeer {
 /// A running BitTorrent session.
 pub struct TorrentEngine {
     session: Arc<Session>,
+    web_seeds: web_seed::Tasks,
     /// Metadata `inspect` resolved for URL sources (magnets, .torrent links), so `add` knows
     /// the torrent's layout without resolving it a second time.
     inspected: Mutex<HashMap<String, TorrentMeta>>,
@@ -170,7 +174,7 @@ impl TorrentEngine {
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
         forget_saved(state_dir, keep);
-        let opts = SessionOptions {
+        let opts = || SessionOptions {
             fastresume: true,
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(state_dir.to_path_buf()),
@@ -178,14 +182,14 @@ impl TorrentEngine {
             client_name_and_version: Some(format!("Prism/{}", env!("CARGO_PKG_VERSION"))),
             ..Default::default()
         };
-        Self::with_options(default_output, opts).await
+        Self::with_options(default_output, opts, false).await
     }
 
-    /// A session that never touches the network (no DHT, trackers, listening or local
-    /// discovery) and keeps no state: for tests.
+    /// A test session with no DHT, trackers, local discovery, or persistence. It allows
+    /// loopback HTTP mirrors for web seeds.
     #[doc(hidden)]
     pub async fn start_offline(default_output: PathBuf) -> Result<Self> {
-        let opts = SessionOptions {
+        let opts = || SessionOptions {
             dht: None,
             disable_trackers: true,
             disable_local_service_discovery: true,
@@ -193,7 +197,7 @@ impl TorrentEngine {
             persistence: None,
             ..Default::default()
         };
-        Self::with_options(default_output, opts).await
+        Self::with_options(default_output, opts, true).await
     }
 
     /// [`Self::start_offline`] with the state kept in `state_dir`, as [`Self::start`] does: for
@@ -206,7 +210,7 @@ impl TorrentEngine {
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
         forget_saved(state_dir, keep);
-        let opts = SessionOptions {
+        let opts = || SessionOptions {
             dht: None,
             disable_trackers: true,
             disable_local_service_discovery: true,
@@ -217,15 +221,43 @@ impl TorrentEngine {
             }),
             ..Default::default()
         };
-        Self::with_options(default_output, opts).await
+        Self::with_options(default_output, opts, true).await
     }
 
-    async fn with_options(default_output: PathBuf, opts: SessionOptions) -> Result<Self> {
-        let session = Session::new_with_opts(default_output, opts)
-            .await
-            .context("start torrent session")?;
+    async fn with_options(
+        default_output: PathBuf,
+        options: impl Fn() -> SessionOptions,
+        allow_loopback_web_seeds: bool,
+    ) -> Result<Self> {
+        let mut opts = options();
+        // A loopback peer lets rqbit schedule, write and verify web-seed pieces normally.
+        // rqbit does not announce a loopback listener to trackers or DHT.
+        let listen_addr = ([127, 0, 0, 1], 0).into();
+        opts.listen = Some(ListenerOptions {
+            listen_addr,
+            ..Default::default()
+        });
+        let session = match Session::new_with_opts(default_output.clone(), opts).await {
+            Ok(session) => session,
+            // rqbit wraps listener errors in anyhow. Probe the same TCP bind
+            // before retrying without the listener.
+            Err(error) if tokio::net::TcpListener::bind(listen_addr).await.is_err() => {
+                tracing::warn!("could not start the web seed listener: {error:#}");
+                Session::new_with_opts(default_output, options())
+                    .await
+                    .context("start torrent session")?
+            }
+            Err(error) => return Err(error).context("start torrent session"),
+        };
+        let web_seeds = web_seed::Tasks::new(allow_loopback_web_seeds);
+        session.with_torrents(|torrents| {
+            for (_, handle) in torrents {
+                web_seeds.start(&session, handle);
+            }
+        });
         Ok(Self {
             session,
+            web_seeds,
             inspected: Mutex::new(HashMap::new()),
             extra_trackers: Mutex::new(Vec::new()),
         })
@@ -323,6 +355,7 @@ impl TorrentEngine {
         };
         let resp = self.session.add_torrent(add, Some(opts)).await?;
         let handle = resp.into_handle().context("torrent was not added")?;
+        self.web_seeds.start(&self.session, &handle);
         Ok(handle.info_hash().as_string())
     }
 
@@ -409,20 +442,24 @@ impl TorrentEngine {
 
     pub async fn pause(&self, info_hash: &str) -> Result<()> {
         let handle = self.handle(info_hash).context("unknown torrent")?;
+        self.web_seeds.stop(handle.id());
         self.session.pause(&handle).await
     }
 
     pub async fn resume(&self, info_hash: &str) -> Result<()> {
         let handle = self.handle(info_hash).context("unknown torrent")?;
-        self.session.unpause(&handle).await
+        self.session.unpause(&handle).await?;
+        self.web_seeds.start(&self.session, &handle);
+        Ok(())
     }
 
     /// Stop managing a torrent, optionally deleting its files. Without deleting, its files are
     /// closed and stay where they are, and the session no longer remembers it.
     pub async fn remove(&self, info_hash: &str, delete_files: bool) -> Result<()> {
-        let id = librqbit::dht::Id20::from_str(info_hash)?;
+        let handle = self.handle(info_hash).context("unknown torrent")?;
+        self.web_seeds.stop(handle.id());
         self.session
-            .delete(TorrentIdOrHash::Hash(id), delete_files)
+            .delete(TorrentIdOrHash::Id(handle.id()), delete_files)
             .await
     }
 
@@ -435,6 +472,7 @@ impl TorrentEngine {
     }
 
     pub async fn shutdown(&self) {
+        self.web_seeds.stop_all();
         self.session.stop().await;
     }
 
