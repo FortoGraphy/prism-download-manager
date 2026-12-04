@@ -136,7 +136,7 @@ fn status_error(status: u16) -> EngineError {
 impl HttpFetcher {
     pub(crate) fn new(ctx: Arc<HttpCtx>, worker: WorkerId) -> Self {
         let manual_redirects = ctx.method == HttpMethod::Get
-            && crate::site_policy::user_agent(ctx.sources.original()).is_some();
+            && crate::site_policy::user_agent(&ctx.sources.original()).is_some();
         let client = if manual_redirects {
             build_client_no_redirects(&ctx.spec)
         } else {
