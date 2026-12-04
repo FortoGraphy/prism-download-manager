@@ -23,9 +23,9 @@ struct SitePolicy {
 
 const POLICIES: &[SitePolicy] = &[SitePolicy {
     id: "pawchive",
-    // Pawchive's published file host is file.pawchive.pw. Matching the registrable host also
-    // covers its other first-party subdomains without matching lookalike domains.
-    domains: &["pawchive.pw"],
+    // Pawchive has used both pawchive.st and pawchive.pw. Matching each verified base
+    // domain also covers its first-party file-server subdomains without matching lookalikes.
+    domains: &["pawchive.st", "pawchive.pw"],
     request_interval: Duration::from_secs(1),
     max_active_downloads: 5,
 }];
@@ -165,6 +165,8 @@ mod tests {
     #[test]
     fn matching_is_limited_to_the_real_domain_and_its_subdomains() {
         for value in [
+            "https://pawchive.st/video.m3u8",
+            "https://file.pawchive.st/video.ts",
             "https://pawchive.pw/video.m3u8",
             "https://file.pawchive.pw/video.ts",
             "https://cdn.file.pawchive.pw/video.ts",
@@ -174,6 +176,7 @@ mod tests {
         }
         for value in [
             "https://notpawchive.pw/video.ts",
+            "https://notpawchive.st/video.ts",
             "https://pawchive.pw.attacker.example/video.ts",
             "https://pawchive-pw.example/video.ts",
             "ftp://file.pawchive.pw/video.ts",
@@ -228,13 +231,13 @@ mod tests {
     }
 
     #[test]
-    fn site_download_cap_is_shared_across_subdomains() {
+    fn site_download_cap_is_shared_across_mirrors_and_subdomains() {
         let mut permits = Vec::new();
         for n in 0..5 {
-            let target = if n % 2 == 0 {
-                url("https://pawchive.pw/video.m3u8")
-            } else {
-                url("https://file.pawchive.pw/video.ts")
+            let target = match n % 3 {
+                0 => url("https://pawchive.st/video.m3u8"),
+                1 => url("https://file.pawchive.pw/video.ts"),
+                _ => url("https://file.pawchive.st/video.ts"),
             };
             match try_reserve_download(&target) {
                 SiteAdmission::Acquired(permit) => permits.push(permit),
@@ -242,7 +245,7 @@ mod tests {
             }
         }
         assert!(matches!(
-            try_reserve_download(&url("https://cdn.pawchive.pw/extra.ts")),
+            try_reserve_download(&url("https://cdn.pawchive.st/extra.ts")),
             SiteAdmission::AtCapacity
         ));
         drop(permits.pop());
