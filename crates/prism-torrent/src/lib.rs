@@ -132,7 +132,12 @@ pub struct TorrentProgress {
     /// Bytes per second.
     pub download_speed: u64,
     pub upload_speed: u64,
+    /// Peers connected now.
     pub peers: u32,
+    /// Peers the torrent knows of (from trackers, the DHT and other peers): the connected
+    /// ones, the ones being called or waiting to be called again, and the ones not needed now.
+    /// The number in brackets other clients show next to the connected peers.
+    pub peers_known: u32,
     pub eta_secs: Option<u64>,
     pub finished: bool,
     pub error: Option<String>,
@@ -433,6 +438,12 @@ impl TorrentEngine {
             download_speed,
             upload_speed: live.map(|l| mib(l.upload_speed.mbps)).unwrap_or(0),
             peers: live.map(|l| l.snapshot.peer_stats.live).unwrap_or(0),
+            peers_known: live
+                .map(|l| {
+                    let p = &l.snapshot.peer_stats;
+                    p.queued + p.connecting + p.live + p.dead + p.not_needed
+                })
+                .unwrap_or(0),
             eta_secs: (download_speed > 0 && !stats.finished).then(|| remaining / download_speed),
             finished: stats.finished,
             error: stats.error.clone(),
@@ -816,6 +827,7 @@ mod tests {
             download_speed: speed,
             upload_speed: 0,
             peers: 2,
+            peers_known: 40,
             eta_secs: None,
             finished: false,
             error: None,

@@ -110,6 +110,8 @@ export interface PeerInfo {
 export interface TorrentDetails {
   pieces?: TorrentPieces | null;
   peers: PeerInfo[];
+  /** Peers the torrent knows of, connected or not (shown in brackets, like other clients). */
+  known?: number;
 }
 
 export interface Category {

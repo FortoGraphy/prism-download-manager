@@ -45,6 +45,8 @@ pub struct TorrentDetails {
     pub pieces: Option<prism_torrent::TorrentPieces>,
     /// The connected peers, the ones that sent the most first.
     pub peers: Vec<PeerInfo>,
+    /// How many peers the torrent knows of, connected or not.
+    pub known: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1646,6 +1648,7 @@ impl TorrentJob {
         let mut rates = self.rates.lock();
         rates.update(Instant::now(), &peers);
         Some(TorrentDetails {
+            known: engine.progress(&hash).map_or(0, |p| p.peers_known),
             pieces: engine.pieces(&hash, PIECE_RUNS),
             peers: peers
                 .into_iter()
