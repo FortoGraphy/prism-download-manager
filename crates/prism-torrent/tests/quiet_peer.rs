@@ -116,3 +116,63 @@ async fn a_peer_that_chokes_and_stays_silent_is_kept() {
         panic!("Prism hung up on a quiet, choking seeder after {after:.1?}");
     }
 }
+
+/// Restarting a torrent calls its peers again at once, without the wait librqbit puts
+/// between calls to a peer that failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_connects_to_the_peers_again() {
+    let data: Vec<u8> = (0..2 * PIECE).map(|i| (i % 13) as u8).collect();
+    let (bytes, hash) = torrent("restart.bin", &data);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (calls_tx, mut calls) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let calls_tx = calls_tx.clone();
+            tokio::spawn(async move {
+                let mut theirs = [0u8; 68];
+                if sock.read_exact(&mut theirs).await.is_ok() {
+                    let _ = calls_tx.send(theirs[28..48] == hash);
+                }
+                // Hang up at once: an error for Prism, which then waits before calling again.
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let engine = TorrentEngine::start_offline(dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let hash = engine
+        .add_with_peers(
+            &TorrentSource::File(bytes),
+            dir.path(),
+            None,
+            false,
+            Some(vec![addr]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next_call(&mut calls, 10).await, Some(true), "no first call");
+    // The second call comes only after librqbit's back-off; drain it if it is quick.
+    while next_call(&mut calls, 1).await.is_some() {}
+    engine.restart(&hash).await.unwrap();
+    assert_eq!(
+        next_call(&mut calls, 5).await,
+        Some(true),
+        "the restarted torrent didn't call its peer again"
+    );
+    engine.shutdown().await;
+}
+
+/// Whether the next call (if one comes within `secs`) was for the right torrent.
+async fn next_call(
+    calls: &mut tokio::sync::mpsc::UnboundedReceiver<bool>,
+    secs: u64,
+) -> Option<bool> {
+    tokio::time::timeout(Duration::from_secs(secs), calls.recv())
+        .await
+        .ok()
+        .flatten()
+}

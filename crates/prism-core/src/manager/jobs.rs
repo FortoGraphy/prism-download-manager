@@ -1733,6 +1733,7 @@ impl TorrentJob {
         };
         *self.hash.lock() = Some(hash.clone());
         let started = Instant::now();
+        let mut stall = prism_torrent::StallWatch::new(started);
         loop {
             if let Some(p) = engine.progress(&hash) {
                 // The torrent's name is the sender's: as the item's file name it must be one
@@ -1760,6 +1761,12 @@ impl TorrentJob {
                 }
                 if p.state == prism_torrent::TorrentState::Error {
                     return Err(anyhow!(p.error.unwrap_or_else(|| "torrent error".into())));
+                }
+                if stall.check(Instant::now(), &p) {
+                    tracing::info!(id = %item.id, "torrent stalled; connecting to its peers again");
+                    if let Err(e) = engine.restart(&hash).await {
+                        tracing::warn!(id = %item.id, "could not restart a stalled torrent: {e:#}");
+                    }
                 }
                 *self.last.lock() = Some(p);
             } else if started.elapsed() > Duration::from_secs(5) && !engine.is_managed(&hash) {

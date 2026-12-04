@@ -13,7 +13,7 @@ use librqbit::{
     TorrentStatsState, ValidatedTorrentMetaV1Info,
 };
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a peer may say nothing before Prism hangs up. A seeder keeps most of its peers
 /// choked and sends them only a keep-alive every two minutes (BEP 3); librqbit's 10 s default
@@ -449,6 +449,15 @@ impl TorrentEngine {
         self.session.unpause(&handle).await
     }
 
+    /// Pause and resume a torrent at once: it connects again to every peer it knows (also the
+    /// ones it waits minutes to call again after an error) and asks the trackers and the DHT
+    /// for more. What a user did by hand when a download stood still; see [`StallWatch`].
+    pub async fn restart(&self, info_hash: &str) -> Result<()> {
+        let handle = self.handle(info_hash).context("unknown torrent")?;
+        self.session.pause(&handle).await?;
+        self.session.unpause(&handle).await
+    }
+
     /// Stop managing a torrent, optionally deleting its files. Without deleting, its files are
     /// closed and stay where they are, and the session no longer remembers it.
     pub async fn remove(&self, info_hash: &str, delete_files: bool) -> Result<()> {
@@ -473,6 +482,56 @@ impl TorrentEngine {
     /// Default limits used by tests and as a template for the app.
     pub fn default_limits() -> LimitsConfig {
         LimitsConfig::default()
+    }
+}
+
+/// Tells when a downloading torrent has stood still long enough to [restart] it. The wait
+/// doubles after each restart that didn't help (up to [`StallWatch::LONGEST`]), so a torrent
+/// that nobody seeds isn't restarted every minute, and is back to [`StallWatch::FIRST`] once
+/// data comes in again.
+///
+/// [restart]: TorrentEngine::restart
+#[derive(Debug, Clone)]
+pub struct StallWatch {
+    downloaded: u64,
+    since: Instant,
+    wait: Duration,
+}
+
+impl StallWatch {
+    pub const FIRST: Duration = Duration::from_secs(60);
+    pub const LONGEST: Duration = Duration::from_secs(15 * 60);
+
+    pub fn new(now: Instant) -> Self {
+        Self {
+            downloaded: 0,
+            since: now,
+            wait: Self::FIRST,
+        }
+    }
+
+    /// Takes a progress reading; true when the torrent should be restarted now. Only a
+    /// torrent that is downloading counts: one starting, checking its data, paused or done
+    /// isn't stalled. Data counts as coming in while the speed isn't zero, as a piece is
+    /// counted only once it is complete and checked.
+    pub fn check(&mut self, now: Instant, p: &TorrentProgress) -> bool {
+        let moving = p.downloaded > self.downloaded || p.download_speed > 0;
+        self.downloaded = self.downloaded.max(p.downloaded);
+        if p.state != TorrentState::Downloading || p.finished {
+            self.since = now;
+            return false;
+        }
+        if moving {
+            self.since = now;
+            self.wait = Self::FIRST;
+            return false;
+        }
+        if now.duration_since(self.since) < self.wait {
+            return false;
+        }
+        self.since = now;
+        self.wait = (self.wait * 2).min(Self::LONGEST);
+        true
     }
 }
 
@@ -706,6 +765,73 @@ mod tests {
         assert_eq!((m.done, m.map.len()), (7, 3));
         assert!(m.map.iter().all(|f| *f == 1.0));
         assert_eq!(piece_map(0, 10, |_| true).done, 0);
+    }
+
+    fn reading(state: TorrentState, downloaded: u64, speed: u64) -> TorrentProgress {
+        TorrentProgress {
+            state,
+            downloaded,
+            uploaded: 0,
+            total: 1 << 30,
+            download_speed: speed,
+            upload_speed: 0,
+            peers: 2,
+            eta_secs: None,
+            finished: false,
+            error: None,
+            name: None,
+        }
+    }
+
+    #[test]
+    fn stall_watch_restarts_a_torrent_that_stands_still() {
+        use TorrentState::*;
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut w = StallWatch::new(t0);
+        assert!(!w.check(at(0), &reading(Downloading, 100, 50_000)));
+        // Speed alone counts as progress: a piece is counted once it is complete.
+        assert!(!w.check(at(50), &reading(Downloading, 100, 10)));
+        assert!(!w.check(at(100), &reading(Downloading, 100, 0)));
+        assert!(w.check(at(110), &reading(Downloading, 100, 0)));
+        // Didn't help: the next restart waits twice as long.
+        assert!(!w.check(at(200), &reading(Downloading, 100, 0)));
+        assert!(w.check(at(230), &reading(Downloading, 100, 0)));
+        assert!(!w.check(at(400), &reading(Downloading, 100, 0)));
+        assert!(w.check(at(470), &reading(Downloading, 100, 0)));
+        // Data again: back to the first wait.
+        assert!(!w.check(at(480), &reading(Downloading, 200, 0)));
+        assert!(!w.check(at(530), &reading(Downloading, 200, 0)));
+        assert!(w.check(at(540), &reading(Downloading, 200, 0)));
+    }
+
+    #[test]
+    fn stall_watch_ignores_torrents_that_are_not_downloading() {
+        use TorrentState::*;
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut w = StallWatch::new(t0);
+        for (i, state) in [Initializing, Paused, Seeding, Error]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(!w.check(at(100 * (i as u64 + 1)), &reading(state, 0, 0)));
+        }
+        // Checking existing data took long: the wait starts once it downloads.
+        assert!(!w.check(at(450), &reading(Downloading, 0, 0)));
+        assert!(w.check(at(510), &reading(Downloading, 0, 0)));
+        let mut done = reading(Downloading, 1 << 30, 0);
+        done.finished = true;
+        let mut w = StallWatch::new(t0);
+        assert!(!w.check(at(3600), &done));
+        // The wait never grows past the longest.
+        let mut w = StallWatch::new(t0);
+        let mut t = 0;
+        for _ in 0..10 {
+            t += 3600;
+            assert!(w.check(at(t), &reading(Downloading, 0, 0)));
+        }
+        assert_eq!(w.wait, StallWatch::LONGEST);
     }
 
     #[test]
