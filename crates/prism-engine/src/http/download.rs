@@ -20,7 +20,7 @@ use crate::hostlimits::HostPermit;
 use crate::job::{Command, JobShared, ProgressSource, StopReason};
 use crate::limiter::RateLimiter;
 use crate::progress::{Completed, DownloadEvent, DownloadState, ProbeInfo};
-use crate::request::{DownloadRequest, HttpMethod};
+use crate::request::{DownloadRequest, HttpMethod, ProxyConfig};
 use crate::resume::{ResumeKind, ResumeState};
 use crate::segmented::supervisor::{self, Params, UrlChanger};
 use crate::segmented::table::SegmentTable;
@@ -49,11 +49,20 @@ pub(crate) fn build_ctx(
     final_url: Option<Url>,
 ) -> Result<Arc<HttpCtx>, EngineError> {
     let cfg = engine.config();
+    let proxy = req
+        .proxy
+        .clone()
+        .unwrap_or_else(|| cfg.default_proxy.clone());
+    // Several networks: every worker gets its own bridge, so the connections leave through the
+    // interfaces the user picked. A proxy already routes the traffic; don't replace it.
+    let networks = if matches!(proxy, ProxyConfig::None | ProxyConfig::System) {
+        crate::net::NetworkPool::start(&req.networks)
+            .map_err(|e| EngineError::network(format!("cannot list network interfaces: {e}")))?
+    } else {
+        None
+    };
     let spec = ClientSpec {
-        proxy: req
-            .proxy
-            .clone()
-            .unwrap_or_else(|| cfg.default_proxy.clone()),
+        proxy,
         http: req.http,
         connect_timeout: cfg.connect_timeout,
         read_timeout: cfg.read_timeout,
@@ -67,6 +76,7 @@ pub(crate) fn build_ctx(
     };
     Ok(Arc::new(HttpCtx {
         spec,
+        networks,
         method: req.method,
         body: req.body.clone(),
         headers: base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref())?,
@@ -218,6 +228,9 @@ pub(crate) async fn run(
         Ok(s) => s,
         Err(e) => return (Err(e), None),
     };
+    if let Some(pool) = &setup.ctx.networks {
+        job.set_networks(pool.clone());
+    }
     let cfg = engine.config();
     let mut limiters = vec![job.limiter.clone()];
     limiters.extend(extra_limiters);
@@ -367,14 +380,36 @@ async fn setup(
             // A link that expires within minutes is read in one request from the start (#199).
             let short_lived = super::expires_soon(&req.url);
             let first_chunk = (!short_lived).then_some(min_request);
-            let probe = with_retries!(job, max_retries, fetcher.probe(first_chunk, use_ranges))
-                .map_err(|e| match e {
-                    // Refused at once: it ran out before the download started.
-                    EngineError::Http { status: 403 | 410 } if short_lived => {
-                        EngineError::LinkExpired
+            // A network can be plugged in without internet (a cable with no uplink, a phone
+            // without signal). Try each one once before retrying the first.
+            let mut probed = None;
+            if let Some(pool) = &ctx.networks {
+                for n in 0..pool.count() {
+                    if n > 0 {
+                        fetcher = HttpFetcher::new(ctx.clone(), n as u32);
                     }
-                    e => e,
-                })?;
+                    let result = tokio::select! {
+                        r = fetcher.probe(first_chunk, use_ranges) => r,
+                        _ = job.stop.cancelled() => return Err(stopped_error(job)),
+                    };
+                    match result {
+                        Ok(p) => {
+                            probed = Some(p);
+                            break;
+                        }
+                        Err(e) => tracing::warn!(error = %e.error, network = n, "probe failed"),
+                    }
+                }
+            }
+            let probe = (match probed {
+                Some(p) => Ok(p),
+                None => with_retries!(job, max_retries, fetcher.probe(first_chunk, use_ranges)),
+            })
+            .map_err(|e| match e {
+                // Refused at once: it ran out before the download started.
+                EngineError::Http { status: 403 | 410 } if short_lived => EngineError::LinkExpired,
+                e => e,
+            })?;
             let (total, ranged) = match probe.mode {
                 ProbeMode::Ranged { total } => (Some(total), true),
                 ProbeMode::Single { size } => (size, false),
@@ -617,4 +652,100 @@ async fn verify_overlap(
         return Err(EngineError::ValidatorMismatch);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use sha2::{Digest, Sha256};
+
+    use super::*;
+    use crate::config::EngineConfig;
+    use crate::engine::Engine;
+    use crate::net::set_test_interfaces;
+    use crate::net::{NetworkAddress, NetworkInterface, NetworkKind};
+    use prism_testserver::{ServerConfig, TestServer, expected_sha256};
+
+    const SIZE: u64 = 8 << 20;
+    const SEED: u64 = 7;
+
+    fn loopback(id: &str, address: &str) -> NetworkInterface {
+        NetworkInterface {
+            id: id.into(),
+            name: id.into(),
+            display_name: id.into(),
+            kind: NetworkKind::Other,
+            index: 0,
+            addresses: vec![NetworkAddress {
+                address: address.parse().unwrap(),
+                prefix: Some(8),
+            }],
+        }
+    }
+
+    struct RestoreInterfaces;
+    impl Drop for RestoreInterfaces {
+        fn drop(&mut self) {
+            set_test_interfaces(None);
+        }
+    }
+
+    fn sha256_file(path: &std::path::Path) -> String {
+        let mut file = std::fs::File::open(path).unwrap();
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            let n = file.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_download_spreads_over_two_networks() {
+        let _restore = RestoreInterfaces;
+        set_test_interfaces(Some(vec![
+            loopback("lo-a", "127.0.0.1"),
+            loopback("lo-b", "127.0.0.2"),
+        ]));
+        let server = TestServer::start(ServerConfig::default()).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+
+        let url = url::Url::parse(&format!(
+            "{}/file/multi.bin?size={SIZE}&seed={SEED}",
+            server.base_url()
+        ))
+        .unwrap();
+        let mut req = DownloadRequest::new(url, dir.path());
+        req.connections = 8;
+        req.networks = vec!["lo-a".into(), "lo-b".into()];
+
+        let engine = Engine::new(EngineConfig::default());
+        let handle = engine.start(req, None, Vec::new());
+        let done = handle.wait().await.unwrap();
+        assert_eq!(done.size, SIZE);
+        assert_eq!(sha256_file(&done.path), expected_sha256(SEED, SIZE));
+
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.networks.len(), 2, "{:?}", snapshot.networks);
+        for network in &snapshot.networks {
+            assert!(network.downloaded > 0, "{network:?}");
+        }
+        let peers: Vec<String> = server
+            .stats()
+            .connections
+            .iter()
+            .map(|c| c.peer.ip().to_string())
+            .collect();
+        assert!(peers.iter().any(|p| p == "127.0.0.1"), "{peers:?}");
+        assert!(peers.iter().any(|p| p == "127.0.0.2"), "{peers:?}");
+    }
 }

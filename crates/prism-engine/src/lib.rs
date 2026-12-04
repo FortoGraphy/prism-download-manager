@@ -38,6 +38,7 @@ mod http;
 mod job;
 mod limiter;
 mod media;
+mod net;
 mod progress;
 mod request;
 mod resume;
@@ -57,6 +58,7 @@ pub use http::remote::{RemoteFile, RemoteStream};
 pub use job::DownloadHandle;
 pub use limiter::{MAX_ACQUIRE, RateLimiter};
 pub use media::{VariantInfo, list_variants};
+pub use net::{NetworkAddress, NetworkInterface, NetworkKind, NetworkView, list_interfaces};
 pub use progress::{
     Completed, DownloadEvent, DownloadState, ProbeInfo, ProgressSnapshot, SegmentStatus,
     SegmentView,
