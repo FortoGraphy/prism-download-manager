@@ -14,7 +14,7 @@ export function Sheets() {
   const key = sheet ? `${sheet.kind}:${sheet.kind === "settings" ? sheet.section : sheet.kind === "scheduler" ? sheet.queueId : sheet.kind === "grabber" ? sheet.projectId : ""}` : "none";
   return (
     <>
-      <Modal open={sheet?.kind === "settings"} onClose={close} variant="sheet" width={1040} height={720} title={t("Settings")} icon={<Icon name="settings" size={18} className="text-accent" />} className="sheet--settings">
+      <Modal open={sheet?.kind === "settings"} onClose={close} variant="sheet" width={1040} height={720} title={t("Settings")} icon={<Icon name="settings" size={18} className="text-accent" />} className="sheet--settings" draggable resizable>
         {sheet?.kind === "settings" && <SettingsSheet key={key} section={sheet.section} />}
       </Modal>
       <Modal open={sheet?.kind === "scheduler"} onClose={close} variant="sheet" width={880} height={700} title={t("Scheduler")} icon={<Icon name="scheduler" size={18} className="text-accent" />}>

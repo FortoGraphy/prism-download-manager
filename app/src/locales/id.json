@@ -1,4 +1,8 @@
 {
+  "Surface style": "Gaya permukaan",
+  "Liquid Glass": "Kaca cair",
+  "Background blur": "Buram latar belakang",
+  "Controls blur and translucency on glass surfaces.": "Mengatur keburaman dan transparansi permukaan kaca.",
   "Prism could not start": "Prism tidak dapat dimulai",
   "Decrease {label}": "Kurangi {label}",
   "Increase {label}": "Tambah {label}",
@@ -617,8 +621,6 @@
   "Accent colour": "Warna aksen",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Warna aksen dipakai untuk pilihan, cincin fokus, progres, dan cahaya latar jendela. Warna status tidak pernah berubah.",
   "Materials & motion": "Material & gerakan",
-  "Liquid glass": "Kaca cair",
-  "Frosted, translucent sidebar & toolbars": "Bilah samping & bilah alat buram tembus pandang",
   "Window material": "Material jendela",
   "Mica / vibrancy behind the window (restart window)": "Mica / vibrancy di belakang jendela (buka ulang jendela)",
   "Vibrancy behind the window (restart window)": "Vibrancy di belakang jendela (buka ulang jendela)",

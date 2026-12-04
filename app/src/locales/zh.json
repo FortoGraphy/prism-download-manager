@@ -1,4 +1,8 @@
 {
+  "Surface style": "表面样式",
+  "Liquid Glass": "液态玻璃",
+  "Background blur": "背景模糊",
+  "Controls blur and translucency on glass surfaces.": "控制玻璃表面的模糊和半透明效果。",
   "Prism could not start": "Prism 无法启动",
   "Decrease {label}": "减少{label}",
   "Increase {label}": "增加{label}",
@@ -611,8 +615,6 @@
   "Accent colour": "强调色",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "强调色会应用于选中项、焦点框、进度条以及窗口的环境光。状态颜色始终不变。",
   "Materials & motion": "材质和动画",
-  "Liquid glass": "液态玻璃",
-  "Frosted, translucent sidebar & toolbars": "磨砂半透明的侧边栏和工具栏",
   "Window material": "窗口材质",
   "Mica / vibrancy behind the window (restart window)": "窗口背后的云母 / 毛玻璃效果（需重新打开窗口）",
   "Vibrancy behind the window (restart window)": "窗口背后的毛玻璃效果（需重新打开窗口）",

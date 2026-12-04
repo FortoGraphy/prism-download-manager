@@ -197,6 +197,7 @@ export type GrabberEvent =
   | { type: "finished"; pages: number; files: number; cancelled: boolean };
 
 export type Theme = "system" | "dark" | "light";
+export type GlassStyle = "classic" | "liquid-glass";
 export type ConflictAction = "ask" | "rename" | "overwrite";
 
 export interface Settings {
@@ -226,6 +227,7 @@ export interface Settings {
   };
   appearance: {
     theme: Theme;
+    glassStyle: GlassStyle;
     /** A preset's name, or "custom" for `customAccent`. */
     accent: string;
     /** The colour picked for the custom accent (`#rrggbb`). */

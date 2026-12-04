@@ -1,4 +1,8 @@
 {
+  "Surface style": "Styl povrchu",
+  "Liquid Glass": "Tekuté sklo",
+  "Background blur": "Rozostření pozadí",
+  "Controls blur and translucency on glass surfaces.": "Ovládá rozmazání a průsvitnost skleněných ploch.",
   "Prism could not start": "Prism se nepodařilo spustit",
   "Decrease {label}": "Snížit {label}",
   "Increase {label}": "Zvýšit {label}",
@@ -650,8 +654,6 @@
   "Accent colour": "Barva zvýraznění",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Barva zvýraznění obarví výběr, rámečky fokusu, průběh a okolní světlo okna. Barvy stavů se nikdy nemění.",
   "Materials & motion": "Materiály a animace",
-  "Liquid glass": "Tekuté sklo",
-  "Frosted, translucent sidebar & toolbars": "Matný, průsvitný postranní panel a panely nástrojů",
   "Window material": "Materiál okna",
   "Mica / vibrancy behind the window (restart window)": "Mica / vibrancy za oknem (vyžaduje nové otevření okna)",
   "Vibrancy behind the window (restart window)": "Vibrancy za oknem (vyžaduje nové otevření okna)",
