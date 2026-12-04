@@ -5,6 +5,7 @@
 //! info-hash (hex), which the app core stores with the download item.
 
 use anyhow::{Context, Result};
+use librqbit::ListenerOptions;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
@@ -21,10 +22,13 @@ use std::time::{Duration, Instant};
 /// so a torrent with few peers stopped after a minute or two until it was paused and resumed.
 const PEER_SILENCE: Duration = Duration::from_secs(150);
 
+/// The port Prism listens on for peers when it is free (librqbit's own default).
+const LISTEN_PORT: u16 = 4240;
+
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -179,7 +183,8 @@ impl TorrentEngine {
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
         prepare_saved(state_dir, keep);
-        let opts = SessionOptions {
+        let opts = |listen| SessionOptions {
+            listen,
             fastresume: true,
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(state_dir.to_path_buf()),
@@ -187,7 +192,39 @@ impl TorrentEngine {
             client_name_and_version: Some(format!("Prism/{}", env!("CARGO_PKG_VERSION"))),
             ..Default::default()
         };
-        Self::with_options(default_output, opts).await
+        let listener = |port| ListenerOptions {
+            listen_addr: (Ipv6Addr::UNSPECIFIED, port).into(),
+            enable_upnp_port_forwarding: true,
+            ..Default::default()
+        };
+        Self::listening(default_output, opts, listener).await
+    }
+
+    /// A session that peers can call: without it, Prism reaches only the peers that accept
+    /// calls themselves, and the port it gives the trackers leads nowhere. It listens on
+    /// [`LISTEN_PORT`], else on a port the system picks (another program has it), else not
+    /// at all, rather than not starting.
+    async fn listening(
+        default_output: PathBuf,
+        opts: impl Fn(Option<ListenerOptions>) -> SessionOptions,
+        listener: impl Fn(u16) -> ListenerOptions,
+    ) -> Result<Self> {
+        let mut failed = None;
+        for port in [Some(LISTEN_PORT), Some(0), None] {
+            match Self::with_options(default_output.clone(), opts(port.map(&listener))).await {
+                Ok(engine) => return Ok(engine),
+                Err(e) => {
+                    tracing::warn!("torrent session didn't start, listening on {port:?}: {e:#}");
+                    failed = Some(e);
+                }
+            }
+        }
+        Err(failed.expect("tried to start"))
+    }
+
+    /// Where peers can call this session, if it listens.
+    pub fn listen_addr(&self) -> Option<SocketAddr> {
+        self.session.listen_addr()
     }
 
     /// A session that never touches the network (no DHT, trackers, listening or local
@@ -832,6 +869,35 @@ mod tests {
             assert!(w.check(at(t), &reading(Downloading, 0, 0)));
         }
         assert_eq!(w.wait, StallWatch::LONGEST);
+    }
+
+    #[tokio::test]
+    async fn listens_on_another_port_when_its_own_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = |listen| SessionOptions {
+            listen,
+            dht: None,
+            disable_trackers: true,
+            disable_local_service_discovery: true,
+            persistence: None,
+            ..Default::default()
+        };
+        let local = |port| ListenerOptions {
+            listen_addr: (std::net::Ipv4Addr::LOCALHOST, port).into(),
+            ..Default::default()
+        };
+        // Whoever has the port, it is taken while the session starts.
+        let taken = std::net::TcpListener::bind(("127.0.0.1", LISTEN_PORT));
+        let engine = TorrentEngine::listening(dir.path().to_path_buf(), opts, local)
+            .await
+            .unwrap();
+        let addr = engine.listen_addr().expect("the session listens");
+        assert_ne!(addr.port(), LISTEN_PORT);
+        assert_ne!(addr.port(), 0);
+        // Peers can call it.
+        std::net::TcpStream::connect(addr).unwrap();
+        engine.shutdown().await;
+        drop(taken);
     }
 
     #[test]
