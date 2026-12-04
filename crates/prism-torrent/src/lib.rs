@@ -8,14 +8,23 @@ use anyhow::{Context, Result};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, ManagedTorrent, Session,
-    SessionOptions, SessionPersistenceConfig, TorrentStatsState, ValidatedTorrentMetaV1Info,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, ConnectionOptions,
+    ManagedTorrent, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
+    TorrentStatsState, ValidatedTorrentMetaV1Info,
 };
 use std::str::FromStr;
+use std::time::Duration;
+
+/// How long a peer may say nothing before Prism hangs up. A seeder keeps most of its peers
+/// choked and sends them only a keep-alive every two minutes (BEP 3); librqbit's 10 s default
+/// dropped every one of them, and called it again only after 10 s, then a minute, then six,
+/// so a torrent with few peers stopped after a minute or two until it was paused and resumed.
+const PEER_SILENCE: Duration = Duration::from_secs(150);
 
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -220,7 +229,14 @@ impl TorrentEngine {
         Self::with_options(default_output, opts).await
     }
 
-    async fn with_options(default_output: PathBuf, opts: SessionOptions) -> Result<Self> {
+    async fn with_options(default_output: PathBuf, mut opts: SessionOptions) -> Result<Self> {
+        opts.connect = Some(ConnectionOptions {
+            peer_opts: Some(PeerConnectionOptions {
+                read_write_timeout: Some(PEER_SILENCE),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
         let session = Session::new_with_opts(default_output, opts)
             .await
             .context("start torrent session")?;
@@ -297,6 +313,21 @@ impl TorrentEngine {
         only_files: Option<Vec<usize>>,
         paused: bool,
     ) -> Result<String> {
+        self.add_with_peers(source, output_folder, only_files, paused, None)
+            .await
+    }
+
+    /// [`Self::add`] with peers to connect to next to the ones the trackers and the DHT name:
+    /// for tests, whose sessions find no peers by themselves.
+    #[doc(hidden)]
+    pub async fn add_with_peers(
+        &self,
+        source: &TorrentSource,
+        output_folder: &Path,
+        only_files: Option<Vec<usize>>,
+        paused: bool,
+        peers: Option<Vec<SocketAddr>>,
+    ) -> Result<String> {
         let meta = self.layout(source).await?;
         // The session writes every file of the torrent (picked or not) at the folder joined
         // with its path. librqbit refuses `..` and separators in a path, but on Windows a part
@@ -319,6 +350,7 @@ impl TorrentEngine {
             output_folder: Some(folder.to_string_lossy().into_owned()),
             overwrite: true,
             trackers,
+            initial_peers: peers,
             ..Default::default()
         };
         let resp = self.session.add_torrent(add, Some(opts)).await?;
