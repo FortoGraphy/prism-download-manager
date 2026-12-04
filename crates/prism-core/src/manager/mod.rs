@@ -410,6 +410,23 @@ impl Core {
         self.update_settings(&value)
     }
 
+    /// Remembers the request headers of the site `url` is on: a download added for it goes out
+    /// with what it lacks of them ([`crate::headers::apply_rules`]). A rule saved for the same
+    /// host is replaced.
+    pub fn remember_headers(&self, url: &str, headers: crate::headers::HeaderSet) -> Result<()> {
+        let host = prism_engine::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| anyhow!("the address has no site to remember headers for"))?;
+        let headers = headers.normalized()?;
+        let mut rules = self.settings().sites.header_rules;
+        rules.retain(|r| !r.host.eq_ignore_ascii_case(&host));
+        rules.push(crate::headers::HeaderRule { host, headers });
+        self.update_settings(&serde_json::json!({ "sites": { "headerRules": rules } }))?;
+        Ok(())
+    }
+
     /// Push settings that affect running components (limiters, engine, clipboard, video).
     fn apply_runtime_settings(&self) {
         let s = self.settings();

@@ -4,6 +4,7 @@
 use super::{Core, jobs};
 use crate::categories;
 use crate::events::*;
+use crate::headers::{HeaderAttempt, HeaderSet, HeaderTest, TriedFile, TriedStream};
 use crate::ipc::{BoxFuture, IpcHandler};
 use crate::model::*;
 use crate::settings::{ConflictAction, Settings};
@@ -51,6 +52,9 @@ pub struct NewItem {
     pub grabber_project: Option<String>,
     /// The HLS/DASH quality picked from the page menu's list (`None`: the best one).
     pub variant: Option<prism_engine::VariantSelection>,
+    /// The headers are the user's, settled in the "Download File" window: what a remembered
+    /// site has is not added to them ([`crate::headers::apply_rules`]).
+    pub headers_set: bool,
 }
 
 pub(crate) struct PendingCapture {
@@ -86,6 +90,11 @@ pub struct CaptureDecision {
     pub remember_dir: bool,
     /// Resolution when the file already exists.
     pub conflict: Option<ConflictAction>,
+    /// The request headers typed in the window: the download goes out with exactly these
+    /// ([`crate::headers::HeaderSet::settle`]).
+    pub headers: Option<crate::headers::HeaderSet>,
+    /// Remember them for the site, for the next link pasted for it.
+    pub remember_headers: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -304,7 +313,8 @@ impl Core {
         )
     }
 
-    fn build_item(&self, n: NewItem, settings: &Settings) -> DownloadItem {
+    fn build_item(&self, mut n: NewItem, settings: &Settings) -> DownloadItem {
+        crate::headers::apply_rules(&mut n, settings);
         let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
         let file_name = n
             .file_name
@@ -489,6 +499,11 @@ impl Core {
             };
         }
         let settings = self.settings();
+        // What a remembered site has is added before the window opens, so it shows the headers
+        // the download goes out with. A link the browser just tried was tried without them.
+        if crate::headers::apply_rules(&mut n, &settings) {
+            probed = None;
+        }
         let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
         let file_name = n
             .file_name
@@ -515,6 +530,9 @@ impl Core {
             category,
             save_dir,
             referer: n.referer.clone(),
+            user_agent: n.user_agent.clone(),
+            cookies: n.cookies.clone(),
+            headers: n.headers.clone(),
             page_url: None,
             description: n.description.clone(),
             probing: matches!(kind, ItemKind::Http | ItemKind::Ftp),
@@ -595,6 +613,10 @@ impl Core {
             p.info.probing = false;
             match result {
                 Ok(probe) => {
+                    // Asked again with other headers or credentials: what the server said
+                    // before is gone.
+                    p.info.probe_error = None;
+                    p.info.needs_auth = false;
                     let user_named = p.item.file_name.is_some();
                     let renamed = if !user_named && !probe.file_name.is_empty() {
                         p.info.file_name = match &p.fallback_name {
@@ -663,6 +685,98 @@ impl Core {
         tokio::spawn(async move { core.probe_capture(&id).await });
     }
 
+    /// Tries the request headers a pending capture would go out with, the way its download
+    /// would start. They become the capture's — what is started later goes out with them as they
+    /// are — the file is asked for again and the window shows what came of it, and every request
+    /// comes back with the `User-Agent` it went out under and the status it got.
+    pub async fn test_capture_headers(&self, id: &str, headers: HeaderSet) -> Result<HeaderTest> {
+        let (n, kind, settings) = {
+            let mut st = self.0.state.lock();
+            let Some(p) = st.captures.get_mut(id) else {
+                return Err(anyhow!("capture expired"));
+            };
+            headers.write_to(&mut p.item)?;
+            let n = p.item.clone();
+            p.info.referer = n.referer.clone();
+            p.info.user_agent = n.user_agent.clone();
+            p.info.cookies = n.cookies.clone();
+            p.info.headers = n.headers.clone();
+            (n, p.info.kind, st.settings.clone())
+        };
+        if matches!(kind, ItemKind::Hls | ItemKind::Dash) {
+            return Ok(self.test_stream_capture(id, &n, &settings).await);
+        }
+        let (attempts, probed) = jobs::try_request(self, &n, &settings).await;
+        let (file, error) = match &probed {
+            Ok(p) => (
+                Some(TriedFile {
+                    size: p.size,
+                    resumable: p.resumable,
+                    mime: p.mime.clone(),
+                }),
+                None,
+            ),
+            Err(f) => (None, Some(f.message.clone())),
+        };
+        self.apply_probe(id, probed, &settings);
+        Ok(HeaderTest {
+            attempts,
+            file,
+            stream: None,
+            error,
+        })
+    }
+
+    /// [`Self::test_capture_headers`] for a stream: its manifest, the playlists it points to and
+    /// its first segment are asked for ([`prism_engine::try_manifest`]).
+    async fn test_stream_capture(&self, id: &str, n: &NewItem, settings: &Settings) -> HeaderTest {
+        let cfg = jobs::engine_config(settings);
+        let (attempts, outcome): (Vec<_>, std::result::Result<_, String>) =
+            match jobs::variant_probe(n, settings) {
+                None => (Vec::new(), Err("Invalid address".into())),
+                Some(probe) => match tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    prism_engine::try_manifest(&cfg, &probe),
+                )
+                .await
+                {
+                    Ok(t) => (t.attempts, t.result.map_err(|e| e.user_message())),
+                    Err(_) => (Vec::new(), Err("The server did not answer in time".into())),
+                },
+            };
+        let attempts = attempts
+            .into_iter()
+            .map(|a| HeaderAttempt {
+                user_agent: a.user_agent,
+                status: a.status,
+            })
+            .collect();
+        let error = outcome.as_ref().err().cloned();
+        let stream = outcome.ok().map(|m| TriedStream {
+            kind: if m.kind == prism_engine::MediaKind::Dash {
+                "dash".into()
+            } else {
+                "hls".into()
+            },
+            variants: m.variants,
+        });
+        {
+            let mut st = self.0.state.lock();
+            if let Some(p) = st.captures.get_mut(id) {
+                p.info.probe_error = error.clone();
+            }
+        }
+        if let Some(info) = self.pending_capture(id) {
+            self.emit(CoreEvent::CaptureUpdated(info));
+        }
+        HeaderTest {
+            attempts,
+            file: None,
+            stream,
+            error,
+        }
+    }
+
     /// Whether a captured file falls into a category other than Other, by its name: the one the
     /// browser gave, else the server's (the link was just tried), else the address's (#183).
     fn has_category(
@@ -703,6 +817,9 @@ impl Core {
     }
 
     pub fn confirm_capture(&self, d: CaptureDecision) -> Result<DownloadItem> {
+        // Checked before the capture is taken away: a header that can't be sent leaves the
+        // window open to fix it.
+        let typed = d.headers.as_ref().map(HeaderSet::normalized).transpose()?;
         let pending = self
             .0
             .state
@@ -740,6 +857,13 @@ impl Core {
             n.password = d.password;
         }
         n.conflict = d.conflict.or(Some(ConflictAction::Rename));
+        if let Some(h) = &typed {
+            h.settle(&mut n);
+        }
+        if d.remember_headers {
+            let headers = typed.unwrap_or_else(|| HeaderSet::of(&n));
+            self.remember_headers(&n.url, headers)?;
+        }
         let mut items = self.add_items(vec![n], d.mode)?;
         let item = items.pop().ok_or_else(|| anyhow!("nothing added"))?;
         if let Some(final_url) = info.final_url {

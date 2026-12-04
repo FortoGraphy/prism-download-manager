@@ -106,6 +106,17 @@ pub async fn reprobe_capture(
     Ok(())
 }
 
+/// The "Test" of the request headers in the "Download File" window: they become the capture's
+/// and the address is asked for again, with every request on record.
+#[tauri::command]
+pub async fn test_capture_headers(
+    core: State<'_, Core>,
+    id: String,
+    headers: prism_core::headers::HeaderSet,
+) -> CmdResult<prism_core::headers::HeaderTest> {
+    core.test_capture_headers(&id, headers).await.map_err(err)
+}
+
 #[tauri::command]
 pub async fn batch_from_pattern(core: State<'_, Core>, pattern: String) -> CmdResult<BatchInfo> {
     core.batch_from_pattern(&pattern).map_err(err)

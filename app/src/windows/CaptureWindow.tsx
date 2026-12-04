@@ -10,19 +10,34 @@ import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
 import { api, onCoreEvent } from "../lib/api";
 import { formatBytes, hostOf } from "../lib/format";
+import { fromFields, mergePasted, parsePastedHeaders, settleFields, toFields, type HeaderFields } from "../lib/headers";
 import { t } from "../lib/i18n";
 import { folderFor, fullPath, ownFolderName } from "../lib/paths";
 import { showInFolderLabel } from "../lib/platform";
 import { categoryIcon, displayName, statusView } from "../lib/present";
 import { useApp, useCategoriesShown } from "../lib/store";
-import type { CaptureInfo, StartMode } from "../lib/types";
+import type { CaptureInfo, HeaderTest, StartMode } from "../lib/types";
 import { attempt } from "../lib/ui";
-import { copyText, pickFolder, win } from "../lib/win";
+import { copyText, pickFolder, readClipboardText, win } from "../lib/win";
 
 const ZIP_TYPES = new Set(["application/zip", "application/x-zip-compressed", "application/x-zip"]);
 
 /** A ZIP over HTTP(S): its list of files can be read before downloading it. */
 const isZip = (c: CaptureInfo) => c.kind === "http" && (/\.zip$/i.test(c.fileName) || ZIP_TYPES.has((c.mime ?? "").split(";")[0].trim().toLowerCase()));
+
+/** The headers of a download the window can edit: everything but FTP, which has none. */
+const hasHeaders = (c: CaptureInfo | null) => !!c && c.kind !== "ftp";
+
+const NO_HEADERS: HeaderFields = { referer: "", userAgent: "", cookies: "", others: "" };
+
+/** What testing the headers came to, in a line: what the address has. */
+function triedSummary(test: HeaderTest): string {
+  if (test.file) {
+    return [test.file.size != null ? formatBytes(test.file.size) : null, test.file.resumable ? t("Resumable") : t("Not resumable"), test.file.mime?.split(";")[0]].filter(Boolean).join(" · ");
+  }
+  const heights = (test.stream?.variants ?? []).map((v) => v.height).filter((h): h is number => h != null);
+  return [test.stream?.kind.toUpperCase(), heights.length ? [...new Set(heights)].join(", ") : String(test.stream?.variants.length)].filter(Boolean).join(" · ");
+}
 
 export default function CaptureWindow({ id }: { id: string }) {
   const [cap, setCap] = useState<CaptureInfo | null>(null);
@@ -41,11 +56,30 @@ export default function CaptureWindow({ id }: { id: string }) {
   const [free, setFree] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const touched = useRef({ name: false, dir: false, category: false });
+  // The request headers the download goes out with ("Request headers" in the window).
+  const [hdr, setHdr] = useState<HeaderFields>(NO_HEADERS);
+  const [hdrOpen, setHdrOpen] = useState(false);
+  const hdrTouched = useRef(false);
+  // The user opened or closed the section themselves: it stays as they left it.
+  const hdrChosen = useRef(false);
+  const hdrsRef = useRef<HTMLDivElement>(null);
+  // The description as it stands, for the event callback that outlives renders.
+  const descNow = useRef("");
+  const [rememberSite, setRememberSite] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<HeaderTest | null>(null);
+  const [hdrNote, setHdrNote] = useState("");
   const categories = useApp((s) => s.categories);
   const showCats = useCategoriesShown();
   // The same address already in the list (#221): point to it before a second copy starts.
   const already = useApp((s) => (cap?.already ? s.items[cap.already] : undefined));
   const queues = useApp((s) => s.queues);
+
+  // Shows the request headers: an empty description folds up to make room for them.
+  const showHeaders = () => {
+    if (!descNow.current.trim()) setMore(false);
+    setHdrOpen(true);
+  };
 
   const apply = (c: CaptureInfo) => {
     setCap(c);
@@ -53,6 +87,9 @@ export default function CaptureWindow({ id }: { id: string }) {
     if (!touched.current.category) setCategory(c.category);
     if (!touched.current.dir) setDir(c.saveDir);
     setDesc((d) => d || c.description);
+    if (!hdrTouched.current) setHdr(toFields(c));
+    // A server that refused the link: where to say what it wants is open.
+    if (c.probeError && !hdrChosen.current) showHeaders();
   };
 
   useEffect(() => {
@@ -65,6 +102,15 @@ export default function CaptureWindow({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => {
+    descNow.current = desc;
+  }, [desc]);
+
+  // The window scrolls to the headers when they open.
+  useEffect(() => {
+    if (hdrOpen) hdrsRef.current?.scrollIntoView({ block: "nearest" });
+  }, [hdrOpen]);
+
+  useEffect(() => {
     if (!dir) return;
     const timer = window.setTimeout(() => void api.freeSpace(dir).then(setFree, () => setFree(null)), 250);
     return () => window.clearTimeout(timer);
@@ -75,8 +121,41 @@ export default function CaptureWindow({ id }: { id: string }) {
     void api.cancelCapture(id);
     close();
   };
+  const withHeaders = hasHeaders(cap);
+  const edit = (patch: Partial<HeaderFields>) => {
+    hdrTouched.current = true;
+    setHdr((h) => ({ ...h, ...patch }));
+    setHdrNote("");
+  };
+  // The fields as the app takes them, with what is wrong with them.
+  const built = withHeaders ? fromFields(hdr) : null;
+  const runTest = async () => {
+    if (!built || built.bad.length) return;
+    setTesting(true);
+    setTest(null);
+    setHdrNote("");
+    const r = await attempt(api.testCaptureHeaders(id, built.set), t("Could not test the request headers"));
+    setTesting(false);
+    setTest(r ?? null);
+  };
+  // Request headers copied from the browser's developer tools: a block of lines, a cURL
+  // command or a PowerShell one.
+  const paste = async () => {
+    const parsed = parsePastedHeaders(await readClipboardText());
+    if (!parsed) {
+      setHdrNote(t("No request headers found on the clipboard. Copy them from the browser's developer tools."));
+      return;
+    }
+    edit(mergePasted(hdr, parsed));
+  };
   const confirm = async (mode: StartMode) => {
     if (!cap) return;
+    if (built?.bad.length) {
+      hdrChosen.current = true;
+      setHdrOpen(true);
+      setHdrNote(t("Line {line} is not a header. Write it as Name: value, or remove it.", { line: built.bad.join(", ") }));
+      return;
+    }
     setBusy(true);
     const item = await attempt(
       api.confirmCapture({
@@ -90,6 +169,8 @@ export default function CaptureWindow({ id }: { id: string }) {
         password: pass || undefined,
         rememberDir: remember && !ownFolder,
         conflict: cap.exists ? conflict : undefined,
+        headers: built?.set,
+        rememberHeaders: !!built && rememberSite,
       }),
       t("Could not add the download"),
     );
@@ -278,10 +359,108 @@ export default function CaptureWindow({ id }: { id: string }) {
               <span data-tip={dir.trim() ? fullPath(fullPath(dir.trim(), ownFolderName(name.trim() || cap?.fileName || "")), name.trim() || cap?.fileName || "") : undefined}>{t("Put it in its own folder")}</span>
             </Checkbox>
           </span>
-          <button type="button" className="disclose" aria-expanded={more} onClick={() => setMore(!more)}>
-            <Icon name={more ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Description")}
-          </button>
+          <span className="checks__group">
+            {withHeaders && (
+              <button
+                type="button"
+                className="disclose"
+                aria-expanded={hdrOpen}
+                onClick={() => {
+                  hdrChosen.current = true;
+                  if (hdrOpen) setHdrOpen(false);
+                  else showHeaders();
+                }}
+              >
+                <Icon name={hdrOpen ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Request headers")}
+              </button>
+            )}
+            <button type="button" className="disclose" aria-expanded={more} onClick={() => setMore(!more)}>
+              <Icon name={more ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Description")}
+            </button>
+          </span>
         </div>
+
+        {withHeaders && hdrOpen && (
+          <div className="hdrs" ref={hdrsRef}>
+            <div className="row2">
+              <div className="field">
+                <span className="field__label">{t("Source page (Referer)")}</span>
+                <TextField value={hdr.referer} onChange={(referer) => edit({ referer })} label={t("Source page (Referer)")} icon="globe" mono placeholder="https://example.com/page" />
+                <span className="field__hint">{t("The page the link was on. Needed when a server only answers requests coming from its own site.")}</span>
+              </div>
+              <div className="field">
+                <span className="field__label">{t("User agent")}</span>
+                <TextField value={hdr.userAgent} onChange={(userAgent) => edit({ userAgent })} label={t("User agent")} mono placeholder={t("Default")} />
+                <span className="field__hint">{t("Empty = the default")}</span>
+              </div>
+            </div>
+            <div className="field">
+              <span className="field__label">{t("Cookies")}</span>
+              <TextField value={hdr.cookies} onChange={(cookies) => edit({ cookies })} label={t("Cookies")} icon="key" mono placeholder="name=value; other=value" />
+              <span className="field__hint">{t("Optional — paste a Cookie header to reuse a browser session.")}</span>
+            </div>
+            <div className="field">
+              <span className="field__label">{t("Other headers")}</span>
+              <textarea
+                className="textarea t-mono"
+                rows={3}
+                spellCheck={false}
+                aria-label={t("Other headers")}
+                placeholder="Name: value"
+                value={hdr.others}
+                onChange={(e) => edit({ others: e.target.value })}
+                onBlur={() => setHdr(settleFields)}
+              />
+              <span className="field__hint">{t("One per line, as Name: value. Referer, User-Agent and Cookie have their own fields above.")}</span>
+            </div>
+            <div className="hdrs__actions">
+              <button type="button" className="btn" onClick={() => void paste()}>
+                <Icon name="copy" size={15} /> {t("Paste headers")}
+              </button>
+              <span className="spacer" />
+              <button type="button" className="btn" disabled={testing || !!built?.bad.length} onClick={() => void runTest()}>
+                {testing ? <Icon name="retry" size={15} className="anim-spin" /> : <Icon name="check" size={15} />} {testing ? t("Testing…") : t("Test headers")}
+              </button>
+            </div>
+            {(hdrNote || !!built?.bad.length || !!built?.skipped.length) && (
+              <span className={"field__hint" + (hdrNote || built?.bad.length ? " text-danger" : "")}>
+                {hdrNote || (built?.bad.length ? t("Line {line} is not a header. Write it as Name: value, or remove it.", { line: built.bad.join(", ") }) : t("Left out, the engine sets them itself: {names}", { names: built?.skipped.join(", ") ?? "" }))}
+              </span>
+            )}
+            {test && !testing && (
+              <div className="hdrs__result">
+                <div className="hdrs__verdict">
+                  {test.error ? (
+                    <span className="badge badge--danger" data-tip={test.error}>
+                      <Icon name="status-error" size={11} strokeWidth={2.2} /> {test.error.length > 36 ? `${test.error.slice(0, 36)}…` : test.error}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="badge badge--success">
+                        <Icon name="check" size={11} strokeWidth={2.4} /> {t("Works")}
+                      </span>
+                      <span>{triedSummary(test)}</span>
+                    </>
+                  )}
+                </div>
+                <ul className="hdrs__attempts">
+                  {test.attempts.map((a, i) => (
+                    <li key={i}>
+                      <span className="t-mono hdrs__agent" title={a.userAgent}>
+                        {a.userAgent}
+                      </span>
+                      <span className={a.status < 400 ? "text-success" : "text-danger"}>HTTP {a.status}</span>
+                    </li>
+                  ))}
+                </ul>
+                {test.attempts.length > 1 && <span className="field__hint">{t("The server refused the first name. The download goes out as the last one.")}</span>}
+              </div>
+            )}
+            <Checkbox checked={rememberSite} onChange={setRememberSite}>
+              <span data-tip={t("Saved in Settings → Connection. The next link for this site opens with them.")}>{t("Always use these headers for {host}", { host: hostOf(cap?.url ?? "") })}</span>
+            </Checkbox>
+          </div>
+        )}
         {more && <TextArea value={desc} onChange={setDesc} label={t("Description")} placeholder={t("Optional note shown in the list")} />}
       </div>
 

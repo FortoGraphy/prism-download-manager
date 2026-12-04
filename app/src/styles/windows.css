@@ -37,6 +37,17 @@
 .capture .row-save.nocat, .torrent .row-save.nocat { grid-template-columns: minmax(0, 1fr); }
 .capture .checks { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .capture .checks__group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-width: 0; }
+/* "Request headers": the fields, then what testing them came to. */
+.hdrs { display: grid; gap: 10px; padding: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--divider); }
+/* A long User-Agent is cut with an ellipsis, not scrolled sideways. */
+.hdrs > *, .hdrs__result > *, .hdrs__attempts > * { min-width: 0; }
+.hdrs__actions { display: flex; align-items: center; gap: 8px; }
+.hdrs__result { display: grid; gap: 8px; font-size: 12.5px; color: var(--text-secondary); }
+.hdrs__verdict { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hdrs__attempts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.hdrs__attempts li { display: flex; align-items: baseline; gap: 12px; }
+.hdrs__agent { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-tertiary); }
+.hdrs__attempts li > span:last-child { flex: none; white-space: nowrap; }
 .authbox, .conflict { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgb(var(--warning-rgb) / 0.08); box-shadow: inset 0 0 0 1px rgb(var(--warning-rgb) / 0.22); font-size: 12.5px; }
 .authbox .input { flex: 1; }
 .conflict > span { flex: 1; }

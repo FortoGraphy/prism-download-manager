@@ -25,6 +25,7 @@ pub struct Settings {
     pub hugging_face: HuggingFace,
     /// AI agents (MCP) and scripts controlling Prism (#232).
     pub automation: Automation,
+    pub sites: Sites,
     pub shortcuts: BTreeMap<String, String>,
     pub onboarding_done: bool,
     /// The app version whose "What's new" the user has seen ("" before 1.1.0).
@@ -52,6 +53,14 @@ pub struct HuggingFace {
     pub token: String,
     /// Where models go, each in `<owner>/<name>` below it ("" = `Models` in the download folder).
     pub folder: String,
+}
+
+/// What Prism remembers about sites (see `crate::headers`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sites {
+    /// The request headers of the sites they were saved for, from the "Download File" window.
+    pub header_rules: Vec<crate::headers::HeaderRule>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

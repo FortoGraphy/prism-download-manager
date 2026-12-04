@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use prism_engine::{
     ConflictPolicy, Credentials, DownloadEvent, DownloadHandle, DownloadRequest, DownloadState,
     EngineConfig, EngineError, ExpectedChecksum, HttpPreference, MediaKind, MediaRequest,
-    ProxyConfig, ResumeState, SegmentStatus, Url, VariantSelection,
+    ProxyConfig, ResumeState, SegmentStatus, Url, VariantProbeRequest, VariantSelection,
 };
 use prism_video::{
     AudioFormat, Choice, ChoiceKind, Container, OutputOptions, Plan, Probe, RequestContext,
@@ -523,29 +523,86 @@ pub(crate) fn capture_request(n: &NewItem, settings: &Settings) -> Option<Downlo
     Some(req)
 }
 
+/// What a stream's manifest is read with: the same headers, cookies, referer, user agent and
+/// proxy as its download. `None` for an address that isn't one.
+pub(crate) fn variant_probe(n: &NewItem, settings: &Settings) -> Option<VariantProbeRequest> {
+    let req = capture_request(n, settings)?;
+    Some(VariantProbeRequest {
+        url: req.url,
+        kind: if n.kind == Some(ItemKind::Dash) {
+            MediaKind::Dash
+        } else {
+            MediaKind::Hls
+        },
+        headers: req.headers,
+        cookies: req.cookies,
+        referer: req.referer,
+        user_agent: req.user_agent,
+        proxy: req.proxy,
+    })
+}
+
 pub(crate) async fn probe(
     core: &Core,
     n: &NewItem,
     settings: &Settings,
 ) -> std::result::Result<ProbeResult, ProbeFailure> {
-    let mut req = capture_request(n, settings).ok_or_else(|| ProbeFailure {
+    try_request(core, n, settings).await.1
+}
+
+/// [`probe`], with the record of what it sent
+/// ([`prism_engine::Engine::try_request`]): each request's `User-Agent` and the status it got.
+pub(crate) async fn try_request(
+    core: &Core,
+    n: &NewItem,
+    settings: &Settings,
+) -> (
+    Vec<crate::headers::HeaderAttempt>,
+    std::result::Result<ProbeResult, ProbeFailure>,
+) {
+    let invalid = || ProbeFailure {
         message: "Invalid address".into(),
         needs_auth: false,
         browser_only: false,
-    })?;
+    };
+    let Some(mut req) = capture_request(n, settings) else {
+        return (Vec::new(), Err(invalid()));
+    };
     req.expect_file = n
         .file_name
         .as_deref()
         .is_some_and(crate::categories::is_binary_file_name);
-    match tokio::time::timeout(Duration::from_secs(20), core.0.engine.probe(&req)).await {
-        Ok(Ok(p)) => Ok(ProbeResult {
+    let sent = tokio::time::timeout(Duration::from_secs(20), core.0.engine.try_request(&req)).await;
+    let tried = match sent {
+        Ok(t) => t,
+        Err(_) => {
+            return (
+                Vec::new(),
+                Err(ProbeFailure {
+                    message: "The server did not answer in time".into(),
+                    needs_auth: false,
+                    browser_only: false,
+                }),
+            );
+        }
+    };
+    let attempts = tried
+        .attempts
+        .into_iter()
+        .map(|a| crate::headers::HeaderAttempt {
+            user_agent: a.user_agent,
+            status: a.status,
+        })
+        .collect();
+    let probed = match tried.result {
+        Ok(p) => Ok(ProbeResult {
             final_url: p.final_url.to_string(),
             file_name: p.file_name,
             size: p.size,
             mime: p.mime,
             resumable: p.resumable,
         }),
-        Ok(Err(e)) => Err(ProbeFailure {
+        Err(e) => Err(ProbeFailure {
             needs_auth: matches!(e, EngineError::AuthRequired),
             // A 403 for a link the browser just downloaded means the server lets only the browser
             // in (a bot check by browser fingerprint, like Cloudflare's on softpedia.com).
@@ -557,12 +614,8 @@ pub(crate) async fn probe(
             ),
             message: e.user_message(),
         }),
-        Err(_) => Err(ProbeFailure {
-            message: "The server did not answer in time".into(),
-            needs_auth: false,
-            browser_only: false,
-        }),
-    }
+    };
+    (attempts, probed)
 }
 
 // ----- spawning -----------------------------------------------------------------------------

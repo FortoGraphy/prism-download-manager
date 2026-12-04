@@ -113,7 +113,12 @@ impl Engine {
     pub fn start(&self, req: DownloadRequest, resume: Option<ResumeState>,
                  limiters: Vec<Arc<RateLimiter>>) -> DownloadHandle;
     pub async fn probe(&self, req: &DownloadRequest) -> Result<ProbeInfo, EngineError>;
+    pub async fn try_request(&self, req: &DownloadRequest) -> TryReport<ProbeInfo>;
+    //                 ^ the probe, with every request it took: the User-Agent each went out
+    //                   under and the status it got (the "Test" of the Download File window)
 }
+pub async fn try_manifest(cfg: &EngineConfig, probe: &VariantProbeRequest) -> TryReport<ManifestTry>;
+    // a stream's manifest, the playlists it points to and its first segment, tried the same way
 pub struct DownloadHandle {                 // control + observation of one job
     pub fn id(&self) -> Uuid;
     pub fn pause(&self);                    // graceful: workers stop, state flushed
@@ -139,6 +144,7 @@ Full Rust docs live in the crate (`cargo doc -p prism-engine`).
 | `queue` / `scheduler` | Multiple queues with concurrency, speed limit, ordering; schedules (start/stop time, weekdays, once/daily); post-queue actions (exit, sleep, hibernate, shutdown, lock, command, sound). |
 | `categories` | Built-in + custom categories, extension rules, per-category save folders. |
 | `settings` | Typed settings with defaults; import/export JSON. |
+| `headers` | The request headers of a download as the Download File window shows them (`HeaderSet`), the sites they are remembered for (`HeaderRule`, in `settings.sites`), and what testing them came to (`HeaderTest`). |
 | `ipc` | Loopback HTTP server (axum) for the native host; writes `ipc.json` (port + token) to the app data dir. |
 | `video` | yt-dlp/ffmpeg locate/download/verify/update; `yt-dlp -J` format resolution; accelerated download path (engine for HTTP formats + ffmpeg mux/embeds) and yt-dlp fallback path. |
 | `torrent` | librqbit session for magnet/.torrent. |

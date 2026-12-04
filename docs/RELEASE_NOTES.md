@@ -12,6 +12,15 @@ and video downloads.
   answering a single request under it, Prism asks again as `Prism` and stays as Prism for the
   rest of the download, files and streams alike. (A 403 after the name was accepted keeps
   meaning an expired link.)
+* **Request headers you can see, change, test and remember.** The *Download File* window has
+  *Request headers*: the source page (Referer), the User-Agent, the cookies and any other header
+  the download is sent with — what the browser sent, or your own. *Paste headers* reads them
+  from the browser's developer tools (a block of lines, a cURL command or a PowerShell one), and
+  *Test* asks the server with them and shows what came of each request, so a 403 is fixed in
+  place instead of guessed at. For a stream the test goes as far as the first segment, where
+  servers often keep rules the manifest is free of. Tick *Always use these headers for this site*
+  and the next link for that site opens with them; Settings → *Connection* lists the remembered
+  sites and forgets them.
 
 ## What's new in 1.3.1
 

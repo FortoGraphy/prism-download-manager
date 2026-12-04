@@ -178,6 +178,7 @@ const settings: Settings = {
   antivirus: { enabled: false, kind: "auto", command: "", args: "", extensions: [] },
   video: { ytdlpPath: "", ffmpegPath: "", autoUpdate: true, preferredHeight: 1080, container: "mp4", audioFormat: "m4a", embedSubtitles: false, subtitleLangs: "en.*", embedThumbnail: true, embedMetadata: true, embedChapters: true, sponsorblock: "off", accelerate: true, cookiesFromBrowser: "", fileTemplate: "%(title)s [%(id)s].%(ext)s", numberPlaylistVideos: false },
   huggingFace: { endpoint: "", token: "", folder: "" },
+  sites: { headerRules: [{ host: "cdimage.debian.org", headers: { referer: "https://www.debian.org/download" } }] },
   shortcuts: {},
   // The demo bootstrap version: "What's new" opens with ?sheet=whatsnew, or by itself with ?lastseen=1.0.9 (an update).
   lastSeenVersion: (typeof location === "undefined" ? null : new URLSearchParams(location.search).get("lastseen")) ?? "1.2.11",
@@ -699,7 +700,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     if (!captures[key]) {
       const zip = /zip/i.test(key);
       const url = zip ? "https://drive.example.com/s/7f2a/photos-2026-summer.zip" : "https://cdimage.debian.org/debian-cd/current/amd64/iso-dvd/debian-13.1.0-amd64-DVD-1.iso";
-      const c = { ...demoCapture(url), id: key, probing: true, size: null, resumable: null, ...(zip ? { category: "compressed", referer: "https://drive.example.com/s/7f2a", pageUrl: null } : {}) };
+      const c = { ...demoCapture(url), id: key, probing: true, size: null, resumable: null, ...(zip ? { category: "compressed", referer: "https://drive.example.com/s/7f2a", pageUrl: null } : { referer: "https://www.debian.org/download" }) };
       captures[key] = c;
       setTimeout(() => {
         captures[key] = { ...c, probing: false, size: zip ? demoZipSize : 3.72 * GB, resumable: true };
@@ -716,6 +717,18 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   cancel_capture: ({ id }) => void delete captures[String(id)],
   reprobe_capture: () => undefined,
+  // The window's "Test": the browser's name is refused; with a source page the download goes
+  // through as Prism, without one not at all.
+  test_capture_headers: async ({ headers }) => {
+    await sleep(900);
+    const h = (headers ?? {}) as { referer?: string | null; userAgent?: string | null };
+    const refused = { userAgent: h.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36", status: 403 };
+    const taken = { userAgent: "Prism/1.2.11", status: 206 };
+    const none = { file: null, stream: null };
+    return h.referer
+      ? { attempts: [refused, taken], ...none, file: { size: 3.72 * GB, resumable: true, mime: "application/x-iso9660-image" }, error: null }
+      : { attempts: [refused, { ...taken, status: 403 }], ...none, error: "Access to the file was denied by the server (HTTP 403)." };
+  },
   zip_contents: async ({ id }) => {
     await sleep(650);
     const problem = String(id).match(/zip-(\w+)/)?.[1];
