@@ -246,7 +246,13 @@ async fn send_media_get(
             .headers(request_headers)
             .send()
             .await
-            .map_err(|e| EngineError::network(error_chain(&e)))?;
+            .map_err(|e| {
+                if e.is_timeout() {
+                    EngineError::Timeout
+                } else {
+                    EngineError::network(error_chain(&e))
+                }
+            })?;
         if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
             return Ok(response);
         }

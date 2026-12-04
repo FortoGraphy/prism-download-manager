@@ -226,4 +226,29 @@ mod tests {
         drop(permits.pop());
         assert!(state.active.clone().try_acquire_owned().is_ok());
     }
+
+    #[test]
+    fn site_download_cap_is_shared_across_subdomains() {
+        let mut permits = Vec::new();
+        for n in 0..5 {
+            let target = if n % 2 == 0 {
+                url("https://pawchive.pw/video.m3u8")
+            } else {
+                url("https://file.pawchive.pw/video.ts")
+            };
+            match try_reserve_download(&target) {
+                SiteAdmission::Acquired(permit) => permits.push(permit),
+                _ => panic!("expected a site slot for download {n}"),
+            }
+        }
+        assert!(matches!(
+            try_reserve_download(&url("https://cdn.pawchive.pw/extra.ts")),
+            SiteAdmission::AtCapacity
+        ));
+        drop(permits.pop());
+        assert!(matches!(
+            try_reserve_download(&url("https://cdn.pawchive.pw/extra.ts")),
+            SiteAdmission::Acquired(_)
+        ));
+    }
 }
