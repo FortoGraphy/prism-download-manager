@@ -81,7 +81,7 @@ fn args_video_mp4() {
 -i v.mp4 -i a.m4a -i s.vtt -i t.jpg -f ffmetadata -i m.txt \
 -map 0:v:0 -map 1:a:0 -map 2:0 -map 3:0 -c copy -c:s mov_text \
 -metadata:s:s:0 language=eng -metadata:s:s:0 title=English -disposition:v:1 attached_pic \
--map_metadata 4 -map_chapters 4 -movflags +faststart -f mp4 out/v.prismtmp.mp4"
+-map_metadata 4 -map_chapters 4 -movie_timescale 1000 -movflags +faststart -f mp4 out/v.prismtmp.mp4"
     );
 }
 
@@ -190,7 +190,10 @@ fn args_audio_conversions() {
         source_codec: Some("mp4a.40.2".into()),
     });
     let a = build_ffmpeg_args(&job, &inputs, Path::new("a.tmp.m4a")).join(" ");
-    assert!(a.contains("-c:a copy -movflags +faststart"), "{a}");
+    assert!(
+        a.contains("-c:a copy -movie_timescale 1000 -movflags +faststart"),
+        "{a}"
+    );
     assert!(a.contains("-f ipod"));
 
     job.audio_conversion = Some(AudioConversion {

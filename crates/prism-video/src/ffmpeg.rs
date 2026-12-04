@@ -273,6 +273,13 @@ fn s(v: impl Into<String>) -> String {
     v.into()
 }
 
+/// Muxer options for every MP4/M4A/MOV file Prism writes. ffmpeg 9.1 stopped defaulting the
+/// movie timescale to 1000; on a long file the auto value makes 64-bit edit lists, which
+/// Apple's players truncate (audio stops after ~5 min). Needs ffmpeg 4.4 or newer.
+pub(crate) fn mov_flags() -> [String; 4] {
+    ["-movie_timescale", "1000", "-movflags", "+faststart"].map(s)
+}
+
 /// `-ss <offset> -t <length>` before an input a part is cut out of (nothing for a whole video).
 fn cut_input(cut: Option<&Cut>, offset: impl Fn(&Cut) -> f64) -> Vec<String> {
     cut.map(|c| {
@@ -371,7 +378,7 @@ pub fn build_ffmpeg_args(job: &PostProcess, inp: &FfmpegInputs, out_tmp: &Path) 
                         format!("{}k", conv.bitrate_kbps.unwrap_or(256)),
                     ]);
                 }
-                a.extend([s("-movflags"), s("+faststart")]);
+                a.extend(mov_flags());
             }
             AudioFormat::Opus => {
                 if is_opus(src_codec) && conv.bitrate_kbps.is_none() {
@@ -485,7 +492,7 @@ pub fn build_ffmpeg_args(job: &PostProcess, inp: &FfmpegInputs, out_tmp: &Path) 
     }
     push_meta_maps(&mut a, job, meta, true);
     if container == Container::Mp4 {
-        a.extend([s("-movflags"), s("+faststart")]);
+        a.extend(mov_flags());
     }
     let fmt = match container {
         Container::Mp4 => "mp4",
