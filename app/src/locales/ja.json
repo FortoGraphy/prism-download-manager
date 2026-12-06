@@ -1271,5 +1271,7 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "完了したダウンロードをアイコンからフォルダー、チャット、動画編集ソフトにドラッグできます。複数選択すると、まとめてドラッグできます。",
   "Open from the notification": "通知から開く",
   "On Windows, clicking the Download complete notification opens the file.": "Windows では、「ダウンロード完了」の通知をクリックするとファイルが開きます。",
-  "Drag finished files out of the list, and open them from their notification.": "完了したファイルをリストからドラッグしたり、通知から開いたりできます。"
+  "Drag finished files out of the list, and open them from their notification.": "完了したファイルをリストからドラッグしたり、通知から開いたりできます。",
+  "More details": "詳細表示",
+  "Fewer details": "簡易表示"
 }

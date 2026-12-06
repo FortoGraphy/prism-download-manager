@@ -1295,5 +1295,7 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Ziehen Sie einen fertigen Download an seinem Symbol in einen Ordner, einen Chat oder ein Videoschnittprogramm. Mehrere ausgewählte ziehen Sie auf einmal.",
   "Open from the notification": "Aus der Benachrichtigung öffnen",
   "On Windows, clicking the Download complete notification opens the file.": "Unter Windows öffnet ein Klick auf die Benachrichtigung „Download abgeschlossen“ die Datei.",
-  "Drag finished files out of the list, and open them from their notification.": "Fertige Dateien aus der Liste ziehen und aus ihrer Benachrichtigung öffnen."
+  "Drag finished files out of the list, and open them from their notification.": "Fertige Dateien aus der Liste ziehen und aus ihrer Benachrichtigung öffnen.",
+  "More details": "Mehr Details",
+  "Fewer details": "Weniger Details"
 }

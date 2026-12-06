@@ -1319,5 +1319,7 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Arrastra una descarga terminada por su icono a una carpeta, un chat o un editor de vídeo. Selecciona varias para arrastrarlas todas a la vez.",
   "Open from the notification": "Abrir desde la notificación",
   "On Windows, clicking the Download complete notification opens the file.": "En Windows, al hacer clic en la notificación Descarga completada se abre el archivo.",
-  "Drag finished files out of the list, and open them from their notification.": "Arrastra archivos terminados desde la lista y ábrelos desde su notificación."
+  "Drag finished files out of the list, and open them from their notification.": "Arrastra archivos terminados desde la lista y ábrelos desde su notificación.",
+  "More details": "Más detalles",
+  "Fewer details": "Menos detalles"
 }

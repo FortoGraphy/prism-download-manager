@@ -1343,5 +1343,7 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Dokončené stahování přetáhnete za jeho ikonu do složky, chatu nebo střihového programu. Když jich vyberete víc, přetáhnete je všechna najednou.",
   "Open from the notification": "Otevření z oznámení",
   "On Windows, clicking the Download complete notification opens the file.": "Ve Windows otevře kliknutí na oznámení Stahování dokončeno rovnou soubor.",
-  "Drag finished files out of the list, and open them from their notification.": "Přetahování dokončených souborů ze seznamu a jejich otevření z oznámení."
+  "Drag finished files out of the list, and open them from their notification.": "Přetahování dokončených souborů ze seznamu a jejich otevření z oznámení.",
+  "More details": "Další podrobnosti",
+  "Fewer details": "Méně podrobností"
 }
