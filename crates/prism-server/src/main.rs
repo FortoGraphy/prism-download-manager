@@ -274,7 +274,12 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     };
     tracing_subscriber::registry()
         .with(filter())
-        .with(fmt::layer().with_writer(std::io::stdout))
+        // Colors only for a terminal: `docker logs` and journald show them as escape codes.
+        .with(
+            fmt::layer()
+                .with_writer(std::io::stdout)
+                .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout())),
+        )
         .with(writer.map(|w| fmt::layer().with_writer(w).with_ansi(false)))
         .init();
     guard
