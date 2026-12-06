@@ -184,8 +184,19 @@ fn ip_allowed(ip: IpAddr, allow_loopback: bool) -> bool {
         return false;
     }
     match ip {
-        IpAddr::V4(ip) => !(ip.is_private() || ip.is_link_local()),
-        IpAddr::V6(ip) => !(ip.is_unique_local() || ip.is_unicast_link_local()),
+        IpAddr::V4(ip) => {
+            let octets = ip.octets();
+            !(ip.is_private()
+                || ip.is_link_local()
+                || ip.is_multicast()
+                || ip.is_broadcast()
+                || octets[0] == 0
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+                || (octets[0..3] == [192, 0, 0]))
+        }
+        IpAddr::V6(ip) => {
+            !(ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_multicast())
+        }
     }
 }
 
@@ -361,6 +372,7 @@ async fn fetch_piece(
     let expected = info.info().get_hash(index).context("missing piece hash")?;
     let multifile = info.info().files.is_some();
 
+    let mut retried = false;
     while let Some(base) = seed.mirrors.front() {
         out.clear();
         let fetch = async {
@@ -385,9 +397,25 @@ async fn fetch_piece(
         };
         match fetch.await {
             Ok(()) => return Ok(()),
-            Err(error) => tracing::debug!(%error, index, "discarding web seed"),
+            Err(error) => {
+                let transient = error.downcast_ref::<reqwest::Error>().is_some_and(|error| {
+                    error.is_timeout()
+                        || error.is_connect()
+                        || error.is_body()
+                        || error.status().is_some_and(|status| {
+                            status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
+                        })
+                });
+                if transient && !retried {
+                    retried = true;
+                    tracing::debug!(%error, index, "retrying web seed");
+                    continue;
+                }
+                tracing::debug!(%error, index, "discarding web seed");
+            }
         }
         seed.mirrors.pop_front();
+        retried = false;
     }
     anyhow::bail!("all web seeds failed")
 }
@@ -426,13 +454,19 @@ async fn read_range(
         .send()
         .await
         .map_err(reqwest::Error::without_url)?;
+    if response.status() == StatusCode::TOO_MANY_REQUESTS || response.status().is_server_error() {
+        response
+            .error_for_status_ref()
+            .map_err(reqwest::Error::without_url)?;
+    }
     let valid = match response.status() {
         StatusCode::PARTIAL_CONTENT => {
             let expected = format!("bytes {from}-{last}/{total}");
+            let unknown = format!("bytes {from}-{last}/*");
             response
                 .headers()
                 .get(CONTENT_RANGE)
-                .is_some_and(|value| value == expected.as_str())
+                .is_some_and(|value| value == expected.as_str() || value == unknown.as_str())
         }
         StatusCode::OK => from == 0 && to == total,
         _ => false,
@@ -530,6 +564,96 @@ mod tests {
 
         assert!(url_allowed(&Url::parse("http://127.0.0.1/").unwrap(), true));
         assert!(!url_allowed(&Url::parse("http://0.0.0.0/").unwrap(), true));
+    }
+
+    #[test]
+    fn rejects_additional_nonpublic_addresses() {
+        for host in [
+            "0.1.2.3",
+            "100.64.0.0",
+            "100.127.255.255",
+            "224.0.0.1",
+            "255.255.255.255",
+            "192.0.0.1",
+            "ff02::1",
+            "::ffff:100.64.0.1",
+        ] {
+            let ip = host.parse().unwrap();
+            assert!(!ip_allowed(ip, false), "{host}");
+            assert!(!ip_allowed(ip, true), "{host}");
+        }
+        for host in ["100.63.255.255", "100.128.0.0", "192.0.1.1"] {
+            assert!(ip_allowed(host.parse().unwrap(), false), "{host}");
+        }
+    }
+
+    #[tokio::test]
+    async fn accepts_content_range_with_unknown_total() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            assert!(stream.read(&mut request).await.unwrap() > 0);
+            stream.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1-2/*\r\nContent-Length: 2\r\nConnection: close\r\n\r\nbc").await.unwrap();
+        });
+        let mut out = Vec::new();
+        read_range(
+            &http_client(true).unwrap(),
+            Url::parse(&format!("http://{addr}/")).unwrap(),
+            1,
+            3,
+            4,
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out, b"bc");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn retries_transient_mirror_failure_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for response in [
+                &b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"[..],
+                &b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"[..],
+            ] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0; 1024];
+                assert!(stream.read(&mut request).await.unwrap() > 0);
+                stream.write_all(response).await.unwrap();
+            }
+        });
+        let info = librqbit::TorrentMetaV1Info {
+            name: Some(ByteBufOwned::from(&b"data"[..])),
+            pieces: ByteBufOwned::from(Sha1::digest(b"ok").to_vec()),
+            piece_length: 2,
+            length: Some(2),
+            ..Default::default()
+        }
+        .validate()
+        .unwrap();
+        let mut seed = Seed {
+            info,
+            mirrors: [Url::parse(&format!("http://{addr}/data")).unwrap()].into(),
+            allow_loopback: true,
+        };
+        let files = [File {
+            start: 0,
+            end: 2,
+            path: vec![],
+            padding: false,
+        }];
+        let mut out = Vec::new();
+        fetch_piece(&http_client(true).unwrap(), &mut seed, &files, 0, &mut out)
+            .await
+            .unwrap();
+        assert_eq!(out, b"ok");
+        assert_eq!(seed.mirrors.len(), 1);
+        server.await.unwrap();
     }
 
     #[tokio::test]
