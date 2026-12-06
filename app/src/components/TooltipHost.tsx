@@ -36,6 +36,8 @@ export function TooltipHost() {
       setTip(null);
     };
     const over = (e: Event) => {
+      // Touch screens: a tap also sends "mouseover", which would leave a tooltip standing.
+      if (window.matchMedia?.("(hover: none)").matches) return;
       const el = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-tip]");
       // `data-tip-now`: right away, for a chart's columns.
       if (el && el.dataset.tip) show(el, el.dataset.tipNow != null ? 40 : 500);

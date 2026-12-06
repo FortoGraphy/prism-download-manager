@@ -1,0 +1,12 @@
+# The image is built from the Rust workspace and the interface only (see Dockerfile).
+**
+!Cargo.toml
+!Cargo.lock
+!crates/
+!app/
+!packaging/docker/
+app/node_modules
+app/dist
+app/src-tauri/target
+app/src-tauri/gen
+app/src-tauri/binaries

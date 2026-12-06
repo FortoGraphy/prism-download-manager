@@ -1,0 +1,20 @@
+# Prism on a server, with its interface in the web browser: `docker compose up -d`, then open
+# http://<server>:8800 and create your account with the setup code from `docker compose logs`.
+# Guide: docs/guide/server.md
+services:
+  prism:
+    build: .
+    image: prism-server
+    container_name: prism
+    restart: unless-stopped
+    ports:
+      - "8800:8800"
+    environment:
+      # The user and group Prism runs as; they get both folders below.
+      PUID: 1000
+      PGID: 1000
+      # The scheduler's clock: your time zone.
+      TZ: UTC
+    volumes:
+      - ./config:/config
+      - ./downloads:/downloads

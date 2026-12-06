@@ -35,7 +35,8 @@ import {
   type ToolsTab,
 } from "../lib/media";
 import { attempt } from "../lib/ui";
-import { win } from "../lib/win";
+import { pickFile, win } from "../lib/win";
+import { inServer } from "../lib/server";
 import { showInFolderLabel } from "../lib/platform";
 
 type Choice = MediaTarget | "zip";
@@ -74,6 +75,11 @@ async function chooseFiles(input: HTMLInputElement | null): Promise<string[]> {
       ],
     });
     return Array.isArray(r) ? r : typeof r === "string" ? [r] : [];
+  }
+  // On a server: a file there, typed in (the files here aren't the server's).
+  if (inServer) {
+    const path = await pickFile([]);
+    return path ? [path] : [];
   }
   // Browser preview: the browser's own picker, the files "in" the demo's Downloads folder.
   input?.click();
@@ -257,6 +263,7 @@ export default function ToolsWindow({ request }: { request: ToolsRequest }) {
           if (inTauri) return;
           e.preventDefault();
           setOver(false);
+          if (inServer) return;
           void add(Array.from(e.dataTransfer.files).map((f) => demoPath(f.name)));
         }}
       >

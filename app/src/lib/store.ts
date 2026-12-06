@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import { api, onCoreEvent } from "./api";
 import { parseHex, setCustomAccent } from "./color";
+import { inServer } from "./server";
 import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
 import { applyZoom, uiZoom } from "./zoom";
 import type {
@@ -220,6 +221,14 @@ export function applyAppearance(s: Settings) {
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
   const theme = a.theme === "system" ? (systemDark ? "dark" : "light") : a.theme;
   root.dataset.theme = theme;
+  // The sign-in page of Prism on a server opens in the theme last used.
+  if (inServer) {
+    try {
+      localStorage.setItem("prism.theme", theme);
+    } catch {
+      /* storage unavailable */
+    }
+  }
   // A custom accent sets the same tokens a preset does, on the root itself.
   const custom = a.accent === "custom" ? parseHex(a.customAccent) : null;
   root.dataset.accent = custom ? "custom" : a.accent || "prism";

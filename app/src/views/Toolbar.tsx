@@ -11,6 +11,8 @@ import { useApp } from "../lib/store";
 import { attempt, useUi } from "../lib/ui";
 import { win } from "../lib/win";
 import { keyLabel } from "../lib/platform";
+import { inServer } from "../lib/server";
+import { useNarrow } from "../lib/narrow";
 
 /** Toolbar buttons Settings › Appearance can hide (#224, #222); Add URL, Resume, Pause and Delete
  *  always stay. */
@@ -44,6 +46,7 @@ export function Toolbar() {
   // What "Stop all" stops (running or waiting in a queue, as the core's pause_all picks them).
   const hasStoppable = useApp((s) => Object.values(s.items).some((i) => canPause(i.status)));
   const ui = useUi.getState;
+  const narrow = useNarrow();
 
   const queue = queues.find((q) => q.id === (view.kind === "queue" ? view.id : "main")) ?? queues[0];
   const anyResumable = sel.some((i) => canResume(i.status) || i.status === "queued");
@@ -56,6 +59,8 @@ export function Toolbar() {
     <header className="toolbar" data-tauri-drag-region role="toolbar" aria-label={t("Download actions")}>
       {/* The buttons that don't fit a narrow window (or long labels) drop out of sight; the
           search and the window buttons always stay (#182), and Settings in the compact view. */}
+      {/* Phones: the sidebar opens from here. */}
+      {narrow && <IconButton icon="sidebar" className="toolbar__menu" label={t("Menu")} onClick={() => ui().setNavOpen(true)} />}
       <div className="toolbar__tools" data-tauri-drag-region>
       <button type="button" className="btn btn--primary" onClick={actions.openAddUrl} data-tip={t("Add a download address")} data-kbd="Ctrl N">
         <Icon name="plus" size={16} strokeWidth={2} />
@@ -92,15 +97,16 @@ export function Toolbar() {
           onClick={() => void actions.toggleLimiter()}
         />
       )}
-      {show("mini") && <IconButton icon="mini-mode" className="toolbar-wide-only" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />}
+      {show("mini") && !inServer && <IconButton icon="mini-mode" className="toolbar-wide-only" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />}
       </div>
       <span className="spacer" data-tauri-drag-region />
       <SearchBox />
-      {/* Without a tray icon its Quit is gone, so the window has one (#60). */}
-      {noTray && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
+      {/* Without a tray icon its Quit is gone, so the window has one (#60). A server has neither:
+          it runs until its service manager stops it, and the browser's tab is the window. */}
+      {noTray && !inServer && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
       {/* Settings is the gear at the bottom of the sidebar; without the sidebar it's here. */}
       {compact && <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />}
-      <Caption />
+      {!inServer && <Caption />}
     </header>
   );
 }

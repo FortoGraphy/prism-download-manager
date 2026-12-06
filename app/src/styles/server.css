@@ -1,0 +1,202 @@
+/* ==========================================================================
+   Prism on a server (crates/prism-server): the sign-in page, and the layout for
+   phones. Everything here is under html[data-server] (set by lib/server.ts),
+   so the desktop app and the website's demo never see it.
+   ========================================================================== */
+
+/* The page is the window: it follows the browser's visible height (iOS Safari's bars). */
+html[data-server] .win { width: 100%; height: 100dvh; }
+
+/* ---- sign in / create the account ---------------------------------------------- */
+html[data-server][data-window="auth"],
+html[data-server][data-window="auth"] body { background: var(--bg-canvas); }
+html[data-server] .auth {
+  height: 100%;
+  overflow-y: auto;
+  /* Centred while it fits; taller than the screen (a phone held sideways), it scrolls from the top. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+html[data-server] .auth__card {
+  margin-top: auto;
+  flex: none;
+  width: min(400px, 100%);
+  display: grid;
+  gap: 14px;
+  padding: 30px 28px 24px;
+  border-radius: 22px;
+}
+html[data-server] .auth__head { display: grid; justify-items: center; gap: 8px; text-align: center; margin-bottom: 4px; }
+html[data-server] .auth__head .brand-tile { box-shadow: 0 10px 30px -10px rgb(var(--accent-rgb) / 0.6); }
+html[data-server] .auth__head h1 { margin-top: 8px; font-size: 22px; font-weight: 650; letter-spacing: -0.022em; }
+html[data-server] .auth__head p { max-width: 300px; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
+html[data-server] .auth .input > input { font-size: 15px; }
+html[data-server] .auth__eye { display: grid; place-items: center; width: 30px; height: 30px; margin-inline-end: -6px; border-radius: 8px; color: var(--text-tertiary); }
+html[data-server] .auth__eye:hover { background: var(--state-hover); color: var(--text-primary); }
+html[data-server] .auth__eye[aria-pressed="true"] { color: var(--accent); }
+html[data-server] .auth__error { min-height: 18px; margin: -2px 0; font-size: 12.5px; text-align: center; color: var(--danger); }
+html[data-server] .auth__submit { width: 100%; justify-content: center; }
+html[data-server] .auth__foot { margin-bottom: auto; font-size: 12px; color: var(--text-tertiary); }
+/* The sidebar's Sign out sits where the desktop app shows the browser extension's state. */
+html[data-server] .side-foot__signout { flex: 1; justify-content: flex-start; gap: 8px; padding: 0 6px; height: 30px; font-size: var(--text-sm); color: var(--text-secondary); }
+html[data-server] .side-foot__signout .ellipsis { min-width: 0; }
+
+/* ---- phones: the main page -------------------------------------------------------------------- */
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+  /* Bigger targets for fingers. */
+  html[data-server][data-window="main"] .tb-btn { width: 36px; height: 36px; }
+
+  /* The list takes the whole screen; the toolbar keeps clear of the notch, the status bar of
+     the home indicator. */
+  html[data-server][data-window="main"] .win--narrow .sheet {
+    inset: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    grid-template-rows: 52px auto auto minmax(0, 1fr) auto;
+  }
+  html[data-server][data-window="main"] .win--narrow { --statusbar-h: calc(32px + env(safe-area-inset-bottom)); }
+
+  /* Toolbar: menu, Add URL, what fits of the buttons, search. */
+  html[data-server][data-window="main"] .win--narrow .toolbar { padding-inline: 6px 2px; gap: 2px; }
+  html[data-server][data-window="main"] .win--narrow .toolbar .btn--primary { margin-inline-end: 4px; }
+  html[data-server][data-window="main"] .win--narrow .toolbar .tb-sep { display: none; }
+  html[data-server][data-window="main"] .win--narrow .search { width: auto; flex: 1 1 110px; min-width: 96px; margin-inline-end: 4px; }
+  html[data-server][data-window="main"] .win--narrow .search .kbd { display: none; }
+  html[data-server][data-window="main"] .win--narrow .toolbar .spacer { flex: 0 0 0; }
+
+  /* Title row: the title, then the filter on a row of its own that scrolls sideways. */
+  html[data-server][data-window="main"] .win--narrow .titlerow { flex-wrap: wrap; row-gap: 10px; padding: 12px 14px 10px; }
+  html[data-server][data-window="main"] .win--narrow .titlerow h1 { font-size: 21px; }
+  html[data-server][data-window="main"] .win--narrow .titlerow > .spacer,
+  html[data-server][data-window="main"] .win--narrow .titlerow > .tb-btn,
+  html[data-server][data-window="main"] .win--narrow .titlerow > .btn--icon { display: none; }
+  html[data-server][data-window="main"] .win--narrow .titlerow .segmented {
+    order: 10;
+    flex: 1 0 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html[data-server][data-window="main"] .win--narrow .titlerow .segmented::-webkit-scrollbar { display: none; }
+  html[data-server][data-window="main"] .win--narrow .titlerow .segmented__item { flex: none; }
+  html[data-server][data-window="main"] .win--narrow .titlerow__actions { flex-wrap: wrap; }
+
+  /* The list: cards of two lines (name and menu, then the progress), no header, no checkboxes. */
+  html[data-server][data-window="main"] .win--narrow .thead { display: none; }
+  html[data-server][data-window="main"] .win--narrow .table__inner { min-width: 0; margin-top: 2px; }
+  html[data-server][data-window="main"] .win--narrow .row.cols {
+    grid-template-columns: minmax(0, 1fr) 40px;
+    grid-template-areas: "name more" "prog prog";
+    align-content: center;
+    row-gap: 7px;
+    inset-inline: 6px;
+    padding: 0 4px 0 6px;
+  }
+  html[data-server][data-window="main"] .win--narrow .row .chk { display: none; }
+  html[data-server][data-window="main"] .win--narrow .row .namecell { grid-area: name; gap: 10px; }
+  html[data-server][data-window="main"] .win--narrow .row .prog { grid-area: prog; padding-inline-start: 50px; }
+  html[data-server][data-window="main"] .win--narrow .row .more { grid-area: more; }
+  html[data-server][data-window="main"] .win--narrow .row .more__btn { width: 36px; height: 36px; }
+  html[data-server][data-window="main"] .win--narrow .row-lead { width: 40px; }
+  html[data-server][data-window="main"] .win--narrow .row::before { inset-inline-start: 56px; }
+  html[data-server][data-window="main"] .win--narrow .row:hover { background: none; }
+  html[data-server][data-window="main"] .win--narrow .row.is-selected { background: var(--state-selected); }
+  html[data-server][data-window="main"] .win--narrow .row-actions { display: none !important; }
+  html[data-server][data-window="main"] .win--narrow .empty { inset: 0; }
+
+  /* Status bar: the speed and the counts. */
+  html[data-server][data-window="main"] .win--narrow .statusbar {
+    padding: 0 calc(14px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(14px + env(safe-area-inset-left));
+    border-radius: 0;
+  }
+  html[data-server][data-window="main"] .win--narrow .statusbar > :not(.down):not(.sb--count):not(.spacer) { display: none; }
+
+  /* The sidebar: a drawer from the menu button. */
+  html[data-server][data-window="main"] .win--narrow .nav-drawer { display: contents; }
+  html[data-server][data-window="main"] .win--narrow .sidebar {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: min(300px, 84vw);
+    border-radius: 0;
+    border-start-end-radius: 20px;
+    border-end-end-radius: 20px;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background-color: var(--surface-raised);
+    z-index: calc(var(--z-modal-backdrop) - 1);
+    translate: -102% 0;
+    transition: translate 0.26s var(--ease-out);
+    visibility: hidden;
+  }
+  html[data-server][data-window="main"][dir="rtl"] .win--narrow .sidebar { translate: 102% 0; }
+  html[data-server][data-window="main"] .win--narrow.nav-open .sidebar { translate: 0 0; visibility: visible; box-shadow: 0 0 60px rgb(0 0 0 / 0.45); }
+  html[data-server][data-window="main"] .win--narrow .sidebar .side-item { min-height: 40px; }
+  html[data-server][data-window="main"] .nav-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-modal-backdrop) - 2);
+    background: rgb(0 0 0 / 0.38);
+    animation: prism-fade-in 0.2s var(--ease-out) both;
+  }
+
+  /* Sheets (Settings, Scheduler, Site grabber) take the whole screen. */
+  html[data-server][data-window="main"] .modal-scrim { padding: 0; }
+  html[data-server][data-window="main"] .modal--sheet {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none;
+    max-height: none;
+    border-radius: 0 !important;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  html[data-server][data-window="main"] .modal:not(.modal--sheet) { width: calc(100% - 24px) !important; max-height: calc(100% - 48px); }
+
+  /* Settings: the search, then the sections as a row of chips that scrolls sideways, then the
+     page; a setting's control goes under its text when both don't fit side by side. */
+  html[data-server][data-window="main"] .settings { flex-direction: column; }
+  html[data-server][data-window="main"] .snav { width: auto; flex: none; gap: 8px; padding: 10px 12px 8px; overflow: visible; border-bottom: 1px solid var(--divider); }
+  html[data-server][data-window="main"] .snav nav {
+    display: flex;
+    gap: 6px;
+    margin: 0 -12px;
+    padding: 0 12px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html[data-server][data-window="main"] .snav nav::-webkit-scrollbar { display: none; }
+  html[data-server][data-window="main"] .snav nav > div { flex: none; }
+  html[data-server][data-window="main"] .snav .grp { display: none; }
+  html[data-server][data-window="main"] .snav .side-item { width: auto; height: 34px; padding: 0 12px; border-radius: 999px; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--border-subtle); }
+  html[data-server][data-window="main"] .scontent { flex: 1; min-height: 0; border-inline-start: 0; }
+  html[data-server][data-window="main"] .sbody { padding: 18px 14px calc(28px + env(safe-area-inset-bottom)); }
+  html[data-server][data-window="main"] .srow { flex-wrap: wrap; row-gap: 10px; padding: 10px 14px; }
+  html[data-server][data-window="main"] .srow__txt { flex: 1 1 170px; }
+  html[data-server][data-window="main"] .srow > :not(.srow__txt) { max-width: 100%; }
+
+  /* The post-queue countdown fits the screen. */
+  html[data-server][data-window="main"] .post-banner { min-width: 0; width: calc(100% - 24px); }
+
+}
+
+/* ---- phones: the dialogs --------------------------------------------------------------
+   A dialog frame opened over a phone's whole screen marks itself (data-full, lib/server.ts):
+   its own width says nothing, small dialogs are narrow frames on a computer too. */
+html[data-server][data-full] .wframe { border-radius: 0; box-shadow: none; }
+html[data-server][data-full] .row2,
+html[data-server][data-full] .row-save { grid-template-columns: minmax(0, 1fr) !important; }
+html[data-server][data-full] .capture .checks { flex-wrap: wrap; }
+html[data-server][data-full] .dialog__footer { flex-wrap: wrap; row-gap: 10px; }
+html[data-server][data-full] .dialog__footer > .btn--primary:last-child {
+  order: 10;
+  flex: 1 1 100%;
+  height: 44px;
+  justify-content: center;
+  font-size: 15px;
+}
+html[data-server][data-full] .tb-btn,
+html[data-server][data-full] .caption__btn { min-width: 36px; min-height: 36px; }

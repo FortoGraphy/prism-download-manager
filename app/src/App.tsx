@@ -9,8 +9,10 @@ import { type Route, parseRoute } from "./lib/route";
 import { patchSettings } from "./lib/actions";
 import { api } from "./lib/api";
 import { useApp } from "./lib/store";
+import { authState, inServer, openWindowsForEvents, serverVersion } from "./lib/server";
 import { attempt } from "./lib/ui";
 import { stepScale } from "./lib/zoom";
+import { AuthScreen } from "./views/AuthScreen";
 import { MainWindow } from "./views/MainWindow";
 
 // Secondary windows are separate webviews; each only loads its own chunk.
@@ -61,6 +63,8 @@ function View({ route }: { route: Route }) {
  *  zoom a page in a browser. The keys' place counts too: on a Czech keyboard Ctrl+0 types "é". */
 function useZoomKeys() {
   useEffect(() => {
+    // In a browser (Prism on a server) the browser's own zoom does it.
+    if (inServer) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const dir =
@@ -83,8 +87,12 @@ function useZoomKeys() {
   }, []);
 }
 
+/** On a server, a page of its own (not a dialog frame) first makes sure someone is signed in. */
+type Gate = "checking" | "open" | { setup: boolean };
+
 export function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
+  const [gate, setGate] = useState<Gate>(() => (inServer && window.top === window ? "checking" : "open"));
   const ready = useApp((s) => s.ready);
   const reduced = useApp((s) => s.settings?.appearance.motion);
   // Set before the views render; changing the language remounts them in the new one.
@@ -94,18 +102,45 @@ export function App() {
   useEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));
     window.addEventListener("hashchange", on);
-    void attempt(useApp.getState().init(), t("Prism could not start")).then(applyPreviewParams);
     return () => window.removeEventListener("hashchange", on);
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.window = route.name;
-  }, [route.name]);
+    if (gate !== "checking") return;
+    void authState().then(
+      (s) => setGate(s.signedIn ? "open" : { setup: !s.account }),
+      () => setGate({ setup: false }),
+    );
+  }, [gate]);
+
+  useEffect(() => {
+    if (gate === "open") void attempt(useApp.getState().init(), t("Prism could not start")).then(applyPreviewParams);
+  }, [gate]);
+
+  useEffect(() => {
+    if (gate === "open") document.documentElement.dataset.window = route.name;
+  }, [route.name, gate]);
+
+  // On a server the main page opens the windows the desktop app's shell opens (Download File,
+  // video, Download complete…), as frames over itself.
+  useEffect(() => {
+    if (!inServer || !ready || route.name !== "main" || window.top !== window) return;
+    return openWindowsForEvents(() => useApp.getState().settings);
+  }, [ready, route.name]);
 
   // The tray menu and notifications follow the language the main window uses.
   useEffect(() => {
     if (ready && route.name === "main") void api.setUiLanguage(lang).catch(() => {});
   }, [ready, route.name, lang]);
+
+  if (typeof gate === "object") {
+    return (
+      <>
+        <AuthScreen setup={gate.setup} version={serverVersion()} onDone={() => void authState().finally(() => setGate("open"))} />
+        <ToastHost />
+      </>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>

@@ -19,6 +19,13 @@ import { EmptyState } from "./EmptyState";
 import { itemMenu } from "./itemMenu";
 import { useVisibleIds } from "./useListing";
 import { showInFolderLabel } from "../lib/platform";
+import { inServer } from "../lib/server";
+import { useNarrow } from "../lib/narrow";
+import type { ColumnKey } from "../lib/columns";
+
+/** Phones: each download is a card of two lines, its name over its progress. */
+const NARROW_ROW = 68;
+const NARROW_COLS: ColumnKey[] = ["name", "progress"];
 
 const ROW = { comfortable: 44, compact: 30 } as const;
 
@@ -40,10 +47,14 @@ export function DownloadTable() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const fit = useMemo(() => fitColumns(resolveColumns(visible), widths, avail), [visible, widths, avail]);
+  const narrow = useNarrow();
+  const fit = useMemo(
+    () => (narrow ? { cols: resolveColumns(NARROW_COLS), widths } : fitColumns(resolveColumns(visible), widths, avail)),
+    [visible, widths, avail, narrow],
+  );
   const cols = fit.cols;
   const selected = useMemo(() => new Set(selection), [selection]);
-  const rowH = ROW[density];
+  const rowH = narrow ? NARROW_ROW : ROW[density];
 
   const virt = useVirtualizer({
     count: ids.length,
@@ -194,7 +205,7 @@ export function DownloadTable() {
                 cols={cols}
                 selected={selected.has(id)}
                 fresh={fresh.has(id)}
-                compact={density === "compact"}
+                compact={density === "compact" && !narrow}
                 onMouseDown={onRowMouseDown}
                 onContextMenu={onContextMenu}
               />
@@ -283,7 +294,8 @@ interface RowProps {
 // A finished file drags out of the list by its icon (#245), into a chat, an e-mail, a folder or
 // a video editor; when its row is selected, every selected finished file goes along. The rest of
 // the row still selects by dragging (#208). Not on Linux yet.
-const CAN_DRAG_OUT = typeof navigator !== "undefined" && !/Linux/i.test(navigator.userAgent);
+// Not in a browser either (Prism on a server): the files are on the server.
+const CAN_DRAG_OUT = !inServer && typeof navigator !== "undefined" && !/Linux/i.test(navigator.userAgent);
 
 function dragOutProps(id: string) {
   const plain = (e: React.MouseEvent) => !(e.ctrlKey || e.metaKey || e.shiftKey);

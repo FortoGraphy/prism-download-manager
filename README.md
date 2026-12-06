@@ -75,6 +75,7 @@ Grab the file for your system from the **[latest release](https://github.com/For
 | **Ubuntu / Debian / Mint** | `Prism_<version>_amd64.deb` |
 | **Fedora / openSUSE** | `Prism-<version>-1.x86_64.rpm` |
 | **Any Linux** | `Prism_<version>_amd64.AppImage` |
+| **Server / NAS / Docker** | Build the image from this repository, then use Prism in your web browser: **[Server guide](docs/guide/server.md)** |
 
 > **First start:** the installers are not code-signed (certificates cost money).
 > Windows: *More info → Run anyway*. macOS: run `xattr -dr com.apple.quarantine /Applications/Prism.app`
@@ -154,6 +155,7 @@ crates/prism-core         app logic: manager, SQLite, queues, scheduler, grabber
 crates/prism-video        yt-dlp / ffmpeg management, quality choices, muxing
 crates/prism-torrent      BitTorrent / magnet
 crates/prism-native-host  browser ↔ app bridge (native messaging) and browser registration
+crates/prism-server       Prism on a server (Docker, NAS) with its interface in the web browser
 crates/prism-testserver   configurable HTTP server for tests and benchmarks
 app/                      React UI + Tauri 2 shell
 extension/                MV3 extension (Chromium + Firefox)

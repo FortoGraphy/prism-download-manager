@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/icons";
 import { api, inTauri, onCoreEvent } from "../lib/api";
+import { inServer } from "../lib/server";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { fileVisual, formatPct } from "../lib/present";
@@ -114,6 +115,15 @@ function useWindowFitsBody(ref: RefObject<HTMLElement | null>, open: boolean) {
       const zoom = inTauri ? uiZoom(useApp.getState().settings) : 1;
       const need = Math.ceil((content + parseFloat(getComputedStyle(body).paddingBottom) - body.clientHeight) * zoom);
       const fitted = (height: number) => (opened.current ? Math.max(base ?? height, height + need) : (base ?? height));
+      // On a server the window is a frame over the main page: it grows itself.
+      const frame = inServer ? (window.frameElement as HTMLElement | null) : null;
+      // (On a phone it has the whole screen already.)
+      if (frame?.classList.contains("is-full")) return;
+      if (frame) {
+        base ??= frame.offsetHeight;
+        frame.style.height = `${Math.min(fitted(frame.offsetHeight), window.parent.innerHeight - 16)}px`;
+        return;
+      }
       if (!inTauri) {
         const staged = body.closest<HTMLElement>(".preview-window");
         if (staged) {

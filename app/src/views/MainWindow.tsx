@@ -23,6 +23,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { Toolbar } from "./Toolbar";
 import { listIds } from "./useListing";
 import { IS_MAC, shortcutKey } from "../lib/platform";
+import { useNarrow } from "../lib/narrow";
 
 const isTyping = (target: EventTarget | null) => {
   const el = target as HTMLElement | null;
@@ -35,6 +36,8 @@ export function MainWindow() {
   const dragOver = useUi((s) => s.dragOver);
   // Settings › Appearance › "Compact view": just the list (no sidebar, details pane or tips).
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
+  const narrow = useNarrow();
+  const navOpen = useUi((s) => s.navOpen);
   const detailsOpen = bottomOpen && !compact;
 
   useEffect(() => {
@@ -92,8 +95,24 @@ export function MainWindow() {
   };
 
   return (
-    <div className={compact ? "win canvas win--compact" : "win canvas"} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {!compact && <Sidebar />}
+    <div
+      className={`win canvas${compact && !narrow ? " win--compact" : ""}${narrow ? " win--narrow" : ""}${narrow && navOpen ? " nav-open" : ""}`}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {/* Phones: the sidebar slides in over the list from the toolbar's menu button, and goes
+          again once something in it is chosen. */}
+      {narrow ? (
+        <>
+          {navOpen && <div className="nav-scrim" onClick={() => useUi.getState().setNavOpen(false)} />}
+          <div className="nav-drawer" onClick={(e) => (e.target as HTMLElement).closest("button") && useUi.getState().setNavOpen(false)}>
+            <Sidebar />
+          </div>
+        </>
+      ) : (
+        !compact && <Sidebar />
+      )}
       <main className="sheet" style={{ ["--bottom-h" as string]: detailsOpen ? `${bottomHeight}px` : "0px" }}>
         <Toolbar />
         <TitleRow />
@@ -102,7 +121,7 @@ export function MainWindow() {
           {!compact && <ConnectBanner onOpen={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })} />}
         </div>
         <DownloadTable />
-        {!compact && <BottomPane />}
+        {!compact && !narrow && <BottomPane />}
         <StatusBar />
       </main>
       <PostActionBanner />

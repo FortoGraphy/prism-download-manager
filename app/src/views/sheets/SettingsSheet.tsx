@@ -23,6 +23,9 @@ import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
 import { IS_MAC, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
+import { changePassword, inServer, signedInUser, signOut } from "../../lib/server";
+import { Modal } from "../../components/Modal";
+import { authMessage } from "../AuthScreen";
 import { versionNewer } from "../../lib/version";
 import { UI_SCALES } from "../../lib/zoom";
 
@@ -49,7 +52,12 @@ export const SECTIONS: Section[] = (
     { id: "statistics", label: tk("Statistics"), icon: "stats" },
     { id: "about", label: tk("About Prism"), icon: "info" },
   ] as Section[]
-).filter((x) => !(x.id === "browser" && demoHost())); // the website's live demo has no browser to connect
+).filter(
+  (x) =>
+    // The website's live demo has no browser to connect. A server has none either, nor the
+    // program agents and scripts use (it talks to Prism on the same computer).
+    !(x.id === "browser" && (demoHost() || inServer)) && !(x.id === "automation" && inServer),
+);
 
 const save = (patch: DeepPartial<Settings>) => void patchSettings(patch);
 const DEFAULT_HUB = "https://huggingface.co";
@@ -178,6 +186,85 @@ export function SettingsSheet({ section }: { section?: string }) {
   );
 }
 
+/** Prism on a server: who is signed in, a new password, signing out. */
+function AccountGroup() {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setOpen(false);
+    setCurrent("");
+    setNext("");
+    setRepeat("");
+    setError("");
+  };
+  const save = async () => {
+    if (next !== repeat) return setError(t("The passwords don't match."));
+    setBusy(true);
+    try {
+      await changePassword(current, next);
+      close();
+      toast(t("The password was changed. Other browsers are signed out."), { kind: "success" });
+    } catch (e) {
+      setError(e === "auth:wrong" ? t("The current password is wrong.") : authMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Group title={t("Account")}>
+      <Row title={t("Signed in as {user}", { user: signedInUser() ?? "" })} hint={t("Prism keeps the account on this server.")}>
+        <div className="inline">
+          <button type="button" className="btn btn--sm" onClick={() => setOpen(true)}>
+            <Icon name="key" size={14} /> {t("Change password…")}
+          </button>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => void signOut()}>
+            <Icon name="power" size={14} /> {t("Sign out")}
+          </button>
+        </div>
+      </Row>
+      {/* Only while open: the settings search renders the sections without a page to portal to. */}
+      {open && (
+      <Modal
+        open
+        onClose={close}
+        title={t("Change password")}
+        icon={<Icon name="key" size={18} className="text-accent" />}
+        width={420}
+        footer={
+          <>
+            <span className="spacer" />
+            <button type="button" className="btn btn--ghost" onClick={close}>
+              {t("Cancel")}
+            </button>
+            <button type="button" className="btn btn--primary" disabled={busy || !current || !next || !repeat} onClick={() => void save()}>
+              {t("Change password")}
+            </button>
+          </>
+        }
+      >
+        <div className="field">
+          <span className="field__label">{t("Current password")}</span>
+          <TextField value={current} onChange={setCurrent} label={t("Current password")} type="password" icon="key" />
+        </div>
+        <div className="field">
+          <span className="field__label">{t("New password")}</span>
+          <TextField value={next} onChange={setNext} label={t("New password")} type="password" icon="key" />
+        </div>
+        <div className="field">
+          <span className="field__label">{t("Repeat the password")}</span>
+          <TextField value={repeat} onChange={setRepeat} label={t("Repeat the password")} type="password" icon="key" onEnter={() => void save()} />
+          <span className={`field__hint${error ? " text-danger" : ""}`}>{error || t("The password needs at least 8 characters.")}</span>
+        </div>
+      </Modal>
+      )}
+    </Group>
+  );
+}
+
 function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <div className="group">
@@ -248,7 +335,11 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               />
             </Row>
           </Group>
+          {inServer && signedInUser() !== null && <AccountGroup />}
           <Group title={t("Startup")}>
+            {/* A server starts with its service manager, and has no tray or window of its own. */}
+            {!inServer && (
+            <>
             <Toggle
               title={t("Launch at startup")}
               hint={mac ? t("Opens at login and waits in the menu bar") : t("Start with Windows, minimized to the tray")}
@@ -259,6 +350,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               }}
             />
             <Toggle title={t("Start minimized")} value={s.general.startMinimized} onChange={(v) => save({ general: { startMinimized: v } })} />
+            </>
+            )}
             <Toggle
               title={t("Continue downloads when Prism starts")}
               hint={t("What was downloading or waiting in a queue when Prism closed starts again")}
@@ -277,6 +370,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 ]}
               />
             </Row>
+            {!inServer && (
+            <>
             <Toggle
               title={mac ? t("Close button keeps Prism in the menu bar") : t("Close button hides to the tray")}
               hint={noTray ? t("Downloads keep running; quit with the power button in the toolbar") : mac ? t("Downloads keep running; quit from the menu bar icon") : t("Downloads keep running; quit from the tray menu")}
@@ -292,17 +387,22 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             {mac && (
               <Toggle title={t("Hide the Dock icon")} hint={t("While Prism waits in the menu bar. The icon is back while its window is open")} value={s.general.hideDockIcon} onChange={(v) => save({ general: { hideDockIcon: v } })} />
             )}
+            </>
+            )}
           </Group>
+          {/* A server is updated with its package or image. */}
+          {!inServer && (
           <Group title={t("Updates")}>
             <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />
           </Group>
+          )}
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
             {s.general.showCaptureDialog && (
               <Toggle title={t("Skip it for files with a category")} hint={t("Videos, music, documents… start right away in their category's folder; other files still ask")} value={s.general.skipDialogForCategorized} onChange={(v) => save({ general: { skipDialogForCategorized: v } })} />
             )}
-            <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
-            {s.general.showProgressWindow && (
+            {!inServer && <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />}
+            {!inServer && s.general.showProgressWindow && (
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />
             )}
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
@@ -338,10 +438,13 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               />
             </Row>
           </Group>
+          {/* The server's clipboard is nobody's. */}
+          {!inServer && (
           <Group title={t("Clipboard")}>
             <Toggle title={t("Watch the clipboard for links")} value={s.clipboard.monitor} onChange={(v) => save({ clipboard: { monitor: v } })} />
             <Toggle title={t("Ask before adding copied links")} hint={t("Off = copied links go straight into the list, to start whenever you want")} value={s.clipboard.ask} onChange={(v) => save({ clipboard: { ask: v } })} />
           </Group>
+          )}
         </>
       );
     }

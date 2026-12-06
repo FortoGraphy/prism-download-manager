@@ -1,6 +1,7 @@
-// Typed bridge to the Rust side. When the UI runs outside Tauri (plain browser
-// during development, design reviews, marketing screenshots) calls are served by
-// an in-memory demo backend instead.
+// Typed bridge to the Rust side. When the UI is served by `prism-server` (Prism on a
+// server, see server.ts) calls go to it over HTTP. When the UI runs outside Tauri
+// otherwise (plain browser during development, design reviews, marketing screenshots)
+// calls are served by an in-memory demo backend instead.
 
 import type { MediaFile, MediaJob, MediaRequest, ShrinkPlan, ToolsRequest } from "./media";
 import type {
@@ -24,6 +25,7 @@ import type {
 } from "./types";
 import type { VideoChapter } from "./videoPart";
 import { demoBackend } from "./demoHost";
+import { inServer, serverInvoke, serverSubscribe } from "./server";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -36,6 +38,8 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
     if (inTauri) {
       const core = await import("@tauri-apps/api/core");
       invokeImpl = core.invoke as InvokeFn;
+    } else if (inServer) {
+      invokeImpl = serverInvoke;
     } else {
       const mock = await demoBackend();
       invokeImpl = mock.invoke as InvokeFn;
@@ -50,6 +54,7 @@ export async function onCoreEvent(handler: (e: CoreEvent) => void): Promise<() =
     const { listen } = await import("@tauri-apps/api/event");
     return listen<CoreEvent>("core", (e) => handler(e.payload));
   }
+  if (inServer) return serverSubscribe(handler);
   const mock = await demoBackend();
   return mock.subscribe(handler);
 }
@@ -60,6 +65,8 @@ export async function onAppEvent<T>(name: string, handler: (payload: T) => void)
     const { listen } = await import("@tauri-apps/api/event");
     return listen<T>(name, (e) => handler(e.payload));
   }
+  // The server has no shell of its own: its events are all the core's.
+  if (inServer) return () => {};
   const mock = await demoBackend();
   return mock.subscribeApp(name, handler as (p: unknown) => void);
 }
