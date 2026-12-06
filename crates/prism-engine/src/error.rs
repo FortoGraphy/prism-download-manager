@@ -57,14 +57,15 @@ pub enum EngineError {
     /// A web page came back where a file was expected (an error or check page).
     #[error("the server sent a web page instead of the file")]
     WebPage,
-    /// Checksum verification failed after completion. The file is kept at `path`.
+    /// Checksum verification failed after completion. The file is kept at `path` (the part
+    /// file; an existing file at the destination is left as it was).
     #[error("checksum mismatch: expected {expected}, got {actual}")]
     ChecksumMismatch {
         /// Expected hex digest.
         expected: String,
         /// Computed hex digest.
         actual: String,
-        /// Path of the downloaded file.
+        /// Path of the kept (unverified) part file.
         path: PathBuf,
     },
     /// The download was cancelled.

@@ -979,6 +979,31 @@ async fn checksum_verification() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bad_checksum_cannot_replace_an_existing_file() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("keep.bin");
+    std::fs::write(&target, b"previous verified file").unwrap();
+    let mut req = request(&srv.url("/file/keep.bin?size=1024&seed=23"), dir.path(), 2);
+    req.destination.conflict = ConflictPolicy::Overwrite;
+    req.checksum = Some(ExpectedChecksum {
+        algo: ChecksumAlgo::Sha256,
+        hex: "00".repeat(32),
+    });
+    let error = wait(&engine().start(req, None, vec![]), 10)
+        .await
+        .unwrap_err();
+    assert_eq!(std::fs::read(&target).unwrap(), b"previous verified file");
+    match error {
+        EngineError::ChecksumMismatch { path, .. } => {
+            assert_ne!(path, target);
+            assert!(path.exists(), "unverified bytes are kept for inspection");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn file_name_from_content_disposition_and_conflict_rename() {
     let srv = default_server().await;
     let dir = tempfile::tempdir().unwrap();

@@ -266,6 +266,18 @@ pub(crate) async fn finalize(
         }
         None => None,
     };
+    // Compare before placing the file: with Overwrite a corrupt download must not replace the
+    // existing file. The rejected bytes stay under the part file's name.
+    if let Some((expected, actual)) = actual
+        && expected != actual
+    {
+        discard_copy(&decoded);
+        return Err(EngineError::ChecksumMismatch {
+            expected,
+            actual,
+            path: part_path.to_path_buf(),
+        });
+    }
     let path = match place_file(source, final_path, conflict) {
         Ok(path) => path,
         Err(e) => {
@@ -280,15 +292,6 @@ pub(crate) async fn finalize(
         let mut m = job.meta();
         m.final_path = Some(path.clone());
         m.total = Some(size);
-    }
-    if let Some((expected, actual)) = actual
-        && expected != actual
-    {
-        return Err(EngineError::ChecksumMismatch {
-            expected,
-            actual,
-            path,
-        });
     }
     if use_server_timestamp {
         let last_modified = job.meta().last_modified.clone();
