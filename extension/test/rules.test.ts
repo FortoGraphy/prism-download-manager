@@ -6,6 +6,7 @@ import {
   filenameFromUrl,
   isAttachment,
   isHandoffUrl,
+  isMagnetUrl,
   matchesExtension,
   matchesMime,
   siteMatches,
@@ -101,6 +102,15 @@ describe('decideCapture', () => {
     expect(decideCapture({ ...base, url: 'data:application/zip;base64,AAAA' }, S, ctx).capture).toBe(false);
     expect(decideCapture({ ...base, method: 'POST' }, S, ctx).reason).toMatch(/POST/);
     expect(isHandoffUrl('ftp://x/y.zip')).toBe(true);
+  });
+  it('recognises magnet links for "Download with Prism" (#197)', () => {
+    expect(isMagnetUrl('magnet:?xt=urn:btih:abc&dn=x')).toBe(true);
+    expect(isMagnetUrl('MAGNET:?xt=urn:btih:abc')).toBe(true);
+    expect(isMagnetUrl('https://x.com/magnet:?xt=1')).toBe(false);
+    expect(isMagnetUrl('magnet:')).toBe(false);
+    expect(isMagnetUrl(undefined)).toBe(false);
+    // Still not a browser download the capture rules could take.
+    expect(decideCapture({ url: 'magnet:?xt=urn:btih:abc' }, S, ctx).capture).toBe(false);
   });
   it('honours pause, bypass, disable, exclusions and minimum size', () => {
     expect(decideCapture(base, S, { paused: true, bypass: false }).capture).toBe(false);

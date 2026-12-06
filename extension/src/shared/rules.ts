@@ -5,6 +5,11 @@ export function isHandoffUrl(url: string | undefined): boolean {
   return !!url && /^(https?|ftp):\/\//i.test(url);
 }
 
+/** A magnet link: never a browser download, but "Download with Prism" hands it over (#197). */
+export function isMagnetUrl(url: string | undefined): boolean {
+  return !!url && /^magnet:\?/i.test(url);
+}
+
 function safeUrl(u: string | undefined): URL | null {
   if (!u) return null;
   try {

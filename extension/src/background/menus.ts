@@ -2,7 +2,7 @@ import { t } from '../shared/i18n';
 /** Context menu items. Created on install/startup, handled at top level. */
 import { api } from '../shared/api';
 import type { DownloadRequest, VideoRequest } from '../shared/protocol';
-import { filenameFromUrl, isHandoffUrl } from '../shared/rules';
+import { filenameFromUrl, isHandoffUrl, isMagnetUrl } from '../shared/rules';
 import { showUnreachable } from './badge';
 import { collectAndSend } from './collect';
 import { actionTimeout, cookieHeaderFor, userAgent } from './context';
@@ -78,7 +78,7 @@ export async function handleMenuClick(info: chrome.contextMenus.OnClickData, tab
   switch (info.menuItemId) {
     case 'prism-link': {
       const url = info.linkUrl ?? info.srcUrl;
-      if (url && isHandoffUrl(url)) await sendSingleLink(url, info.frameUrl ?? info.pageUrl, tab, 'contextMenu');
+      if (url && (isHandoffUrl(url) || isMagnetUrl(url))) await sendSingleLink(url, info.frameUrl ?? info.pageUrl, tab, 'contextMenu');
       else if (info.mediaType === 'video' || info.mediaType === 'audio') await downloadElementVideo(info, tab);
       break;
     }
