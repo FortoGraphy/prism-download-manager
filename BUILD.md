@@ -92,6 +92,21 @@ npm run build --prefix extension && (cd app && npm run tauri:build)
   path changes every run) and registers per-user manifests.
 * **Autostart** is a setting (on by default) handled by the app itself.
 
+## Prism on a server (Docker)
+
+`crates/prism-server` runs the same core without a desktop and serves the interface
+(`app/dist`) to web browsers. On Linux, building it needs `libssl-dev`, `pkg-config` and
+`cmake` (no WebKitGTK):
+
+```bash
+npm run build --prefix app
+cargo build --release -p prism-server
+./target/release/prism-server --web-dir app/dist     # http://127.0.0.1:8800
+```
+
+`docker build -t prism-server .` builds both into an image. Guide:
+[`docs/guide/server.md`](docs/guide/server.md).
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs tests, clippy and type checks on Windows, Linux and macOS.

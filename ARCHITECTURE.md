@@ -25,6 +25,7 @@ crates/
   prism-engine/            download engine library (no UI, no DB)
   prism-core/              application core: manager, db, queues, scheduler, grabber, video, ipc, platform
   prism-native-host/       native messaging host binary (browser <-> app bridge)
+  prism-server/            headless server: the core + the UI served to web browsers over HTTP (Docker, NAS)
   prism-testserver/        configurable local HTTP test server (throttle, drops, no-range, redirects, auth, limits) for tests + benchmarks
 app/                       Vite + React UI
   src-tauri/               Tauri 2 shell (commands, events, tray, windows)
@@ -171,6 +172,10 @@ Native messaging host name: `dev.prism.host`.
 * Rust → UI: one `progress` event per 250 ms with all changed items (diff), plus discrete `item-added/updated/removed` events. UI → Rust: `invoke` commands.
 * The list is virtualized (only visible rows mounted) → 1000+ items cost almost nothing.
 * Design tokens in `app/src/design/tokens.css`, documented in `docs/design-system.md`.
+* **On a server** (`prism-server`, see `docs/guide/server.md`) the same UI runs in a web browser:
+  `invoke` becomes `POST /api/invoke/<command>`, events arrive as server-sent events from
+  `/api/events` (one stream per browser tab, shared by its dialogs), and the secondary windows open
+  as frames over the main page (`app/src/lib/server.ts`).
 
 ## 8. Data model (SQLite, simplified)
 
