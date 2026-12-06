@@ -13,7 +13,7 @@ import { type AppState, counts, useApp, type View } from "../lib/store";
 import { openTools, selectedMediaPaths } from "../lib/tools";
 import { attempt, useUi } from "../lib/ui";
 import { openFolderLabel } from "../lib/platform";
-import { inServer } from "../lib/server";
+import { inServer, signedInUser, signOut } from "../lib/server";
 
 const same = (a: View, b: View) => a.kind === b.kind && ("id" in a ? a.id : "") === ("id" in b ? b.id : "");
 
@@ -279,9 +279,16 @@ function SideFooter() {
   const resolved = document.documentElement.dataset.theme;
   return (
     <div className="side-foot">
-      {/* On a server there is no browser extension to connect. */}
+      {/* On a server there is no browser extension to connect: Sign out takes its place. */}
       {inServer ? (
-        <span className="spacer" />
+        signedInUser() !== null ? (
+          <button type="button" className="btn btn--ghost btn--sm side-foot__signout" data-tip={t("Signed in as {user}", { user: signedInUser() ?? "" })} onClick={() => void signOut()}>
+            <Icon name="power" size={15} />
+            <span className="ellipsis">{t("Sign out")}</span>
+          </button>
+        ) : (
+          <span className="spacer" />
+        )
       ) : (
       <button
         type="button"

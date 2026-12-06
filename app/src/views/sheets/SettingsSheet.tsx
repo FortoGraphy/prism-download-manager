@@ -23,7 +23,9 @@ import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
 import { IS_MAC, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
-import { inServer } from "../../lib/server";
+import { changePassword, inServer, signedInUser, signOut } from "../../lib/server";
+import { Modal } from "../../components/Modal";
+import { authMessage } from "../AuthScreen";
 import { versionNewer } from "../../lib/version";
 import { UI_SCALES } from "../../lib/zoom";
 
@@ -184,6 +186,85 @@ export function SettingsSheet({ section }: { section?: string }) {
   );
 }
 
+/** Prism on a server: who is signed in, a new password, signing out. */
+function AccountGroup() {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setOpen(false);
+    setCurrent("");
+    setNext("");
+    setRepeat("");
+    setError("");
+  };
+  const save = async () => {
+    if (next !== repeat) return setError(t("The passwords don't match."));
+    setBusy(true);
+    try {
+      await changePassword(current, next);
+      close();
+      toast(t("The password was changed. Other browsers are signed out."), { kind: "success" });
+    } catch (e) {
+      setError(e === "auth:wrong" ? t("The current password is wrong.") : authMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Group title={t("Account")}>
+      <Row title={t("Signed in as {user}", { user: signedInUser() ?? "" })} hint={t("Prism keeps the account on this server.")}>
+        <div className="inline">
+          <button type="button" className="btn btn--sm" onClick={() => setOpen(true)}>
+            <Icon name="key" size={14} /> {t("Change password…")}
+          </button>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => void signOut()}>
+            <Icon name="power" size={14} /> {t("Sign out")}
+          </button>
+        </div>
+      </Row>
+      {/* Only while open: the settings search renders the sections without a page to portal to. */}
+      {open && (
+      <Modal
+        open
+        onClose={close}
+        title={t("Change password")}
+        icon={<Icon name="key" size={18} className="text-accent" />}
+        width={420}
+        footer={
+          <>
+            <span className="spacer" />
+            <button type="button" className="btn btn--ghost" onClick={close}>
+              {t("Cancel")}
+            </button>
+            <button type="button" className="btn btn--primary" disabled={busy || !current || !next || !repeat} onClick={() => void save()}>
+              {t("Change password")}
+            </button>
+          </>
+        }
+      >
+        <div className="field">
+          <span className="field__label">{t("Current password")}</span>
+          <TextField value={current} onChange={setCurrent} label={t("Current password")} type="password" icon="key" />
+        </div>
+        <div className="field">
+          <span className="field__label">{t("New password")}</span>
+          <TextField value={next} onChange={setNext} label={t("New password")} type="password" icon="key" />
+        </div>
+        <div className="field">
+          <span className="field__label">{t("Repeat the password")}</span>
+          <TextField value={repeat} onChange={setRepeat} label={t("Repeat the password")} type="password" icon="key" onEnter={() => void save()} />
+          <span className={`field__hint${error ? " text-danger" : ""}`}>{error || t("The password needs at least 8 characters.")}</span>
+        </div>
+      </Modal>
+      )}
+    </Group>
+  );
+}
+
 function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <div className="group">
@@ -254,6 +335,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               />
             </Row>
           </Group>
+          {inServer && signedInUser() !== null && <AccountGroup />}
           <Group title={t("Startup")}>
             {/* A server starts with its service manager, and has no tray or window of its own. */}
             {!inServer && (

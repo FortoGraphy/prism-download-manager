@@ -90,6 +90,8 @@ interface UiState extends Persisted {
   toasts: Toast[];
   searchFocus: number;
   dragOver: boolean;
+  /** Phones: the sidebar, slid in over the list. */
+  navOpen: boolean;
 
   openSheet: (s: Sheet) => void;
   closeSheet: () => void;
@@ -101,6 +103,7 @@ interface UiState extends Persisted {
   setBottom: (p: Partial<Pick<Persisted, "bottomOpen" | "bottomTab" | "bottomHeight">>) => void;
   setWidth: (key: ColumnKey, w: number) => void;
   setDragOver: (v: boolean) => void;
+  setNavOpen: (v: boolean) => void;
   dismissToast: (id: number) => void;
 }
 
@@ -116,6 +119,7 @@ export const useUi = create<UiState>((set, get) => ({
   toasts: [],
   searchFocus: 0,
   dragOver: false,
+  navOpen: false,
 
   openSheet: (sheet) => set({ sheet, menu: null }),
   closeSheet: () => set({ sheet: null, menu: null }),
@@ -133,6 +137,7 @@ export const useUi = create<UiState>((set, get) => ({
     save(persisted(get()));
   },
   setDragOver: (dragOver) => set({ dragOver }),
+  setNavOpen: (navOpen) => set({ navOpen }),
   dismissToast: (id) => set({ toasts: get().toasts.filter((x) => x.id !== id) }),
 }));
 

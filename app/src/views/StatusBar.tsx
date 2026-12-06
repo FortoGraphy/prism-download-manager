@@ -61,7 +61,7 @@ export function StatusBar() {
           <b>{speed ? formatSpeed(speed) : "0 B/s"}</b>
         </span>
       )}
-      <span className="sb">{tr("{active} active · {queued} queued", { active: <b>{c.active}</b>, queued: <b>{c.queued}</b> })}</span>
+      <span className="sb sb--count">{tr("{active} active · {queued} queued", { active: <b>{c.active}</b>, queued: <b>{c.queued}</b> })}</span>
       {running.length > 0 && (
         <span className="sb">
           <Icon name="queue" size={12} strokeWidth={2} />

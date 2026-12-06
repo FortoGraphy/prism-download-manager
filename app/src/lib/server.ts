@@ -21,6 +21,79 @@ export const inServer =
 /** Said for what only the desktop app can do (as `NOT_ON_SERVER` in the server's commands.rs). */
 export const NOT_ON_SERVER = "Not available when Prism runs on a server";
 
+// The styles for phones and the sign-in page apply to a page served by Prism only.
+if (inServer) document.documentElement.dataset.server = "";
+// A dialog opened over a phone's whole screen (see `place` below) takes the phone's layout.
+if (inServer && (window.frameElement as HTMLElement | null)?.classList.contains("is-full")) {
+  document.documentElement.dataset.full = "";
+}
+
+// ----- the account (crates/prism-server/src/auth.rs) ----------------------------------------
+
+export interface AuthState {
+  /** An account exists (else the page offers to create one). */
+  account: boolean;
+  signedIn: boolean;
+  user?: string | null;
+  /** Signing in is off (a proxy in front asks for a password). */
+  noAuth: boolean;
+}
+
+/** The version of the server that served the page. */
+export const serverVersion = () => (inServer ? (window as ServerWindow).__PRISM_SERVER__?.version : undefined);
+
+let currentUser: string | null = null;
+
+/** The signed-in account's name (once `authState` found it). */
+export const signedInUser = () => currentUser;
+
+export async function authState(): Promise<AuthState> {
+  const res = await fetch("/api/auth/state", { credentials: "same-origin", cache: "no-store" });
+  if (!res.ok) throw new Error(`${res.status}`);
+  const state = (await res.json()) as AuthState;
+  currentUser = state.signedIn ? (state.user ?? null) : null;
+  return state;
+}
+
+/** POSTs to the account's routes. Rejects with the server's code (`auth:wrong`, `auth:wait:42`, …)
+ *  or `network`. */
+async function authPost(path: string, body: Record<string, unknown>): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/auth/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-prism-request": "1" },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+    });
+  } catch {
+    throw "network";
+  }
+  if (res.ok) return;
+  const err = await res.json().catch(() => ({}) as { error?: string });
+  throw (err as { error?: string }).error ?? `${res.status}`;
+}
+
+export const createAccount = (user: string, password: string, code: string, remember: boolean) =>
+  authPost("setup", { user, password, code, remember });
+export const signIn = (user: string, password: string, remember: boolean) => authPost("login", { user, password, remember });
+export const changePassword = (current: string, password: string) => authPost("password", { current, password });
+
+/** Signs out and shows the sign-in page. */
+export async function signOut() {
+  await authPost("logout", {}).catch(() => undefined);
+  toSignIn();
+}
+
+/** The session is gone (signed out elsewhere, expired): the main page starts over at "Sign in". */
+function toSignIn() {
+  try {
+    (window.top ?? window).location.reload();
+  } catch {
+    window.location.reload();
+  }
+}
+
 /** The main page's windows and event stream, shared by its dialogs. */
 interface ServerHost {
   /** Opens (or brings forward) a dialog: `hash` is its route, e.g. `capture/<id>`. */
@@ -69,6 +142,10 @@ export async function serverInvoke<T>(cmd: string, args: Record<string, unknown>
     throw "Prism's server can't be reached";
   }
   if (res.ok) return (await res.json()) as T;
+  if (res.status === 401) {
+    toSignIn();
+    throw "auth";
+  }
   const body = await res.text().catch(() => "");
   let message = body || `${res.status} ${res.statusText}`;
   try {
@@ -189,9 +266,13 @@ function createHost(): ServerHost {
     if (source) return;
     source = new EventSource("/api/events");
     source.onmessage = (e) => dispatch(e.data as string);
-    // The browser reconnects by itself.
+    // The browser reconnects by itself, unless the session is gone: then it's "Sign in".
     source.onerror = () => {
       lost = true;
+      void authState().then(
+        (s) => !s.signedIn && toSignIn(),
+        () => undefined,
+      );
     };
     source.onopen = () => {
       if (lost) {
@@ -218,7 +299,17 @@ function createHost(): ServerHost {
         animation: server-window-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
       }
       [data-theme="light"] .server-window { box-shadow: 0 30px 70px -24px rgb(20 24 40 / 0.4), 0 0 0 1px rgb(20 24 40 / 0.08); }
-      .server-window.is-full { border-radius: 0; box-shadow: none; }
+      /* Phones: the whole screen but the notch and the home indicator (a frame gets no
+         safe-area insets of its own); the page's colour shows there. */
+      .server-window.is-full {
+        top: env(safe-area-inset-top); left: env(safe-area-inset-left);
+        /* A frame doesn't stretch between its edges: its size is given. */
+        width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));
+        height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        border-radius: 0; box-shadow: none; animation-name: server-window-rise;
+      }
+      .server-windows:has(.is-full) { background: var(--bg-canvas); pointer-events: auto; }
+      @keyframes server-window-rise { from { opacity: 0; transform: translateY(24px); } }
       .server-window.is-closing { animation: server-window-shut 0.14s ease-in both; }
       @keyframes server-window-pop { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
       @keyframes server-window-shut { to { opacity: 0; transform: scale(0.97); } }
@@ -271,7 +362,6 @@ function createHost(): ServerHost {
     // Phones and narrow windows: the dialog takes the whole page.
     if (w + 16 > innerWidth || h + 16 > innerHeight) {
       f.classList.add("is-full");
-      Object.assign(f.style, { left: "0px", top: "0px", width: "100vw", height: "100dvh" });
       return;
     }
     const x = Math.round((innerWidth - w) / 2) + cascade * 28;

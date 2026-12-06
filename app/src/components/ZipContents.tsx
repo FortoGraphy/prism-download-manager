@@ -117,6 +117,8 @@ function useWindowFitsBody(ref: RefObject<HTMLElement | null>, open: boolean) {
       const fitted = (height: number) => (opened.current ? Math.max(base ?? height, height + need) : (base ?? height));
       // On a server the window is a frame over the main page: it grows itself.
       const frame = inServer ? (window.frameElement as HTMLElement | null) : null;
+      // (On a phone it has the whole screen already.)
+      if (frame?.classList.contains("is-full")) return;
       if (frame) {
         base ??= frame.offsetHeight;
         frame.style.height = `${Math.min(fitted(frame.offsetHeight), window.parent.innerHeight - 16)}px`;
