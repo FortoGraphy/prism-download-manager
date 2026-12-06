@@ -16,6 +16,8 @@ services:
       # The user and group Prism runs as; they get both folders below.
       PUID: 1000
       PGID: 1000
+      # The scheduler's clock: your time zone.
+      TZ: UTC
     volumes:
       - ./config:/config
       - ./downloads:/downloads

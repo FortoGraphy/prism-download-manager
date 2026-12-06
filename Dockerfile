@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # ---- what runs ----------------------------------------------------------------------------
 FROM debian:trixie-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates libssl3t64 \
+ && apt-get install -y --no-install-recommends ca-certificates libssl3t64 tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /config /downloads
 COPY --from=server /usr/local/bin/prism-server /app/prism-server

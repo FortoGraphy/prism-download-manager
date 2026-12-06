@@ -32,6 +32,9 @@ Then open **http://\<server\>:8800** and sign in as **prism** with your password
 | `/config` | Settings, the list of downloads, logs, and the video tools Prism fetches (yt-dlp, ffmpeg). |
 | `/downloads` | Where downloads go until you choose another folder in **Settings → Downloads**. |
 
+Set `TZ` to your time zone (for example `-e TZ=Europe/Berlin`) so the scheduler starts and
+stops queues at your local time; without it, the container runs on UTC.
+
 Prism runs as user and group **1000** inside the container, and gives itself the two folders
 when it starts. Set `PUID` and `PGID` to run it as another user, for example the owner of your
 downloads share. Folders you choose later in Settings must be ones the container can write to,
