@@ -13,6 +13,7 @@ import { mediaPath } from "../lib/tools";
 import { attempt, toast } from "../lib/ui";
 import { copyText, win } from "../lib/win";
 import { IS_MAC } from "../lib/platform";
+import { inServer } from "../lib/server";
 
 export default function CompleteWindow({ id }: { id: string }) {
   const item = useApp((s) => s.items[id]);
@@ -37,7 +38,8 @@ export default function CompleteWindow({ id }: { id: string }) {
   // still-pressed mouse to the OS with the real file, so it drops into WhatsApp,
   // a mail, Explorer… exactly like dragging it from a folder.
   // Windows and macOS: Linux has no drag-out yet (the command says so), so nothing to grab there.
-  const canDrag = !!item && item.status === "completed" && !/Linux/i.test(navigator.userAgent);
+  // Not in a browser either (Prism on a server): the file is on the server.
+  const canDrag = !!item && item.status === "completed" && !inServer && !/Linux/i.test(navigator.userAgent);
   const onDragStart = (e: React.DragEvent) => {
     e.preventDefault();
     if (canDrag) void attempt(api.startFileDrag(id), t("Could not drag the file"));
@@ -105,9 +107,12 @@ export default function CompleteWindow({ id }: { id: string }) {
         >
           <Icon name="copy" size={15} />
         </button>
-        <button type="button" className="btn" disabled={!item} onClick={() => void run(api.revealItem(id), t("Could not open the folder"))}>
-          <Icon name="folder-open" size={15} /> {IS_MAC ? t("Show in Finder") : t("Open folder")}
-        </button>
+        {/* On a server the folder is the server's; Open brings the file to this browser. */}
+        {!inServer && (
+          <button type="button" className="btn" disabled={!item} onClick={() => void run(api.revealItem(id), t("Could not open the folder"))}>
+            <Icon name="folder-open" size={15} /> {IS_MAC ? t("Show in Finder") : t("Open folder")}
+          </button>
+        )}
         <button type="button" className="btn btn--primary" autoFocus disabled={!item} onClick={() => void run(api.openItem(id), t("Could not open the file"))}>
           <Icon name="open-file" size={15} /> {t("Open")}
         </button>

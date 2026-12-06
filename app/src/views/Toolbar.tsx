@@ -11,6 +11,7 @@ import { useApp } from "../lib/store";
 import { attempt, useUi } from "../lib/ui";
 import { win } from "../lib/win";
 import { keyLabel } from "../lib/platform";
+import { inServer } from "../lib/server";
 
 /** Toolbar buttons Settings › Appearance can hide (#224, #222); Add URL, Resume, Pause and Delete
  *  always stay. */
@@ -92,15 +93,16 @@ export function Toolbar() {
           onClick={() => void actions.toggleLimiter()}
         />
       )}
-      {show("mini") && <IconButton icon="mini-mode" className="toolbar-wide-only" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />}
+      {show("mini") && !inServer && <IconButton icon="mini-mode" className="toolbar-wide-only" label={t("Mini window")} kbd="Ctrl Shift M" onClick={actions.toggleMini} />}
       </div>
       <span className="spacer" data-tauri-drag-region />
       <SearchBox />
-      {/* Without a tray icon its Quit is gone, so the window has one (#60). */}
-      {noTray && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
+      {/* Without a tray icon its Quit is gone, so the window has one (#60). A server has neither:
+          it runs until its service manager stops it, and the browser's tab is the window. */}
+      {noTray && !inServer && <IconButton icon="power" label={t("Quit Prism")} onClick={() => void api.quit()} />}
       {/* Settings is the gear at the bottom of the sidebar; without the sidebar it's here. */}
       {compact && <IconButton icon="options" label={t("Settings")} kbd="Ctrl ," onClick={() => ui().openSheet({ kind: "settings" })} />}
-      <Caption />
+      {!inServer && <Caption />}
     </header>
   );
 }

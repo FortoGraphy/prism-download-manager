@@ -13,6 +13,7 @@ import { type AppState, counts, useApp, type View } from "../lib/store";
 import { openTools, selectedMediaPaths } from "../lib/tools";
 import { attempt, useUi } from "../lib/ui";
 import { openFolderLabel } from "../lib/platform";
+import { inServer } from "../lib/server";
 
 const same = (a: View, b: View) => a.kind === b.kind && ("id" in a ? a.id : "") === ("id" in b ? b.id : "");
 
@@ -265,6 +266,7 @@ function SideFooter() {
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const theme = useApp((s) => s.settings?.appearance.theme ?? "system");
   useEffect(() => {
+    if (inServer) return;
     const load = () => void api.integrationStatus().then(setStatus, () => setStatus(null));
     load();
     const timer = window.setInterval(load, 30_000);
@@ -277,6 +279,10 @@ function SideFooter() {
   const resolved = document.documentElement.dataset.theme;
   return (
     <div className="side-foot">
+      {/* On a server there is no browser extension to connect. */}
+      {inServer ? (
+        <span className="spacer" />
+      ) : (
       <button
         type="button"
         className="side-foot__status"
@@ -290,6 +296,7 @@ function SideFooter() {
           })}
         </span>
       </button>
+      )}
       <button
         type="button"
         className="tb-btn"

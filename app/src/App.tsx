@@ -9,6 +9,7 @@ import { type Route, parseRoute } from "./lib/route";
 import { patchSettings } from "./lib/actions";
 import { api } from "./lib/api";
 import { useApp } from "./lib/store";
+import { inServer, openWindowsForEvents } from "./lib/server";
 import { attempt } from "./lib/ui";
 import { stepScale } from "./lib/zoom";
 import { MainWindow } from "./views/MainWindow";
@@ -61,6 +62,8 @@ function View({ route }: { route: Route }) {
  *  zoom a page in a browser. The keys' place counts too: on a Czech keyboard Ctrl+0 types "é". */
 function useZoomKeys() {
   useEffect(() => {
+    // In a browser (Prism on a server) the browser's own zoom does it.
+    if (inServer) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const dir =
@@ -101,6 +104,13 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.window = route.name;
   }, [route.name]);
+
+  // On a server the main page opens the windows the desktop app's shell opens (Download File,
+  // video, Download complete…), as frames over itself.
+  useEffect(() => {
+    if (!inServer || !ready || route.name !== "main" || window.top !== window) return;
+    return openWindowsForEvents(() => useApp.getState().settings);
+  }, [ready, route.name]);
 
   // The tray menu and notifications follow the language the main window uses.
   useEffect(() => {

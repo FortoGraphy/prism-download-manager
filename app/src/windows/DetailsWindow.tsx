@@ -13,6 +13,7 @@ import { useApp } from "../lib/store";
 import { attempt } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText, win } from "../lib/win";
+import { inServer } from "../lib/server";
 
 export default function DetailsWindow({ id, simple }: { id: string; simple?: boolean }) {
   const item = useApp((s) => s.items[id]);
@@ -61,6 +62,8 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
       icon={<Icon name={sv.icon} size={16} className={`text-${sv.tone === "neutral" ? "tertiary" : sv.tone}`} />}
       title={`${sv.label}${p.pct != null && status !== "completed" ? ` · ${Math.floor(p.pct)}%` : ""} · ${item.fileName}`}
       actions={
+        // A frame over the page (Prism on a server) is always on top of it.
+        !inServer && (
         <IconButton
           icon="pin"
           size={15}
@@ -71,6 +74,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
             void win.setAlwaysOnTop(!pinned);
           }}
         />
+        )
       }
     >
       <div className="hero">
@@ -205,9 +209,11 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
             {t("Cancel")}
           </button>
         )}
-        <button type="button" className="btn" onClick={() => void attempt(api.revealItem(id), t("Could not open the folder"))}>
-          <Icon name="folder-open" size={15} /> {t("Folder")}
-        </button>
+        {!inServer && (
+          <button type="button" className="btn" onClick={() => void attempt(api.revealItem(id), t("Could not open the folder"))}>
+            <Icon name="folder-open" size={15} /> {t("Folder")}
+          </button>
+        )}
         {status === "completed" ? (
           <button type="button" className="btn btn--primary" onClick={() => void attempt(api.openItem(id), t("Could not open the file"))}>
             <Icon name="open-file" size={15} /> {t("Open")}

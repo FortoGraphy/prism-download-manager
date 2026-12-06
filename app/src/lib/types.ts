@@ -480,5 +480,7 @@ export type CoreEvent =
   | { type: "grabber"; payload: { project_id: string; event: GrabberEvent } }
   | { type: "toolsProgress"; payload: { tool: string; downloaded: number; total?: number | null } }
   | { type: "mediaJob"; payload: import("./media").MediaJob }
+  | { type: "openTorrent"; payload: { source: string } }
+  | { type: "openModel"; payload: { source: string } }
   | { type: "showMain" }
   | { type: "exitRequested" };

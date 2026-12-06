@@ -6,6 +6,7 @@ import { t, tr } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
 import { copyText } from "../lib/win";
+import { inServer } from "../lib/server";
 
 /** Browsers the guide offers, in display order (ids match `prism_native_host::Browser::id`). */
 const ORDER = ["chrome", "edge", "brave", "opera", "vivaldi", "helium", "thorium", "chromium", "firefox", "zen", "waterfox"] as const;
@@ -51,6 +52,8 @@ const OS: "windows" | "mac" | "linux" = /Mac/i.test(navigator.userAgent) ? "mac"
 export function useExtensionStatus(intervalMs = 2000) {
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   useEffect(() => {
+    // A server has no browser extension to ask about.
+    if (inServer) return;
     let alive = true;
     const tick = () =>
       void api.integrationStatus().then(

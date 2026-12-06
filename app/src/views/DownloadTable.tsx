@@ -19,6 +19,7 @@ import { EmptyState } from "./EmptyState";
 import { itemMenu } from "./itemMenu";
 import { useVisibleIds } from "./useListing";
 import { showInFolderLabel } from "../lib/platform";
+import { inServer } from "../lib/server";
 
 const ROW = { comfortable: 44, compact: 30 } as const;
 
@@ -283,7 +284,8 @@ interface RowProps {
 // A finished file drags out of the list by its icon (#245), into a chat, an e-mail, a folder or
 // a video editor; when its row is selected, every selected finished file goes along. The rest of
 // the row still selects by dragging (#208). Not on Linux yet.
-const CAN_DRAG_OUT = typeof navigator !== "undefined" && !/Linux/i.test(navigator.userAgent);
+// Not in a browser either (Prism on a server): the files are on the server.
+const CAN_DRAG_OUT = !inServer && typeof navigator !== "undefined" && !/Linux/i.test(navigator.userAgent);
 
 function dragOutProps(id: string) {
   const plain = (e: React.MouseEvent) => !(e.ctrlKey || e.metaKey || e.shiftKey);

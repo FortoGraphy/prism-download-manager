@@ -1319,5 +1319,8 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Trascina un download completato dalla sua icona in una cartella, una chat o un programma di montaggio video. Selezionane più di uno per trascinarli tutti insieme.",
   "Open from the notification": "Apri dalla notifica",
   "On Windows, clicking the Download complete notification opens the file.": "Su Windows, un clic sulla notifica Download completato apre il file.",
-  "Drag finished files out of the list, and open them from their notification.": "Trascina i file completati fuori dall'elenco e aprili dalla loro notifica."
+  "Drag finished files out of the list, and open them from their notification.": "Trascina i file completati fuori dall'elenco e aprili dalla loro notifica.",
+  "A folder on the server": "Una cartella sul server",
+  "A file on the server": "Un file sul server",
+  "Where on the server to save it": "Dove salvarlo sul server"
 }

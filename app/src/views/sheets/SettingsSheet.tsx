@@ -23,6 +23,7 @@ import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
 import { IS_MAC, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
+import { inServer } from "../../lib/server";
 import { versionNewer } from "../../lib/version";
 import { UI_SCALES } from "../../lib/zoom";
 
@@ -49,7 +50,12 @@ export const SECTIONS: Section[] = (
     { id: "statistics", label: tk("Statistics"), icon: "stats" },
     { id: "about", label: tk("About Prism"), icon: "info" },
   ] as Section[]
-).filter((x) => !(x.id === "browser" && demoHost())); // the website's live demo has no browser to connect
+).filter(
+  (x) =>
+    // The website's live demo has no browser to connect. A server has none either, nor the
+    // program agents and scripts use (it talks to Prism on the same computer).
+    !(x.id === "browser" && (demoHost() || inServer)) && !(x.id === "automation" && inServer),
+);
 
 const save = (patch: DeepPartial<Settings>) => void patchSettings(patch);
 const DEFAULT_HUB = "https://huggingface.co";
@@ -249,6 +255,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             </Row>
           </Group>
           <Group title={t("Startup")}>
+            {/* A server starts with its service manager, and has no tray or window of its own. */}
+            {!inServer && (
+            <>
             <Toggle
               title={t("Launch at startup")}
               hint={mac ? t("Opens at login and waits in the menu bar") : t("Start with Windows, minimized to the tray")}
@@ -259,6 +268,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               }}
             />
             <Toggle title={t("Start minimized")} value={s.general.startMinimized} onChange={(v) => save({ general: { startMinimized: v } })} />
+            </>
+            )}
             <Toggle
               title={t("Continue downloads when Prism starts")}
               hint={t("What was downloading or waiting in a queue when Prism closed starts again")}
@@ -277,6 +288,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 ]}
               />
             </Row>
+            {!inServer && (
+            <>
             <Toggle
               title={mac ? t("Close button keeps Prism in the menu bar") : t("Close button hides to the tray")}
               hint={noTray ? t("Downloads keep running; quit with the power button in the toolbar") : mac ? t("Downloads keep running; quit from the menu bar icon") : t("Downloads keep running; quit from the tray menu")}
@@ -292,17 +305,22 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             {mac && (
               <Toggle title={t("Hide the Dock icon")} hint={t("While Prism waits in the menu bar. The icon is back while its window is open")} value={s.general.hideDockIcon} onChange={(v) => save({ general: { hideDockIcon: v } })} />
             )}
+            </>
+            )}
           </Group>
+          {/* A server is updated with its package or image. */}
+          {!inServer && (
           <Group title={t("Updates")}>
             <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />
           </Group>
+          )}
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
             {s.general.showCaptureDialog && (
               <Toggle title={t("Skip it for files with a category")} hint={t("Videos, music, documents… start right away in their category's folder; other files still ask")} value={s.general.skipDialogForCategorized} onChange={(v) => save({ general: { skipDialogForCategorized: v } })} />
             )}
-            <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
-            {s.general.showProgressWindow && (
+            {!inServer && <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />}
+            {!inServer && s.general.showProgressWindow && (
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />
             )}
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
@@ -338,10 +356,13 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               />
             </Row>
           </Group>
+          {/* The server's clipboard is nobody's. */}
+          {!inServer && (
           <Group title={t("Clipboard")}>
             <Toggle title={t("Watch the clipboard for links")} value={s.clipboard.monitor} onChange={(v) => save({ clipboard: { monitor: v } })} />
             <Toggle title={t("Ask before adding copied links")} hint={t("Off = copied links go straight into the list, to start whenever you want")} value={s.clipboard.ask} onChange={(v) => save({ clipboard: { ask: v } })} />
           </Group>
+          )}
         </>
       );
     }

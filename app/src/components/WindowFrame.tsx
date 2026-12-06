@@ -3,6 +3,7 @@ import { Icon } from "../design/icons";
 import { inTauri } from "../lib/api";
 import { demoHost } from "../lib/demoHost";
 import { t } from "../lib/i18n";
+import { inServer } from "../lib/server";
 import { win } from "../lib/win";
 
 /** Preview sizes mirror `spec()` in src-tauri/src/windows.rs (used only in the browser preview). */
@@ -72,7 +73,8 @@ export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, 
           </span>
           {actions}
           <div className="caption">
-            {minimizable && (
+            {/* A frame over the page (Prism on a server) has nowhere to minimize to. */}
+            {minimizable && !inServer && (
               <button type="button" className="caption__btn" aria-label={t("Minimize")} onClick={() => void win.minimize()}>
                 <Icon name="minimize" size={16} strokeWidth={1.25} />
               </button>
@@ -87,8 +89,9 @@ export function WindowFrame({ kind, title, icon, actions, onClose, minimizable, 
     </div>
   );
 
-  // In the app and on the website's live demo, the window is the frame; elsewhere (dev preview) it sits on a pretend desktop.
-  if (inTauri || demoHost()) return frame;
+  // In the app, on the website's live demo and on a server (a frame over the main page), the
+  // window is the frame; elsewhere (dev preview) it sits on a pretend desktop.
+  if (inTauri || demoHost() || inServer) return frame;
   const [w, h] = WINDOW_SIZES[kind];
   return (
     <div className="preview-desktop">

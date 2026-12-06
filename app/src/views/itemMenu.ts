@@ -9,6 +9,7 @@ import { useApp } from "../lib/store";
 import { mediaPath, openTools, quickConvert } from "../lib/tools";
 import { attempt, type MenuEntry, useUi } from "../lib/ui";
 import { propertiesLabel, showInFolderLabel } from "../lib/platform";
+import { inServer } from "../lib/server";
 
 export function itemMenu(ids: string[]): MenuEntry[] {
   const st = useApp.getState();
@@ -70,7 +71,8 @@ export function itemMenu(ids: string[]): MenuEntry[] {
 
   return [
     { label: t("Open"), icon: "open-file", kbd: "Enter", disabled: !done, onSelect: () => one && actions.open(one.id) },
-    { label: showInFolderLabel(), icon: "folder-open", disabled: !one, onSelect: () => one && actions.reveal(one.id) },
+    // On a server the folder is the server's (Open brings the file to the browser).
+    ...(inServer ? [] : [{ label: showInFolderLabel(), icon: "folder-open" as const, disabled: !one, onSelect: () => one && actions.reveal(one.id) }]),
     ...tools,
     { separator: true },
     { label: t("Resume"), icon: "resume", disabled: !list.some((i) => canResume(i.status) || i.status === "queued"), onSelect: () => actions.resume(ids) },

@@ -1,4 +1,5 @@
 import { tk } from "./i18n";
+import { inServer } from "./server";
 
 /** "Download complete" sounds to choose from (Settings › Sounds). "classic" is complete.wav;
  *  every other id plays sounds/complete-<id>.wav. Names are marked for translation: show
@@ -32,8 +33,10 @@ export function customSoundFile(
 }
 
 /** Linux plays sounds through the system's player, from the app (#41): WebKitGTK's audio could
- *  stop the windows from updating. Elsewhere the window plays them. */
-export const NATIVE_SOUNDS = typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
+ *  stop the windows from updating. Elsewhere the window plays them, as does a browser showing
+ *  Prism on a server. */
+export const NATIVE_SOUNDS =
+  !inServer && typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
 
 /** The file (without .wav) under /sounds that plays for `kind`; an unknown complete sound
  *  falls back to the classic one. */
