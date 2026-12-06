@@ -336,9 +336,16 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
     if let Some(first) = menu.items()?.into_iter().next()
         && let Some(sub) = first.as_submenu()
     {
-        let show = MenuItem::with_id(app, "show-main", "Show Prism", true, Some("CmdOrCtrl+0"))?;
+        let show = MenuItem::with_id(
+            app,
+            "show-main",
+            i18n::greek_title("Show Prism", "Open Prism"),
+            true,
+            Some("CmdOrCtrl+0"),
+        )?;
         sub.insert(&show, 1)?;
         sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
+        app.manage(show);
     }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {

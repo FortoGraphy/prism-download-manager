@@ -10,8 +10,13 @@ export function t(key: Message, substitutions?: string | string[]): string {
   return english[key].message.replace(/\$value(\d+)\$/g, (_, index: string) => values[Number(index) - 1] ?? '');
 }
 
+export function resolveDocumentLanguage(locale: string): 'el' | 'en' | 'ja' {
+  const language = locale.split(/[-_]/)[0]?.toLowerCase();
+  return language === 'el' || language === 'ja' ? language : 'en';
+}
+
 export function setDocumentLanguage(): void {
-  document.documentElement.lang = api.i18n.getUILanguage().split(/[-_]/)[0]?.toLowerCase() === 'ja' ? 'ja' : 'en';
+  document.documentElement.lang = resolveDocumentLanguage(api.i18n.getUILanguage());
 }
 
 export function localizeDocument(): void {

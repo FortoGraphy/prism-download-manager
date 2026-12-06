@@ -995,6 +995,11 @@ pub fn app_run_id() -> u64 {
 pub async fn set_ui_language(app: AppHandle, language: String) -> CmdResult<()> {
     if crate::i18n::set_language(&language) {
         crate::tray::relabel(&app);
+        crate::windows::relabel(&app);
+        #[cfg(target_os = "macos")]
+        if let Some(item) = app.try_state::<tauri::menu::MenuItem<tauri::Wry>>() {
+            let _ = item.set_text(crate::i18n::greek_title("Show Prism", "Open Prism"));
+        }
     }
     Ok(())
 }

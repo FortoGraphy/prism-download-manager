@@ -15,7 +15,7 @@ struct Spec {
     height: f64,
     always_on_top: bool,
     resizable: bool,
-    title: &'static str,
+    title: (&'static str, &'static str),
     /// Smallest the user can resize to. `None` falls back to the generic
     /// `width.min(420) × height.min(240)` — fine for simple forms, but windows with a fixed
     /// footer (buttons that must not get squeezed against its own edges) or a multi-section
@@ -34,34 +34,52 @@ fn spec(kind: &str) -> Spec {
         min_size: None,
     };
     match kind {
-        "capture" => s(600.0, 440.0, true, false, "Download File"),
-        "batch" => s(820.0, 600.0, true, true, "Download Links"),
-        "video" => s(680.0, 640.0, true, true, "Download Video"),
-        "complete" => s(500.0, 300.0, true, false, "Download Complete"),
+        "capture" => s(600.0, 440.0, true, false, ("Download File", "Download file")),
+        "batch" => s(820.0, 600.0, true, true, ("Download Links", "Download links")),
+        "video" => s(680.0, 640.0, true, true, ("Download Video", "Download video")),
+        "complete" => s(
+            500.0,
+            300.0,
+            true,
+            false,
+            ("Download Complete", "Download complete"),
+        ),
         "details" => Spec {
             min_size: Some((640.0, 480.0)),
-            ..s(760.0, 600.0, false, true, "Download Details")
+            ..s(760.0, 600.0, false, true, ("Download Details", "Download details"))
         },
         // The auto-opened progress popup: header + connections only, no speed chart/stats —
         // matches IDM's simpler always-on progress dialog, so it's shorter than "details".
         "progress" => Spec {
             min_size: Some((640.0, 340.0)),
-            ..s(700.0, 420.0, false, true, "Downloading")
+            ..s(700.0, 420.0, false, true, ("Downloading", "Downloading"))
         },
-        "torrent" => s(680.0, 600.0, true, true, "Add Torrent"),
+        "torrent" => s(680.0, 600.0, true, true, ("Add Torrent", "Add torrent")),
         "model" => Spec {
             min_size: Some((600.0, 520.0)),
-            ..s(760.0, 680.0, false, true, "Download Model")
+            ..s(760.0, 680.0, false, true, ("Download Model", "Download a model"))
         },
         // Convert / Make smaller: file cards, the choices and the jobs below.
         "tools" => Spec {
             min_size: Some((560.0, 540.0)),
-            ..s(640.0, 600.0, false, true, "Tools")
+            ..s(640.0, 600.0, false, true, ("Tools", "Tools"))
         },
-        "addurl" => s(600.0, 300.0, true, false, "Add URL"),
-        "mini" => s(360.0, 220.0, true, false, "Prism Mini"),
-        "dropzone" => s(112.0, 112.0, true, false, "Prism Drop Zone"),
-        _ => s(720.0, 560.0, false, true, "Prism"),
+        "addurl" => s(600.0, 300.0, true, false, ("Add URL", "Add URL")),
+        "mini" => s(360.0, 220.0, true, false, ("Prism Mini", "Mini window")),
+        "dropzone" => s(112.0, 112.0, true, false, ("Prism Drop Zone", "Drop zone")),
+        _ => s(720.0, 560.0, false, true, ("Prism", "Prism")),
+    }
+}
+
+/// Refresh titles of secondary windows that are already open when the language changes.
+pub fn relabel(app: &AppHandle) {
+    for window in app.webview_windows().values() {
+        let label = window.label();
+        let kind = label.split_once('-').map_or(label, |(kind, _)| kind);
+        if kind != "main" {
+            let (english, key) = spec(kind).title;
+            let _ = window.set_title(crate::i18n::greek_title(english, key));
+        }
     }
 }
 
@@ -302,7 +320,7 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     let init = format!("if (!location.hash) history.replaceState(null, '', '#{route}');");
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .initialization_script(&init)
-        .title(sp.title)
+        .title(crate::i18n::greek_title(sp.title.0, sp.title.1))
         .inner_size(width, height)
         .min_inner_size(min_w, min_h)
         .resizable(sp.resizable)

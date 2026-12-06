@@ -1,0 +1,375 @@
+{
+  "extensionName": {
+    "message": "Prism Download Manager"
+  },
+  "extensionDescription": {
+    "message": "Στείλτε λήψεις, βίντεο και συνδέσμους στη διαχείριση λήψεων του Prism."
+  },
+  "extensionOptions": {
+    "message": "Prism — Επιλογές επέκτασης"
+  },
+  "downloadManager": {
+    "message": "Διαχείριση λήψεων"
+  },
+  "connected": {
+    "message": "Συνδέθηκε"
+  },
+  "checking": {
+    "message": "Έλεγχος…"
+  },
+  "notConnected": {
+    "message": "Χωρίς σύνδεση"
+  },
+  "integrationMissing": {
+    "message": "Η ενσωμάτωση προγράμματος περιήγησης δεν έχει εγκατασταθεί"
+  },
+  "prismUnreachable": {
+    "message": "Δεν είναι δυνατή η επικοινωνία με το Prism"
+  },
+  "repairHint": {
+    "message": "Για επιδιόρθωση, ανοίξτε Prism › Ρυθμίσεις › Ενσωμάτωση προγράμματος περιήγησης και πατήστε «Επιδιόρθωση»."
+  },
+  "startOrRepairHint": {
+    "message": "Εκκινήστε το Prism ή επιλέξτε Prism › Ρυθμίσεις › Ενσωμάτωση προγράμματος περιήγησης › Επιδιόρθωση. Στο μεταξύ, οι λήψεις παραμένουν στο πρόγραμμα περιήγησης."
+  },
+  "details": {
+    "message": "Λεπτομέρειες: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "startPrism": {
+    "message": "Εκκίνηση Prism"
+  },
+  "retry": {
+    "message": "Νέα προσπάθεια"
+  },
+  "captureDownloads": {
+    "message": "Ανάληψη λήψεων"
+  },
+  "disabledInSettings": {
+    "message": "Απενεργοποιημένο στις ρυθμίσεις"
+  },
+  "capturePaused": {
+    "message": "Σε παύση — το πρόγραμμα περιήγησης κάνει τις λήψεις"
+  },
+  "matchingOpenInPrism": {
+    "message": "Τα αρχεία που πληρούν τα κριτήρια ανοίγουν στο Prism"
+  },
+  "pauseCapture": {
+    "message": "Παύση ανάληψης λήψεων"
+  },
+  "mediaOnPage": {
+    "message": "Πολυμέσα σε αυτή τη σελίδα"
+  },
+  "download": {
+    "message": "Λήψη"
+  },
+  "noMedia": {
+    "message": "Δεν έχουν εντοπιστεί ακόμη πολυμέσα"
+  },
+  "playMediaHint": {
+    "message": "Ξεκινήστε την αναπαραγωγή βίντεο ή ήχου στη σελίδα για να εμφανιστεί εδώ."
+  },
+  "allLinks": {
+    "message": "Όλοι οι σύνδεσμοι"
+  },
+  "allImages": {
+    "message": "Όλες οι εικόνες"
+  },
+  "allVideos": {
+    "message": "Όλα τα βίντεο"
+  },
+  "openPrism": {
+    "message": "Άνοιγμα Prism"
+  },
+  "options": {
+    "message": "Επιλογές"
+  },
+  "sentToPrism": {
+    "message": "Στάλθηκε στο Prism"
+  },
+  "sentOne": {
+    "message": "Στάλθηκε 1 στοιχείο στο Prism"
+  },
+  "sentMany": {
+    "message": "Στάλθηκαν $value1$ στοιχεία στο Prism",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "nothingFound": {
+    "message": "Δεν βρέθηκε τίποτα σε αυτή τη σελίδα"
+  },
+  "somethingWentWrong": {
+    "message": "Παρουσιάστηκε πρόβλημα"
+  },
+  "extensionRestarting": {
+    "message": "Η επέκταση Prism επανεκκινείται. Δοκιμάστε ξανά."
+  },
+  "browserIntegration": {
+    "message": "Ενσωμάτωση του Prism στο πρόγραμμα περιήγησης"
+  },
+  "settingsFollowApp": {
+    "message": "Χρησιμοποιούνται οι ρυθμίσεις της εφαρμογής Prism."
+  },
+  "syncFromPrism": {
+    "message": "Συγχρονισμός από το Prism"
+  },
+  "captureHint": {
+    "message": "Ανάθεση των λήψεων που πληρούν τα κριτήρια στο Prism."
+  },
+  "showVideoButton": {
+    "message": "Εμφάνιση κουμπιού «Λήψη» στα βίντεο"
+  },
+  "showVideoButtonHint": {
+    "message": "Ένα κουμπί εμφανίζεται πάνω στο βίντεο όταν περνάτε από πάνω του με τον δείκτη."
+  },
+  "smallButton": {
+    "message": "Μικρό κουμπί"
+  },
+  "smallButtonHint": {
+    "message": "Εμφανίζεται μόνο ένα στρογγυλό εικονίδιο του Prism, ώστε να καλύπτει λιγότερο χώρο στο βίντεο."
+  },
+  "bypassKey": {
+    "message": "Πλήκτρο παράκαμψης"
+  },
+  "bypassKeyHint": {
+    "message": "Κρατήστε πατημένο αυτό το πλήκτρο καθώς κάνετε κλικ σε έναν σύνδεσμο, για να γίνει η λήψη από το πρόγραμμα περιήγησης."
+  },
+  "none": {
+    "message": "Κανένα"
+  },
+  "captureFileTypes": {
+    "message": "Τύποι αρχείων για ανάληψη λήψεων"
+  },
+  "captureFileTypesHint": {
+    "message": "Χωρίστε τις επεκτάσεις αρχείων με κενά. Επιτρέπονται χαρακτήρες μπαλαντέρ (π.χ. $value1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureMimeTypes": {
+    "message": "Τύποι MIME για ανάληψη λήψεων"
+  },
+  "captureMimeTypesHint": {
+    "message": "Ένας ανά γραμμή. Οι καταχωρίσεις που τελειώνουν σε $value1$, $value2$ ή $value3$ θεωρούνται προθέματα.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "minSize": {
+    "message": "Ελάχιστο μέγεθος (KB)"
+  },
+  "minSizeHint": {
+    "message": "Οι μικρότερες λήψεις παραμένουν στο πρόγραμμα περιήγησης όταν είναι γνωστό το μέγεθός τους. 0 = χωρίς όριο."
+  },
+  "excludeSites": {
+    "message": "Εξαίρεση αυτών των ιστοτόπων από την ανάληψη λήψεων"
+  },
+  "excludeSitesHint": {
+    "message": "Ένας ανά γραμμή: $value1$, $value2$ ή $value3$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "videoSites": {
+    "message": "Ιστότοποι που αναλύει το Prism (επιλογή ποιότητας)"
+  },
+  "videoSitesHint": {
+    "message": "Σε αυτούς τους ιστοτόπους, το κουμπί βίντεο ζητά από την εφαρμογή τις διαθέσιμες μορφές."
+  },
+  "resetDefaults": {
+    "message": "Επαναφορά προεπιλογών"
+  },
+  "save": {
+    "message": "Αποθήκευση"
+  },
+  "localOverridesApp": {
+    "message": "Χρησιμοποιούνται οι ρυθμίσεις της εφαρμογής Prism$value1$. Η αποθήκευση εδώ τις αντικαθιστά τοπικά.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "usingLocalSettings": {
+    "message": "Χρησιμοποιούνται τοπικές ρυθμίσεις. Επιλέξτε «Συγχρονισμός από το Prism» για να επανέλθετε στις ρυθμίσεις της εφαρμογής."
+  },
+  "saved": {
+    "message": "Η αποθήκευση ολοκληρώθηκε."
+  },
+  "couldNotSave": {
+    "message": "Η αποθήκευση απέτυχε."
+  },
+  "defaultsRestored": {
+    "message": "Οι προεπιλογές επανήλθαν. Πατήστε «Αποθήκευση» για να τις διατηρήσετε."
+  },
+  "askingPrism": {
+    "message": "Γίνεται επικοινωνία με το Prism…"
+  },
+  "settingsSynced": {
+    "message": "Οι ρυθμίσεις συγχρονίστηκαν από το Prism."
+  },
+  "syncFailed": {
+    "message": "Αποτυχία επικοινωνίας με το Prism: $value1$. Εκτελείται η εφαρμογή;",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noAnswer": {
+    "message": "καμία απάντηση"
+  },
+  "downloadWithPrism": {
+    "message": "Λήψη με το Prism"
+  },
+  "downloadSelectionWithPrism": {
+    "message": "Λήψη επιλεγμένων συνδέσμων με το Prism"
+  },
+  "downloadAllLinksWithPrism": {
+    "message": "Λήψη όλων των συνδέσμων με το Prism"
+  },
+  "downloadAllImagesWithPrism": {
+    "message": "Λήψη όλων των εικόνων με το Prism"
+  },
+  "downloadAllVideosWithPrism": {
+    "message": "Λήψη όλων των βίντεο με το Prism"
+  },
+  "downloadThisVideo": {
+    "message": "Λήψη αυτού του βίντεο με το Prism"
+  },
+  "hidePrismForVideo": {
+    "message": "Απόκρυψη του Prism για αυτό το βίντεο"
+  },
+  "hidePrismUntilReload": {
+    "message": "Απόκρυψη του Prism για αυτό το βίντεο μέχρι την επαναφόρτωση της σελίδας"
+  },
+  "findingQualities": {
+    "message": "Αναζήτηση διαθέσιμων επιλογών ποιότητας…"
+  },
+  "bestQuality": {
+    "message": "Βέλτιστη ποιότητα"
+  },
+  "downloadBeforeList": {
+    "message": "Άμεση λήψη χωρίς αναμονή για τη λίστα"
+  },
+  "detected": {
+    "message": "Εντοπίστηκε"
+  },
+  "overlayRestarting": {
+    "message": "Η επέκταση Prism επανεκκινείται. Δοκιμάστε ξανά σε λίγο."
+  },
+  "thisVideo": {
+    "message": "Αυτό το βίντεο"
+  },
+  "video": {
+    "message": "Βίντεο"
+  },
+  "audioOnly": {
+    "message": "Μόνο ήχος"
+  },
+  "audio": {
+    "message": "Ήχος"
+  },
+  "stream": {
+    "message": "Ροή"
+  },
+  "otherStreams": {
+    "message": "Άλλες ροές σε αυτή τη σελίδα"
+  },
+  "streamsOnPage": {
+    "message": "Ροές σε αυτή τη σελίδα"
+  },
+  "noStreams": {
+    "message": "Δεν βρέθηκε ακόμη ροή διαθέσιμη για λήψη. Ξεκινήστε την αναπαραγωγή και δοκιμάστε ξανά."
+  },
+  "sending": {
+    "message": "Αποστολή…"
+  },
+  "prismUnavailable": {
+    "message": "Το Prism δεν είναι διαθέσιμο"
+  },
+  "failed": {
+    "message": "Απέτυχε"
+  },
+  "couldNotReachPrism": {
+    "message": "Αποτυχία επικοινωνίας με το Prism"
+  },
+  "badgeUnreachable": {
+    "message": "μη προσβάσιμο"
+  },
+  "badgeMissing": {
+    "message": "η ενσωμάτωση προγράμματος περιήγησης δεν έχει εγκατασταθεί"
+  },
+  "downloadKept": {
+    "message": "η λήψη παρέμεινε στο πρόγραμμα περιήγησης ($value1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoIntegrationMissing": {
+    "message": "Η ενσωμάτωση προγράμματος περιήγησης δεν έχει εγκατασταθεί. Ανοίξτε Prism › Ρυθμίσεις › Ενσωμάτωση προγράμματος περιήγησης."
+  },
+  "videoPrismNotRunning": {
+    "message": "Το Prism δεν εκτελείται. Εμφανίζονται οι ροές που βρέθηκαν σε αυτή τη σελίδα."
+  },
+  "videoProbeTimeout": {
+    "message": "Εξαντλήθηκε ο χρόνος ανάγνωσης της σελίδας από το Prism. Εμφανίζονται οι ροές που βρέθηκαν σε αυτή τη σελίδα."
+  },
+  "videoCookiesFailed": {
+    "message": "Το Prism δεν μπόρεσε να διαβάσει τα cookie του προγράμματος περιήγησης (Ρυθμίσεις › Βίντεο και ροές › Cookie από το πρόγραμμα περιήγησης). Εμφανίζονται οι ροές που βρέθηκαν σε αυτή τη σελίδα."
+  },
+  "videoLoginRequired": {
+    "message": "Για αυτό το βίντεο απαιτείται σύνδεση. Συνδεθείτε στον ιστότοπο από αυτό το πρόγραμμα περιήγησης και δοκιμάστε ξανά."
+  },
+  "videoFormatsFailed": {
+    "message": "Το Prism δεν μπόρεσε να εντοπίσει τις μορφές του βίντεο. Εμφανίζονται οι ροές που βρέθηκαν στη σελίδα (ορισμένες μπορεί να περιέχουν μόνο βίντεο ή μόνο ήχο)."
+  },
+  "videoSiteExcluded": {
+    "message": "Το Prism έχει απενεργοποιηθεί σε αυτόν τον ιστότοπο (Εξαίρεση αυτών των ιστοτόπων από την ανάληψη λήψεων)."
+  },
+  "videoNoFormats": {
+    "message": "Το Prism δεν βρήκε διαθέσιμες μορφές για λήψη σε αυτή τη σελίδα."
+  },
+  "videoDeclined": {
+    "message": "Το Prism απέρριψε το βίντεο"
+  },
+  "mediaGone": {
+    "message": "το στοιχείο πολυμέσων δεν είναι πλέον διαθέσιμο (μήπως αλλάξατε σελίδα;)"
+  },
+  "clearMedia": {
+    "message": "Εκκαθάριση"
+  },
+  "clearMediaHint": {
+    "message": "Εκκαθαρίστε τη λίστα. Τα πολυμέσα που θα αναπαραχθούν στη συνέχεια θα εμφανιστούν ξανά."
+  },
+  "quality": {
+    "message": "Ποιότητα"
+  }
+}
