@@ -4,6 +4,7 @@ members = [
   "crates/prism-engine",
   "crates/prism-core",
   "crates/prism-native-host",
+  "crates/prism-server",
   "crates/prism-testserver",
   "crates/prism-video",
   "crates/prism-torrent",
