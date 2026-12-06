@@ -1,5 +1,5 @@
 # Prism on a server, with its interface in the web browser: `docker compose up -d`, then open
-# http://<server>:8800 and sign in as "prism" with the password below.
+# http://<server>:8800 and create your account with the setup code from `docker compose logs`.
 # Guide: docs/guide/server.md
 services:
   prism:
@@ -10,9 +10,6 @@ services:
     ports:
       - "8800:8800"
     environment:
-      # Required: anyone who reaches Prism can download to this server and change its settings.
-      PRISM_WEB_PASSWORD: change-me
-      # PRISM_WEB_USER: prism
       # The user and group Prism runs as; they get both folders below.
       PUID: 1000
       PGID: 1000

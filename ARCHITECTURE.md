@@ -175,7 +175,10 @@ Native messaging host name: `dev.prism.host`.
 * **On a server** (`prism-server`, see `docs/guide/server.md`) the same UI runs in a web browser:
   `invoke` becomes `POST /api/invoke/<command>`, events arrive as server-sent events from
   `/api/events` (one stream per browser tab, shared by its dialogs), and the secondary windows open
-  as frames over the main page (`app/src/lib/server.ts`).
+  as frames over the main page (`app/src/lib/server.ts`). One account, created in the browser the
+  first time with a setup code from the server's log, signs in with a session cookie
+  (`crates/prism-server/src/auth.rs`); below 700 px the main window takes a phone layout
+  (`app/src/styles/server.css`).
 
 ## 8. Data model (SQLite, simplified)
 

@@ -7,6 +7,7 @@
 //! (`GET /api/events`) and finished files can be fetched with `GET /api/items/<id>/file`.
 //! See `docs/guide/server.md`.
 
+mod auth;
 mod commands;
 mod config;
 mod http;
@@ -87,8 +88,12 @@ async fn run(cfg: Config) -> anyhow::Result<()> {
     }
     spawn_event_log(core.clone());
 
+    let auth = std::sync::Arc::new(auth::Auth::load(
+        &prism_core::paths::data_dir(),
+        cfg.no_auth,
+    ));
     let shutdown = CancellationToken::new();
-    let state = http::AppState::new(core.clone(), &cfg, shutdown.clone());
+    let state = http::AppState::new(core.clone(), &cfg, auth.clone(), shutdown.clone());
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
         .map_err(|e| anyhow::anyhow!("could not listen on {}: {e}", cfg.listen))?;
@@ -104,15 +109,29 @@ async fn run(cfg: Config) -> anyhow::Result<()> {
             cfg.listen
         ),
     }
+    if let Some(code) = auth.setup_code() {
+        // Whoever opens a new Prism first creates its account: only with this code, so a
+        // stranger on the network can't claim it.
+        tracing::warn!(
+            "No account yet: open Prism in your browser and create one with the setup code {code}"
+        );
+    } else if auth.disabled() {
+        tracing::warn!(
+            "signing in is off (--no-auth): the proxy in front of Prism must ask for a password"
+        );
+    }
     let stop = shutdown.clone();
     tokio::spawn(async move {
         wait_for_signal().await;
         tracing::info!("stopping: saving the downloads' progress");
         stop.cancel();
     });
-    axum::serve(listener, http::router(state))
-        .with_graceful_shutdown(shutdown.cancelled_owned())
-        .await?;
+    axum::serve(
+        listener,
+        http::router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown.cancelled_owned())
+    .await?;
 
     // "Continue downloads when Prism starts" (#213): remember what is running, as the app does.
     if core.settings().downloads.continue_on_start {

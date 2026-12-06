@@ -24,12 +24,15 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-appender = "0.2"
 mime_guess = { workspace = true }
-base64 = "0.22"
 percent-encoding = { workspace = true }
+argon2 = "0.6"
+getrandom = "0.4"
+sha2 = { workspace = true }
+hex = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
 tempfile = { workspace = true }
-reqwest = { workspace = true, features = ["json"] }
+reqwest = { workspace = true, features = ["json", "cookies"] }

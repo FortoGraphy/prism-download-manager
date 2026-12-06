@@ -3,22 +3,24 @@
 //! | Route | |
 //! |---|---|
 //! | `GET /` and the interface's files | from the built interface (`app/dist`) |
+//! | `GET /api/auth/state`, `POST /api/auth/{setup,login,logout,password}` | the account (see `auth.rs`) |
 //! | `POST /api/invoke/<command>` | a command with its arguments as a JSON object (see `commands.rs`) |
 //! | `GET /api/events` | the core's events, as server-sent events (`data: <CoreEvent JSON>`) |
 //! | `GET /api/items/<id>/file` | a finished download's file (ranges, for video players) |
 //! | `GET /api/file?path=` | a file in one of the download folders (a Tools result) |
-//! | `GET /api/health` | `{ok, version}`, without a password |
+//! | `GET /api/health` | `{ok, version}`, without signing in |
 //!
-//! Every request but the health check needs the password when one is set (HTTP Basic, so the
-//! browser asks once and sends it with every request, the event stream included). Commands
-//! must carry an `X-Prism-Request` header: a web page elsewhere can't add one to a request
-//! here without the server's leave (CORS), so it can't send commands in the user's name.
+//! The interface's files are public (the page shows "Sign in" itself); every other `/api/` request
+//! needs a session cookie. Every POST must carry an `X-Prism-Request` header: a web page
+//! elsewhere can't add one to a request here without the server's leave (CORS), so it can't send
+//! commands (or sign-ins) in the user's name.
 
+use crate::auth::{self, Auth, AuthError, NewSession};
 use crate::commands::{self, CmdError};
-use crate::config::{Config, Credentials};
+use crate::config::Config;
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -27,30 +29,52 @@ use axum::routing::{get, post};
 use futures_util::StreamExt;
 use prism_core::events::CoreEvent;
 use prism_core::manager::Core;
+use serde::Deserialize;
 use std::convert::Infallible;
+use std::net::SocketAddr;
 use std::path::{Component, PathBuf};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::sync::CancellationToken;
 
-/// The header every command must carry (see the module docs).
+/// The header every POST must carry (see the module docs).
 pub const REQUEST_HEADER: &str = "x-prism-request";
 
 /// The app's icon, for the browser tab.
 const FAVICON: &[u8] = include_bytes!("../../../app/src-tauri/icons/128x128.png");
+/// For an iPhone's home screen: square and opaque (iOS rounds it, and fills see-through
+/// corners with black). The website's.
+const TOUCH_ICON: &[u8] = include_bytes!("../assets/apple-touch-icon.png");
+/// For the web app manifest (Android and desktop browsers).
+const APP_ICON: &[u8] = include_bytes!("../../../app/src-tauri/icons/icon.png");
+
+/// "Add to Home Screen" opens Prism as an app of its own, without the browser's bars.
+const MANIFEST: &str = r##"{
+  "name": "Prism",
+  "short_name": "Prism",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0c10",
+  "theme_color": "#0b0c10",
+  "icons": [
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
+"##;
 
 #[derive(Clone)]
 pub struct AppState {
     pub core: Core,
     pub web: Option<Arc<WebRoot>>,
-    auth: Option<Arc<Credentials>>,
-    local_host_only: bool,
+    pub auth: Arc<Auth>,
     shutdown: CancellationToken,
     started_ms: u64,
 }
 
 impl AppState {
-    pub fn new(core: Core, cfg: &Config, shutdown: CancellationToken) -> Self {
+    pub fn new(core: Core, cfg: &Config, auth: Arc<Auth>, shutdown: CancellationToken) -> Self {
         let web = cfg
             .web_dir
             .as_ref()
@@ -64,8 +88,7 @@ impl AppState {
         Self {
             core,
             web,
-            auth: cfg.auth.clone().map(Arc::new),
-            local_host_only: cfg.local_host_only(),
+            auth,
             shutdown,
             started_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -95,12 +118,43 @@ impl WebRoot {
     }
 }
 
-/// Tells the interface it talks to a server (`app/src/lib/server.ts`), and gives the tab an icon.
+/// Tells the interface it talks to a server (`app/src/lib/server.ts`), gives the tab an icon,
+/// and makes the page a phone's: the whole screen (under the notch too, the page keeps clear of
+/// it), no zooming in when a field is tapped, an app of its own on the home screen.
 fn inject(html: &str) -> String {
+    const VIEWPORT: &str =
+        "width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover";
     let marker = format!(
-        "<script>window.__PRISM_SERVER__={};</script><link rel=\"icon\" type=\"image/png\" href=\"/favicon.png\">",
+        concat!(
+            "<script>window.__PRISM_SERVER__={};</script>",
+            "<link rel=\"icon\" type=\"image/png\" href=\"/favicon.png\">",
+            "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">",
+            "<link rel=\"manifest\" href=\"/manifest.webmanifest\">",
+            "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">",
+            "<meta name=\"mobile-web-app-capable\" content=\"yes\">",
+            "<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">",
+            "<meta name=\"apple-mobile-web-app-title\" content=\"Prism\">",
+            "<meta name=\"theme-color\" content=\"#f3f1ec\" media=\"(prefers-color-scheme: light)\">",
+            "<meta name=\"theme-color\" content=\"#0b0c10\" media=\"(prefers-color-scheme: dark)\">",
+        ),
         serde_json::json!({ "version": prism_core::APP_VERSION })
     );
+    let html = match html.find("name=\"viewport\"") {
+        Some(_) => {
+            let re = |h: &str| -> Option<String> {
+                let at = h.find("name=\"viewport\"")?;
+                let start = h[at..].find("content=\"")? + at + 9;
+                let end = h[start..].find('"')? + start;
+                Some(format!("{}{VIEWPORT}{}", &h[..start], &h[end..]))
+            };
+            re(html).unwrap_or_else(|| html.to_string())
+        }
+        None => html.replacen(
+            "<head>",
+            &format!("<head><meta name=\"viewport\" content=\"{VIEWPORT}\">"),
+            1,
+        ),
+    };
     match html.find("<head>") {
         Some(i) => format!("{}{}{}", &html[..i + 6], marker, &html[i + 6..]),
         None => format!("{marker}{html}"),
@@ -113,6 +167,11 @@ pub fn router(state: AppState) -> Router {
             "/api/health",
             get(|| async { axum::Json(commands::health()) }),
         )
+        .route("/api/auth/state", get(auth_state))
+        .route("/api/auth/setup", post(auth_setup))
+        .route("/api/auth/login", post(auth_login))
+        .route("/api/auth/logout", post(auth_logout))
+        .route("/api/auth/password", post(auth_password))
         .route("/api/invoke/{cmd}", post(invoke))
         .route("/api/events", get(events))
         .route("/api/items/{id}/file", get(item_file))
@@ -131,27 +190,29 @@ fn text(status: StatusCode, msg: impl Into<String>) -> Response {
         .into_response()
 }
 
+/// `{"error": code}` with a status, as the interface reads errors.
+fn error(status: StatusCode, code: impl Into<String>) -> Response {
+    (
+        status,
+        axum::Json(serde_json::json!({ "error": code.into() })),
+    )
+        .into_response()
+}
+
 // ----- who may ask -------------------------------------------------------------------------
+
+fn session_token(headers: &HeaderMap) -> Option<&str> {
+    auth::token_from_cookies(headers.get(header::COOKIE).and_then(|v| v.to_str().ok()))
+}
 
 async fn guard(State(s): State<AppState>, req: Request, next: Next) -> Response {
     let headers = req.headers();
-    if s.local_host_only && !host_is_local(headers) {
-        return text(
-            StatusCode::FORBIDDEN,
-            "Prism answers only to this computer's own address (set a password to let others in).",
-        );
-    }
-    let health = req.uri().path() == "/api/health";
-    if let Some(c) = &s.auth
-        && !health
-        && !authorized(headers, c)
-    {
-        let mut r = text(StatusCode::UNAUTHORIZED, "Prism needs its password.");
-        r.headers_mut().insert(
-            header::WWW_AUTHENTICATE,
-            HeaderValue::from_static("Basic realm=\"Prism\", charset=\"UTF-8\""),
-        );
-        return r;
+    let path = req.uri().path();
+    // The interface's files and the account's own routes are open: the page signs in itself.
+    let open =
+        !path.starts_with("/api/") || path == "/api/health" || path.starts_with("/api/auth/");
+    if !open && s.auth.check(session_token(headers)).is_none() {
+        return error(StatusCode::UNAUTHORIZED, "auth");
     }
     if req.method() == Method::POST && !headers.contains_key(REQUEST_HEADER) {
         return text(
@@ -177,47 +238,140 @@ async fn guard(State(s): State<AppState>, req: Request, next: Next) -> Response 
     res
 }
 
-/// The request's `Host` is this computer (`localhost`, `127.x.x.x`, `[::1]`), with any port.
-fn host_is_local(headers: &HeaderMap) -> bool {
-    let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
-        return false;
-    };
-    let name = if let Some(rest) = host.strip_prefix('[') {
-        rest.split(']').next().unwrap_or("")
-    } else {
-        host.rsplit_once(':').map_or(host, |(n, _)| n)
-    };
-    let name = name.to_ascii_lowercase();
-    name == "localhost"
-        || name.ends_with(".localhost")
-        || name == "::1"
-        || name
-            .parse::<std::net::Ipv4Addr>()
-            .is_ok_and(|ip| ip.is_loopback())
+// ----- the account ---------------------------------------------------------------------------
+
+/// Behind a proxy that speaks HTTPS, the cookie goes over HTTPS only.
+fn over_https(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("https"))
 }
 
-fn authorized(headers: &HeaderMap, c: &Credentials) -> bool {
-    use base64::Engine;
-    let Some(given) = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|h| {
-            let (scheme, rest) = h.trim().split_once(' ')?;
-            scheme.eq_ignore_ascii_case("basic").then_some(rest.trim())
-        })
-        .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64).ok())
-    else {
-        return false;
+fn auth_error(e: AuthError) -> Response {
+    let status = match e {
+        AuthError::Wrong | AuthError::Code | AuthError::SignedOut => StatusCode::UNAUTHORIZED,
+        AuthError::Taken | AuthError::NoAccount => StatusCode::CONFLICT,
+        AuthError::Name | AuthError::Short => StatusCode::BAD_REQUEST,
+        AuthError::Wait(_) => StatusCode::TOO_MANY_REQUESTS,
+        AuthError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
-    let expected = format!("{}:{}", c.user, c.password);
-    constant_time_eq(&given, expected.as_bytes())
+    error(status, e.code())
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
+fn signed_in(result: Result<NewSession, AuthError>, headers: &HeaderMap) -> Response {
+    match result {
+        Ok(session) => (
+            [(
+                header::SET_COOKIE,
+                auth::session_cookie(&session, over_https(headers)),
+            )],
+            axum::Json(serde_json::json!({ "ok": true })),
+        )
+            .into_response(),
+        Err(e) => auth_error(e),
     }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetupBody {
+    user: String,
+    password: String,
+    code: String,
+    #[serde(default = "yes")]
+    remember: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginBody {
+    user: String,
+    password: String,
+    #[serde(default = "yes")]
+    remember: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PasswordBody {
+    current: String,
+    password: String,
+}
+
+/// Whether there is an account, and who is signed in.
+async fn auth_state(State(s): State<AppState>, headers: HeaderMap) -> Response {
+    let user = s.auth.check(session_token(&headers));
+    axum::Json(serde_json::json!({
+        "account": s.auth.has_account(),
+        "signedIn": user.is_some(),
+        "user": user.filter(|u| !u.is_empty()),
+        "noAuth": s.auth.disabled(),
+    }))
+    .into_response()
+}
+
+async fn auth_setup(
+    State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::Json(b): axum::Json<SetupBody>,
+) -> Response {
+    let auth = s.auth.clone();
+    // Hashing takes a moment: not on the runtime's threads.
+    let result = tokio::task::spawn_blocking(move || {
+        auth.create(peer.ip(), &b.user, &b.password, &b.code, b.remember)
+    })
+    .await
+    .unwrap_or_else(|e| Err(AuthError::Io(e.to_string())));
+    signed_in(result, &headers)
+}
+
+async fn auth_login(
+    State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::Json(b): axum::Json<LoginBody>,
+) -> Response {
+    let auth = s.auth.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        auth.login(peer.ip(), &b.user, &b.password, b.remember)
+    })
+    .await
+    .unwrap_or_else(|e| Err(AuthError::Io(e.to_string())));
+    signed_in(result, &headers)
+}
+
+async fn auth_logout(State(s): State<AppState>, headers: HeaderMap) -> Response {
+    s.auth.logout(session_token(&headers));
+    (
+        [(header::SET_COOKIE, auth::cleared_cookie())],
+        axum::Json(serde_json::json!({ "ok": true })),
+    )
+        .into_response()
+}
+
+async fn auth_password(
+    State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::Json(b): axum::Json<PasswordBody>,
+) -> Response {
+    let auth = s.auth.clone();
+    let token = session_token(&headers).map(str::to_string);
+    let result = tokio::task::spawn_blocking(move || {
+        auth.change_password(peer.ip(), token.as_deref(), &b.current, &b.password)
+    })
+    .await
+    .unwrap_or_else(|e| Err(AuthError::Io(e.to_string())));
+    match result {
+        Ok(()) => axum::Json(serde_json::json!({ "ok": true })).into_response(),
+        Err(e) => auth_error(e),
+    }
 }
 
 // ----- commands and events -----------------------------------------------------------------
@@ -466,6 +620,30 @@ fn parse_range(header: &str, len: u64) -> Option<(u64, u64)> {
 
 async fn static_file(State(s): State<AppState>, uri: Uri, headers: HeaderMap) -> Response {
     let path = uri.path();
+    if path == "/apple-touch-icon.png" || path == "/icon-512.png" {
+        return (
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "public, max-age=86400"),
+            ],
+            if path == "/icon-512.png" {
+                APP_ICON
+            } else {
+                TOUCH_ICON
+            },
+        )
+            .into_response();
+    }
+    if path == "/manifest.webmanifest" {
+        return (
+            [
+                (header::CONTENT_TYPE, "application/manifest+json"),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            MANIFEST,
+        )
+            .into_response();
+    }
     if path == "/favicon.png" || path == "/favicon.ico" {
         return (
             [
@@ -564,62 +742,22 @@ mod tests {
     }
 
     #[test]
-    fn local_hosts() {
-        let h = |v: &str| {
-            let mut m = HeaderMap::new();
-            m.insert(header::HOST, HeaderValue::from_str(v).unwrap());
-            host_is_local(&m)
-        };
-        assert!(h("localhost:8800"));
-        assert!(h("127.0.0.1:8800"));
-        assert!(h("[::1]:8800"));
-        assert!(h("localhost"));
-        assert!(!h("evil.example:8800"));
-        assert!(!h("192.168.1.5:8800"));
-        assert!(!host_is_local(&HeaderMap::new()));
-    }
-
-    #[test]
-    fn basic_auth() {
-        use base64::Engine;
-        let c = Credentials {
-            user: "prism".into(),
-            password: "pä ss:word".into(),
-        };
-        let with = |v: String| {
-            let mut m = HeaderMap::new();
-            m.insert(header::AUTHORIZATION, HeaderValue::from_str(&v).unwrap());
-            m
-        };
-        let enc = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
-        assert!(authorized(
-            &with(format!("Basic {}", enc("prism:pä ss:word"))),
-            &c
-        ));
-        assert!(authorized(
-            &with(format!("basic  {}", enc("prism:pä ss:word"))),
-            &c
-        ));
-        assert!(!authorized(
-            &with(format!("Basic {}", enc("prism:wrong"))),
-            &c
-        ));
-        assert!(!authorized(
-            &with(format!("Basic {}", enc("other:pä ss:word"))),
-            &c
-        ));
-        assert!(!authorized(&with("Bearer x".into()), &c));
-        assert!(!authorized(&HeaderMap::new(), &c));
-    }
-
-    #[test]
     fn the_page_learns_it_talks_to_a_server() {
-        let html = inject("<!doctype html><html><head><title>Prism</title></head></html>");
+        let html = inject(
+            "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" /><title>Prism</title></head></html>",
+        );
         assert!(html.contains("<head><script>window.__PRISM_SERVER__={\"version\":"));
         assert!(html.contains("</script><link rel=\"icon\""));
+        assert!(html.contains("rel=\"apple-touch-icon\""));
+        // A phone's page: the whole screen, no zooming in on fields.
+        assert!(html.contains(
+            "content=\"width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover\" />"
+        ));
+        assert_eq!(html.matches("name=\"viewport\"").count(), 1);
     }
 
-    /// The whole way: a core, the router on a port, a client with and without the password.
+    /// The whole way: a core, the router on a port, a browser that creates the account, signs
+    /// out and in again, sends commands and follows the events.
     #[tokio::test(flavor = "multi_thread")]
     async fn serves_commands_events_and_the_interface() {
         use prism_core::manager::CoreOptions;
@@ -632,8 +770,9 @@ mod tests {
         )
         .unwrap();
         std::fs::write(web.join("assets/app-1.js"), "console.log(1)").unwrap();
+        let data = dir.path().join("data");
         let core = Core::start(CoreOptions {
-            data_dir: dir.path().join("data"),
+            data_dir: data.clone(),
             ipc: false,
             clipboard: false,
         })
@@ -644,53 +783,39 @@ mod tests {
             data_dir: None,
             download_dir: None,
             web_dir: Some(web),
-            auth: Some(Credentials {
-                user: "prism".into(),
-                password: "pw".into(),
-            }),
             no_auth: false,
         };
+        let auth = Arc::new(Auth::load(&data, false));
+        let code = auth.setup_code().unwrap();
         let shutdown = CancellationToken::new();
         let listener = tokio::net::TcpListener::bind(cfg.listen).await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let app = router(AppState::new(core.clone(), &cfg, shutdown.clone()));
+        let app = router(AppState::new(core.clone(), &cfg, auth, shutdown.clone()));
         let server = tokio::spawn(
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown.clone().cancelled_owned())
-                .into_future(),
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(shutdown.clone().cancelled_owned())
+            .into_future(),
         );
-        let http = reqwest::Client::new();
-        let invoke = |cmd: &str, body: serde_json::Value| {
-            http.post(format!("{base}/api/invoke/{cmd}"))
-                .basic_auth("prism", Some("pw"))
+        let http = reqwest::Client::builder()
+            .cookie_store(true)
+            .build()
+            .unwrap();
+        let post = |path: &str, body: serde_json::Value| {
+            http.post(format!("{base}{path}"))
                 .header(REQUEST_HEADER, "1")
                 .json(&body)
         };
+        let json =
+            |r: reqwest::Response| async move { r.json::<serde_json::Value>().await.unwrap() };
 
-        // The password, and the header that keeps other sites' pages out.
+        // The page and its files are open; it signs in itself.
         let r = http.get(format!("{base}/")).send().await.unwrap();
-        assert_eq!(r.status(), 401);
-        let r = http.get(format!("{base}/api/health")).send().await.unwrap();
-        assert_eq!(r.status(), 200);
-        let r = http
-            .post(format!("{base}/api/invoke/bootstrap"))
-            .basic_auth("prism", Some("pw"))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(r.status(), 403);
-
-        // The interface, marked as served by a server.
-        let r = http
-            .get(format!("{base}/"))
-            .basic_auth("prism", Some("pw"))
-            .send()
-            .await
-            .unwrap();
         assert!(r.text().await.unwrap().contains("__PRISM_SERVER__"));
         let r = http
             .get(format!("{base}/assets/app-1.js"))
-            .basic_auth("prism", Some("pw"))
             .send()
             .await
             .unwrap();
@@ -701,45 +826,135 @@ mod tests {
                 .unwrap()
                 .contains("immutable")
         );
-
-        // Commands, with the app's errors.
-        let boot: serde_json::Value = invoke("bootstrap", serde_json::json!({}))
+        let r = http
+            .get(format!("{base}/manifest.webmanifest"))
             .send()
             .await
-            .unwrap()
-            .json()
+            .unwrap();
+        assert!(r.text().await.unwrap().contains("standalone"));
+
+        // Nothing else before the account exists.
+        let r = post("/api/invoke/bootstrap", serde_json::json!({}))
+            .send()
             .await
             .unwrap();
+        assert_eq!(r.status(), 401);
+        let r = http.get(format!("{base}/api/events")).send().await.unwrap();
+        assert_eq!(r.status(), 401);
+        let state = json(
+            http.get(format!("{base}/api/auth/state"))
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(state["account"], false);
+        assert_eq!(state["signedIn"], false);
+
+        // Creating it: only from Prism's page, only with the setup code.
+        let account =
+            serde_json::json!({ "user": "me", "password": "a long password", "code": code });
+        let r = http
+            .post(format!("{base}/api/auth/setup"))
+            .json(&account)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 403);
+        let mut wrong = account.clone();
+        wrong["code"] = "AAAA-AAAA".into();
+        let r = post("/api/auth/setup", wrong).send().await.unwrap();
+        assert_eq!(r.status(), 401);
+        assert_eq!(json(r).await["error"], "auth:code");
+        let r = post("/api/auth/setup", account.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        let cookie = r.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"),
+            "{cookie}"
+        );
+        let state = json(
+            http.get(format!("{base}/api/auth/state"))
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(state["signedIn"], true);
+        assert_eq!(state["user"], "me");
+        let r = post("/api/auth/setup", account).send().await.unwrap();
+        assert_eq!(r.status(), 409);
+
+        // Commands, with the app's errors.
+        let boot = json(
+            post("/api/invoke/bootstrap", serde_json::json!({}))
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
         assert_eq!(boot["version"], prism_core::APP_VERSION);
-        let r = invoke(
-            "add_url",
+        let r = post(
+            "/api/invoke/add_url",
             serde_json::json!({ "args": { "url": "nonsense" } }),
         )
         .send()
         .await
         .unwrap();
         assert_eq!(r.status(), 422);
-        let err: serde_json::Value = r.json().await.unwrap();
-        assert!(err["error"].as_str().unwrap().contains("must start with"));
-        let r = invoke("no_such_command", serde_json::json!({}))
+        assert!(
+            json(r).await["error"]
+                .as_str()
+                .unwrap()
+                .contains("must start with")
+        );
+        let r = post("/api/invoke/no_such_command", serde_json::json!({}))
             .send()
             .await
             .unwrap();
         assert_eq!(r.status(), 404);
 
-        // Events: a settings change arrives on the stream.
-        let mut events = http
-            .get(format!("{base}/api/events"))
-            .basic_auth("prism", Some("pw"))
+        // Signing out and in again.
+        post("/api/auth/logout", serde_json::json!({}))
             .send()
             .await
             .unwrap();
+        let r = post("/api/invoke/bootstrap", serde_json::json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 401);
+        let r = post(
+            "/api/auth/login",
+            serde_json::json!({ "user": "me", "password": "wrong one" }),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(json(r).await["error"], "auth:wrong");
+        let r = post(
+            "/api/auth/login",
+            serde_json::json!({ "user": "Me", "password": "a long password" }),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(r.status(), 200);
+
+        // Events: a settings change arrives on the stream.
+        let mut events = http.get(format!("{base}/api/events")).send().await.unwrap();
         assert_eq!(
             events.headers()[header::CONTENT_TYPE].to_str().unwrap(),
             "text/event-stream"
         );
-        invoke(
-            "update_settings",
+        post(
+            "/api/invoke/update_settings",
             serde_json::json!({ "patch": { "general": { "confirmDelete": false } } }),
         )
         .send()

@@ -4,8 +4,9 @@
 # web browser (crates/prism-server). Guide: docs/guide/server.md
 #
 #   docker build -t prism-server .
-#   docker run -d -p 8800:8800 -e PRISM_WEB_PASSWORD=change-me \
-#     -v prism-config:/config -v ~/Downloads/Prism:/downloads prism-server
+#   docker run -d -p 8800:8800 -v prism-config:/config -v ~/Downloads/Prism:/downloads prism-server
+#
+# Then open http://<server>:8800 and create your account with the setup code from `docker logs`.
 
 # ---- the interface (app/dist) -------------------------------------------------------------
 FROM node:24-trixie-slim AS ui

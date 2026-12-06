@@ -5,36 +5,28 @@ use std::path::PathBuf;
 
 /// Where it listens unless told otherwise: this computer only.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8800";
-/// The user name asked for with a password, unless `PRISM_WEB_USER` names another.
-pub const DEFAULT_USER: &str = "prism";
 
 pub const HELP: &str = "\
 prism-server: Prism on a server, with its interface in the web browser.
 
 Usage: prism-server [options]
 
+The first time, open Prism in a browser and create your account with the setup code this
+program prints in its log.
+
 Options (each also as an environment variable):
   --listen <addr:port>     Where to listen [PRISM_LISTEN, default 127.0.0.1:8800].
-                           0.0.0.0:8800 lets other computers in (a password is then required).
-  --data-dir <dir>         Database, settings, logs and video tools [PRISM_DATA_DIR].
+                           0.0.0.0:8800 lets other computers in.
+  --data-dir <dir>         Account, database, settings, logs and video tools [PRISM_DATA_DIR].
   --download-dir <dir>     Where downloads go until another folder is chosen in Settings
                            [PRISM_DOWNLOAD_DIR].
   --web-dir <dir>          The built interface (app/dist) [PRISM_WEB_DIR].
-  --user <name>            The user name for the password [PRISM_WEB_USER, default prism].
-  --password-file <file>   A file holding the password [PRISM_WEB_PASSWORD_FILE].
-                           Or the password itself in PRISM_WEB_PASSWORD.
-  --no-auth                No password, also when others can connect: only behind a proxy
-                           that asks for one itself [PRISM_WEB_NO_AUTH=1].
+  --no-auth                No account and no sign-in: only behind a proxy that asks for a
+                           password itself [PRISM_WEB_NO_AUTH=1].
   --healthcheck            Exit with 0 when the server on PRISM_LISTEN answers (for containers).
   -h, --help               This help.
   -V, --version            The version.
 ";
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Credentials {
-    pub user: String,
-    pub password: String,
-}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -43,8 +35,7 @@ pub struct Config {
     pub download_dir: Option<PathBuf>,
     /// The built interface, if one was found.
     pub web_dir: Option<PathBuf>,
-    pub auth: Option<Credentials>,
-    /// No password on purpose (`--no-auth`): a proxy in front asks for one.
+    /// No account on purpose (`--no-auth`): a proxy in front asks for a password.
     pub no_auth: bool,
 }
 
@@ -69,8 +60,6 @@ impl Config {
         let mut data_dir = env(prism_core::paths::DATA_DIR_ENV);
         let mut download_dir = env("PRISM_DOWNLOAD_DIR");
         let mut web_dir = env("PRISM_WEB_DIR");
-        let mut user = env("PRISM_WEB_USER");
-        let mut password_file = env("PRISM_WEB_PASSWORD_FILE");
         let mut no_auth = env("PRISM_WEB_NO_AUTH").is_some_and(|v| truthy(&v));
         while let Some(arg) = args.next() {
             let (name, inline) = match arg.split_once('=') {
@@ -95,16 +84,7 @@ impl Config {
                 "--data-dir" => data_dir = Some(value("--data-dir")?),
                 "--download-dir" => download_dir = Some(value("--download-dir")?),
                 "--web-dir" => web_dir = Some(value("--web-dir")?),
-                "--user" => user = Some(value("--user")?),
-                "--password-file" => password_file = Some(value("--password-file")?),
                 "--no-auth" => no_auth = true,
-                "--password" => {
-                    return Err(
-                        "the password is not taken on the command line (other users can see it \
-                         there): use PRISM_WEB_PASSWORD or --password-file"
-                            .into(),
-                    );
-                }
                 other => return Err(format!("unknown option `{other}`")),
             }
         }
@@ -114,29 +94,6 @@ impl Config {
             .unwrap_or(DEFAULT_LISTEN)
             .parse()
             .map_err(|_| "--listen takes an address and a port, like 0.0.0.0:8800".to_string())?;
-        let password = match password_file {
-            Some(file) => Some(
-                std::fs::read_to_string(&file)
-                    .map_err(|e| format!("could not read the password file {file}: {e}"))?
-                    .trim_end_matches(['\r', '\n'])
-                    .to_string(),
-            ),
-            None => env("PRISM_WEB_PASSWORD"),
-        }
-        .filter(|p| !p.is_empty());
-        let auth = password.map(|password| Credentials {
-            user: user.unwrap_or_else(|| DEFAULT_USER.into()),
-            password,
-        });
-        if auth.is_none() && !no_auth && !listen.ip().is_loopback() {
-            return Err(format!(
-                "Prism would listen on {listen}, where other computers can reach it, without a \
-                 password. Whoever reaches it could download anything to this computer and \
-                 change Prism's settings. Set a password with PRISM_WEB_PASSWORD (or \
-                 --password-file), or set PRISM_WEB_NO_AUTH=1 if a proxy in front of Prism \
-                 asks for one."
-            ));
-        }
         let web_dir = match web_dir {
             Some(dir) => {
                 let dir = PathBuf::from(dir);
@@ -156,16 +113,8 @@ impl Config {
             data_dir: data_dir.map(PathBuf::from),
             download_dir: download_dir.map(PathBuf::from),
             web_dir,
-            auth,
             no_auth,
         }))
-    }
-
-    /// Only this computer can connect and there is no password: requests must name this
-    /// computer as their host, so a web page can't reach Prism through a DNS name it controls
-    /// (DNS rebinding).
-    pub fn local_host_only(&self) -> bool {
-        self.auth.is_none() && !self.no_auth
     }
 }
 
@@ -219,61 +168,26 @@ mod tests {
     fn listens_on_this_computer_by_default() {
         let c = parse(&[], &[]).unwrap();
         assert_eq!(c.listen, DEFAULT_LISTEN.parse().unwrap());
-        assert!(c.auth.is_none());
-        assert!(c.local_host_only());
+        assert!(!c.no_auth);
     }
 
     #[test]
-    fn others_can_connect_only_with_a_password() {
-        let err = parse(&["--listen", "0.0.0.0:8800"], &[]).unwrap_err();
-        assert!(err.contains("without a password"), "{err}");
-
-        let c = parse(
-            &["--listen=0.0.0.0:9000"],
-            &[("PRISM_WEB_PASSWORD", "s3cret")],
-        )
-        .unwrap();
+    fn options_and_variables() {
+        let c = parse(&["--listen=0.0.0.0:9000", "--download-dir", "/dl"], &[]).unwrap();
         assert_eq!(c.listen.port(), 9000);
-        assert_eq!(
-            c.auth,
-            Some(Credentials {
-                user: "prism".into(),
-                password: "s3cret".into()
-            })
-        );
-        assert!(!c.local_host_only());
-
-        // Behind a proxy that asks for a password itself.
+        assert_eq!(c.download_dir, Some(PathBuf::from("/dl")));
         let c = parse(
             &[],
             &[("PRISM_LISTEN", "0.0.0.0:8800"), ("PRISM_WEB_NO_AUTH", "1")],
         )
         .unwrap();
-        assert!(c.auth.is_none());
-        assert!(!c.local_host_only());
+        assert!(c.listen.ip().is_unspecified());
+        assert!(c.no_auth);
     }
 
     #[test]
-    fn the_password_can_come_from_a_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("pw");
-        std::fs::write(&file, "from file\n").unwrap();
-        let c = parse(
-            &["--password-file", file.to_str().unwrap(), "--user", "me"],
-            &[("PRISM_WEB_PASSWORD", "ignored")],
-        )
-        .unwrap();
-        assert_eq!(
-            c.auth,
-            Some(Credentials {
-                user: "me".into(),
-                password: "from file".into()
-            })
-        );
-    }
-
-    #[test]
-    fn no_password_on_the_command_line() {
+    fn wrong_options() {
+        // The password is set in the browser now, not here.
         assert!(parse(&["--password", "x"], &[]).is_err());
         assert!(parse(&["--bogus"], &[]).is_err());
         assert!(parse(&["--listen"], &[]).is_err());
