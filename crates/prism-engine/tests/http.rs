@@ -1003,6 +1003,47 @@ async fn bad_checksum_cannot_replace_an_existing_file() {
     }
 }
 
+#[tokio::test]
+async fn malformed_partial_answers_fail_after_one_plain_request() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let seen = requests.clone();
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request).await;
+            seen.fetch_add(1, Ordering::Relaxed);
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 206 Partial Content
+Content-Range: bytes nonsense
+Content-Length: 1
+Connection: close
+
+x",
+                )
+                .await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let req = request(&format!("http://{address}/bad.bin"), dir.path(), 1);
+    let result = tokio::time::timeout(Duration::from_secs(5), engine().probe(&req)).await;
+    server.abort();
+    assert_eq!(
+        result
+            .expect("the probe must not loop forever")
+            .unwrap_err(),
+        EngineError::RangeNotSupported
+    );
+    assert_eq!(requests.load(Ordering::Relaxed), 2);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn file_name_from_content_disposition_and_conflict_rename() {
     let srv = default_server().await;

@@ -292,6 +292,10 @@ pub(crate) fn parse_content_range(v: &str) -> Option<(u64, u64, Option<u64>)> {
         "*" => None,
         t => Some(t.parse().ok()?),
     };
+    // The last byte lies inside the file, and `b + 1` (the end) must not overflow.
+    if b == u64::MAX || total.is_some_and(|t| b >= t) {
+        return None;
+    }
     Some((a, b, total))
 }
 
@@ -502,6 +506,10 @@ mod tests {
         assert_eq!(parse_content_range("bytes 5-5/*"), Some((5, 5, None)));
         assert_eq!(parse_content_range("bytes 9-5/10"), None);
         assert_eq!(parse_content_range("items 0-1/2"), None);
+        assert_eq!(parse_content_range("bytes 0-10/10"), None);
+        assert_eq!(parse_content_range("bytes 0-0/0"), None);
+        assert_eq!(parse_content_range("bytes 0-18446744073709551615/*"), None);
+        assert_eq!(parse_content_range("bytes 0-9/10"), Some((0, 9, Some(10))));
         assert_eq!(parse_unsatisfied_range("bytes */0"), Some(0));
         assert_eq!(parse_unsatisfied_range("bytes */77"), Some(77));
         assert_eq!(strong_etag(Some("\"a\"")), Some("\"a\""));
