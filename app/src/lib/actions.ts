@@ -1,15 +1,24 @@
 // User-level actions shared by the toolbar, context menu, keyboard shortcuts and dialogs.
 
 import { api } from "./api";
+import { newGroupId, pruneGroups, putInGroup, removeFromGroups } from "./groups";
 import { t } from "./i18n";
 import { canPause, canResume, isTorrentLink } from "./present";
 import { hexEncode } from "./route";
 import { useApp } from "./store";
-import type { Settings } from "./types";
+import type { CustomGroup, Settings } from "./types";
 import { attempt, toast, useUi } from "./ui";
 import { copyText, pickFolder } from "./win";
 
 const items = (ids: string[]) => ids.map((id) => useApp.getState().items[id]).filter(Boolean);
+
+/** The user's groups in the list, without downloads that are gone from Prism. */
+export function userGroups(): CustomGroup[] {
+  const st = useApp.getState();
+  return pruneGroups(st.settings?.appearance.customGroups ?? [], (id) => !!st.items[id]);
+}
+
+const saveGroups = (customGroups: CustomGroup[]) => void patchSettings({ appearance: { customGroups } });
 
 export const actions = {
   resume: (ids: string[]) => {
@@ -83,6 +92,17 @@ export const actions = {
   },
   moveToQueue: (ids: string[], queueId: string | null) => void attempt(api.assignToQueue(ids, queueId), t("Could not move to queue")),
   moveInQueue: (ids: string[], delta: number) => void attempt(api.moveInQueue(ids, delta), t("Could not reorder")),
+
+  /** Puts downloads into one of the user's groups in the list, or into a new one called `name`
+   *  (out of any other group of theirs). */
+  group: (ids: string[], to: { groupId: string } | { name: string }) => {
+    const groups = userGroups();
+    const target = "groupId" in to ? groups.find((g) => g.id === to.groupId) : { id: newGroupId(), name: to.name.trim(), items: [] };
+    if (target && ids.length) saveGroups(putInGroup(groups, ids, target));
+  },
+  /** Takes downloads out of the user's groups. */
+  ungroup: (ids: string[]) => saveGroups(removeFromGroups(userGroups(), ids)),
+  renameGroup: (groupId: string, name: string) => saveGroups(userGroups().map((g) => (g.id === groupId ? { ...g, name: name.trim() } : g))),
 
   /** Primary activation: open finished files, show details for everything else. */
   activate: (id: string) => {

@@ -1319,5 +1319,18 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Faites glisser un téléchargement terminé par son icône dans un dossier, une discussion ou un logiciel de montage. Sélectionnez-en plusieurs pour les glisser tous à la fois.",
   "Open from the notification": "Ouvrir depuis la notification",
   "On Windows, clicking the Download complete notification opens the file.": "Sous Windows, un clic sur la notification Téléchargement terminé ouvre le fichier.",
-  "Drag finished files out of the list, and open them from their notification.": "Glissez les fichiers terminés hors de la liste et ouvrez-les depuis leur notification."
+  "Drag finished files out of the list, and open them from their notification.": "Glissez les fichiers terminés hors de la liste et ouvrez-les depuis leur notification.",
+  "Group similar downloads": "Regrouper les téléchargements similaires",
+  "Expand all groups": "Développer tous les groupes",
+  "Collapse all groups": "Réduire tous les groupes",
+  "Groups": "Groupes",
+  "Group": "Groupe",
+  "New group…": "Nouveau groupe…",
+  "Remove from group": "Retirer du groupe",
+  "Rename group…": "Renommer le groupe…",
+  "Ungroup": "Dissocier",
+  "New group": "Nouveau groupe",
+  "Rename group": "Renommer le groupe",
+  "Group name": "Nom du groupe",
+  "Create group": "Créer le groupe"
 }

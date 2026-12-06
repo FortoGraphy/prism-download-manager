@@ -1271,5 +1271,18 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "完了したダウンロードをアイコンからフォルダー、チャット、動画編集ソフトにドラッグできます。複数選択すると、まとめてドラッグできます。",
   "Open from the notification": "通知から開く",
   "On Windows, clicking the Download complete notification opens the file.": "Windows では、「ダウンロード完了」の通知をクリックするとファイルが開きます。",
-  "Drag finished files out of the list, and open them from their notification.": "完了したファイルをリストからドラッグしたり、通知から開いたりできます。"
+  "Drag finished files out of the list, and open them from their notification.": "完了したファイルをリストからドラッグしたり、通知から開いたりできます。",
+  "Group similar downloads": "似たダウンロードをまとめる",
+  "Expand all groups": "すべてのグループを展開",
+  "Collapse all groups": "すべてのグループを折りたたむ",
+  "Groups": "グループ",
+  "Group": "グループ",
+  "New group…": "新しいグループ…",
+  "Remove from group": "グループから外す",
+  "Rename group…": "グループ名を変更…",
+  "Ungroup": "グループを解除",
+  "New group": "新しいグループ",
+  "Rename group": "グループ名を変更",
+  "Group name": "グループ名",
+  "Create group": "グループを作成"
 }

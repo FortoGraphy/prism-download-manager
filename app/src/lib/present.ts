@@ -30,6 +30,12 @@ const STATUS: Record<Status, Omit<StatusView, "detail">> = {
   failed: { label: tk("Failed"), tone: "danger", icon: "status-error", bar: "error" },
 };
 
+/** How a status looks, without an item's details (a group's summary). */
+export function statusLook(status: Status): Omit<StatusView, "detail"> {
+  const base = STATUS[status] ?? STATUS.idle;
+  return { ...base, label: t(base.label) };
+}
+
 export function statusView(item: DownloadItem, progress?: Progress | null): StatusView {
   const status = progress?.status ?? item.status;
   const base = STATUS[status] ?? STATUS.idle;

@@ -10,8 +10,8 @@ import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { isActive, useApp } from "../lib/store";
 import { matchesFilter } from "../lib/present";
-import { attempt, type StatusFilter, useUi } from "../lib/ui";
-import { isMissing, useViewTitle } from "./useListing";
+import { attempt, type MenuEntry, type StatusFilter, useUi } from "../lib/ui";
+import { isMissing, listGroupKeys, useViewTitle } from "./useListing";
 
 export function TitleRow() {
   const title = useViewTitle();
@@ -21,6 +21,7 @@ export function TitleRow() {
   const filter = useUi((s) => s.filter);
   const queues = useApp((s) => s.queues);
   const density = useApp((s) => s.settings?.appearance.density ?? "comfortable");
+  const grouped = useApp((s) => s.settings?.appearance.groupSimilar ?? false);
 
   // Counts for the segmented filter within the current view (search ignored on purpose).
   const stats = useMemo(() => {
@@ -118,7 +119,28 @@ export function TitleRow() {
         label={density === "compact" ? t("Comfortable rows") : t("Compact rows")}
         onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
       />
+      <IconButton
+        variant="button"
+        icon="batch"
+        size={16}
+        label={t("Groups")}
+        className={grouped ? "is-on" : undefined}
+        onClick={(e) => openMenuAt(e.currentTarget, groupsMenu(grouped))}
+      />
       <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, [{ heading: t("Visible columns") }, ...columns()])} />
     </div>
   );
+}
+
+/** The title row's Groups menu: grouping on or off, and every group in the list open or closed. */
+function groupsMenu(grouped: boolean): MenuEntry[] {
+  const ui = useUi.getState();
+  const groups = listGroupKeys(useApp.getState(), ui.filter);
+  return [
+    { heading: t("Groups") },
+    { label: t("Group similar downloads"), checked: grouped, onSelect: () => void patchSettings({ appearance: { groupSimilar: !grouped } }) },
+    { separator: true },
+    { label: t("Expand all groups"), icon: "chevron-down", disabled: !groups.length, onSelect: () => ui.setOpenGroups([...ui.openGroups, ...groups]) },
+    { label: t("Collapse all groups"), icon: "chevron-up", disabled: !ui.openGroups.length, onSelect: () => ui.setOpenGroups([]) },
+  ];
 }

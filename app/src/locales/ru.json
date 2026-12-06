@@ -1343,5 +1343,18 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Перетащите завершённую загрузку за её значок в папку, чат или видеоредактор. Выберите несколько, чтобы перетащить их все сразу.",
   "Open from the notification": "Открытие из уведомления",
   "On Windows, clicking the Download complete notification opens the file.": "В Windows щелчок по уведомлению «Скачивание завершено» открывает файл.",
-  "Drag finished files out of the list, and open them from their notification.": "Перетаскивайте готовые файлы из списка и открывайте их из уведомления."
+  "Drag finished files out of the list, and open them from their notification.": "Перетаскивайте готовые файлы из списка и открывайте их из уведомления.",
+  "Group similar downloads": "Группировать похожие загрузки",
+  "Expand all groups": "Развернуть все группы",
+  "Collapse all groups": "Свернуть все группы",
+  "Groups": "Группы",
+  "Group": "Группа",
+  "New group…": "Новая группа…",
+  "Remove from group": "Убрать из группы",
+  "Rename group…": "Переименовать группу…",
+  "Ungroup": "Разгруппировать",
+  "New group": "Новая группа",
+  "Rename group": "Переименовать группу",
+  "Group name": "Название группы",
+  "Create group": "Создать группу"
 }

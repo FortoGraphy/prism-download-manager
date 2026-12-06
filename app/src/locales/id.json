@@ -1271,5 +1271,18 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Seret unduhan yang sudah selesai lewat ikonnya ke folder, obrolan, atau editor video. Pilih beberapa untuk menyeret semuanya sekaligus.",
   "Open from the notification": "Buka dari notifikasi",
   "On Windows, clicking the Download complete notification opens the file.": "Di Windows, mengeklik notifikasi Unduhan selesai akan membuka file-nya.",
-  "Drag finished files out of the list, and open them from their notification.": "Seret file yang sudah selesai keluar dari daftar, dan buka dari notifikasinya."
+  "Drag finished files out of the list, and open them from their notification.": "Seret file yang sudah selesai keluar dari daftar, dan buka dari notifikasinya.",
+  "Group similar downloads": "Kelompokkan unduhan yang mirip",
+  "Expand all groups": "Bentangkan semua grup",
+  "Collapse all groups": "Ciutkan semua grup",
+  "Groups": "Grup",
+  "Group": "Grup",
+  "New group…": "Grup baru…",
+  "Remove from group": "Keluarkan dari grup",
+  "Rename group…": "Ganti nama grup…",
+  "Ungroup": "Bubarkan grup",
+  "New group": "Grup baru",
+  "Rename group": "Ganti nama grup",
+  "Group name": "Nama grup",
+  "Create group": "Buat grup"
 }

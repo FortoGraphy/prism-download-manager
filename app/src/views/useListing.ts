@@ -1,4 +1,5 @@
 import { useShallow } from "zustand/react/shallow";
+import { buildRows } from "../lib/groups";
 import { t } from "../lib/i18n";
 import { displayName, matchesFilter } from "../lib/present";
 import { type AppState, useApp, visibleItems } from "../lib/store";
@@ -9,6 +10,17 @@ export function listIds(s: AppState, filter: StatusFilter): string[] {
   const list = visibleItems(s);
   if (filter === "missing") return list.filter((i) => isMissing(s, i.id)).map((i) => i.id);
   return (filter === "all" ? list : list.filter((i) => matchesFilter(s.progress[i.id]?.status ?? i.status, filter))).map((i) => i.id);
+}
+
+/** Keys of the groups the list shows (`lib/groups.ts`), open or not. */
+export function listGroupKeys(s: AppState, filter: StatusFilter): string[] {
+  const a = s.settings?.appearance;
+  const rows = buildRows(listIds(s, filter), (id) => s.items[id]?.fileName ?? "", {
+    similar: a?.groupSimilar ?? false,
+    custom: a?.customGroups ?? [],
+    open: new Set(),
+  });
+  return rows.filter((r) => r.kind === "group").map((r) => r.key);
 }
 
 /** A finished download whose file is no longer where it was saved (#225). */

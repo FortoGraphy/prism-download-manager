@@ -3,9 +3,10 @@ import { Checkbox, Field, RateField, Segmented, Select, Stepper, TextArea, TextF
 import { Modal } from "../../components/Modal";
 import { FileTile } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
-import { actions } from "../../lib/actions";
+import { actions, userGroups } from "../../lib/actions";
 import { api, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
+import { groupLabel } from "../../lib/groups";
 import { t, tr } from "../../lib/i18n";
 import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
 import { useApp, useCategoriesShown } from "../../lib/store";
@@ -27,7 +28,51 @@ export function Dialogs() {
       <SpeedLimitDialog ids={dialog?.kind === "speedLimit" ? dialog.ids : null} onClose={close} />
       <RefreshUrlDialog id={dialog?.kind === "refreshUrl" ? dialog.id : null} onClose={close} />
       <RedownloadDialog ids={dialog?.kind === "redownload" ? dialog.ids : null} onClose={close} />
+      <GroupDialog state={dialog?.kind === "group" ? dialog : null} onClose={close} />
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+/** Names a new group of the user's for `ids`, or renames the group `groupId`. */
+function GroupDialog({ state, onClose }: { state: { ids: string[]; groupId?: string } | null; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const current = state?.groupId ? userGroups().find((g) => g.id === state.groupId) : undefined;
+  // What the files share, offered as the name ("Enter" takes it).
+  const suggested = state ? groupLabel(state.ids.map((id) => useApp.getState().items[id]?.fileName ?? "")) : "";
+  useEffect(() => setName(current?.name ?? ""), [state, current?.name]);
+  const save = () => {
+    if (!state) return;
+    const chosen = name.trim() || suggested;
+    if (state.groupId) actions.renameGroup(state.groupId, chosen);
+    else actions.group(state.ids, { name: chosen });
+    onClose();
+  };
+  return (
+    <Modal
+      open={!!state}
+      onClose={onClose}
+      width={440}
+      title={state?.groupId ? t("Rename group") : t("New group")}
+      icon={<Icon name="batch" size={18} className="text-accent" />}
+      footer={
+        <>
+          <span className="spacer" />
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="btn btn--primary" onClick={save}>
+            {state?.groupId ? t("Save") : t("Create group")}
+          </button>
+        </>
+      }
+    >
+      {!state?.groupId && state && <p className="dialog-text">{t("{count} files", { count: state.ids.length })}</p>}
+      <Field label={t("Name")}>
+        <TextField value={name} onChange={setName} label={t("Group name")} placeholder={suggested} autoFocus onEnter={save} />
+      </Field>
+    </Modal>
   );
 }
 
