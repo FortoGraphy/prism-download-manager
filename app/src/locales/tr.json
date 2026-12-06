@@ -1295,5 +1295,18 @@
   "Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once.": "Tamamlanan bir indirmeyi simgesinden tutup bir klasöre, sohbete veya video düzenleyiciye sürükleyin. Birkaçını seçerek hepsini birden sürükleyebilirsiniz.",
   "Open from the notification": "Bildirimden açın",
   "On Windows, clicking the Download complete notification opens the file.": "Windows'ta İndirme tamamlandı bildirimine tıklamak dosyayı açar.",
-  "Drag finished files out of the list, and open them from their notification.": "Tamamlanan dosyaları listeden sürükleyin ve bildirimlerinden açın."
+  "Drag finished files out of the list, and open them from their notification.": "Tamamlanan dosyaları listeden sürükleyin ve bildirimlerinden açın.",
+  "Group similar downloads": "Benzer indirmeleri grupla",
+  "Expand all groups": "Tüm grupları genişlet",
+  "Collapse all groups": "Tüm grupları daralt",
+  "Groups": "Gruplar",
+  "Group": "Grup",
+  "New group…": "Yeni grup…",
+  "Remove from group": "Gruptan çıkar",
+  "Rename group…": "Grubu yeniden adlandır…",
+  "Ungroup": "Grubu dağıt",
+  "New group": "Yeni grup",
+  "Rename group": "Grubu yeniden adlandır",
+  "Group name": "Grup adı",
+  "Create group": "Grup oluştur"
 }

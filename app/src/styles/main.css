@@ -229,6 +229,47 @@
 [data-density="compact"] .row-actions { padding: 1px; }
 [data-density="compact"] .row-actions .tb-btn { width: 24px; height: 24px; }
 
+/* Groups (lib/groups.ts): a row that opens to show its downloads, a step in below it. */
+.group-toggle { width: 18px; height: 18px; flex: none; display: grid; place-items: center; margin-inline-end: -8px; border-radius: 5px; color: var(--text-tertiary); }
+.group-toggle:hover { background: var(--state-pressed); color: var(--text-primary); }
+.group-toggle .icon { transition: rotate var(--dur-fast) var(--ease-standard); }
+.group-toggle[aria-expanded="true"] .icon { rotate: 90deg; }
+[dir="rtl"] .group-toggle .icon { scale: -1 1; }
+[dir="rtl"] .group-toggle[aria-expanded="true"] .icon { rotate: -90deg; }
+/* The first file's tile with two more peeking out behind it: a stack. */
+.group-lead > .file-tile {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--tint) 18%, transparent),
+    3px -3px 0 -1px color-mix(in srgb, var(--tint) 26%, transparent),
+    6px -6px 0 -2px color-mix(in srgb, var(--tint) 14%, transparent);
+}
+.group-lead > .thumb { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.10), 3px -3px 0 -1px var(--border-strong), 6px -6px 0 -2px var(--border-subtle); }
+[data-density="compact"] .group-lead > .file-tile {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 18%, transparent), 2px -2px 0 -1px color-mix(in srgb, var(--tint) 30%, transparent);
+}
+[data-density="compact"] .group-lead > .thumb { box-shadow: 2px -2px 0 -1px var(--border-strong); }
+.row--group .name__t { font-weight: 600; }
+/* The count stays in view however long the name is. */
+.group-title { display: flex; align-items: center; min-width: 0; }
+.group-title .name__pin { flex: none; }
+.group-title__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-count {
+  flex: none;
+  margin-inline-start: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  vertical-align: 1px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.14);
+}
+.group-of { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.row--member > .namecell { padding-inline-start: 30px; }
+.row--member::before { inset-inline-start: 70px; }
+.btn--icon.is-on { color: var(--accent); background: var(--accent-soft); }
+
 /* Compact density: one line, inline progress, mono numbers. */
 [data-density="compact"] .row-lead { width: 28px; height: 20px; }
 [data-density="compact"] .row-lead .thumb { border-radius: 4px; }
