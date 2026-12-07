@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BrandTile } from "../components/LogoMark";
+import { GlassSelection } from "../components/GlassLens";
 import { openMenuAt } from "../components/MenuHost";
 import { Sparkline } from "../components/Visuals";
 import { Icon, type IconName } from "../design/icons";
@@ -32,6 +33,7 @@ function NavItem({ view, icon, label, extra, onContext }: { view: View; icon: Ic
         })
       }
     >
+      {current && <GlassSelection id="sidebar-selection" />}
       <Icon name={icon} size={16} />
       <span className="side-item__label">{label}</span>
       {extra}
@@ -110,7 +112,7 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="sidebar glass" aria-label={t("Library")}>
+    <aside id="library-sidebar" className="sidebar glass" aria-label={t("Library")}>
       <div className="brand" data-tauri-drag-region>
         <BrandTile size={28} />
         <span className="brand__name" data-tauri-drag-region>
@@ -293,6 +295,7 @@ function SideFooter() {
       <button
         type="button"
         className="tb-btn"
+        data-lens="off"
         aria-label={t("Toggle theme")}
         data-tip={theme === "dark" ? t("Theme: dark") : theme === "light" ? t("Theme: light") : t("Theme: system")}
         onClick={() => void patchSettings({ appearance: { theme: resolved === "dark" ? "light" : "dark" } })}

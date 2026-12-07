@@ -1,4 +1,6 @@
 {
+  "Resize sidebar": "サイドバーの幅を変更",
+  "Drag to resize sidebar. Double-click to reset.": "ドラッグしてサイドバーの幅を変更します。ダブルクリックすると元に戻ります。",
   "Surface style": "表面スタイル",
   "Liquid Glass": "Liquid Glass",
   "Background blur": "背景のぼかし",

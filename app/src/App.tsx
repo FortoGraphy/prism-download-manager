@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { MenuHost } from "./components/MenuHost";
 import { ToastHost } from "./components/ToastHost";
 import { TooltipHost } from "./components/TooltipHost";
+import { useGlassPointer } from "./components/GlassLens";
 import { setLanguage, t } from "./lib/i18n";
 import { applyPreviewParams } from "./lib/previewParams";
 import { type Route, parseRoute } from "./lib/route";
@@ -90,6 +91,7 @@ export function App() {
   // Set before the views render; changing the language remounts them in the new one.
   const lang = setLanguage(useApp((s) => s.settings?.general.language));
   useZoomKeys();
+  useGlassPointer();
 
   useEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));
