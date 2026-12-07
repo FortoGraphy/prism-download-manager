@@ -13,12 +13,13 @@ mod jobs;
 mod peek;
 mod queues;
 
+pub(crate) use capture::wildcard;
 pub use capture::{
     BatchDecision, CaptureDecision, NewItem, ONE_AT_A_TIME_QUEUE, StartMode, VideoDecision,
     VideoEntry,
 };
 pub use jobs::ItemDetails;
-pub(crate) use jobs::{engine_config, http_preference, proxy_config};
+pub(crate) use jobs::{engine_config, http_preference, proxy_for};
 pub use peek::{PeekProblem, ZipFile};
 
 use crate::categories;

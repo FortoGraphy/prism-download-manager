@@ -68,6 +68,36 @@ settings action before testing pointer and keyboard behavior.
   secondary window could be dragged and closed.
 - No uncaught JavaScript errors occurred during the completed run.
 
+## Compatibility with 1.3.2
+
+On December 7, 2026 the PR was merged with upstream `main` at `c44230e`
+(Prism 1.3.2). The combined UI preserves the new collapsed icon rail alongside
+the adjustable sidebar: the divider disappears while collapsed, both layout
+preferences survive reloads, and expanding fits the current viewport while
+retaining the preferred width. The new Greek catalog includes the appearance
+and divider labels; its plural-form check now handles plain English entries.
+
+Validation of the combined code passed:
+
+- App tests: 155 tests across 21 files, including three new saved-layout
+  regression tests for preferences from both versions.
+- App type check and production build.
+- Extension tests: 73 tests across 10 files, plus type check and both
+  Chromium and Firefox builds.
+- Chrome browser checks: 96 assertions, including the original 34 scenarios,
+  56 icon-rail checks across Classic/Liquid Glass in light/dark, and six Greek
+  localization checks. No uncaught JavaScript errors.
+- `git diff --check`.
+
+The browser run used the same Chrome version, English locale, 1440 × 1000
+viewport and device scale factor as the capture run above. The rail checks
+verified its 60 px width and 8 px gutter, navigation, hidden divider, saved
+320 px expanded width through collapse/reload/expand, and viewport fitting
+after resizing the window while collapsed. The Greek checks changed the
+language through the existing settings action. Temporary rail screenshots
+and scripts stayed outside the repository; the eight committed captures
+above still document application code from `ffa1213`.
+
 ## Limits
 
 These captures and checks cover Chrome’s simulated browser backend. They do not

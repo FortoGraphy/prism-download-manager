@@ -124,6 +124,10 @@ pub struct ProbeInfo {
     pub last_modified: Option<String>,
     /// `Accept-Ranges: bytes` was present.
     pub accept_ranges: bool,
+    /// The `Content-Encoding` the server applied although asked for none (#290); the finished
+    /// file is decoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_encoding: Option<String>,
 }
 
 /// Successful completion.

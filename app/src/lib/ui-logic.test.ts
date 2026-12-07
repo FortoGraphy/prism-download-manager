@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitColumns, gridTemplate, minRowWidth, resolveColumns, toggleColumn } from "./columns";
+import { fitColumns, gridTemplate, minRowWidth, moveColumn, resolveColumns, toggleColumn } from "./columns";
 import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
@@ -85,11 +85,24 @@ describe("selection", () => {
 });
 
 describe("columns", () => {
-  it("keeps canonical order and always shows the name", () => {
-    expect(resolveColumns(["speed", "size"]).map((c) => c.key)).toEqual(["name", "size", "speed"]);
+  it("follows the saved order and always shows the name", () => {
+    expect(resolveColumns(["speed", "size"]).map((c) => c.key)).toEqual(["name", "speed", "size"]);
+    expect(resolveColumns(["size", "name", "size", "bogus", "eta"]).map((c) => c.key)).toEqual(["size", "name", "eta"]);
     expect(toggleColumn(["name", "size"], "eta")).toEqual(["name", "size", "eta"]);
     expect(toggleColumn(["name", "size"], "size")).toEqual(["name"]);
     expect(toggleColumn(["name"], "name")).toEqual(["name"]);
+  });
+  it("puts a returning column before the next one it precedes, and keeps a custom order", () => {
+    expect(toggleColumn(["name", "speed"], "size")).toEqual(["name", "size", "speed"]);
+    expect(toggleColumn(["speed", "name", "size"], "eta")).toEqual(["speed", "name", "size", "eta"]);
+    expect(toggleColumn(["speed", "name", "size"], "size")).toEqual(["speed", "name"]);
+  });
+  it("moves a column to where another one is", () => {
+    const order = ["name", "size", "status", "progress"];
+    expect(moveColumn(order, "name", "status")).toEqual(["size", "status", "name", "progress"]);
+    expect(moveColumn(order, "progress", "size")).toEqual(["name", "progress", "size", "status"]);
+    expect(moveColumn(order, "size", "size")).toEqual(order);
+    expect(moveColumn(order, "size", "eta")).toEqual(order);
   });
   it("builds the grid template with persisted widths and minimums", () => {
     const cols = resolveColumns(["name", "size", "speed"]);

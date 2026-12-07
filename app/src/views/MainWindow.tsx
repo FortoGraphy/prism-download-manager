@@ -37,7 +37,8 @@ export function MainWindow() {
   // Settings › Appearance › "Compact view": just the list (no sidebar, details pane or tips).
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const detailsOpen = bottomOpen && !compact;
-  const sidebar = useSidebarResize(!compact);
+  const rail = useUi((s) => s.sidebarCollapsed);
+  const sidebar = useSidebarResize(!compact && !rail);
 
   useEffect(() => {
     // Shown after the first paint, unless Prism started in the background (autostart) or
@@ -94,9 +95,9 @@ export function MainWindow() {
   };
 
   return (
-    <div ref={sidebar.containerRef} className={compact ? "win canvas win--compact" : "win canvas"} style={{ ["--sidebar-w" as string]: `${sidebar.width}px` }} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div ref={sidebar.containerRef} className={compact ? "win canvas win--compact" : rail ? "win canvas win--rail" : "win canvas"} style={{ ["--sidebar-w" as string]: `${sidebar.width}px` }} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {!compact && <Sidebar />}
-      {!compact && (
+      {!compact && !rail && (
         <div
           className="sidebar-resizer"
           role="separator"

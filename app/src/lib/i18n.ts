@@ -12,6 +12,7 @@ import { createElement, Fragment, type ReactNode } from "react";
 import ar from "../locales/ar.json";
 import cs from "../locales/cs.json";
 import de from "../locales/de.json";
+import el from "../locales/el.json";
 import en from "../locales/en.json";
 import es from "../locales/es.json";
 import fr from "../locales/fr.json";
@@ -32,6 +33,7 @@ export const LANGUAGES = [
   { code: "en", name: "English" },
   { code: "cs", name: "Čeština" },
   { code: "de", name: "Deutsch" },
+  { code: "el", name: "Ελληνικά" },
   { code: "es", name: "Español" },
   { code: "fr", name: "Français" },
   { code: "id", name: "Bahasa Indonesia" },
@@ -47,7 +49,7 @@ export const LANGUAGES = [
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, cs, de, es, fr, id, it, ja, pt, ru, tr: turkish, vi, zh, ar };
+export const CATALOGS: Record<Language, Catalog> = { en, cs, de, el, es, fr, id, it, ja, pt, ru, tr: turkish, vi, zh, ar };
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
 const RTL: readonly Language[] = ["ar"];

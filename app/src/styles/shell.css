@@ -18,6 +18,11 @@ body.is-resizing * {
   cursor: col-resize !important;
   user-select: none;
 }
+body.is-reordering,
+body.is-reordering * {
+  cursor: grabbing !important;
+  user-select: none;
+}
 body.is-drag-selecting,
 body.is-drag-selecting * {
   user-select: none;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BrowserIntegration, IntegrationStatus } from "./api";
+import { formatAgo, formatDate } from "./format";
+import { setLanguage } from "./i18n";
 import { needsRepair } from "./integration";
 
 const row = (browser: string, over: Partial<BrowserIntegration> = {}): BrowserIntegration => ({
@@ -32,5 +34,17 @@ describe("Repair in Settings › Browser integration", () => {
     expect(needsRepair(status([row("chrome"), row("helium", { installed: false, registered: false, pointsToThisHost: false })]))).toBe(false);
     // A Flatpak browser can't be repaired from here.
     expect(needsRepair(status([row("chrome"), row("firefox", { supported: false, registered: false, pointsToThisHost: false })]))).toBe(false);
+  });
+});
+
+describe("Last contact from the extension (#291)", () => {
+  it("says how long ago, then the date", () => {
+    setLanguage("en");
+    const now = Date.UTC(2026, 11, 7, 12, 0, 0);
+    expect(formatAgo(now - 20_000, now)).toBe("just now");
+    expect(formatAgo(now + 5_000, now)).toBe("just now");
+    expect(formatAgo(now - 60_000, now)).toBe("1 min ago");
+    expect(formatAgo(now - 59 * 60_000, now)).toBe("59 min ago");
+    expect(formatAgo(now - 2 * 3600_000, now)).toBe(formatDate(now - 2 * 3600_000));
   });
 });

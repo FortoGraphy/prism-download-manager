@@ -2,6 +2,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(any(target_os = "linux", test))]
+mod appimage;
 mod commands;
 mod i18n;
 mod integration;
@@ -110,6 +112,11 @@ fn main() {
                 }))
             {
                 tracing::warn!("could not record that startup is off: {e:#}");
+            }
+            // An entry written by an earlier version may still skip AppRun (#256).
+            #[cfg(target_os = "linux")]
+            if core.settings().general.launch_at_startup {
+                appimage::fix_autostart_entry(&handle.package_info().name);
             }
 
             let settings = core.settings();
@@ -386,6 +393,10 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
             }
         } else if !settings.general.launch_at_startup && on {
             let _ = al.disable();
+        }
+        #[cfg(target_os = "linux")]
+        if settings.general.launch_at_startup {
+            appimage::fix_autostart_entry(&app.package_info().name);
         }
     }
     if let Some(main) = app.get_webview_window("main") {

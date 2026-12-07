@@ -24,8 +24,9 @@ pub struct ToolPaths {
     pub deno: Option<PathBuf>,
 }
 
-/// Arguments shared by every yt-dlp call: ignore user config, tool locations, proxy, browser cookies.
-pub fn global_args(tools: &ToolPaths, opts: &VideoOptions) -> Vec<String> {
+/// Arguments shared by every yt-dlp call for `url`: ignore user config, tool locations, proxy,
+/// browser cookies.
+pub fn global_args(tools: &ToolPaths, opts: &VideoOptions, url: &str) -> Vec<String> {
     let mut a = vec!["--ignore-config".to_string()];
     if let Some(ff) = &tools.ffmpeg {
         // Pass the directory when ffprobe sits next to ffmpeg so yt-dlp finds both.
@@ -42,8 +43,16 @@ pub fn global_args(tools: &ToolPaths, opts: &VideoOptions) -> Vec<String> {
         a.push(format!("deno:{}", deno.to_string_lossy()));
     }
     if let Some(p) = &opts.proxy {
+        let host = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string));
         a.push("--proxy".into());
-        a.push(p.clone());
+        // An empty proxy is yt-dlp's "connect directly" (#262).
+        if host.is_some_and(|h| crate::proxy_bypassed(&h, &opts.proxy_bypass)) {
+            a.push(String::new());
+        } else {
+            a.push(p.clone());
+        }
     }
     if let Some(b) = &opts.cookies_from_browser {
         a.push("--cookies-from-browser".into());

@@ -5,8 +5,8 @@ import { IconButton } from "../components/IconButton";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile, ProgressBar } from "../components/Visuals";
 import { Icon } from "../design/icons";
-import { actions } from "../lib/actions";
-import { type ColumnDef, fitColumns, gridTemplate, minRowWidth, resolveColumns } from "../lib/columns";
+import { actions, patchSettings } from "../lib/actions";
+import { type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, moveColumn, resolveColumns } from "../lib/columns";
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
@@ -234,6 +234,44 @@ function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
+  // Dragging a header moves its column (#224): `drop` is the column it would land on. The click
+  // that ends a drag must not also sort, so it is swallowed once.
+  const [drag, setDrag] = useState<{ from: ColumnKey; drop: ColumnKey } | null>(null);
+  const dragged = useRef(false);
+  const startReorder = (e: React.PointerEvent, col: ColumnDef) => {
+    if (e.button !== 0) return;
+    const row = e.currentTarget.parentElement!;
+    const x0 = e.clientX;
+    let state: { from: ColumnKey; drop: ColumnKey } | null = null;
+    const move = (ev: PointerEvent) => {
+      if (!state && Math.abs(ev.clientX - x0) < 6) return;
+      let drop = col.key;
+      for (const cell of Array.from(row.querySelectorAll<HTMLElement>(".th[data-col]"))) {
+        const r = cell.getBoundingClientRect();
+        if (ev.clientX >= r.left && ev.clientX < r.right) drop = cell.dataset.col as ColumnKey;
+      }
+      if (state?.drop === drop) return;
+      if (!state) document.body.classList.add("is-reordering");
+      state = { from: col.key, drop };
+      setDrag(state);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      document.body.classList.remove("is-reordering");
+      setDrag(null);
+      if (!state) return;
+      dragged.current = true;
+      setTimeout(() => (dragged.current = false), 0);
+      if (state.drop === col.key) return;
+      const visible = useApp.getState().settings?.appearance.visibleColumns ?? [];
+      void patchSettings({ appearance: { visibleColumns: moveColumn(visible.length ? visible : cols.map((c) => c.key), col.key, state.drop) } });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
   return (
     <div className="thead cols" role="row">
       {/* Selects (or unselects) everything the list shows, like Ctrl+A (#227). */}
@@ -254,8 +292,10 @@ function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
             key={c.key}
             role="columnheader"
             aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : undefined}
-            className={`th${c.align ? " num" : ""}${active ? " sorted" : ""}${c.sort ? " sortable" : ""}`}
-            onClick={() => c.sort && useApp.getState().setSort(c.sort)}
+            data-col={c.key}
+            className={`th${c.align ? " num" : ""}${active ? " sorted" : ""}${c.sort ? " sortable" : ""}${drag?.from === c.key ? " th--drag" : ""}${drag && drag.drop === c.key && drag.from !== c.key ? (cols.findIndex((x) => x.key === drag.from) < cols.findIndex((x) => x.key === c.key) ? " th--drop th--drop-after" : " th--drop") : ""}`}
+            onPointerDown={(e) => startReorder(e, c)}
+            onClick={() => !dragged.current && c.sort && useApp.getState().setSort(c.sort)}
           >
             <span className="th__label">{t(c.label)}</span>
             {active && <Icon name={sort.dir === 1 ? "chevron-up" : "chevron-down"} size={12} strokeWidth={2.2} />}

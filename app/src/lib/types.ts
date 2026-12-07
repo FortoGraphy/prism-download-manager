@@ -335,6 +335,8 @@ export interface Settings {
     writeSubtitles?: boolean;
     subtitleFormat?: "srt" | "original";
     subtitleLangs: string;
+    /** Machine-made subtitles when a video has none in those languages (#257). */
+    autoSubtitles?: boolean;
     embedThumbnail: boolean;
     embedMetadata: boolean;
     embedChapters: boolean;

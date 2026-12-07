@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::checksum;
+use crate::encoding;
 use crate::error::EngineError;
 use crate::filename::{self, numbered_name, part_path_for};
 use crate::job::{JobShared, StopReason};
@@ -196,8 +197,8 @@ fn apply_server_timestamp(path: &Path, raw: &str) -> std::io::Result<()> {
         .set_times(times)
 }
 
-/// Finishes a segmented download: closes the writer (flush + fsync), checks the size,
-/// verifies the checksum and renames the part file.
+/// Finishes a segmented download: closes the writer (flush + fsync), checks the size, undoes a
+/// `Content-Encoding` the server applied (#290), verifies the checksum and renames the part file.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn finalize(
     job: &Arc<JobShared>,
@@ -223,18 +224,58 @@ pub(crate) async fn finalize(
             "file has {size} bytes, expected {expected}"
         )));
     }
-    let actual = match checksum {
-        Some(c) => {
-            let (p, algo) = (part_path.to_path_buf(), c.algo);
-            let digest = tokio::task::spawn_blocking(move || checksum::hash_file(&p, algo))
+    // The size above counts the bytes as sent; the checksum and the file are the decoded ones.
+    // The decoded copy is what gets placed; the part file stays until that worked.
+    let coding = job
+        .meta()
+        .content_encoding
+        .as_deref()
+        .and_then(encoding::Coding::parse);
+    let decoded = match coding {
+        Some(c) if !encoding::stays_encoded(final_path) => {
+            let p = part_path.to_path_buf();
+            match tokio::task::spawn_blocking(move || encoding::decode_copy(&p, c))
                 .await
                 .map_err(EngineError::internal)?
-                .map_err(|e| EngineError::from_io(&e, 0))?;
-            Some((checksum::normalize_hex(&c.hex), digest))
+                .map_err(|e| EngineError::from_io(&e, 0))?
+            {
+                encoding::Decoded::Copy { path, size } => Some((path, size)),
+                encoding::Decoded::AsIs => None,
+            }
+        }
+        _ => None,
+    };
+    let (source, size) = match &decoded {
+        Some((path, size)) => (path.as_path(), *size),
+        None => (part_path, size),
+    };
+    let actual = match checksum {
+        Some(c) => {
+            let (p, algo) = (source.to_path_buf(), c.algo);
+            match tokio::task::spawn_blocking(move || checksum::hash_file(&p, algo))
+                .await
+                .map_err(EngineError::internal)
+                .and_then(|r| r.map_err(|e| EngineError::from_io(&e, 0)))
+            {
+                Ok(digest) => Some((checksum::normalize_hex(&c.hex), digest)),
+                Err(e) => {
+                    discard_copy(&decoded);
+                    return Err(e);
+                }
+            }
         }
         None => None,
     };
-    let path = place_file(part_path, final_path, conflict)?;
+    let path = match place_file(source, final_path, conflict) {
+        Ok(path) => path,
+        Err(e) => {
+            discard_copy(&decoded);
+            return Err(e);
+        }
+    };
+    if decoded.is_some() {
+        let _ = std::fs::remove_file(part_path);
+    }
     {
         let mut m = job.meta();
         m.final_path = Some(path.clone());
@@ -266,6 +307,13 @@ pub(crate) async fn finalize(
         extra_files: Vec::new(),
         warning: None,
     })
+}
+
+/// Removes a decoded copy that won't be placed; the part file it came from is kept.
+fn discard_copy(decoded: &Option<(PathBuf, u64)>) {
+    if let Some((path, _)) = decoded {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Paths of the part and final file.

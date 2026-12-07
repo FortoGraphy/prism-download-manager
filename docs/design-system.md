@@ -175,6 +175,8 @@ style. Its preferred width is stored locally in `prism.ui`, constrained to 180鈥
 allows, and reduced further for narrow windows. Drag the divider or use Left/Right (8 px, or
 32 px with Shift); Home/End select the available limits. Double-click or Enter restores 228 px.
 Escape during a drag restores the starting width. Compact view hides the sidebar and divider.
+The collapsed icon rail also hides the divider; expanding restores the preferred width,
+constrained to the current viewport. Its collapsed state and expanded width persist together.
 
 Radii: `--radius-xs 4` (badges, bars) 路 `-sm 6` (small buttons, chips) 路 `-md 8` (controls, rows) 路
 `-lg 12` (panels, sheet, popovers) 路 `-xl 16` (dialogs) 路 `-2xl 22` (hero tiles) 路 `-full`.

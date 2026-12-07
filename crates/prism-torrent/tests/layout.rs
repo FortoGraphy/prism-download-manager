@@ -289,6 +289,46 @@ async fn a_finished_torrent_lets_go_of_its_files() {
     engine.shutdown().await;
 }
 
+/// A torrent still running when Prism stopped without pausing it (killed, or closed by an
+/// installer) comes back paused, and resuming it works: it used to come back running, unseen,
+/// and resuming failed with "torrent is already live".
+#[tokio::test]
+async fn a_torrent_left_running_comes_back_paused_and_resumes() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("Downloads");
+    let state = dir.path().join("state");
+    let data = contents(5, 4 * PIECE);
+    let source = TorrentSource::File(torrent("show.mkv", &[(&["show.mkv"], data.clone())]));
+    write(&out.join("show.mkv"), &data[..2 * PIECE]);
+    let keep_all = |_: &str| true;
+
+    let engine = TorrentEngine::start_offline_saved(&state, dir.path().join("d"), &keep_all)
+        .await
+        .unwrap();
+    let (done, hash) = added(&engine, &source, &out).await;
+    assert!(!done, "half the data: still downloading");
+    engine.shutdown().await;
+
+    let engine = TorrentEngine::start_offline_saved(&state, dir.path().join("d"), &keep_all)
+        .await
+        .unwrap();
+    assert!(
+        managed(&engine, &hash, true).await,
+        "the saved state was read"
+    );
+    let start = Instant::now();
+    while engine.progress(&hash).map(|p| p.state) != Some(prism_torrent::TorrentState::Paused) {
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "it came back paused: {:?}",
+            engine.progress(&hash).map(|p| p.state)
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    engine.resume(&hash).await.unwrap();
+    engine.shutdown().await;
+}
+
 /// The file map shows which pieces are downloaded (#176): with the data of pieces 1 and 3 of 4
 /// on disk, the session's check finds those two, and the map says so in order.
 #[tokio::test]
