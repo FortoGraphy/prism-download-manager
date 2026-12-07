@@ -74,6 +74,9 @@ pub struct General {
     /// download shows there.
     pub progress_window_in_background_only: bool,
     pub show_completion_dialog: bool,
+    /// Only while the main window is closed or minimized (#224), like the progress window: with
+    /// the list on screen the finished download shows there, with a notification.
+    pub completion_window_in_background_only: bool,
     pub notifications: bool,
     pub confirm_delete: bool,
     /// Move deleted items to Trash (restorable) instead of forgetting them.
@@ -105,6 +108,7 @@ impl Default for General {
             show_progress_window: false,
             progress_window_in_background_only: false,
             show_completion_dialog: true,
+            completion_window_in_background_only: false,
             notifications: true,
             confirm_delete: true,
             use_trash: true,

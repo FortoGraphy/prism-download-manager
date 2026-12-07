@@ -306,6 +306,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />
             )}
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
+            {s.general.showCompletionDialog && (
+              <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.completionWindowInBackgroundOnly} onChange={(v) => save({ general: { completionWindowInBackgroundOnly: v } })} />
+            )}
           </Group>
           <Group title={t("Deleting")}>
             <Toggle title={t("Confirm before deleting")} value={s.general.confirmDelete} onChange={(v) => save({ general: { confirmDelete: v } })} />

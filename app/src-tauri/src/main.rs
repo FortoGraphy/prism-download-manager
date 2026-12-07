@@ -810,6 +810,7 @@ fn side_effects(
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
             } else if settings.general.show_completion_dialog
+                && !(settings.general.completion_window_in_background_only && main_in_view(app))
                 && windows::count(app, "complete") < MAX_DOWNLOAD_WINDOWS
             {
                 let _ = windows::open(app, "complete", Some(&item.id));

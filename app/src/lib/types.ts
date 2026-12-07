@@ -211,6 +211,7 @@ export interface Settings {
     showProgressWindow: boolean;
     progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;
+    completionWindowInBackgroundOnly: boolean;
     notifications: boolean;
     confirmDelete: boolean;
     useTrash: boolean;
