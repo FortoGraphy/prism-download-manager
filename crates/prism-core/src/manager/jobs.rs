@@ -1116,6 +1116,11 @@ impl VideoJob {
             req.proxy = Some(proxy_for(&settings, &req.url));
             let key = piece.map_or(&s.file_name, |p| &p.body);
             let resume = stored.get(key).cloned().map(|st| st.with_url(url));
+            // A stream an earlier run finished is in place: a finished download keeps no resume
+            // state, and starting it again overwrote it from the first byte (#270).
+            if resume.is_none() && temp.join(key).is_file() {
+                continue;
+            }
             let h = core.0.engine.start(req, resume, limiters_for(core, item));
             if s.optional {
                 optional.push(h.clone());
@@ -1134,6 +1139,11 @@ impl VideoJob {
                     tracing::info!("optional stream skipped: {}", e.user_message())
                 }
                 Err(EngineError::Paused) | Err(EngineError::Cancelled) => {
+                    // The resume state is read once this returns: let the other streams finish
+                    // stopping first, or theirs is lost and they start over (#270).
+                    for (other, _) in &handles {
+                        let _ = other.wait().await;
+                    }
                     return Err(anyhow!("stopped"));
                 }
                 Err(e) => {
