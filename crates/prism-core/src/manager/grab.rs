@@ -178,6 +178,8 @@ impl Core {
                     username: auth.map(|l| l.username.clone()),
                     password: auth.map(|l| l.password.clone()),
                     grabber_project: Some(project_id.to_string()),
+                    // The project's own folder: download rules don't move its files.
+                    placed: true,
                     conflict: Some(crate::settings::ConflictAction::Rename),
                     ..Default::default()
                 }

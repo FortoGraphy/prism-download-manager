@@ -1303,5 +1303,10 @@
   "Move down": "下へ移動",
   "Use this rule": "このルールを使う",
   "Chosen by the rule “{rule}”": "ルール「{rule}」により選択",
-  "Add to {queue}": "{queue} に追加"
+  "Add to {queue}": "{queue} に追加",
+  "Try the rules": "ルールを試す",
+  "The file's address or the page it's on": "ファイルのアドレス、またはファイルがあるページのアドレス",
+  "Empty = the end of the address": "空欄 = アドレスの末尾",
+  "0 = not known": "0 = 不明",
+  "No rule matches": "一致するルールはありません"
 }

@@ -51,6 +51,10 @@ pub struct NewItem {
     pub grabber_project: Option<String>,
     /// The HLS/DASH quality picked from the page menu's list (`None`: the best one).
     pub variant: Option<prism_engine::VariantSelection>,
+    /// Folder, category and queue were settled in a window that showed what the download rules
+    /// chose (#220): they don't apply again. Otherwise a rule fills what the add leaves open,
+    /// and `category` is only the one to use when no rule sets it.
+    pub placed: bool,
 }
 
 pub(crate) struct PendingCapture {
@@ -311,28 +315,30 @@ impl Core {
             .clone()
             .map(|f| super::sanitize_name(&f))
             .unwrap_or_else(|| name_from_url(&n.url));
-        // Nothing chosen for it (no window): a download rule may choose (#220).
-        let (category, save_dir, queue_id) = match (&n.category, &n.save_dir) {
-            (None, None) => {
-                let p = place(
-                    &self.0.state.lock(),
-                    &[Some(&n.url), n.referer.as_deref()],
-                    &file_name,
-                    n.size,
-                );
-                (p.category, p.save_dir, p.queue_id)
-            }
-            _ => {
-                let category = n.category.clone().unwrap_or_else(|| {
-                    let st = self.0.state.lock();
-                    categories::classify(&st.categories, &file_name)
-                });
-                let save_dir = n
-                    .save_dir
-                    .clone()
-                    .unwrap_or_else(|| self.resolve_save_dir(settings, &category));
-                (category, save_dir, None)
-            }
+        let (category, save_dir, queue_id) = if n.placed {
+            let category = n.category.clone().unwrap_or_else(|| {
+                let st = self.0.state.lock();
+                categories::classify(&st.categories, &file_name)
+            });
+            let save_dir = n
+                .save_dir
+                .clone()
+                .unwrap_or_else(|| self.resolve_save_dir(settings, &category));
+            (category, save_dir, None)
+        } else {
+            // A download rule (#220) fills what the add leaves open; a folder it names wins.
+            let p = place(
+                &self.0.state.lock(),
+                &[Some(&n.url), n.referer.as_deref()],
+                &file_name,
+                n.size,
+                n.category.as_deref(),
+            );
+            (
+                p.category,
+                n.save_dir.clone().unwrap_or(p.save_dir),
+                p.queue_id,
+            )
         };
         // A video saved again: keep both files, as downloads do, unless asked to replace it
         // (#108: the earlier one was overwritten without a word).
@@ -400,6 +406,26 @@ impl Core {
             media: n.media.clone(),
             pinned: false,
         }
+    }
+
+    /// Where a download with this address, name and size would go (#220): for "Add torrent",
+    /// which shows the rule's choice before adding, and for trying rules out in Settings.
+    /// `category` is the one to use when no rule sets one (else the file name's).
+    pub fn placement(
+        &self,
+        url: &str,
+        referer: Option<&str>,
+        file_name: &str,
+        size: Option<u64>,
+        category: Option<&str>,
+    ) -> Placement {
+        place(
+            &self.0.state.lock(),
+            &[Some(url), referer],
+            file_name,
+            size,
+            category,
+        )
     }
 
     /// Add items directly (no dialog).
@@ -529,6 +555,7 @@ impl Core {
             &[Some(&n.url), n.referer.as_deref()],
             &file_name,
             n.size,
+            None,
         );
         let info = CaptureInfo {
             id: new_id(),
@@ -653,6 +680,7 @@ impl Core {
                         ],
                         &p.info.file_name,
                         p.info.size,
+                        None,
                     );
                     if renamed || at.rule.is_some() || p.info.rule.is_some() {
                         p.info.category = at.category;
@@ -764,6 +792,7 @@ impl Core {
         n.file_name = Some(d.file_name.clone().unwrap_or(info.file_name.clone()));
         n.save_dir = Some(save_dir);
         n.category = Some(category);
+        n.placed = true;
         n.size = info.size;
         if let Some(desc) = d.description {
             n.description = desc;
@@ -1299,6 +1328,9 @@ impl Core {
         category: Option<String>,
         mode: StartMode,
     ) -> Result<DownloadItem> {
+        // "Add torrent" sends the category it showed, after the download rules; a torrent added
+        // without it gets what a rule chooses (#220).
+        let placed = category.is_some();
         let category = category
             .filter(|c| self.0.state.lock().categories.iter().any(|k| &k.id == c))
             .unwrap_or_else(|| "other".into());
@@ -1312,6 +1344,7 @@ impl Core {
             file_name: Some(name),
             save_dir,
             category: Some(category),
+            placed,
             size,
             request: Some(serde_json::json!({"source": source, "onlyFiles": only_files})),
             ..Default::default()
@@ -2209,8 +2242,10 @@ fn rule_matches(
 
 /// Where a new download goes: the first download rule it matches (#220) sets the category,
 /// folder and queue it has (one naming a category or queue that is gone leaves that to Prism),
-/// the rest comes from its category.
-pub(crate) struct Placement {
+/// the rest comes from its category: `fallback` if given, else the file name's.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
     pub category: String,
     pub save_dir: PathBuf,
     pub rule: Option<String>,
@@ -2222,12 +2257,14 @@ pub(crate) fn place(
     urls: &[Option<&str>],
     file_name: &str,
     size: Option<u64>,
+    fallback: Option<&str>,
 ) -> Placement {
     let s = &st.settings.downloads;
     let rule = rule_for(&s.rules, urls, file_name, size);
     let category = rule
         .map(|r| r.category.as_str())
         .filter(|c| st.categories.iter().any(|x| x.id == *c))
+        .or(fallback)
         .map(String::from)
         .unwrap_or_else(|| categories::classify(&st.categories, file_name));
     let save_dir = match rule.map(|r| r.save_dir.trim()).filter(|d| !d.is_empty()) {
@@ -3295,12 +3332,42 @@ mod file_name_tests {
         assert_eq!(added[0].save_dir, study);
         assert_eq!(added[0].category, "documents");
         assert_eq!(added[0].queue_id, None);
-        // A category chosen for it wins over the rules.
+        // A category settled in a window wins over the rules.
         let chosen = core
-            .add_items(vec![pdf(Some("other"))], StartMode::Later)
+            .add_items(
+                vec![NewItem {
+                    placed: true,
+                    ..pdf(Some("other"))
+                }],
+                StartMode::Later,
+            )
             .unwrap();
         assert_eq!(chosen[0].category, "other");
         assert_eq!(chosen[0].save_dir, tmp.path().join("dl"));
+        // Without a window (a batch, a video, a torrent), the category is only the default, and
+        // a folder the add names wins over the rule's.
+        let mine = tmp.path().join("mine");
+        let batch = core
+            .add_items(
+                vec![NewItem {
+                    save_dir: Some(mine.clone()),
+                    ..pdf(Some("other"))
+                }],
+                StartMode::Later,
+            )
+            .unwrap();
+        assert_eq!(batch[0].category, "documents");
+        assert_eq!(batch[0].save_dir, mine);
+        let placement = core.placement(
+            "magnet:?xt=urn:btih:00",
+            None,
+            "debian.iso",
+            Some(3 << 30),
+            Some("other"),
+        );
+        assert_eq!(placement.rule.as_deref(), Some("Overnight"));
+        assert_eq!(placement.category, "other");
+        assert_eq!(placement.queue_id.as_deref(), Some("main"));
         // The queue a rule chose keeps to its schedule: not started, not waiting for a slot.
         let iso = core
             .add_items(

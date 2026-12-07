@@ -1351,5 +1351,10 @@
   "Move down": "Bajar",
   "Use this rule": "Usar esta regla",
   "Chosen by the rule “{rule}”": "Elegido por la regla «{rule}»",
-  "Add to {queue}": "Añadir a {queue}"
+  "Add to {queue}": "Añadir a {queue}",
+  "Try the rules": "Probar las reglas",
+  "The file's address or the page it's on": "La dirección del archivo o de la página en la que está",
+  "Empty = the end of the address": "Vacío = el final de la dirección",
+  "0 = not known": "0 = desconocido",
+  "No rule matches": "Ninguna regla coincide"
 }

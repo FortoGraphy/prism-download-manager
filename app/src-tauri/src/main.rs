@@ -231,6 +231,7 @@ fn main() {
             commands::inspect_torrent,
             commands::read_torrent_file,
             commands::add_torrent,
+            commands::placement,
             commands::hf_context,
             commands::hf_repo,
             commands::hf_search,

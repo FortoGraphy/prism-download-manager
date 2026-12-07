@@ -1303,5 +1303,10 @@
   "Move down": "Chuyển xuống",
   "Use this rule": "Dùng quy tắc này",
   "Chosen by the rule “{rule}”": "Do quy tắc “{rule}” chọn",
-  "Add to {queue}": "Thêm vào {queue}"
+  "Add to {queue}": "Thêm vào {queue}",
+  "Try the rules": "Thử các quy tắc",
+  "The file's address or the page it's on": "Địa chỉ của tệp hoặc của trang chứa tệp",
+  "Empty = the end of the address": "Để trống = phần cuối của địa chỉ",
+  "0 = not known": "0 = không rõ",
+  "No rule matches": "Không có quy tắc nào khớp"
 }

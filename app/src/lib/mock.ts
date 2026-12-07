@@ -904,6 +904,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     for (const f of a.files) newItem(f.path.split("/").pop()!, `https://huggingface.co/${a.id}/resolve/main/${f.path}`, f.size, "other", startStatus(a.mode ?? { type: "now" }));
     return a.files.length;
   },
+  placement: ({ args }) => ({ category: (args as { category?: string }).category ?? "other", saveDir: settings.downloads.defaultDir, rule: null, queueId: null }),
   add_torrent: ({ args }) => {
     const a = args as { name: string; size?: number; mode?: StartMode };
     return newItem(a.name, "magnet:?xt=urn:btih:7a3c1f9e", a.size ?? null, "compressed", { kind: "torrent", ...startStatus(a.mode ?? { type: "now" }) });

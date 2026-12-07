@@ -13,6 +13,7 @@ import type {
   GrabberConfig,
   GrabberProject,
   ItemDetails,
+  Placement,
   Queue,
   Settings,
   Statistics,
@@ -245,6 +246,8 @@ export const api = {
     category?: string;
     mode?: StartMode;
   }) => invoke<DownloadItem>("add_torrent", { args }),
+  /** Where a download would go after the download rules. */
+  placement: (args: { url: string; referer?: string; fileName: string; size?: number; category?: string }) => invoke<Placement>("placement", { args }),
 
   startItems: (ids: string[]) => invoke<void>("start_items", { ids }),
   pauseItems: (ids: string[]) => invoke<void>("pause_items", { ids }),

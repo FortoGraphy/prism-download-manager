@@ -1375,5 +1375,10 @@
   "Move down": "Вниз",
   "Use this rule": "Использовать это правило",
   "Chosen by the rule “{rule}”": "Выбрано правилом «{rule}»",
-  "Add to {queue}": "Добавить в {queue}"
+  "Add to {queue}": "Добавить в {queue}",
+  "Try the rules": "Проверить правила",
+  "The file's address or the page it's on": "Адрес файла или страницы, на которой он находится",
+  "Empty = the end of the address": "Пусто = конец адреса",
+  "0 = not known": "0 = неизвестен",
+  "No rule matches": "Ни одно правило не подходит"
 }

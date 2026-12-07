@@ -1303,5 +1303,10 @@
   "Move down": "下移",
   "Use this rule": "使用此规则",
   "Chosen by the rule “{rule}”": "由规则“{rule}”选择",
-  "Add to {queue}": "添加到 {queue}"
+  "Add to {queue}": "添加到 {queue}",
+  "Try the rules": "试用规则",
+  "The file's address or the page it's on": "文件的地址，或文件所在页面的地址",
+  "Empty = the end of the address": "留空 = 地址的末尾",
+  "0 = not known": "0 = 未知",
+  "No rule matches": "没有匹配的规则"
 }
