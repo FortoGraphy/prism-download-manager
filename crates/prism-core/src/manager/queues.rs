@@ -12,6 +12,13 @@ use std::time::Duration;
 /// Seconds the user gets to cancel a shutdown/sleep/hibernate after a queue finishes.
 const POST_ACTION_GRACE_SECS: u32 = 30;
 
+/// Whether a queue may run `item`: with torrents turned off, torrent downloads wait (paused,
+/// out of the list) and a queue passes over them, so they hold up neither its other downloads
+/// nor its end.
+fn can_run(item: &DownloadItem, torrents: bool) -> bool {
+    torrents || item.kind != ItemKind::Torrent
+}
+
 impl Core {
     // ----- categories ---------------------------------------------------------------------------
 
@@ -169,11 +176,15 @@ impl Core {
     pub fn assign_to_queue(&self, ids: &[String], queue_id: Option<String>) {
         let first = self.next_position(queue_id.as_deref());
         let running = queue_id.as_deref().is_some_and(|q| self.queue_running(q));
+        let torrents = self.torrents_enabled();
         for (pos, id) in (first..).zip(ids) {
             self.with_item(id, |i| {
                 i.queue_id = queue_id.clone();
                 i.position = pos;
-                if running && matches!(i.status, Status::Idle | Status::Paused) {
+                if running
+                    && matches!(i.status, Status::Idle | Status::Paused)
+                    && can_run(i, torrents)
+                {
                     i.status = Status::Queued;
                 }
             });
@@ -230,9 +241,11 @@ impl Core {
         };
         let ids: Vec<String> = {
             let st = self.0.state.lock();
+            let torrents = st.settings.torrents.enabled;
             st.items
                 .values()
                 .filter(|i| i.queue_id.as_deref() == Some(id) && !i.trashed)
+                .filter(|i| can_run(i, torrents))
                 .filter(|i| {
                     matches!(i.status, Status::Idle | Status::Paused)
                         || (retry_failed && i.status == Status::Failed)
@@ -248,10 +261,11 @@ impl Core {
         // queued in a stopped queue.
         let has_work = {
             let mut st = self.0.state.lock();
+            let torrents = st.settings.torrents.enabled;
             let has_work = st.items.values().any(|i| {
                 i.queue_id.as_deref() == Some(id)
                     && !i.trashed
-                    && (i.status == Status::Queued
+                    && ((i.status == Status::Queued && can_run(i, torrents))
                         || i.status.is_active()
                         || st.jobs.contains_key(&i.id))
             });
@@ -319,6 +333,7 @@ impl Core {
         let _admission = self.0.admission.lock();
         let to_start: Vec<String> = {
             let st = self.0.state.lock();
+            let torrents = st.settings.torrents.enabled;
             let mut out = Vec::new();
             for q in st.queues.iter().filter(|q| q.running) {
                 let active = st
@@ -340,6 +355,7 @@ impl Core {
                         i.queue_id.as_deref() == Some(&q.id)
                             && i.status == Status::Queued
                             && !i.trashed
+                            && can_run(i, torrents)
                     })
                     .collect();
                 waiting.sort_by_key(|i| i.position);
@@ -353,6 +369,7 @@ impl Core {
                 .filter(|i| {
                     i.status == Status::Queued
                         && !i.trashed
+                        && can_run(i, torrents)
                         && !st.jobs.contains_key(&i.id)
                         && !i
                             .queue_id
@@ -412,11 +429,13 @@ impl Core {
             let mut st = self.0.state.lock();
             let mut done = Vec::new();
             let busy_ids: Vec<String> = st.queue_was_busy.iter().cloned().collect();
+            let torrents = st.settings.torrents.enabled;
             for qid in busy_ids {
+                // A torrent left queued while torrents are off doesn't keep the queue going.
                 let pending = st.items.values().any(|i| {
                     i.queue_id.as_deref() == Some(qid.as_str())
                         && !i.trashed
-                        && (i.status == Status::Queued
+                        && ((i.status == Status::Queued && can_run(i, torrents))
                             || i.status.is_active()
                             || st.jobs.contains_key(&i.id))
                 });

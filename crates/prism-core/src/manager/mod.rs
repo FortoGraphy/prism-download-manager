@@ -1024,6 +1024,10 @@ impl Core {
     /// Download again from scratch (keeps settings, discards data).
     pub fn redownload(&self, id: &str) -> Result<()> {
         let _rt = crate::rt::enter();
+        // Torrents turned off: a torrent couldn't start again, so its files stay as they are.
+        if self.item(id).is_some_and(|i| i.kind == ItemKind::Torrent) {
+            self.ensure_torrents()?;
+        }
         if let Some(job) = self.0.state.lock().jobs.remove(id) {
             job.cancel(true);
         }
@@ -1769,6 +1773,44 @@ mod tests {
         assert_eq!(core.remove_old_finished().await, 1);
         assert!(core.item(&ids[0]).is_none());
         assert!(ids[1..].iter().all(|id| core.item(id).is_some()));
+        core.shutdown().await;
+    }
+
+    /// Torrents turned off stop a running torrent session (no DHT, trackers or peers left), and
+    /// nothing starts it again until they're on.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn torrents_off_stops_the_running_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::start(CoreOptions {
+            data_dir: dir.path().join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        // A running session, as one torrent download leaves it (offline: no network in tests).
+        let engine = prism_torrent::TorrentEngine::start_offline(dir.path().join("dl"))
+            .await
+            .unwrap();
+        let engine = Arc::new(engine);
+        *core.0.torrent.lock() = Some(engine.clone());
+        assert!(core.torrent_engine().await.is_ok());
+        assert!(!engine.is_stopped());
+
+        core.update_settings(&serde_json::json!({"torrents": {"enabled": false}}))
+            .unwrap();
+        let stopped = tokio::time::timeout(Duration::from_secs(15), async {
+            while core.torrent().is_some() || !engine.is_stopped() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        assert!(stopped.is_ok(), "the torrent session is still running");
+        assert!(
+            core.torrent_engine().await.is_err(),
+            "started again while off"
+        );
+        assert!(core.torrent().is_none());
         core.shutdown().await;
     }
 

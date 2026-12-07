@@ -438,6 +438,13 @@ impl TorrentEngine {
         self.session.stop().await;
     }
 
+    /// Whether the session was stopped: its DHT, trackers, local discovery and peer connections
+    /// are cancelled. For tests.
+    #[doc(hidden)]
+    pub fn is_stopped(&self) -> bool {
+        self.session.cancellation_token().is_cancelled()
+    }
+
     /// Default limits used by tests and as a template for the app.
     pub fn default_limits() -> LimitsConfig {
         LimitsConfig::default()

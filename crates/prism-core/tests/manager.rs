@@ -1412,6 +1412,72 @@ async fn torrents_off_makes_prism_direct_only() {
     core.shutdown().await;
 }
 
+/// With torrents turned off a queue passes over its torrent downloads: its direct downloads run
+/// and it finishes (with its finish action) instead of waiting on a torrent that can't start. And
+/// "Download again" on a torrent is refused before its files are deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn torrents_off_dont_hold_up_a_queue_or_lose_their_files() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut queue: Queue = core.queues().into_iter().find(|q| q.id == "main").unwrap();
+    queue.max_concurrent = 1;
+    core.upsert_queue(queue).unwrap();
+    // The torrent comes first in the queue, the direct download after it.
+    let torrent = core
+        .add_items(
+            vec![NewItem {
+                url: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x".into(),
+                ..Default::default()
+            }],
+            StartMode::Queue("main".into()),
+        )
+        .unwrap()
+        .remove(0);
+    let direct = core
+        .add_items(
+            vec![NewItem {
+                url: server.url("/file/q.bin?size=200000&seed=1"),
+                ..Default::default()
+            }],
+            StartMode::Queue("main".into()),
+        )
+        .unwrap()
+        .remove(0);
+    core.update_settings(&serde_json::json!({"torrents": {"enabled": false}}))
+        .unwrap();
+
+    let mut rx = core.subscribe();
+    core.start_queue("main");
+    wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::QueueFinished { queue_id, .. } if queue_id == "main" => Some(()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(core.item(&direct.id).unwrap().status, Status::Completed);
+    let t = core.item(&torrent.id).unwrap();
+    assert!(
+        matches!(t.status, Status::Idle | Status::Paused),
+        "the torrent waits: {:?}",
+        t.status
+    );
+    assert!(!core.queues().iter().any(|q| q.id == "main" && q.running));
+
+    // Moved into a running queue, a torrent isn't queued either.
+    core.start_queue("main");
+    core.assign_to_queue(std::slice::from_ref(&torrent.id), Some("main".into()));
+    assert_ne!(core.item(&torrent.id).unwrap().status, Status::Queued);
+    core.stop_queue("main");
+
+    // "Download again" is refused, and the torrent's files stay.
+    let path = core.item(&torrent.id).unwrap().path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"part of a torrent").unwrap();
+    assert!(core.redownload(&torrent.id).is_err());
+    assert!(path.exists(), "the torrent's files were deleted");
+    core.shutdown().await;
+}
+
 type Seen<T> = std::sync::Arc<std::sync::Mutex<Vec<T>>>;
 
 /// A Hugging Face lookalike: the model API, `/resolve/` links that need the token and redirect
