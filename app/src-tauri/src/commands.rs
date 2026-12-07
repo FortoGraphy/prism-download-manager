@@ -563,7 +563,7 @@ pub async fn start_file_drag(
     if !path.exists() {
         return Err("file not found".into());
     }
-    start_native_drag(window, vec![path])
+    start_native_drag(window, vec![path]).await
 }
 
 /// Drags finished downloads out of the main list (#245): the files of `ids` that are finished and
@@ -584,13 +584,16 @@ pub async fn start_files_drag(
     if paths.is_empty() {
         return Err("file not found".into());
     }
-    start_native_drag(window, paths)
+    start_native_drag(window, paths).await
 }
 
+/// Ends when the drag has started (macOS) or the file was dropped (Windows), with the reason
+/// when it couldn't start: it used to fail without a word (#245).
 #[cfg(any(windows, target_os = "macos"))]
-fn start_native_drag(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> CmdResult<()> {
+async fn start_native_drag(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> CmdResult<()> {
     const DRAG_ICON: &[u8] = include_bytes!("../icons/64x64.png");
     let target = window.clone();
+    let (done, outcome) = tokio::sync::oneshot::channel::<CmdResult<()>>();
     // OLE DoDragDrop (Windows) and NSDraggingSession (macOS) both have to run on the UI thread.
     window
         .run_on_main_thread(move || {
@@ -600,6 +603,7 @@ fn start_native_drag(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> CmdRe
             #[cfg(windows)]
             if !mouse_button_down() {
                 tracing::debug!("file drag: the mouse button is up, nothing to drag");
+                let _ = done.send(Ok(()));
                 return;
             }
             // The drag library unwraps when Windows can't make the shell's data for a file: a
@@ -613,13 +617,22 @@ fn start_native_drag(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> CmdRe
                     drag::Options::default(),
                 )
             }));
-            match started {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => tracing::warn!("file drag failed: {e}"),
-                Err(_) => tracing::error!("file drag failed: the drag library panicked"),
-            }
+            let result = match started {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(e)) => {
+                    tracing::warn!("file drag failed: {e}");
+                    Err(e.to_string())
+                }
+                Err(_) => {
+                    tracing::error!("file drag failed: the drag library panicked");
+                    Err("the system could not hand the file over for dragging".into())
+                }
+            };
+            let _ = done.send(result);
         })
-        .map_err(err)
+        .map_err(err)?;
+    // No answer: the app is closing, there is nothing to tell.
+    outcome.await.unwrap_or(Ok(()))
 }
 
 /// Whether a mouse button is held. Physical buttons: with swapped buttons the primary one is
@@ -634,7 +647,7 @@ fn mouse_button_down() -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn start_native_drag(_window: tauri::WebviewWindow, _paths: Vec<PathBuf>) -> CmdResult<()> {
+async fn start_native_drag(_window: tauri::WebviewWindow, _paths: Vec<PathBuf>) -> CmdResult<()> {
     Err("dragging files out is not supported on this platform yet".into())
 }
 
@@ -1026,6 +1039,10 @@ pub async fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<bool> {
     }
     let al = app.autolaunch();
     if enabled { al.enable() } else { al.disable() }.map_err(err)?;
+    #[cfg(target_os = "linux")]
+    if enabled {
+        crate::appimage::fix_autostart_entry(&app.package_info().name);
+    }
     al.is_enabled().map_err(err)
 }
 

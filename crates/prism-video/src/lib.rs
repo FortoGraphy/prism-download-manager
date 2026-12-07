@@ -436,7 +436,7 @@ impl VideoService {
         tail: Vec<String>,
         o: &VideoOptions,
     ) -> Vec<String> {
-        let mut a = probe::global_args(&self.tool_paths(), o);
+        let mut a = probe::global_args(&self.tool_paths(), o, url);
         a.extend(probe::context_args(url, ctx, o, cookie_file));
         a.extend(tail);
         a
@@ -499,7 +499,7 @@ impl VideoService {
         cookie_file: Option<&Path>,
         o: &VideoOptions,
     ) -> Vec<String> {
-        let mut a = probe::global_args(&self.tool_paths(), o);
+        let mut a = probe::global_args(&self.tool_paths(), o, &job.url);
         a.extend(probe::context_args(&job.url, &job.context, o, cookie_file));
         a.extend(job.args.iter().cloned());
         a.extend(o.extra_ytdlp_args.iter().cloned());

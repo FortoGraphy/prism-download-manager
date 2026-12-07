@@ -36,6 +36,7 @@ export function MainWindow() {
   // Settings › Appearance › "Compact view": just the list (no sidebar, details pane or tips).
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const detailsOpen = bottomOpen && !compact;
+  const rail = useUi((s) => s.sidebarCollapsed);
 
   useEffect(() => {
     // Shown after the first paint, unless Prism started in the background (autostart) or
@@ -92,7 +93,7 @@ export function MainWindow() {
   };
 
   return (
-    <div className={compact ? "win canvas win--compact" : "win canvas"} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div className={compact ? "win canvas win--compact" : rail ? "win canvas win--rail" : "win canvas"} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {!compact && <Sidebar />}
       <main className="sheet" style={{ ["--bottom-h" as string]: detailsOpen ? `${bottomHeight}px` : "0px" }}>
         <Toolbar />

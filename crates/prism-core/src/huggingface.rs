@@ -912,7 +912,7 @@ impl Core {
     ) -> Result<T> {
         let url = url::Url::parse(api).map_err(|_| anyhow!(Problem::NotFound.code()))?;
         let mut req = prism_engine::DownloadRequest::new(url, PathBuf::new());
-        req.proxy = Some(crate::manager::proxy_config(settings));
+        req.proxy = Some(crate::manager::proxy_for(settings, &req.url));
         req.http = crate::manager::http_preference(settings);
         req.headers
             .push(("Accept".into(), "application/json".into()));

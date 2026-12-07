@@ -43,6 +43,8 @@ m3u8-rs = "6.0"
 dash-mpd-core = "0.1"
 aes = "0.8"
 cbc = { version = "0.1", features = ["std"] }
+# Undoing a Content-Encoding a server applied although asked not to (#290).
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 chrono = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

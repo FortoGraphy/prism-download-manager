@@ -89,6 +89,9 @@ pub struct FileOptions {
     pub copies: u64,
     /// Send Azure's `x-ms-blob-content-md5`, the same for every copy (`md5=1`).
     pub content_md5: bool,
+    /// A `Content-Encoding` header for a blob that already holds bytes in that coding
+    /// (`encoding=gzip`), sent whatever the request's `Accept-Encoding` says, as S3 does.
+    pub content_encoding: Option<String>,
 }
 
 impl Default for FileOptions {
@@ -113,6 +116,7 @@ impl Default for FileOptions {
             ttl: None,
             copies: 1,
             content_md5: false,
+            content_encoding: None,
         }
     }
 }
@@ -142,6 +146,7 @@ impl FileOptions {
                 "weak_etag" => self.weak_etag = parse_bool(v)?,
                 "lm" => self.last_modified = parse_bool(v)?,
                 "cd" => self.content_disposition = Some(v.clone()),
+                "encoding" => self.content_encoding = Some(v.clone()),
                 "type" => self.content_type = v.clone(),
                 "chunked" => self.chunked = parse_bool(v)?,
                 "auth" => {

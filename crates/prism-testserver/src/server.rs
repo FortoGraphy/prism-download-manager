@@ -499,6 +499,20 @@ fn blob_route(
     if let Ok(v) = HeaderValue::from_str(&content_type) {
         h.insert(header::CONTENT_TYPE, v);
     }
+    if let Some(v) = opts
+        .content_encoding
+        .as_deref()
+        .and_then(|e| HeaderValue::from_str(e).ok())
+    {
+        h.insert(header::CONTENT_ENCODING, v);
+    }
+    if let Some(v) = opts
+        .content_disposition
+        .as_deref()
+        .and_then(|cd| HeaderValue::from_bytes(cd.as_bytes()).ok())
+    {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
     r
 }
 

@@ -37,6 +37,11 @@ export function itemMenu(ids: string[]): MenuEntry[] {
     { separator: true },
     { label: t("Remove from queue"), disabled: !inQueue, onSelect: () => actions.moveToQueue(ids, null) },
   ];
+  const categoryEntries: MenuEntry[] = st.categories.map((c) => ({
+    label: displayName(c.name),
+    checked: list.every((i) => i.category === c.id),
+    onSelect: () => actions.moveToCategory(ids, c.id),
+  }));
 
   // A finished picture, song or video: convert it, or make it smaller for a size limit.
   const media = mediaPath(one);
@@ -85,6 +90,7 @@ export function itemMenu(ids: string[]): MenuEntry[] {
     { label: t("Speed limit…"), icon: "speed-limiter", onSelect: () => ui.openDialog({ kind: "speedLimit", ids }) },
     { separator: true },
     { label: t("Move to folder…"), icon: "folder-open", onSelect: () => void actions.moveToFolder(ids) },
+    { label: t("Move to category"), icon: "tag", submenu: categoryEntries },
     { label: t("Move to queue"), icon: "queue", submenu: queueEntries },
     { label: t("Move up in queue"), icon: "chevron-up", disabled: !inQueue, onSelect: () => actions.moveInQueue(ids, -1) },
     { label: t("Move down in queue"), icon: "chevron-down", disabled: !inQueue, onSelect: () => actions.moveInQueue(ids, 1) },

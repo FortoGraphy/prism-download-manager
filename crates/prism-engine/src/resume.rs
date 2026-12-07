@@ -71,6 +71,9 @@ pub struct ResumeState {
     pub etag: Option<String>,
     /// `Last-Modified` of the resource.
     pub last_modified: Option<String>,
+    /// The `Content-Encoding` the server applied (#290): the finished file is decoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_encoding: Option<String>,
     /// Whether byte-range resume is possible; if `false` a resume restarts from zero.
     pub resumable: bool,
     /// Segments partitioning `[0, total_size)`.
@@ -194,6 +197,7 @@ mod tests {
             total_size: Some(100),
             etag: Some("\"x\"".into()),
             last_modified: None,
+            content_encoding: None,
             resumable: true,
             segments: vec![
                 SegmentState {
@@ -209,6 +213,18 @@ mod tests {
             ],
             media: None,
         }
+    }
+
+    #[test]
+    fn the_content_encoding_survives_a_restart() {
+        // #290: a paused download of a gzipped body is decoded when it finishes later.
+        let mut st = sample();
+        assert!(
+            !st.to_json().contains("contentEncoding") && !st.to_json().contains("content_encoding")
+        );
+        st.content_encoding = Some("gzip".into());
+        let back = ResumeState::from_json(&st.to_json()).unwrap();
+        assert_eq!(back.content_encoding.as_deref(), Some("gzip"));
     }
 
     #[test]

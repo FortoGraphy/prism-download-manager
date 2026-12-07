@@ -673,5 +673,7 @@ pub(crate) fn probe_info(
             .get(header::ACCEPT_RANGES)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.to_ascii_lowercase().contains("bytes")),
+        content_encoding: header_string(h, header::CONTENT_ENCODING)
+            .filter(|v| !v.trim().is_empty() && !v.trim().eq_ignore_ascii_case("identity")),
     }
 }

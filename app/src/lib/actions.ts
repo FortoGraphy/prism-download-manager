@@ -81,6 +81,8 @@ export const actions = {
     if (kept) toast(t("{moved} moved, {kept} stayed", { moved, kept }), { body: t("Running and partly downloaded downloads, and torrents, stay in their folder."), ms: 6000 });
     else toast(moved > 1 ? t("{count} downloads moved", { count: moved }) : t("Download moved"), { kind: "success", ms: 2200 });
   },
+  moveToCategory: (ids: string[], category: string) =>
+    void attempt(Promise.all(ids.map((id) => api.updateItem(id, { category }))), t("Could not change the download")),
   moveToQueue: (ids: string[], queueId: string | null) => void attempt(api.assignToQueue(ids, queueId), t("Could not move to queue")),
   moveInQueue: (ids: string[], delta: number) => void attempt(api.moveInQueue(ids, delta), t("Could not reorder")),
 
