@@ -169,6 +169,9 @@ pub struct Appearance {
     pub start_view: String,
     /// Toolbar buttons hidden in Settings › Appearance (#224, #222), by id ("model", "mini"…).
     pub hidden_tools: Vec<String>,
+    /// Sidebar sections hidden in Settings › Appearance (#224), by id ("queues", "tools",
+    /// "grabber"). Categories have their own setting, `show_categories`.
+    pub hidden_sidebar: Vec<String>,
     /// Interface size in percent (#86): every window's page is zoomed by it, apart from the
     /// system's display scaling. See [`Self::ui_zoom`].
     pub ui_scale: u32,
@@ -202,6 +205,7 @@ impl Default for Appearance {
             show_categories: true,
             start_view: "all".into(),
             hidden_tools: Vec::new(),
+            hidden_sidebar: Vec::new(),
             ui_scale: 100,
         }
     }

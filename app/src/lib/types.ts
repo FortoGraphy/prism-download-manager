@@ -244,6 +244,8 @@ export interface Settings {
     startView?: "all" | "unfinished";
     /** Toolbar buttons hidden in Settings › Appearance (ids from `TOOLBAR_TOOLS`). */
     hiddenTools?: string[];
+    /** Sidebar sections hidden in Settings › Appearance (ids from `SIDEBAR_SECTIONS`). */
+    hiddenSidebar?: string[];
     /** Interface size in percent (#86), see `lib/zoom.ts`. */
     uiScale?: number;
   };

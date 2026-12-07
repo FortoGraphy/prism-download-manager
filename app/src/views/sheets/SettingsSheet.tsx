@@ -1,4 +1,5 @@
 import { checkForUpdates } from "../UpdateBanner";
+import { SIDEBAR_SECTIONS } from "../Sidebar";
 import { TOOLBAR_TOOLS } from "../Toolbar";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -896,6 +897,27 @@ function Appearance({ s }: { s: Settings }) {
                 checked={!hidden.includes(id)}
                 label={t(label)}
                 onChange={(v) => save({ appearance: { hiddenTools: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
+              />
+            </Row>
+          );
+        })}
+      </Group>
+      <Group title={t("Sidebar sections")}>
+        {SIDEBAR_SECTIONS.map(([id, label, icon]) => {
+          const hidden = s.appearance.hiddenSidebar ?? [];
+          return (
+            <Row
+              key={id}
+              title={
+                <span className="inline">
+                  <Icon name={icon} size={16} /> {t(label)}
+                </span>
+              }
+            >
+              <Switch
+                checked={!hidden.includes(id)}
+                label={t(label)}
+                onChange={(v) => save({ appearance: { hiddenSidebar: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
               />
             </Row>
           );
