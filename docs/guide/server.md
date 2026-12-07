@@ -67,6 +67,17 @@ interface: torrent downloads disappear from the list (they're kept, paused, and 
 torrents are turned on again), and so do the "Add torrent" window, the tracker setting and
 torrents in the statistics.
 
+To have a new Prism start that way, set `PRISM_TORRENTS=0` (or pass `--no-torrents`) before its
+first start, for example in `docker-compose.yml`:
+
+```yaml
+    environment:
+      PRISM_TORRENTS: 0
+```
+
+It only counts for the first start, as the desktop's first-run guide does: after that the
+setting in Settings decides, and Prism's log says so if the variable disagrees with it.
+
 A script can switch it too, with the `update_settings` command (see [The API](#the-api)) and
 `{"patch": {"torrents": {"enabled": false}}}`.
 
@@ -99,6 +110,7 @@ Each option can be given on the command line or as an environment variable:
 | `--data-dir <dir>` | `PRISM_DATA_DIR` | Account, settings, database, logs and video tools. |
 | `--download-dir <dir>` | `PRISM_DOWNLOAD_DIR` | The download folder Prism starts with (Settings can change it). |
 | `--web-dir <dir>` | `PRISM_WEB_DIR` | The built interface (`app/dist`). |
+| `--no-torrents` | `PRISM_TORRENTS=0` | Start with torrents turned off (see [Direct downloads only](#direct-downloads-only-no-torrents)). Only the first start uses it. |
 | `--no-auth` | `PRISM_WEB_NO_AUTH=1` | No account and no sign-in: only behind a proxy that asks for a password itself. |
 | | `PRISM_LOG` | How much to log, e.g. `debug` (the log is on standard output and in `/config/logs`). |
 

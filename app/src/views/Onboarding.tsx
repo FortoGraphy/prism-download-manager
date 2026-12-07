@@ -1,12 +1,13 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { BrandTile } from "../components/LogoMark";
+import { Switch } from "../components/Controls";
 import { Modal } from "../components/Modal";
 import { Icon } from "../design/icons";
 import { patchSettings } from "../lib/actions";
 import { t, tr } from "../lib/i18n";
 import { openUrl, REPO_URL } from "../lib/links";
-import { useApp } from "../lib/store";
+import { torrentsOn, useApp } from "../lib/store";
 import { pickFolder } from "../lib/win";
 import { BrowserConnect, useExtensionStatus } from "./BrowserConnect";
 import { keyLabel } from "../lib/platform";
@@ -107,6 +108,15 @@ function Preferences() {
             }}>
             {t("Change…")}
           </button>
+        </div>
+        {/* Off: direct downloads only, nothing ever goes out over BitTorrent (Settings › Connection). */}
+        <div className="srow">
+          <Icon name="magnet" size={18} />
+          <div className="srow__txt">
+            <div className="srow__t1">{t("Torrents")}</div>
+            <div className="srow__t2">{t("Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.")}</div>
+          </div>
+          <Switch checked={torrentsOn(s)} onChange={(v) => void patchSettings({ torrents: { enabled: v } })} label={t("Torrents")} />
         </div>
       </div>
       <div className="themes themes--onboard">

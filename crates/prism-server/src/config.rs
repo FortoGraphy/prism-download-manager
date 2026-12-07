@@ -21,6 +21,9 @@ Options (each also as an environment variable):
   --download-dir <dir>     Where downloads go until another folder is chosen in Settings
                            [PRISM_DOWNLOAD_DIR].
   --web-dir <dir>          The built interface (app/dist) [PRISM_WEB_DIR].
+  --no-torrents            Start with torrents turned off: direct downloads only, no BitTorrent
+                           traffic [PRISM_TORRENTS=0]. Only the first start uses it; after
+                           that Settings › Connection › Torrents decides.
   --no-auth                No account and no sign-in: only behind a proxy that asks for a
                            password itself [PRISM_WEB_NO_AUTH=1].
   --healthcheck            Exit with 0 when the server on PRISM_LISTEN answers (for containers).
@@ -37,6 +40,9 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
     /// No account on purpose (`--no-auth`): a proxy in front asks for a password.
     pub no_auth: bool,
+    /// Torrents on or off for the first start (`PRISM_TORRENTS`, `--no-torrents`); `None`
+    /// leaves them as Prism has them (on).
+    pub torrents: Option<bool>,
 }
 
 pub enum Parsed {
@@ -61,6 +67,12 @@ impl Config {
         let mut download_dir = env("PRISM_DOWNLOAD_DIR");
         let mut web_dir = env("PRISM_WEB_DIR");
         let mut no_auth = env("PRISM_WEB_NO_AUTH").is_some_and(|v| truthy(&v));
+        let mut torrents = match env("PRISM_TORRENTS") {
+            None => None,
+            Some(v) if truthy(&v) => Some(true),
+            Some(v) if falsy(&v) => Some(false),
+            Some(v) => return Err(format!("PRISM_TORRENTS is 1 or 0 (on or off), not `{v}`")),
+        };
         while let Some(arg) = args.next() {
             let (name, inline) = match arg.split_once('=') {
                 Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
@@ -85,6 +97,7 @@ impl Config {
                 "--download-dir" => download_dir = Some(value("--download-dir")?),
                 "--web-dir" => web_dir = Some(value("--web-dir")?),
                 "--no-auth" => no_auth = true,
+                "--no-torrents" => torrents = Some(false),
                 other => return Err(format!("unknown option `{other}`")),
             }
         }
@@ -114,6 +127,7 @@ impl Config {
             download_dir: download_dir.map(PathBuf::from),
             web_dir,
             no_auth,
+            torrents,
         }))
     }
 }
@@ -122,6 +136,13 @@ fn truthy(v: &str) -> bool {
     matches!(
         v.trim().to_ascii_lowercase().as_str(),
         "1" | "true" | "yes" | "on"
+    )
+}
+
+fn falsy(v: &str) -> bool {
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "no" | "off"
     )
 }
 
@@ -183,6 +204,28 @@ mod tests {
         .unwrap();
         assert!(c.listen.ip().is_unspecified());
         assert!(c.no_auth);
+    }
+
+    #[test]
+    fn torrents_for_the_first_start() {
+        assert_eq!(parse(&[], &[]).unwrap().torrents, None);
+        assert_eq!(
+            parse(&["--no-torrents"], &[]).unwrap().torrents,
+            Some(false)
+        );
+        assert_eq!(
+            parse(&[], &[("PRISM_TORRENTS", "0")]).unwrap().torrents,
+            Some(false)
+        );
+        assert_eq!(
+            parse(&[], &[("PRISM_TORRENTS", "off")]).unwrap().torrents,
+            Some(false)
+        );
+        assert_eq!(
+            parse(&[], &[("PRISM_TORRENTS", "1")]).unwrap().torrents,
+            Some(true)
+        );
+        assert!(parse(&[], &[("PRISM_TORRENTS", "maybe")]).is_err());
     }
 
     #[test]

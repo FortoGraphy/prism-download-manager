@@ -1361,5 +1361,6 @@
   "The dropped text contains no http(s) or ftp address.": "O texto que você soltou não contém nenhum endereço http(s) ou ftp.",
   "Links": "Links",
   "Any text — every http(s) and ftp address found is added.": "Qualquer texto — todos os endereços http(s) e ftp encontrados são adicionados.",
-  "Running and partly downloaded downloads stay in their folder.": "Downloads em andamento ou parciais ficam na sua pasta."
+  "Running and partly downloaded downloads stay in their folder.": "Downloads em andamento ou parciais ficam na sua pasta.",
+  "Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.": "Links magnet e arquivos .torrent. Desativado, o Prism baixa apenas links diretos e nunca usa BitTorrent. Dá para mudar depois nas Configurações."
 }

@@ -1385,5 +1385,6 @@
   "The dropped text contains no http(s) or ftp address.": "В перетащённом тексте нет ни одного адреса http(s) или ftp.",
   "Links": "Ссылки",
   "Any text — every http(s) and ftp address found is added.": "Любой текст — добавляется каждый найденный адрес http(s) или ftp.",
-  "Running and partly downloaded downloads stay in their folder.": "Идущие и частично скачанные скачивания остаются в своей папке."
+  "Running and partly downloaded downloads stay in their folder.": "Идущие и частично скачанные скачивания остаются в своей папке.",
+  "Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.": "Magnet-ссылки и файлы .torrent. Если выключено, Prism скачивает только прямые ссылки и никогда не использует BitTorrent. Это можно изменить позже в настройках."
 }

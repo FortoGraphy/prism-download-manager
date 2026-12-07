@@ -143,8 +143,8 @@ async fn run(cfg: Config) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Settings a server starts with: the download folder it was given, and no first-run guide
-/// (it is about the browser extension and the desktop).
+/// Settings a server starts with: the download folder it was given, torrents on or off as it was
+/// told the first time, and no first-run guide (it is about the browser extension and the desktop).
 fn first_start(core: &Core, cfg: &Config) {
     let settings = core.settings();
     let mut patch = serde_json::Map::new();
@@ -163,6 +163,30 @@ fn first_start(core: &Core, cfg: &Config) {
     }
     if !settings.onboarding_done {
         patch.insert("onboardingDone".into(), true.into());
+        // What the desktop asks in its first-run guide: torrents on or off.
+        if let Some(on) = cfg.torrents {
+            patch.insert("torrents".into(), serde_json::json!({ "enabled": on }));
+            tracing::info!(
+                "torrents {} (PRISM_TORRENTS)",
+                if on {
+                    "on"
+                } else {
+                    "off: direct downloads only"
+                }
+            );
+        }
+    } else if let Some(on) = cfg.torrents
+        && on != settings.torrents.enabled
+    {
+        tracing::warn!(
+            "PRISM_TORRENTS is only for the first start: torrents stay {} as Settings › \
+             Connection › Torrents has them",
+            if settings.torrents.enabled {
+                "on"
+            } else {
+                "off"
+            }
+        );
         // As the interface does for a first start: "What's new" waits for the next version.
         patch.insert("lastSeenVersion".into(), prism_core::APP_VERSION.into());
     }

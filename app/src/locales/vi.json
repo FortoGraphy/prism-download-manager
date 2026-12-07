@@ -1313,5 +1313,6 @@
   "The dropped text contains no http(s) or ftp address.": "Đoạn văn bản vừa thả không chứa địa chỉ http(s) hay ftp nào.",
   "Links": "Liên kết",
   "Any text — every http(s) and ftp address found is added.": "Bất kỳ văn bản nào — mọi địa chỉ http(s) và ftp tìm thấy sẽ được thêm vào.",
-  "Running and partly downloaded downloads stay in their folder.": "Các mục đang tải hoặc mới tải một phần vẫn ở thư mục của chúng."
+  "Running and partly downloaded downloads stay in their folder.": "Các mục đang tải hoặc mới tải một phần vẫn ở thư mục của chúng.",
+  "Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.": "Liên kết magnet và tệp .torrent. Khi tắt, Prism chỉ tải liên kết trực tiếp và không bao giờ dùng BitTorrent. Có thể đổi lại sau trong Cài đặt."
 }

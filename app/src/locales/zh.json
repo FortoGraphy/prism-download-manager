@@ -1313,5 +1313,6 @@
   "The dropped text contains no http(s) or ftp address.": "拖入的文本中没有 http(s) 或 ftp 地址。",
   "Links": "链接",
   "Any text — every http(s) and ftp address found is added.": "任意文本——找到的每个 http(s) 和 ftp 地址都会被添加。",
-  "Running and partly downloaded downloads stay in their folder.": "正在进行或已部分下载的任务会留在原文件夹。"
+  "Running and partly downloaded downloads stay in their folder.": "正在进行或已部分下载的任务会留在原文件夹。",
+  "Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.": "磁力链接和 .torrent 文件。关闭后，Prism 只下载直接链接，从不使用 BitTorrent。之后可在设置中更改。"
 }

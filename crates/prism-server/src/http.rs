@@ -784,6 +784,7 @@ mod tests {
             download_dir: None,
             web_dir: Some(web),
             no_auth: false,
+            torrents: None,
         };
         let auth = Arc::new(Auth::load(&data, false));
         let code = auth.setup_code().unwrap();

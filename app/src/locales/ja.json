@@ -1313,5 +1313,6 @@
   "The dropped text contains no http(s) or ftp address.": "ドロップしたテキストに HTTP(S)、FTP のアドレスが含まれていません。",
   "Links": "リンク",
   "Any text — every http(s) and ftp address found is added.": "任意のテキストから HTTP(S)、FTP のアドレスを抽出してすべて追加します。",
-  "Running and partly downloaded downloads stay in their folder.": "実行中・途中までのダウンロードは、元のフォルダーに残ります。"
+  "Running and partly downloaded downloads stay in their folder.": "実行中・途中までのダウンロードは、元のフォルダーに残ります。",
+  "Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.": "マグネットリンクと .torrent ファイル。オフにすると、Prism は直接リンクのみをダウンロードし、BitTorrent を一切使用しません。あとで設定から変更できます。"
 }

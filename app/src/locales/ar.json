@@ -1433,5 +1433,6 @@
   "The dropped text contains no http(s) or ftp address.": "لا يحتوي النص المُفلَت على أي عنوان http(s) أو ftp.",
   "Links": "الروابط",
   "Any text — every http(s) and ftp address found is added.": "أي نص — يُضاف كل عنوان http(s) أو ftp يُعثر عليه فيه.",
-  "Running and partly downloaded downloads stay in their folder.": "التنزيلات الجارية أو المنزّلة جزئيًا تبقى في مجلدها."
+  "Running and partly downloaded downloads stay in their folder.": "التنزيلات الجارية أو المنزّلة جزئيًا تبقى في مجلدها.",
+  "Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.": "روابط المغناطيس وملفات ‎.torrent. عند الإيقاف، ينزّل Prism الروابط المباشرة فقط ولا يستخدم BitTorrent أبدًا. يمكن تغيير ذلك لاحقًا من الإعدادات."
 }

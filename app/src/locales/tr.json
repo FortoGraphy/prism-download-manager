@@ -1337,5 +1337,6 @@
   "The dropped text contains no http(s) or ftp address.": "Bırakılan metinde http(s) veya ftp adresi yok.",
   "Links": "Bağlantılar",
   "Any text — every http(s) and ftp address found is added.": "Herhangi bir metin — bulunan her http(s) ve ftp adresi eklenir.",
-  "Running and partly downloaded downloads stay in their folder.": "Süren veya kısmen inmiş indirmeler kendi klasörlerinde kalır."
+  "Running and partly downloaded downloads stay in their folder.": "Süren veya kısmen inmiş indirmeler kendi klasörlerinde kalır.",
+  "Magnet links and .torrent files. Off, Prism downloads direct links only and never uses BitTorrent. Settings can change it later.": "Magnet bağlantıları ve .torrent dosyaları. Kapalıyken Prism yalnızca doğrudan bağlantıları indirir ve BitTorrent'i hiç kullanmaz. Daha sonra Ayarlar'dan değiştirilebilir."
 }

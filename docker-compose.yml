@@ -15,6 +15,9 @@ services:
       PGID: 1000
       # The scheduler's clock: your time zone.
       TZ: UTC
+      # Direct downloads only, no BitTorrent: uncomment before the first start (after that,
+      # Settings › Connection › Torrents decides).
+      # PRISM_TORRENTS: 0
     volumes:
       - ./config:/config
       - ./downloads:/downloads
