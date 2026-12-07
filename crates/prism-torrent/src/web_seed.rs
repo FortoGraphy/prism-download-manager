@@ -1,6 +1,6 @@
 //! BEP 19 fallback for rqbit 9. Serve verified pieces to rqbit over its loopback listener
 //! so rqbit owns file writes, selection, progress and fast-resume state.
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
@@ -162,11 +162,48 @@ async fn run(handle: &ManagedTorrentHandle, addr: SocketAddr, seed: Seed) -> Res
         previous = current;
     }
 
-    tokio::select! {
-        result = serve(handle, addr, seed) => result,
-        result = handle.wait_until_completed() => result,
+    // Pieces no mirror can give (a file changed there since the torrent was made) are left
+    // out of the bitfield of the next connection, so the session asks for the others.
+    let mut seed = seed;
+    let mut missing = HashSet::new();
+    loop {
+        let result = tokio::select! {
+            result = serve(handle, addr, &mut seed, &missing) => result,
+            result = handle.wait_until_completed() => return result,
+        };
+        match result.as_ref().map_err(|e| e.downcast_ref::<Unavailable>()) {
+            Err(Some(Unavailable(index))) => {
+                tracing::debug!(index, "no web seed has this piece as the torrent says");
+                missing.insert(*index);
+            }
+            _ => return result,
+        }
     }
 }
+
+/// A file on the mirror isn't the size the torrent gives: it changed since the torrent was made.
+#[derive(Debug)]
+struct Changed;
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the file on the web seed has another size")
+    }
+}
+
+impl std::error::Error for Changed {}
+
+/// Every mirror that has the piece's files has one of them changed.
+#[derive(Debug)]
+struct Unavailable(u32);
+
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no web seed has piece {} as the torrent says", self.0)
+    }
+}
+
+impl std::error::Error for Unavailable {}
 
 struct File {
     start: u64,
@@ -263,7 +300,12 @@ fn http_client(allow_loopback: bool) -> reqwest::Result<Client> {
         .build()
 }
 
-async fn serve(handle: &ManagedTorrentHandle, addr: SocketAddr, mut seed: Seed) -> Result<()> {
+async fn serve(
+    handle: &ManagedTorrentHandle,
+    addr: SocketAddr,
+    seed: &mut Seed,
+    missing: &HashSet<u32>,
+) -> Result<()> {
     let client = http_client(seed.allow_loopback)?;
     let files: Vec<_> = seed
         .info
@@ -290,6 +332,11 @@ async fn serve(handle: &ManagedTorrentHandle, addr: SocketAddr, mut seed: Seed) 
     let mut bitfield = vec![0xff; count.div_ceil(8) as usize];
     if !count.is_multiple_of(8) {
         *bitfield.last_mut().context("torrent has no pieces")? <<= 8 - count % 8;
+    }
+    for &index in missing {
+        if let Some(byte) = bitfield.get_mut(index as usize / 8) {
+            *byte &= !(0x80 >> (index % 8));
+        }
     }
     let mut outgoing = vec![0; MAX_MSG_LEN.max(bitfield.len() + 5)];
     send(
@@ -322,7 +369,7 @@ async fn serve(handle: &ManagedTorrentHandle, addr: SocketAddr, mut seed: Seed) 
             continue;
         };
         if cached != Some(index) {
-            let fetch = fetch_piece(&client, &mut seed, &files, index, &mut piece);
+            let fetch = fetch_piece(&client, seed, &files, index, &mut piece);
             tokio::pin!(fetch);
             loop {
                 tokio::select! {
@@ -373,7 +420,9 @@ async fn fetch_piece(
     let multifile = info.info().files.is_some();
 
     let mut retried = false;
-    while let Some(base) = seed.mirrors.front() {
+    // Mirrors before `next` have a file of this piece changed; they stay for other pieces.
+    let mut next = 0;
+    while let Some(base) = seed.mirrors.get(next) {
         out.clear();
         let fetch = async {
             for file in files[first..].iter().take_while(|file| file.start < end) {
@@ -397,6 +446,12 @@ async fn fetch_piece(
         };
         match fetch.await {
             Ok(()) => return Ok(()),
+            Err(error) if error.is::<Changed>() => {
+                tracing::debug!(%error, index, "web seed lacks this piece");
+                next += 1;
+                retried = false;
+                continue;
+            }
             Err(error) => {
                 let transient = error.downcast_ref::<reqwest::Error>().is_some_and(|error| {
                     error.is_timeout()
@@ -414,8 +469,11 @@ async fn fetch_piece(
                 tracing::debug!(%error, index, "discarding web seed");
             }
         }
-        seed.mirrors.pop_front();
+        seed.mirrors.remove(next);
         retried = false;
+    }
+    if next > 0 {
+        return Err(Unavailable(index).into());
     }
     anyhow::bail!("all web seeds failed")
 }
@@ -463,10 +521,14 @@ async fn read_range(
         StatusCode::PARTIAL_CONTENT => {
             let expected = format!("bytes {from}-{last}/{total}");
             let unknown = format!("bytes {from}-{last}/*");
-            response
-                .headers()
-                .get(CONTENT_RANGE)
-                .is_some_and(|value| value == expected.as_str() || value == unknown.as_str())
+            let range = response.headers().get(CONTENT_RANGE);
+            if range.and_then(|v| v.to_str().ok()).is_some_and(|v| {
+                v.strip_prefix(&format!("bytes {from}-{last}/"))
+                    .is_some_and(|size| size != "*" && size != total.to_string())
+            }) {
+                return Err(Changed.into());
+            }
+            range.is_some_and(|value| value == expected.as_str() || value == unknown.as_str())
         }
         StatusCode::OK => from == 0 && to == total,
         _ => false,

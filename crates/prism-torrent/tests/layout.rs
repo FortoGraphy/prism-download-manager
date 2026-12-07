@@ -485,3 +485,36 @@ async fn paused_web_seed_resumes_after_restart_and_downloads_a_shared_piece() {
     assert_eq!(a_ranges, ["bytes=16384-16686"]);
     engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_file_changed_on_the_mirror_leaves_the_other_pieces_to_it() {
+    // The Internet Archive regenerates small files (thumbnails) after making a torrent: the
+    // mirror then has that file at another size. Its pieces can't be had; the rest still can.
+    let server = prism_testserver::TestServer::start(Default::default())
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let a = contents(11, 100);
+    let b = contents(12, 2 * PIECE + 50);
+    server.put_blob("Item/a.jpg", contents(13, 106), "image/jpeg");
+    server.put_blob("Item/b.bin", b.clone(), "application/octet-stream");
+    let source = TorrentSource::File(with_web_seeds(
+        torrent("Item", &[(&["a.jpg"], a), (&["b.bin"], b)]),
+        &[server.url("/blob/")],
+    ));
+    let engine = TorrentEngine::start_offline(dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let hash = engine.add(&source, dir.path(), None, false).await.unwrap();
+    // Piece 0 holds a.jpg and the start of b.bin; pieces 1 and 2 hold only b.bin.
+    let rest = (PIECE + 150) as u64;
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while engine.progress(&hash).unwrap().downloaded < rest {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the other pieces didn't come: {:?}", engine.progress(&hash)));
+    assert!(!engine.progress(&hash).unwrap().finished);
+    engine.shutdown().await;
+}
