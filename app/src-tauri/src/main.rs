@@ -974,9 +974,13 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
         .build(&dir)
         .ok()?;
     let (writer, guard) = tracing_appender::non_blocking(appender);
+    // The UDP tracker client's only warning is a failed recv_from, which it skips and carries on.
+    // On Windows that is every ICMP port unreachable from a tracker that is down (os error
+    // 10054): several lines a minute for one dead tracker.
     let filter = EnvFilter::try_from_env("PRISM_LOG").unwrap_or_else(|_| {
         EnvFilter::new(
-            "info,prism_core=info,prism_engine=info,hyper=warn,reqwest=warn,librqbit=warn",
+            "info,prism_core=info,prism_engine=info,hyper=warn,reqwest=warn,librqbit=warn,\
+             librqbit_tracker_comms::tracker_comms_udp=error",
         )
     });
     tracing_subscriber::registry()
