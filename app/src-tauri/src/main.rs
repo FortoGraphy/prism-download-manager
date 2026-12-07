@@ -483,6 +483,7 @@ fn window_theme(theme: prism_core::settings::Theme) -> Option<tauri::Theme> {
 }
 
 pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Settings) {
+    let _ = window.set_decorations(settings.appearance.system_title_bar);
     #[cfg(target_os = "windows")]
     {
         // Windows 11 rounds undecorated windows (and their shadow) only when asked to.

@@ -1331,5 +1331,7 @@
   "Greek": "Grec",
   "Prism speaks Greek.": "Prism parle grec.",
   "More details": "Plus de détails",
-  "Fewer details": "Moins de détails"
+  "Fewer details": "Moins de détails",
+  "System title bar": "Barre de titre du système",
+  "The system's own title bar and window frame instead of Prism's": "La barre de titre et le cadre de fenêtre du système au lieu de ceux de Prism"
 }

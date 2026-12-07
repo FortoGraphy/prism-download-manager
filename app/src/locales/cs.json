@@ -1355,5 +1355,7 @@
   "Greek": "Řečtina",
   "Prism speaks Greek.": "Prism mluví řecky.",
   "More details": "Další podrobnosti",
-  "Fewer details": "Méně podrobností"
+  "Fewer details": "Méně podrobností",
+  "System title bar": "Systémové záhlaví okna",
+  "The system's own title bar and window frame instead of Prism's": "Vlastní záhlaví a rámeček okna systému místo těch od Prismu"
 }

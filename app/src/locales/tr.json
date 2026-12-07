@@ -1307,5 +1307,7 @@
   "Greek": "Yunanca",
   "Prism speaks Greek.": "Prism artık Yunanca konuşuyor.",
   "More details": "Daha fazla ayrıntı",
-  "Fewer details": "Daha az ayrıntı"
+  "Fewer details": "Daha az ayrıntı",
+  "System title bar": "Sistem başlık çubuğu",
+  "The system's own title bar and window frame instead of Prism's": "Prism'inkiler yerine sistemin kendi başlık çubuğu ve pencere çerçevesi"
 }

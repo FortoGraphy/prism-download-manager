@@ -159,6 +159,9 @@ pub struct Appearance {
     pub reduce_transparency: bool,
     /// Use the OS window material (Mica / vibrancy) behind the window.
     pub window_material: bool,
+    /// The system's own title bar and window frame instead of Prism's (#236). Not for the mini
+    /// window and the drop zone, which are small floating panels.
+    pub system_title_bar: bool,
     pub visible_columns: Vec<String>,
     /// Just the download list: no sidebar, details pane or tips (like a classic download manager).
     pub compact_view: bool,
@@ -192,6 +195,7 @@ impl Default for Appearance {
             motion: MotionPref::System,
             reduce_transparency: false,
             window_material: true,
+            system_title_bar: false,
             visible_columns: [
                 "name", "size", "status", "progress", "speed", "eta", "added",
             ]

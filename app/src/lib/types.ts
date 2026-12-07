@@ -236,6 +236,8 @@ export interface Settings {
     motion: "system" | "full" | "reduced";
     reduceTransparency: boolean;
     windowMaterial: boolean;
+    /** The system's title bar and frame instead of Prism's (#236). */
+    systemTitleBar?: boolean;
     visibleColumns: string[];
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;

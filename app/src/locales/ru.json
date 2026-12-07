@@ -1355,5 +1355,7 @@
   "Greek": "Греческий",
   "Prism speaks Greek.": "Prism говорит по-гречески.",
   "More details": "Подробнее",
-  "Fewer details": "Меньше сведений"
+  "Fewer details": "Меньше сведений",
+  "System title bar": "Системная строка заголовка",
+  "The system's own title bar and window frame instead of Prism's": "Строка заголовка и рамка окна системы вместо собственных Prism"
 }

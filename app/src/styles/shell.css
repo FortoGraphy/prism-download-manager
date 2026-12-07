@@ -162,6 +162,10 @@ button.input:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3p
 .toast__close { width: 24px; height: 24px; }
 
 /* ---- secondary window frame -------------------------------------------------- */
+/* With the system's title bar (#236) its frame has the corners and the caption buttons. The
+   mini window and the drop zone keep Prism's frame. */
+html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .caption { display: none; }
+html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .wframe { border-radius: 0; }
 .wframe {
   position: absolute;
   inset: 0;

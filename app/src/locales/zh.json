@@ -1283,5 +1283,7 @@
   "Greek": "希腊语",
   "Prism speaks Greek.": "Prism 现已支持希腊语。",
   "More details": "详细信息",
-  "Fewer details": "简略信息"
+  "Fewer details": "简略信息",
+  "System title bar": "系统标题栏",
+  "The system's own title bar and window frame instead of Prism's": "使用系统自己的标题栏和窗口边框，而不是 Prism 的"
 }

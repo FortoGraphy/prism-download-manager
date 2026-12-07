@@ -1283,5 +1283,7 @@
   "Greek": "Tiếng Hy Lạp",
   "Prism speaks Greek.": "Prism đã có tiếng Hy Lạp.",
   "More details": "Thêm chi tiết",
-  "Fewer details": "Ít chi tiết hơn"
+  "Fewer details": "Ít chi tiết hơn",
+  "System title bar": "Thanh tiêu đề của hệ thống",
+  "The system's own title bar and window frame instead of Prism's": "Thanh tiêu đề và khung cửa sổ của hệ thống thay cho của Prism"
 }

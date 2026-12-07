@@ -1403,5 +1403,7 @@
   "Greek": "اليونانية",
   "Prism speaks Greek.": "يتحدث Prism اليونانية الآن.",
   "More details": "مزيد من التفاصيل",
-  "Fewer details": "تفاصيل أقل"
+  "Fewer details": "تفاصيل أقل",
+  "System title bar": "شريط عنوان النظام",
+  "The system's own title bar and window frame instead of Prism's": "شريط العنوان وإطار النافذة الخاصان بالنظام بدلًا من الخاصين بـ Prism"
 }

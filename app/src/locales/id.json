@@ -1283,5 +1283,7 @@
   "Greek": "Yunani",
   "Prism speaks Greek.": "Prism kini tersedia dalam bahasa Yunani.",
   "More details": "Detail lainnya",
-  "Fewer details": "Lebih sedikit detail"
+  "Fewer details": "Lebih sedikit detail",
+  "System title bar": "Bilah judul sistem",
+  "The system's own title bar and window frame instead of Prism's": "Bilah judul dan bingkai jendela milik sistem, bukan milik Prism"
 }

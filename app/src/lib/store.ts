@@ -230,6 +230,7 @@ export function applyAppearance(s: Settings) {
     a.motion === "reduced" || (a.motion === "system" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   root.classList.toggle("reduce-motion", !!reduced);
   root.classList.toggle("window-material", a.windowMaterial && nativeMaterial);
+  root.classList.toggle("system-frame", !!a.systemTitleBar);
   applyZoom(uiZoom(s));
 }
 
