@@ -879,6 +879,22 @@ function Appearance({ s }: { s: Settings }) {
           </Row>
         </Group>
       </div>
+      <Group title={t("Sidebar sections")}>
+        {/* #224; categories have their own switch above. */}
+        {(["queues", "tools", "grabber"] as const).map((id) => {
+          const hidden = s.appearance.hiddenSections ?? [];
+          const label = { queues: t("Queues"), tools: t("Tools"), grabber: t("Grabber") }[id];
+          return (
+            <Row key={id} title={label}>
+              <Switch
+                checked={!hidden.includes(id)}
+                label={label}
+                onChange={(v) => save({ appearance: { hiddenSections: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
+              />
+            </Row>
+          );
+        })}
+      </Group>
       <Group title={t("Toolbar buttons")}>
         {/* Each with its toolbar icon, to tell which button it is (#224). */}
         {TOOLBAR_TOOLS.map(([id, label, icon]) => {
