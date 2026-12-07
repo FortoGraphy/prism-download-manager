@@ -91,8 +91,9 @@ export function isExcluded(urls: Array<string | undefined>, patterns: string[]):
 /**
  * Sites that lock the account when its session is used by another client (yt-dlp, Prism's own
  * downloader) at the same moment as in the browser: Instagram and JioHotstar did, for "suspicious
- * activity". Prism never sends their cookies and never reads their pages or manifests ahead of a
- * download (yt-dlp, `probeStream`); a stream the page itself loaded can still be downloaded.
+ * activity". Prism never sends their cookies and never reads their manifests ahead of a download
+ * (`probeStream`). yt-dlp still reads their pages, without the session, as *Add URL* does: the
+ * pieces the page loads are video and sound apart and don't play on their own (#240).
  */
 export const ACCOUNT_LOCK_SITES = [
   'instagram.com',
@@ -109,9 +110,9 @@ export const ACCOUNT_LOCK_SITES = [
 
 export const locksAccount = (...urls: Array<string | undefined>): boolean => isExcluded(urls, ACCOUNT_LOCK_SITES);
 
-/** A page the app reads with yt-dlp: on the user's list, and not a site that locks accounts. */
+/** A page the app reads with yt-dlp: on the user's list (without cookies if it locks accounts). */
 export function isVideoSite(url: string | undefined, sites: string[]): boolean {
-  return !!url && !locksAccount(url) && sites.some((s) => siteMatches(url, s));
+  return !!url && sites.some((s) => siteMatches(url, s));
 }
 
 export interface CaptureCandidate {
