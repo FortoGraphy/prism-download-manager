@@ -45,6 +45,12 @@ pub struct CaptureInfo {
     /// A download of the same address already in the list (#221), the newest one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub already: Option<String>,
+    /// The download rule that chose the folder, category and queue (#220).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// The queue that rule puts the download in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_id: Option<String>,
 }
 
 /// One candidate link in a batch ("Download all links") selection dialog.

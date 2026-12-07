@@ -6,7 +6,7 @@ use crate::categories;
 use crate::events::*;
 use crate::ipc::{BoxFuture, IpcHandler};
 use crate::model::*;
-use crate::settings::{ConflictAction, Settings};
+use crate::settings::{ConflictAction, DownloadRule, Settings};
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -311,14 +311,29 @@ impl Core {
             .clone()
             .map(|f| super::sanitize_name(&f))
             .unwrap_or_else(|| name_from_url(&n.url));
-        let category = n.category.clone().unwrap_or_else(|| {
-            let st = self.0.state.lock();
-            categories::classify(&st.categories, &file_name)
-        });
-        let save_dir = n
-            .save_dir
-            .clone()
-            .unwrap_or_else(|| self.resolve_save_dir(settings, &category));
+        // Nothing chosen for it (no window): a download rule may choose (#220).
+        let (category, save_dir, queue_id) = match (&n.category, &n.save_dir) {
+            (None, None) => {
+                let p = place(
+                    &self.0.state.lock(),
+                    &[Some(&n.url), n.referer.as_deref()],
+                    &file_name,
+                    n.size,
+                );
+                (p.category, p.save_dir, p.queue_id)
+            }
+            _ => {
+                let category = n.category.clone().unwrap_or_else(|| {
+                    let st = self.0.state.lock();
+                    categories::classify(&st.categories, &file_name)
+                });
+                let save_dir = n
+                    .save_dir
+                    .clone()
+                    .unwrap_or_else(|| self.resolve_save_dir(settings, &category));
+                (category, save_dir, None)
+            }
+        };
         // A video saved again: keep both files, as downloads do, unless asked to replace it
         // (#108: the earlier one was overwritten without a word).
         let overwrite = n.conflict.map_or(
@@ -365,7 +380,7 @@ impl Core {
             status: Status::Idle,
             error: None,
             category,
-            queue_id: None,
+            queue_id,
             description: n.description.clone(),
             referer: n.referer.clone(),
             added_at: now_ms(),
@@ -398,27 +413,36 @@ impl Core {
         };
         let picked: Vec<PathBuf> = entries.iter().filter_map(|n| n.save_dir.clone()).collect();
         self.remember_dirs(&picked);
-        let first = self.next_position(queue.as_deref());
-        for (position, n) in (first..).zip(entries) {
+        let mut next = std::collections::HashMap::new();
+        for n in entries {
             let mut item = self.build_item(n, &settings);
-            item.queue_id = queue.clone();
-            item.position = position;
+            if queue.is_some() {
+                item.queue_id = queue.clone();
+            }
+            let position = next
+                .entry(item.queue_id.clone())
+                .or_insert_with(|| self.next_position(item.queue_id.as_deref()));
+            item.position = *position;
+            *position += 1;
             items.push(item);
         }
         self.insert_items(items.clone())?;
-        match mode {
-            StartMode::Now => {
-                self.start_items(&items.iter().map(|i| i.id.clone()).collect::<Vec<_>>())
-            }
-            StartMode::Queue(q) => {
-                // Joining a running queue means waiting for a slot.
-                if self.queue_running(&q) {
-                    for i in &items {
-                        self.with_item(&i.id, |it| it.status = Status::Queued);
-                    }
+        if !matches!(mode, StartMode::Later) {
+            // Joining a running queue means waiting for a slot; one a download rule chose keeps
+            // to its schedule (#220).
+            for i in &items {
+                if i.queue_id.as_deref().is_some_and(|q| self.queue_running(q)) {
+                    self.with_item(&i.id, |it| it.status = Status::Queued);
                 }
             }
-            StartMode::Later => {}
+        }
+        if matches!(mode, StartMode::Now) {
+            let now: Vec<_> = items
+                .iter()
+                .filter(|i| i.queue_id.is_none())
+                .map(|i| i.id.clone())
+                .collect();
+            self.start_items(&now)
         }
         Ok(items)
     }
@@ -488,7 +512,6 @@ impl Core {
                 ..Default::default()
             };
         }
-        let settings = self.settings();
         let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
         let file_name = n
             .file_name
@@ -496,11 +519,17 @@ impl Core {
             .map(|f| super::sanitize_name(&f))
             .or_else(|| fallback_name.clone())
             .unwrap_or_else(|| name_from_url(&n.url));
-        let category = {
-            let st = self.0.state.lock();
-            categories::classify(&st.categories, &file_name)
-        };
-        let save_dir = self.resolve_save_dir(&settings, &category);
+        let Placement {
+            category,
+            save_dir,
+            rule,
+            queue_id,
+        } = place(
+            &self.0.state.lock(),
+            &[Some(&n.url), n.referer.as_deref()],
+            &file_name,
+            n.size,
+        );
         let info = CaptureInfo {
             id: new_id(),
             source,
@@ -521,6 +550,8 @@ impl Core {
             probe_error: None,
             needs_auth: false,
             already: self.already_listed(&n.url),
+            rule,
+            queue_id,
         };
         {
             let mut st = self.0.state.lock();
@@ -555,10 +586,7 @@ impl Core {
         self.emit(CoreEvent::CaptureRequested(info.clone()));
         if info.probing {
             match probed {
-                Some(result) => {
-                    let settings = self.settings();
-                    self.apply_probe(&info.id, result, &settings);
-                }
+                Some(result) => self.apply_probe(&info.id, result),
                 None => {
                     let core = self.clone();
                     let id = info.id.clone();
@@ -576,7 +604,7 @@ impl Core {
             (p.item.clone(), st.settings.clone())
         };
         let result = jobs::probe(self, &n, &settings).await;
-        self.apply_probe(id, result, &settings);
+        self.apply_probe(id, result);
     }
 
     /// Fills the Download File dialog with what the server said.
@@ -584,12 +612,10 @@ impl Core {
         &self,
         id: &str,
         result: std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>,
-        settings: &Settings,
     ) {
         let info = {
             let mut st = self.0.state.lock();
-            let categories_list = st.categories.clone();
-            let Some(p) = st.captures.get_mut(id) else {
+            let Some(mut p) = st.captures.remove(id) else {
                 return;
             };
             p.info.probing = false;
@@ -613,22 +639,27 @@ impl Core {
                     } else {
                         false
                     };
-                    if renamed {
-                        let cat = categories::classify(&categories_list, &p.info.file_name);
-                        if cat != p.info.category {
-                            p.info.category = cat.clone();
-                            let c = categories_list.iter().find(|c| c.id == cat);
-                            p.info.save_dir = categories::save_dir_for(
-                                c,
-                                &settings.downloads.default_dir,
-                                settings.downloads.use_category_folders,
-                            );
-                        }
-                    }
                     p.info.size = probe.size.or(p.info.size);
                     p.info.mime = probe.mime;
                     p.info.resumable = Some(probe.resumable);
                     p.info.final_url = Some(probe.final_url);
+                    // The name, size or file's address can bring another category or rule.
+                    let at = place(
+                        &st,
+                        &[
+                            Some(&p.item.url),
+                            p.item.referer.as_deref(),
+                            p.info.final_url.as_deref(),
+                        ],
+                        &p.info.file_name,
+                        p.info.size,
+                    );
+                    if renamed || at.rule.is_some() || p.info.rule.is_some() {
+                        p.info.category = at.category;
+                        p.info.save_dir = at.save_dir;
+                        p.info.rule = at.rule;
+                        p.info.queue_id = at.queue_id;
+                    }
                 }
                 Err(e) => {
                     p.info.needs_auth = e.needs_auth;
@@ -636,7 +667,9 @@ impl Core {
                 }
             }
             p.info.exists = p.info.save_dir.join(&p.info.file_name).exists();
-            p.info.clone()
+            let info = p.info.clone();
+            st.captures.insert(id.to_string(), p);
+            info
         };
         self.emit(CoreEvent::CaptureUpdated(info));
     }
@@ -2121,6 +2154,102 @@ pub(crate) fn wildcard(pattern: &str, text: &str) -> bool {
     p[pi..].iter().all(|c| *c == '*')
 }
 
+/// The first enabled download rule (#220) a new download matches: `urls` are its address and
+/// the page its link was on.
+pub(crate) fn rule_for<'a>(
+    rules: &'a [DownloadRule],
+    urls: &[Option<&str>],
+    file_name: &str,
+    size: Option<u64>,
+) -> Option<&'a DownloadRule> {
+    rules
+        .iter()
+        .find(|r| r.enabled && rule_matches(r, urls, file_name, size))
+}
+
+fn rule_matches(
+    r: &DownloadRule,
+    urls: &[Option<&str>],
+    file_name: &str,
+    size: Option<u64>,
+) -> bool {
+    const MIB: u64 = 1 << 20;
+    let words = |text: &str| -> Vec<String> {
+        text.split([' ', ',', ';', '\n', '\t'])
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (sites, files) = (words(&r.sites), words(&r.files));
+    let sized = r.min_size_mb > 0 || r.max_size_mb > 0;
+    if sites.is_empty() && files.is_empty() && !sized {
+        return false;
+    }
+    let name = file_name.to_lowercase();
+    let file_ok = |p: &String| {
+        if p.contains(['*', '?']) {
+            wildcard(p, &name)
+        } else {
+            let p = p.trim_start_matches('.');
+            name == p || name.ends_with(&format!(".{p}"))
+        }
+    };
+    let size_ok = |s: u64| {
+        s >= r.min_size_mb.saturating_mul(MIB)
+            && (r.max_size_mb == 0 || s <= r.max_size_mb.saturating_mul(MIB))
+    };
+    (sites.is_empty()
+        || urls
+            .iter()
+            .flatten()
+            .any(|u| sites.iter().any(|p| site_matches(u, p))))
+        && (files.is_empty() || files.iter().any(file_ok))
+        && (!sized || size.is_some_and(size_ok))
+}
+
+/// Where a new download goes: the first download rule it matches (#220) sets the category,
+/// folder and queue it has (one naming a category or queue that is gone leaves that to Prism),
+/// the rest comes from its category.
+pub(crate) struct Placement {
+    pub category: String,
+    pub save_dir: PathBuf,
+    pub rule: Option<String>,
+    pub queue_id: Option<String>,
+}
+
+pub(crate) fn place(
+    st: &super::State,
+    urls: &[Option<&str>],
+    file_name: &str,
+    size: Option<u64>,
+) -> Placement {
+    let s = &st.settings.downloads;
+    let rule = rule_for(&s.rules, urls, file_name, size);
+    let category = rule
+        .map(|r| r.category.as_str())
+        .filter(|c| st.categories.iter().any(|x| x.id == *c))
+        .map(String::from)
+        .unwrap_or_else(|| categories::classify(&st.categories, file_name));
+    let save_dir = match rule.map(|r| r.save_dir.trim()).filter(|d| !d.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => categories::save_dir_for(
+            st.categories.iter().find(|c| c.id == category),
+            &s.default_dir,
+            s.use_category_folders,
+        ),
+    };
+    let queue_id = rule
+        .map(|r| r.queue_id.as_str())
+        .filter(|q| st.queues.iter().any(|x| x.id == *q))
+        .map(String::from);
+    Placement {
+        category,
+        save_dir,
+        rule: rule.map(|r| r.name.clone()),
+        queue_id,
+    }
+}
+
 /// One entry of "Never capture on these sites", matched like the extension's `siteMatches`:
 /// `example.com` is that host and its subdomains, `*.example.com` the same, and anything with
 /// `/` or `://` a pattern for the whole address.
@@ -3075,6 +3204,133 @@ mod file_name_tests {
             .add_stream(stream(&webm), page, None, StartMode::Later)
             .unwrap();
         assert_eq!(untitled.file_name, "1080p.webm");
+        core.shutdown().await;
+    }
+
+    #[test]
+    fn download_rules_first_match_wins() {
+        use crate::settings::DownloadRule;
+        let rule = |name: &str, sites: &str, files: &str, min: u64, max: u64| DownloadRule {
+            name: name.into(),
+            enabled: true,
+            sites: sites.into(),
+            files: files.into(),
+            min_size_mb: min,
+            max_size_mb: max,
+            ..Default::default()
+        };
+        let rules = vec![
+            DownloadRule {
+                enabled: false,
+                ..rule("off", "", "pdf", 0, 0)
+            },
+            rule("empty", "", "", 0, 0),
+            rule("study", "*.university.example", "pdf", 0, 0),
+            rule("invoices", "", "invoice-*.pdf", 0, 0),
+            rule("big iso", "", ".iso, img", 2048, 0),
+            rule("tarballs", "", "tar.gz", 0, 1),
+        ];
+        let name = |urls: &[Option<&str>], file: &str, size: Option<u64>| {
+            super::rule_for(&rules, urls, file, size).map(|r| r.name.clone())
+        };
+        let cdn = Some("https://cdn.example.net/f/123");
+        let page = Some("https://www.university.example/course");
+        // The page the link was on matches, though the file comes from elsewhere.
+        assert_eq!(
+            name(&[cdn, page], "Notes.PDF", None).as_deref(),
+            Some("study")
+        );
+        // A disabled rule and one without conditions match nothing.
+        assert_eq!(name(&[cdn, None], "notes.pdf", None), None);
+        assert_eq!(
+            name(&[cdn, None], "Invoice-2026.pdf", None).as_deref(),
+            Some("invoices")
+        );
+        // The first match wins.
+        assert_eq!(
+            name(&[cdn, page], "invoice-1.pdf", None).as_deref(),
+            Some("study")
+        );
+        // A size bound needs the size.
+        let gib = 1u64 << 30;
+        assert_eq!(name(&[cdn], "debian.iso", None), None);
+        assert_eq!(name(&[cdn], "debian.iso", Some(gib)), None);
+        assert_eq!(
+            name(&[cdn], "debian.iso", Some(3 * gib)).as_deref(),
+            Some("big iso")
+        );
+        assert_eq!(
+            name(&[cdn], "disk.img", Some(3 * gib)).as_deref(),
+            Some("big iso")
+        );
+        assert_eq!(
+            name(&[cdn], "src.tar.gz", Some(1 << 20)).as_deref(),
+            Some("tarballs")
+        );
+        assert_eq!(name(&[cdn], "src.tar.gz", Some(2 << 20)), None);
+        assert_eq!(name(&[cdn], "src.gz", Some(1)), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn download_rules_choose_folder_category_and_queue() {
+        // #220
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let study = tmp.path().join("study");
+        core.update_settings(&json!({"downloads": {"rules": [
+            {"name": "Study", "enabled": true, "sites": "university.example", "files": "pdf",
+             "saveDir": study, "category": "documents"},
+            {"name": "Overnight", "enabled": true, "files": "iso", "minSizeMb": 2048,
+             "queueId": "main"},
+            {"name": "Gone", "enabled": true, "files": "zip", "category": "nope", "queueId": "nope"},
+        ]}}))
+        .unwrap();
+        let pdf = |category: Option<&str>| NewItem {
+            url: "https://cdn.example.invalid/x.pdf".into(),
+            referer: Some("https://www.university.example/course".into()),
+            category: category.map(String::from),
+            ..Default::default()
+        };
+        let added = core.add_items(vec![pdf(None)], StartMode::Later).unwrap();
+        assert_eq!(added[0].save_dir, study);
+        assert_eq!(added[0].category, "documents");
+        assert_eq!(added[0].queue_id, None);
+        // A category chosen for it wins over the rules.
+        let chosen = core
+            .add_items(vec![pdf(Some("other"))], StartMode::Later)
+            .unwrap();
+        assert_eq!(chosen[0].category, "other");
+        assert_eq!(chosen[0].save_dir, tmp.path().join("dl"));
+        // The queue a rule chose keeps to its schedule: not started, not waiting for a slot.
+        let iso = core
+            .add_items(
+                vec![NewItem {
+                    url: "https://example.invalid/debian.iso".into(),
+                    size: Some(3 << 30),
+                    ..Default::default()
+                }],
+                StartMode::Now,
+            )
+            .unwrap();
+        let iso = core.item(&iso[0].id).unwrap();
+        assert_eq!(iso.queue_id.as_deref(), Some("main"));
+        assert_eq!(iso.status, Status::Idle);
+        // A category or queue that is gone is left to Prism.
+        let zip = core
+            .add_items(
+                vec![NewItem {
+                    url: "https://example.invalid/a.zip".into(),
+                    ..Default::default()
+                }],
+                StartMode::Later,
+            )
+            .unwrap();
+        assert_eq!(zip[0].category, "compressed");
+        assert_eq!(zip[0].queue_id, None);
+        // The Download File window says which rule chose.
+        let info = core.capture(pdf(None), CaptureSource::Browser);
+        assert_eq!(info.rule.as_deref(), Some("Study"));
+        assert_eq!(info.save_dir, study);
         core.shutdown().await;
     }
 }
