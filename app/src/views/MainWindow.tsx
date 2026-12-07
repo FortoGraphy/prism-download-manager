@@ -6,7 +6,7 @@ import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
-import { useApp } from "../lib/store";
+import { useApp, useTorrentsOn } from "../lib/store";
 import { attempt, toast, useUi } from "../lib/ui";
 import { BottomPane } from "./BottomPane";
 import { useWhatsNew } from "./sheets/WhatsNewSheet";
@@ -36,6 +36,7 @@ export function MainWindow() {
   const dragOver = useUi((s) => s.dragOver);
   // Settings › Appearance › "Compact view": just the list (no sidebar, details pane or tips).
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
+  const torrents = useTorrentsOn();
   const narrow = useNarrow();
   const navOpen = useUi((s) => s.navOpen);
   const detailsOpen = bottomOpen && !compact;
@@ -133,7 +134,7 @@ export function MainWindow() {
                 <Icon name="download" size={30} strokeWidth={1.5} />
               </span>
               <b>{t("Drop to download")}</b>
-              <span>{t("Links, magnet links and .torrent files")}</span>
+              <span>{torrents ? t("Links, magnet links and .torrent files") : t("Links")}</span>
             </motion.div>
           </motion.div>
         )}

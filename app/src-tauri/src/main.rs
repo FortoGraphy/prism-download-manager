@@ -547,7 +547,12 @@ fn handle_args(app: &AppHandle, argv: &[String]) {
     for target in open_targets(argv) {
         let is_torrent_file = target.to_ascii_lowercase().ends_with(".torrent")
             && std::path::Path::new(&target).exists();
-        if is_torrent_file || target.starts_with("magnet:") {
+        if is_torrent_file && !core.torrents_enabled() {
+            // Torrents turned off: a .torrent file opened with Prism has nothing to download.
+            tracing::info!("a .torrent file was opened with torrents turned off");
+            continue;
+        }
+        if is_torrent_file || (core.torrents_enabled() && target.starts_with("magnet:")) {
             let _ = windows::open(app, "torrent", Some(&encode_path(&target)));
         } else {
             core.capture(

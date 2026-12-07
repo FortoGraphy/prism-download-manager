@@ -311,6 +311,8 @@ export interface Settings {
   clipboard: { monitor: boolean; ask: boolean };
   /** AI agents (MCP) and scripts may control Prism (#232); missing in settings from before 1.3.0. */
   automation?: { enabled: boolean };
+  /** BitTorrent; off makes Prism a direct-download manager only. Missing before this setting. */
+  torrents?: { enabled: boolean };
   grabber: { defaultDepth: number; maxPages: number; concurrentRequests: number; respectRobots: boolean };
   antivirus: {
     enabled: boolean;

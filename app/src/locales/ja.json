@@ -1306,5 +1306,12 @@
   "The password was changed. Other browsers are signed out.": "パスワードを変更しました。ほかのブラウザーはサインアウトされました。",
   "The setup code is wrong.": "セットアップコードが正しくありません。",
   "Too many tries. Try again in {seconds} s.": "試行回数が多すぎます。{seconds} 秒後にもう一度お試しください。",
-  "Welcome to Prism": "Prism へようこそ"
+  "Welcome to Prism": "Prism へようこそ",
+  "Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again": "オフにすると、Prism は直接リンクのみをダウンロードします。マグネットリンクは受け付けず、.torrent ファイルは通常のファイルとしてダウンロードし、トレントのダウンロードはオンに戻すまでリストから外れます",
+  "Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.": "ファイルと動画のダウンロード、進行状況の確認と完了待ち、一時停止、再開、リストからの削除、キューの開始、速度制限の設定、統計の確認。",
+  "https://… or ftp://…": "https://… または ftp://…",
+  "The dropped text contains no http(s) or ftp address.": "ドロップしたテキストに HTTP(S)、FTP のアドレスが含まれていません。",
+  "Links": "リンク",
+  "Any text — every http(s) and ftp address found is added.": "任意のテキストから HTTP(S)、FTP のアドレスを抽出してすべて追加します。",
+  "Running and partly downloaded downloads stay in their folder.": "実行中・途中までのダウンロードは、元のフォルダーに残ります。"
 }

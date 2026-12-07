@@ -194,9 +194,10 @@ export function metaLine(item: DownloadItem, categories: Category[]): string {
 
 const URL_RE = /^(https?|ftps?):\/\/[^\s]+$/i;
 
-export function looksLikeUrl(text: string): boolean {
+/** A download address; with `torrents` off a magnet link isn't one. */
+export function looksLikeUrl(text: string, torrents = true): boolean {
   const s = text.trim();
-  return URL_RE.test(s) || isTorrentLink(s);
+  return URL_RE.test(s) || (torrents && isTorrentLink(s));
 }
 
 export function isTorrentLink(url: string): boolean {
@@ -205,12 +206,12 @@ export function isTorrentLink(url: string): boolean {
 }
 
 /** Extract URLs from dropped/pasted text (uri-list or plain text). */
-export function extractUrls(text: string): string[] {
+export function extractUrls(text: string, torrents = true): string[] {
   const out: string[] = [];
   for (const raw of text.split(/[\s\r\n]+/)) {
     const s = raw.trim();
     if (!s || s.startsWith("#")) continue;
-    if (looksLikeUrl(s) && !out.includes(s)) out.push(s);
+    if (looksLikeUrl(s, torrents) && !out.includes(s)) out.push(s);
   }
   return out;
 }

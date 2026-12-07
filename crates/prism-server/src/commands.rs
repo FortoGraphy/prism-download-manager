@@ -107,10 +107,16 @@ pub async fn run(core: &Core, cmd: &str, args: Value, started_ms: u64) -> CmdRes
             if url.is_empty() {
                 return Err(fail("Enter an address"));
             }
-            if !(url.contains("://") || url.starts_with("magnet:")) {
-                return Err(fail(
-                    "The address must start with http://, https://, ftp:// or magnet:",
-                ));
+            let torrents = core.torrents_enabled();
+            if !torrents && url.to_ascii_lowercase().starts_with("magnet:") {
+                return Err(fail(prism_core::manager::TORRENTS_OFF));
+            }
+            if !(url.contains("://") || (torrents && url.starts_with("magnet:"))) {
+                return Err(fail(if torrents {
+                    "The address must start with http://, https://, ftp:// or magnet:"
+                } else {
+                    "The address must start with http://, https:// or ftp://"
+                }));
             }
             let n = NewItem {
                 url,
@@ -150,9 +156,10 @@ pub async fn run(core: &Core, cmd: &str, args: Value, started_ms: u64) -> CmdRes
         "batch_from_pattern" => ok(core.batch_from_pattern(&arg::<String>(a, "pattern")?)?),
         "batch_from_text" => {
             let text: String = arg(a, "text")?;
+            let torrents = core.torrents_enabled();
             let entries: Vec<BatchEntry> = text
                 .split_whitespace()
-                .filter(|t| t.contains("://") || t.starts_with("magnet:"))
+                .filter(|t| t.contains("://") || (torrents && t.starts_with("magnet:")))
                 .map(|u| BatchEntry {
                     url: u.to_string(),
                     ..Default::default()
@@ -194,6 +201,9 @@ pub async fn run(core: &Core, cmd: &str, args: Value, started_ms: u64) -> CmdRes
             .await
             .map_err(chain)?),
         "read_torrent_file" => {
+            if !core.torrents_enabled() {
+                return Err(fail(prism_core::manager::TORRENTS_OFF));
+            }
             let path: PathBuf = arg(a, "path")?;
             let bytes = tokio::fs::read(&path).await?;
             ok(prism_torrent::TorrentSource::File(bytes))

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { handleEvent, useApp } from "./store";
-import type { DownloadItem, Progress, Status } from "./types";
+import { handleEvent, listedOnly, torrentsOn, useApp } from "./store";
+import type { DownloadItem, Progress, Settings, Status } from "./types";
 
 const item = (status: Status): DownloadItem => ({
   id: "a",
@@ -48,5 +48,32 @@ describe("live progress (#41)", () => {
     handleEvent({ type: "itemsAdded", payload: [item("completed")] });
     expect(useApp.getState().progress.a).toBeUndefined();
     expect(useApp.getState().items.a.status).toBe("completed");
+  });
+});
+
+describe("torrents turned off", () => {
+  const torrent: DownloadItem = { ...item("paused"), id: "t", kind: "torrent", url: "magnet:?xt=urn:btih:abc", fileName: "x" };
+  const settings = (enabled: boolean) => ({ torrents: { enabled } }) as unknown as Settings;
+  beforeEach(() => useApp.setState({ items: { a: item("completed"), t: torrent }, progress: {}, selection: ["t"], settings: null }));
+
+  it("takes torrent downloads off the list and keeps them out", () => {
+    const off = settings(false);
+    useApp.setState({ settings: off, ...listedOnly(useApp.getState(), off) });
+    expect(Object.keys(useApp.getState().items)).toEqual(["a"]);
+    expect(useApp.getState().selection).toEqual([]);
+    // A torrent stopping (or the list sent again) doesn't bring it back.
+    handleEvent({ type: "itemUpdated", payload: torrent });
+    handleEvent({ type: "itemsAdded", payload: [torrent] });
+    expect(useApp.getState().items.t).toBeUndefined();
+  });
+
+  it("lists them again once torrents are on", () => {
+    expect(listedOnly(useApp.getState(), settings(true))).toEqual({});
+    useApp.setState({ settings: settings(true), items: {} });
+    handleEvent({ type: "itemsAdded", payload: [torrent] });
+    expect(useApp.getState().items.t).toBeDefined();
+    // Settings from before the switch existed: torrents on.
+    expect(torrentsOn(null)).toBe(true);
+    expect(torrentsOn({} as Settings)).toBe(true);
   });
 });

@@ -57,6 +57,19 @@ Forgot the password? Stop Prism, delete `web-account.json` from the `/config` vo
 data folder), and start it again: it asks for a new account, with a new setup code. The
 downloads and settings stay.
 
+## Direct downloads only (no torrents)
+
+Turn off **Settings → Connection → Torrents** and Prism downloads direct links only (HTTP(S),
+FTP, video pages, streams). The torrent session stops and never starts again, so Prism opens no
+BitTorrent ports and talks to no peers or trackers. Magnet links are refused, a link to a
+`.torrent` file is downloaded as an ordinary file, and everything about torrents leaves the
+interface: torrent downloads disappear from the list (they're kept, paused, and come back when
+torrents are turned on again), and so do the "Add torrent" window, the tracker setting and
+torrents in the statistics.
+
+A script can switch it too, with the `update_settings` command (see [The API](#the-api)) and
+`{"patch": {"torrents": {"enabled": false}}}`.
+
 ## On an iPhone (or another phone)
 
 Prism's page fits phones: the sidebar opens from the menu button, downloads show as cards,

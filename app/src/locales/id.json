@@ -1306,5 +1306,12 @@
   "The password was changed. Other browsers are signed out.": "Kata sandi telah diubah. Browser lain telah dikeluarkan.",
   "The setup code is wrong.": "Kode penyiapan salah.",
   "Too many tries. Try again in {seconds} s.": "Terlalu banyak percobaan. Coba lagi dalam {seconds} dtk.",
-  "Welcome to Prism": "Selamat datang di Prism"
+  "Welcome to Prism": "Selamat datang di Prism",
+  "Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again": "Jika mati, Prism hanya mengunduh tautan langsung: tautan magnet ditolak, file .torrent diunduh sebagai file, dan torrent keluar dari daftar sampai torrent dinyalakan lagi",
+  "Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.": "Mengunduh file dan video, mengikuti unduhan dan menunggu hingga selesai, menjeda, melanjutkan, menghapusnya dari daftar, memulai antrean, mengatur batas kecepatan, dan membaca statistik.",
+  "https://… or ftp://…": "https://… atau ftp://…",
+  "The dropped text contains no http(s) or ftp address.": "Teks yang diseret ke sini tidak berisi alamat http(s) atau ftp.",
+  "Links": "Tautan",
+  "Any text — every http(s) and ftp address found is added.": "Teks apa saja — setiap alamat http(s) dan ftp yang ditemukan akan ditambahkan.",
+  "Running and partly downloaded downloads stay in their folder.": "Unduhan yang berjalan atau baru sebagian tetap di foldernya."
 }

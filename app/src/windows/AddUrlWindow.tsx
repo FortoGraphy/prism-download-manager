@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { t } from "../lib/i18n";
 import { isTorrentLink, looksLikeUrl } from "../lib/present";
 import { hexEncode } from "../lib/route";
+import { useTorrentsOn } from "../lib/store";
 import { readClipboardText, win } from "../lib/win";
 
 export default function AddUrlWindow() {
@@ -16,18 +17,21 @@ export default function AddUrlWindow() {
   const [pass, setPass] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Torrents off (Settings › Connection): direct links only, a magnet link isn't an address.
+  const torrents = useTorrentsOn();
 
   useEffect(() => {
     void readClipboardText().then((text) => {
       const v = text.trim();
-      if (looksLikeUrl(v)) setUrl((cur) => cur || v);
+      if (looksLikeUrl(v, torrents)) setUrl((cur) => cur || v);
     });
-  }, []);
+  }, [torrents]);
 
   // A Hugging Face model's name ("Qwen/Qwen3-8B") opens the model window.
   const model = /^(datasets\/)?[A-Za-z0-9][\w-]*\/[\w.-]+$/.test(url.trim());
-  const valid = model || looksLikeUrl(url) || /^ftps?:\/\//i.test(url.trim());
-  const torrent = isTorrentLink(url);
+  const valid = model || looksLikeUrl(url, torrents) || /^ftps?:\/\//i.test(url.trim());
+  // With torrents off a link to a .torrent file is downloaded as a file.
+  const torrent = torrents && isTorrentLink(url);
 
   const submit = async () => {
     if (!valid || busy) return;
@@ -60,7 +64,7 @@ export default function AddUrlWindow() {
             icon={torrent ? "magnet" : "link"}
             mono
             autoFocus
-            placeholder={t("https://… , ftp://… or magnet:?…")}
+            placeholder={torrents ? t("https://… , ftp://… or magnet:?…") : t("https://… or ftp://…")}
             invalid={!!error}
             onEnter={submit}
           />

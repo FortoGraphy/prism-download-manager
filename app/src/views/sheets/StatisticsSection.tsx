@@ -8,7 +8,7 @@ import { api, onCoreEvent } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { getLocale, t } from "../../lib/i18n";
 import { categoryIcon, displayName } from "../../lib/present";
-import { useApp } from "../../lib/store";
+import { useApp, useTorrentsOn } from "../../lib/store";
 import type { Statistics, StatTotal } from "../../lib/types";
 import { attempt } from "../../lib/ui";
 
@@ -47,6 +47,8 @@ export function StatisticsSection() {
   const [stats, setStats] = useState<Statistics | null>(null);
   const [asking, setAsking] = useState(false);
   const categories = useApp((s) => s.categories);
+  // Torrents turned off: torrents leave the sites list too.
+  const torrents = useTorrentsOn();
 
   useEffect(() => {
     let alive = true;
@@ -104,7 +106,7 @@ export function StatisticsSection() {
       {!empty && stats && (
         <div className="twocol">
           <Group title={t("Top sites")}>
-            <Ranking rows={stats.hosts.map((h) => ({ key: h.key || "-", label: h.key || t("Other"), icon: h.key === "BitTorrent" ? "magnet" : "globe", files: h.files, bytes: h.bytes }))} />
+            <Ranking rows={stats.hosts.filter((h) => torrents || h.key !== "BitTorrent").map((h) => ({ key: h.key || "-", label: h.key || t("Other"), icon: h.key === "BitTorrent" ? "magnet" : "globe", files: h.files, bytes: h.bytes }))} />
           </Group>
           <Group title={t("By category")}>
             <Ranking

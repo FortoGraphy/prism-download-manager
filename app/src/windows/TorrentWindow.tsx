@@ -9,7 +9,7 @@ import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { folderFor } from "../lib/paths";
 import { categoryForFiles, categoryIcon, displayName, fileVisual } from "../lib/present";
-import { useApp, useCategoriesShown } from "../lib/store";
+import { torrentsOn, useApp, useCategoriesShown, useTorrentsOn } from "../lib/store";
 import { buildTree, nodeState, type TreeNode } from "../lib/tree";
 import type { StartMode } from "../lib/types";
 import { attempt } from "../lib/ui";
@@ -30,8 +30,14 @@ export default function TorrentWindow({ source }: { source: string }) {
   const [free, setFree] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const dirTouched = useRef(false);
+  // Torrents turned off in Settings: this window has nothing to do.
+  const torrents = useTorrentsOn();
+  useEffect(() => {
+    if (!torrents) void win.close();
+  }, [torrents]);
 
   useEffect(() => {
+    if (!torrentsOn(useApp.getState().settings)) return;
     void (async () => {
       try {
         const s: TorrentSource = /^(magnet:|https?:)/i.test(source) ? { type: "url", value: source } : await api.readTorrentFile(source);

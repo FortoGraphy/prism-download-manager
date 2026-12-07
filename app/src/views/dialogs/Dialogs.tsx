@@ -8,7 +8,7 @@ import { api, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
 import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
-import { useApp, useCategoriesShown } from "../../lib/store";
+import { useApp, useCategoriesShown, useTorrentsOn } from "../../lib/store";
 import type { Category } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { pickFolder } from "../../lib/win";
@@ -348,6 +348,7 @@ function BatchDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
   const [pattern, setPattern] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const torrents = useTorrentsOn();
   useEffect(() => {
     if (open) {
       setPattern("https://example.com/files/photo-[001-120].jpg");
@@ -404,7 +405,7 @@ function BatchDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
           )}
         </>
       ) : (
-        <Field label={t("Addresses")} hint={t("Any text — every http(s), ftp and magnet address found is added.")}>
+        <Field label={t("Addresses")} hint={torrents ? t("Any text — every http(s), ftp and magnet address found is added.") : t("Any text — every http(s) and ftp address found is added.")}>
           <TextArea value={text} onChange={setText} label={t("Addresses")} rows={7} placeholder={t("Paste links, one per line")} />
         </Field>
       )}

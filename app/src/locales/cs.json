@@ -1378,5 +1378,12 @@
   "The password was changed. Other browsers are signed out.": "Heslo bylo změněno. Ostatní prohlížeče jsou odhlášeny.",
   "The setup code is wrong.": "Kód pro nastavení není správný.",
   "Too many tries. Try again in {seconds} s.": "Příliš mnoho pokusů. Zkuste to znovu za {seconds} s.",
-  "Welcome to Prism": "Vítejte v Prismu"
+  "Welcome to Prism": "Vítejte v Prismu",
+  "Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again": "Vypnuto: Prism stahuje jen přímé odkazy. Magnet odkazy odmítne, soubory .torrent stáhne jako soubory a torrenty zmizí ze seznamu, dokud torrenty znovu nezapnete",
+  "Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.": "Stahovat soubory a videa, sledovat stahování a čekat na jejich konec, pozastavit, obnovit, odebrat ze seznamu, spouštět fronty, nastavit limit rychlosti a číst statistiky.",
+  "https://… or ftp://…": "https://… nebo ftp://…",
+  "The dropped text contains no http(s) or ftp address.": "Přetažený text neobsahuje žádnou adresu http(s) ani ftp.",
+  "Links": "Odkazy",
+  "Any text — every http(s) and ftp address found is added.": "Libovolný text — přidá se každá nalezená adresa http(s) a ftp.",
+  "Running and partly downloaded downloads stay in their folder.": "Běžící a rozestahovaná stahování zůstávají ve své složce."
 }

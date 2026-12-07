@@ -15,7 +15,7 @@ import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
-import { playSound, useApp } from "../../lib/store";
+import { playSound, torrentsOn, useApp } from "../../lib/store";
 import type { Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
@@ -524,9 +524,17 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Row>
         </Group>
         <Group title={t("Torrents")}>
-          <Row title={t("Extra trackers")} hint={t("Added to every torrent next to its own; private torrents keep only theirs")} align="start">
-            <ListField value={s.connection.torrentTrackers ?? []} onCommit={(v) => save({ connection: { torrentTrackers: v } })} label={t("Extra trackers")} placeholder="udp://tracker.example.org:1337/announce" rows={3} />
-          </Row>
+          <Toggle
+            title={t("Torrents")}
+            hint={t("Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again")}
+            value={torrentsOn(s)}
+            onChange={(v) => save({ torrents: { enabled: v } })}
+          />
+          {torrentsOn(s) && (
+            <Row title={t("Extra trackers")} hint={t("Added to every torrent next to its own; private torrents keep only theirs")} align="start">
+              <ListField value={s.connection.torrentTrackers ?? []} onCommit={(v) => save({ connection: { torrentTrackers: v } })} label={t("Extra trackers")} placeholder="udp://tracker.example.org:1337/announce" rows={3} />
+            </Row>
+          )}
         </Group>
         </>
       );
@@ -1525,7 +1533,14 @@ function Automation({ s }: { s: Settings }) {
       <Group title={t("AI agents (MCP)")}>
         <CodeRow title={t("MCP server")} hint={t("Add this to your agent's MCP settings (Claude, Cursor, VS Code and other apps with MCP).")} code={mcp} />
         <CodeRow title="Claude Code" code={`claude mcp add prism -- "${path}" mcp`} />
-        <Row title={t("What agents can do")} hint={t("Download files, videos and magnet links, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.")} />
+        <Row
+          title={t("What agents can do")}
+          hint={
+            torrentsOn(s)
+              ? t("Download files, videos and magnet links, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.")
+              : t("Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.")
+          }
+        />
       </Group>
       <Group title={t("Command line")}>
         <CodeRow title={t("Program")} hint={t("Prism's helper program, also used by the browser extension")} code={path} />

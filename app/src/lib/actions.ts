@@ -4,7 +4,7 @@ import { api } from "./api";
 import { t } from "./i18n";
 import { canPause, canResume, isTorrentLink } from "./present";
 import { hexEncode } from "./route";
-import { useApp } from "./store";
+import { torrentsOn, useApp } from "./store";
 import type { Settings } from "./types";
 import { attempt, toast, useUi } from "./ui";
 import { copyText, pickFolder } from "./win";
@@ -78,7 +78,13 @@ export const actions = {
     const r = await attempt(api.moveToFolder(ids, dir), t("Could not move the downloads"));
     if (!r) return;
     const [moved, kept] = r;
-    if (kept) toast(t("{moved} moved, {kept} stayed", { moved, kept }), { body: t("Running and partly downloaded downloads, and torrents, stay in their folder."), ms: 6000 });
+    if (kept)
+      toast(t("{moved} moved, {kept} stayed", { moved, kept }), {
+        body: torrentsOn(useApp.getState().settings)
+          ? t("Running and partly downloaded downloads, and torrents, stay in their folder.")
+          : t("Running and partly downloaded downloads stay in their folder."),
+        ms: 6000,
+      });
     else toast(moved > 1 ? t("{count} downloads moved", { count: moved }) : t("Download moved"), { kind: "success", ms: 2200 });
   },
   moveToQueue: (ids: string[], queueId: string | null) => void attempt(api.assignToQueue(ids, queueId), t("Could not move to queue")),
@@ -93,7 +99,8 @@ export const actions = {
   },
 
   addUrl: async (url: string) => {
-    if (isTorrentLink(url)) {
+    // With torrents off the core takes the link: a .torrent file downloads, a magnet is refused.
+    if (isTorrentLink(url) && torrentsOn(useApp.getState().settings)) {
       await attempt(api.openWindow("torrent", hexEncode(url.trim())), t("Could not open the torrent"));
       return true;
     }

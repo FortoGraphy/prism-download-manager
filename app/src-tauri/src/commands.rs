@@ -62,8 +62,17 @@ pub async fn add_url(core: State<'_, Core>, args: AddUrlArgs) -> CmdResult<Captu
     if url.is_empty() {
         return Err("Enter an address".into());
     }
-    if !(url.contains("://") || url.starts_with("magnet:")) {
-        return Err("The address must start with http://, https://, ftp:// or magnet:".into());
+    let torrents = core.torrents_enabled();
+    if !torrents && url.to_ascii_lowercase().starts_with("magnet:") {
+        return Err(prism_core::manager::TORRENTS_OFF.into());
+    }
+    if !(url.contains("://") || (torrents && url.starts_with("magnet:"))) {
+        return Err(if torrents {
+            "The address must start with http://, https://, ftp:// or magnet:"
+        } else {
+            "The address must start with http://, https:// or ftp://"
+        }
+        .into());
     }
     let n = NewItem {
         url,
@@ -114,9 +123,10 @@ pub async fn batch_from_pattern(core: State<'_, Core>, pattern: String) -> CmdRe
 /// Batch from pasted text / a text file: every URL found becomes an entry.
 #[tauri::command]
 pub async fn batch_from_text(core: State<'_, Core>, text: String) -> CmdResult<BatchInfo> {
+    let torrents = core.torrents_enabled();
     let entries: Vec<prism_core::events::BatchEntry> = text
         .split_whitespace()
-        .filter(|t| t.contains("://") || t.starts_with("magnet:"))
+        .filter(|t| t.contains("://") || (torrents && t.starts_with("magnet:")))
         .map(|u| prism_core::events::BatchEntry {
             url: u.to_string(),
             ..Default::default()
@@ -235,7 +245,13 @@ pub async fn inspect_torrent(
 }
 
 #[tauri::command]
-pub async fn read_torrent_file(path: PathBuf) -> CmdResult<prism_torrent::TorrentSource> {
+pub async fn read_torrent_file(
+    core: State<'_, Core>,
+    path: PathBuf,
+) -> CmdResult<prism_torrent::TorrentSource> {
+    if !core.torrents_enabled() {
+        return Err(prism_core::manager::TORRENTS_OFF.into());
+    }
     let bytes = tokio::fs::read(&path).await.map_err(err)?;
     Ok(prism_torrent::TorrentSource::File(bytes))
 }

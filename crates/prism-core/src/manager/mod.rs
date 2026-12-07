@@ -40,6 +40,10 @@ use tokio::sync::{broadcast, mpsc};
 /// Number of speed samples kept per item for the details graph (1 sample / 500 ms).
 const SPEED_HISTORY: usize = 240;
 
+/// What torrent requests get while torrents are turned off (Settings › Connection › Torrents).
+pub const TORRENTS_OFF: &str =
+    "Torrents are turned off in Settings: Prism downloads direct links only";
+
 pub struct CoreOptions {
     pub data_dir: PathBuf,
     /// Start the browser IPC server (disabled in tests).
@@ -116,7 +120,10 @@ pub(crate) struct Inner {
     pub events: broadcast::Sender<CoreEvent>,
     pub engine: prism_engine::Engine,
     pub video: prism_video::VideoService,
-    pub torrent: tokio::sync::OnceCell<prism_torrent::TorrentEngine>,
+    /// The torrent session, started on first use; `None` again once torrents are turned off.
+    pub torrent: Mutex<Option<Arc<prism_torrent::TorrentEngine>>>,
+    /// Held while the torrent session starts or stops, so only one is ever running.
+    pub torrent_init: tokio::sync::Mutex<()>,
     pub queue_limiters: Mutex<HashMap<String, Arc<prism_engine::RateLimiter>>>,
     /// Held while queue admission counts free slots and starts items (see `admit`).
     pub admission: Mutex<()>,
@@ -230,7 +237,8 @@ impl Core {
             events,
             engine,
             video,
-            torrent: tokio::sync::OnceCell::new(),
+            torrent: Mutex::new(None),
+            torrent_init: tokio::sync::Mutex::new(()),
             queue_limiters: Mutex::new(HashMap::new()),
             admission: Mutex::new(()),
             outcomes: outcome_tx,
@@ -269,14 +277,16 @@ impl Core {
         if opts.clipboard {
             core.start_clipboard_monitor();
         }
-        // Torrents that were active need the session; start it lazily in the background.
-        if core
-            .0
-            .state
-            .lock()
-            .items
-            .values()
-            .any(|i| i.kind == ItemKind::Torrent && !i.trashed)
+        // Torrents that were active need the session; start it lazily in the background
+        // (never with torrents turned off in Settings).
+        if core.torrents_enabled()
+            && core
+                .0
+                .state
+                .lock()
+                .items
+                .values()
+                .any(|i| i.kind == ItemKind::Torrent && !i.trashed)
         {
             let c = core.clone();
             tokio::spawn(async move {
@@ -359,9 +369,9 @@ impl Core {
     }
 
     pub fn bootstrap(&self) -> Bootstrap {
-        let st = self.0.state.lock();
-        let mut items: Vec<DownloadItem> = st.items.values().cloned().collect();
+        let mut items = self.listed_items();
         items.sort_by_key(|i| i.added_at);
+        let st = self.0.state.lock();
         Bootstrap {
             version: crate::APP_VERSION.into(),
             items,
@@ -378,6 +388,33 @@ impl Core {
         self.0.state.lock().settings.clone()
     }
 
+    /// The downloads the list shows. With torrents turned off, torrent downloads aren't in it
+    /// (they're kept, and back once torrents are on).
+    pub(crate) fn listed_items(&self) -> Vec<DownloadItem> {
+        let st = self.0.state.lock();
+        let torrents = st.settings.torrents.enabled;
+        st.items
+            .values()
+            .filter(|i| torrents || i.kind != ItemKind::Torrent)
+            .cloned()
+            .collect()
+    }
+
+    /// Whether torrents are on (Settings › Connection › Torrents). Off, Prism is a
+    /// direct-download manager only; see [`crate::settings::Torrents`].
+    pub fn torrents_enabled(&self) -> bool {
+        self.0.state.lock().settings.torrents.enabled
+    }
+
+    /// An error for anything torrent while torrents are turned off.
+    pub(crate) fn ensure_torrents(&self) -> Result<()> {
+        if self.torrents_enabled() {
+            Ok(())
+        } else {
+            Err(anyhow!(TORRENTS_OFF))
+        }
+    }
+
     /// Number of running jobs.
     pub fn active_count(&self) -> usize {
         self.0.state.lock().jobs.len()
@@ -390,19 +427,76 @@ impl Core {
     // ----- settings -----------------------------------------------------------------------
 
     pub fn update_settings(&self, patch: &serde_json::Value) -> Result<Settings> {
-        let settings = {
+        let (settings, torrents_before) = {
             let mut st = self.0.state.lock();
             let mut s = st.settings.clone();
             s.apply_patch(patch).context("invalid settings")?;
+            let before = st.settings.torrents.enabled;
             st.settings = s.clone();
-            s
+            (s, before)
         };
         self.0
             .db
             .set_setting("settings", &serde_json::to_string(&settings)?)?;
         self.apply_runtime_settings();
+        // The windows learn the setting first, so they drop or keep the torrents' later updates.
         self.emit(CoreEvent::SettingsChanged(Box::new(settings.clone())));
+        if torrents_before != settings.torrents.enabled {
+            self.torrents_switched(settings.torrents.enabled);
+        }
         Ok(settings)
+    }
+
+    /// Torrents were turned on or off in Settings. Off: torrent downloads stop (paused, so they
+    /// continue where they were once torrents are on again), leave the list, and the torrent
+    /// session shuts down. On: they're back in the list; the session starts when one needs it.
+    fn torrents_switched(&self, on: bool) {
+        let _rt = crate::rt::enter();
+        let torrents: Vec<DownloadItem> = self
+            .0
+            .state
+            .lock()
+            .items
+            .values()
+            .filter(|i| i.kind == ItemKind::Torrent)
+            .cloned()
+            .collect();
+        if on {
+            tracing::info!("torrents turned on");
+            if !torrents.is_empty() {
+                self.emit(CoreEvent::ItemsAdded(torrents));
+            }
+            return;
+        }
+        tracing::info!("torrents turned off: Prism downloads directly only");
+        let ids: Vec<String> = torrents.iter().map(|i| i.id.clone()).collect();
+        self.pause_items(&ids);
+        if !ids.is_empty() {
+            self.emit(CoreEvent::ItemsRemoved(ids.clone()));
+        }
+        let core = self.clone();
+        tokio::spawn(async move {
+            // Paused jobs report back first (their state is saved), then the session stops.
+            for _ in 0..50 {
+                let running = {
+                    let st = core.0.state.lock();
+                    ids.iter().any(|id| st.jobs.contains_key(id))
+                };
+                if !running {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let _init = core.0.torrent_init.lock().await;
+            if core.torrents_enabled() {
+                return; // turned on again meanwhile
+            }
+            let engine = core.0.torrent.lock().take();
+            if let Some(engine) = engine {
+                engine.shutdown().await;
+                tracing::info!("torrent session stopped");
+            }
+        });
     }
 
     pub fn replace_settings(&self, settings: Settings) -> Result<Settings> {
@@ -421,7 +515,7 @@ impl Core {
         self.0.engine.global_limiter().set_rate(global);
         self.apply_engine_config();
         self.0.video.set_options(jobs::video_options(&s));
-        if let Some(t) = self.0.torrent.get() {
+        if let Some(t) = self.torrent() {
             t.set_limits(global, global);
             t.set_extra_trackers(s.connection.extra_trackers());
         }
@@ -609,8 +703,15 @@ impl Core {
     /// starts them as slots free up (#112).
     pub fn start_items(&self, ids: &[String]) {
         let _rt = crate::rt::enter();
-        let limit = self.settings().downloads.max_simultaneous as usize;
+        let settings = self.settings();
+        let limit = settings.downloads.max_simultaneous as usize;
         for id in ids {
+            // Torrents turned off: their downloads wait (paused, out of the list) until they're on.
+            if !settings.torrents.enabled
+                && self.item(id).is_some_and(|i| i.kind == ItemKind::Torrent)
+            {
+                continue;
+            }
             if limit > 0 && self.running_count() >= limit {
                 let wait = self.item(id).is_some_and(|i| {
                     !i.trashed
@@ -657,6 +758,9 @@ impl Core {
         };
         if item.trashed || item.status == Status::Completed {
             return Ok(());
+        }
+        if item.kind == ItemKind::Torrent {
+            self.ensure_torrents()?;
         }
         self.with_item(id, |i| {
             i.status = Status::Connecting;
@@ -826,7 +930,7 @@ impl Core {
                     job.cancel(delete_files);
                 }
                 if item.kind == ItemKind::Torrent
-                    && let (Some(t), Some(hash)) = (self.0.torrent.get(), jobs::torrent_hash(&item))
+                    && let (Some(t), Some(hash)) = (self.torrent(), jobs::torrent_hash(&item))
                 {
                     let _ = t.remove(&hash, delete_files).await;
                 }
@@ -1182,22 +1286,38 @@ impl Core {
 
     // ----- torrent & clipboard ------------------------------------------------------------------
 
-    pub(crate) async fn torrent_engine(&self) -> Result<&prism_torrent::TorrentEngine> {
-        let data_dir = self.0.data_dir.clone();
-        let default_dir = self.settings().downloads.default_dir;
-        let keep = self.torrents_to_keep();
-        let engine = self
-            .0
-            .torrent
-            .get_or_try_init(|| async move {
-                prism_torrent::TorrentEngine::start(
-                    &data_dir.join("torrent-session"),
-                    default_dir,
-                    &|hash| keep(hash),
-                )
-                .await
-            })
-            .await?;
+    /// The torrent session if it's running.
+    pub(crate) fn torrent(&self) -> Option<Arc<prism_torrent::TorrentEngine>> {
+        self.0.torrent.lock().clone()
+    }
+
+    /// The torrent session, started if it isn't running. Fails with torrents turned off.
+    pub(crate) async fn torrent_engine(&self) -> Result<Arc<prism_torrent::TorrentEngine>> {
+        self.ensure_torrents()?;
+        let engine = match self.torrent() {
+            Some(engine) => engine,
+            None => {
+                let _init = self.0.torrent_init.lock().await;
+                // Turned off, or started by another caller, while this one waited.
+                self.ensure_torrents()?;
+                match self.torrent() {
+                    Some(engine) => engine,
+                    None => {
+                        let keep = self.torrents_to_keep();
+                        let engine = Arc::new(
+                            prism_torrent::TorrentEngine::start(
+                                &self.0.data_dir.join("torrent-session"),
+                                self.settings().downloads.default_dir,
+                                &|hash| keep(hash),
+                            )
+                            .await?,
+                        );
+                        *self.0.torrent.lock() = Some(engine.clone());
+                        engine
+                    }
+                }
+            }
+        };
         let s = self.settings();
         let global = if s.downloads.speed_limiter_enabled {
             s.downloads.speed_limit
@@ -1247,9 +1367,15 @@ impl Core {
                     .monitor
                     .then(|| st.settings.capture.extensions.clone())
             },
-            move |urls| {
+            move |mut urls| {
                 if let Some(inner) = weak2.upgrade() {
-                    let _ = inner.events.send(CoreEvent::ClipboardUrls(urls));
+                    // Copied magnet links mean nothing with torrents turned off.
+                    if !inner.state.lock().settings.torrents.enabled {
+                        urls.retain(|u| !u.to_ascii_lowercase().starts_with("magnet:"));
+                    }
+                    if !urls.is_empty() {
+                        let _ = inner.events.send(CoreEvent::ClipboardUrls(urls));
+                    }
                 }
             },
         );
@@ -1319,7 +1445,8 @@ impl Core {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         self.checkpoint().await;
-        if let Some(t) = self.0.torrent.get() {
+        let torrent = self.0.torrent.lock().take();
+        if let Some(t) = torrent {
             t.shutdown().await;
         }
         self.0.ipc.lock().take();
@@ -1376,8 +1503,7 @@ impl Core {
                     .map(|l| (l.to_string(), None, None, None))
                     .collect()
             };
-        let count = urls.len();
-        let entries = urls
+        let entries: Vec<capture::NewItem> = urls
             .into_iter()
             .map(|(url, name, dir, desc)| capture::NewItem {
                 url,
@@ -1387,8 +1513,11 @@ impl Core {
                 ..Default::default()
             })
             .collect();
-        self.add_items(entries, StartMode::Later)?;
-        Ok(count)
+        if entries.is_empty() {
+            return Ok(0);
+        }
+        // Torrents turned off: magnet links aren't added (`add_items` leaves them out).
+        Ok(self.add_items(entries, StartMode::Later)?.len())
     }
 
     pub fn export_settings(&self) -> Result<String> {

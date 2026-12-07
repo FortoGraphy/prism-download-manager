@@ -66,6 +66,22 @@ export const isActive = (s: Status) => ACTIVE.includes(s);
  * details and under file names. Downloads still get one, for their folder. */
 export const useCategoriesShown = (): boolean => useApp((s) => s.settings?.appearance.showCategories ?? true);
 
+/** Torrents on (Settings › Connection › Torrents). Off, Prism is a direct-download manager only:
+ * nothing about torrents shows, and torrent downloads leave the list until they're on again. */
+export const torrentsOn = (s: Settings | null | undefined): boolean => s?.torrents?.enabled ?? true;
+export const useTorrentsOn = (): boolean => useApp((s) => torrentsOn(s.settings));
+/** Whether the list shows `item` (torrent downloads don't while torrents are off). */
+const listed = (item: DownloadItem, s: Settings | null) => item.kind !== "torrent" || torrentsOn(s);
+
+/** The list under `settings`: torrents turned off take their downloads off it (the core sends
+ * them again once torrents are on). Nothing to change: `{}`. */
+export function listedOnly(st: Pick<AppState, "items" | "progress" | "selection">, settings: Settings): Partial<AppState> {
+  if (torrentsOn(settings) || !Object.values(st.items).some((i) => i.kind === "torrent")) return {};
+  const items = Object.fromEntries(Object.entries(st.items).filter(([, i]) => i.kind !== "torrent"));
+  const progress = Object.fromEntries(Object.entries(st.progress).filter(([id]) => items[id]));
+  return { items, progress, selection: st.selection.filter((id) => items[id]) };
+}
+
 export const useApp = create<AppState>((set, get) => ({
   ready: false,
   version: "",
@@ -97,7 +113,7 @@ export const useApp = create<AppState>((set, get) => ({
     const [boot, native]: [Bootstrap, boolean] = await Promise.all([api.bootstrap(), api.nativeMaterial().catch(() => true)]);
     nativeMaterial = native;
     const items: Record<string, DownloadItem> = {};
-    for (const i of boot.items) items[i.id] = i;
+    for (const i of boot.items) if (listed(i, boot.settings)) items[i.id] = i;
     set({
       ready: true,
       version: boot.version,
@@ -124,7 +140,7 @@ export const useApp = create<AppState>((set, get) => ({
     set({ sort: { key, dir: cur.key === key ? (cur.dir === 1 ? -1 : 1) : key === "name" ? 1 : -1 } });
   },
   applySettings: (settings) => {
-    set({ settings });
+    set({ settings, ...listedOnly(get(), settings) });
     applyAppearance(settings);
   },
 }));
@@ -138,6 +154,7 @@ export function handleEvent(e: CoreEvent) {
       const items = { ...st.items };
       const progress = { ...st.progress };
       for (const i of e.payload) {
+        if (!listed(i, st.settings)) continue;
         items[i.id] = i;
         if (!isActive(i.status)) delete progress[i.id];
       }
@@ -145,6 +162,8 @@ export function handleEvent(e: CoreEvent) {
       break;
     }
     case "itemUpdated": {
+      // A torrent stopping after torrents were turned off isn't back in the list.
+      if (!listed(e.payload, st.settings)) break;
       const prev = st.items[e.payload.id];
       const items = { ...st.items, [e.payload.id]: e.payload };
       // Drop stale live progress once a job stops.

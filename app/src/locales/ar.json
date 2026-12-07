@@ -1426,5 +1426,12 @@
   "The password was changed. Other browsers are signed out.": "تم تغيير كلمة المرور. تم تسجيل خروج المتصفحات الأخرى.",
   "The setup code is wrong.": "رمز الإعداد غير صحيح.",
   "Too many tries. Try again in {seconds} s.": "محاولات كثيرة جدًا. حاول مجددًا بعد {seconds} ث.",
-  "Welcome to Prism": "مرحبًا بك في Prism"
+  "Welcome to Prism": "مرحبًا بك في Prism",
+  "Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again": "عند الإيقاف، ينزّل Prism الروابط المباشرة فقط: تُرفض روابط magnet، وتُنزَّل ملفات ‎.torrent كملفات عادية، وتختفي تنزيلات التورنت من القائمة حتى يُعاد تشغيل التورنت",
+  "Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.": "تنزيل الملفات ومقاطع الفيديو، ومتابعة التنزيلات وانتظار اكتمالها، والإيقاف المؤقت والاستئناف والإزالة من القائمة، وبدء قوائم الانتظار، وتعيين حد للسرعة، وقراءة الإحصاءات.",
+  "https://… or ftp://…": "https://… أو ftp://…",
+  "The dropped text contains no http(s) or ftp address.": "لا يحتوي النص المُفلَت على أي عنوان http(s) أو ftp.",
+  "Links": "الروابط",
+  "Any text — every http(s) and ftp address found is added.": "أي نص — يُضاف كل عنوان http(s) أو ftp يُعثر عليه فيه.",
+  "Running and partly downloaded downloads stay in their folder.": "التنزيلات الجارية أو المنزّلة جزئيًا تبقى في مجلدها."
 }

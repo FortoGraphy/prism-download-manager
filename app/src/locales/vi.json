@@ -1306,5 +1306,12 @@
   "The password was changed. Other browsers are signed out.": "Đã đổi mật khẩu. Các trình duyệt khác đã bị đăng xuất.",
   "The setup code is wrong.": "Mã thiết lập không đúng.",
   "Too many tries. Try again in {seconds} s.": "Thử quá nhiều lần. Hãy thử lại sau {seconds} giây.",
-  "Welcome to Prism": "Chào mừng đến với Prism"
+  "Welcome to Prism": "Chào mừng đến với Prism",
+  "Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again": "Khi tắt, Prism chỉ tải liên kết trực tiếp: liên kết magnet bị từ chối, tệp .torrent được tải như tệp thường và các torrent rời khỏi danh sách cho đến khi bật lại torrent",
+  "Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.": "Tải tệp và video, theo dõi tải xuống và chờ hoàn tất, tạm dừng, tiếp tục, loại bỏ khỏi danh sách, bắt đầu hàng đợi, đặt giới hạn tốc độ và đọc thống kê.",
+  "https://… or ftp://…": "https://… hoặc ftp://…",
+  "The dropped text contains no http(s) or ftp address.": "Đoạn văn bản vừa thả không chứa địa chỉ http(s) hay ftp nào.",
+  "Links": "Liên kết",
+  "Any text — every http(s) and ftp address found is added.": "Bất kỳ văn bản nào — mọi địa chỉ http(s) và ftp tìm thấy sẽ được thêm vào.",
+  "Running and partly downloaded downloads stay in their folder.": "Các mục đang tải hoặc mới tải một phần vẫn ở thư mục của chúng."
 }

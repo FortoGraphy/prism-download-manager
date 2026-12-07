@@ -1279,6 +1279,139 @@ async fn torrent_links_always_have_a_torrent_source() {
     core.shutdown().await;
 }
 
+/// Torrents turned off in Settings make Prism a direct-download manager: torrent downloads leave
+/// the list (kept, back once torrents are on), magnet links are refused, links to `.torrent`
+/// files download as plain files, and nothing starts the torrent session.
+#[tokio::test]
+async fn torrents_off_makes_prism_direct_only() {
+    let site = torrent_site().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    assert!(core.torrents_enabled(), "on by default");
+    let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x";
+    let torrent = core
+        .add_items(
+            vec![NewItem {
+                url: magnet.into(),
+                ..Default::default()
+            }],
+            StartMode::Later,
+        )
+        .unwrap()
+        .remove(0);
+    assert_eq!(torrent.kind, ItemKind::Torrent);
+
+    let mut rx = core.subscribe();
+    let s = core
+        .update_settings(&serde_json::json!({"torrents": {"enabled": false}}))
+        .unwrap();
+    assert!(!s.torrents.enabled);
+    let removed = wait_event(&mut rx, 10, |ev| match ev {
+        CoreEvent::ItemsRemoved(ids) => Some(ids.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(removed, std::slice::from_ref(&torrent.id));
+    assert!(core.bootstrap().items.is_empty(), "not in the list");
+    assert!(core.item(&torrent.id).is_some(), "but kept");
+
+    // Magnet links are refused, alone or among direct links.
+    assert!(
+        core.add_items(
+            vec![NewItem {
+                url: magnet.into(),
+                ..Default::default()
+            }],
+            StartMode::Later,
+        )
+        .is_err()
+    );
+    let added = core
+        .add_items(
+            vec![
+                NewItem {
+                    url: magnet.into(),
+                    ..Default::default()
+                },
+                NewItem {
+                    url: format!("{site}/dl/movie.torrent"),
+                    ..Default::default()
+                },
+            ],
+            StartMode::Later,
+        )
+        .unwrap();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].kind, ItemKind::Http, "a .torrent file is a file");
+    assert_eq!(
+        core.import_list(&format!("{magnet}\n{site}/dl/b.torrent\n"))
+            .unwrap(),
+        1
+    );
+    assert!(
+        core.add_torrent(
+            prism_torrent::TorrentSource::Url(magnet.into()),
+            "x".into(),
+            None,
+            None,
+            None,
+            None,
+            StartMode::Later,
+        )
+        .is_err()
+    );
+    assert!(
+        core.inspect_torrent(prism_torrent::TorrentSource::Url(magnet.into()))
+            .await
+            .is_err()
+    );
+
+    // A copied magnet opens no "Add torrent"; a torrent download doesn't start.
+    core.capture(
+        NewItem {
+            url: magnet.into(),
+            ..Default::default()
+        },
+        CaptureSource::Clipboard,
+    );
+    wait_event(&mut rx, 10, |ev| match ev {
+        CoreEvent::OpenTorrent { .. } => panic!("torrents are off"),
+        CoreEvent::Notify { .. } => Some(()),
+        _ => None,
+    })
+    .await;
+    core.start_items(std::slice::from_ref(&torrent.id));
+    assert_eq!(core.item(&torrent.id).unwrap().status, Status::Idle);
+
+    // A browser download of a .torrent link goes into the list as a plain file.
+    let reply = core
+        .handle(serde_json::json!({
+            "id": "1", "type": "download", "url": format!("{site}/dl/movie.torrent"),
+            "filename": "Movie Pack.torrent", "cookies": "session=ok", "method": "GET",
+        }))
+        .await;
+    assert_eq!(reply["accepted"], true, "{reply}");
+    let item = wait_event(&mut rx, 10, |ev| match ev {
+        CoreEvent::ItemsAdded(items) => items.first().cloned(),
+        CoreEvent::OpenTorrent { .. } => panic!("torrents are off"),
+        _ => None,
+    })
+    .await;
+    assert_eq!(item.kind, ItemKind::Http);
+    assert_eq!(item.file_name, "Movie Pack.torrent");
+
+    // On again: the torrent is back in the list.
+    core.update_settings(&serde_json::json!({"torrents": {"enabled": true}}))
+        .unwrap();
+    wait_event(&mut rx, 10, |ev| match ev {
+        CoreEvent::ItemsAdded(items) if items.iter().any(|i| i.id == torrent.id) => Some(()),
+        _ => None,
+    })
+    .await;
+    assert!(core.bootstrap().items.iter().any(|i| i.id == torrent.id));
+    core.shutdown().await;
+}
+
 type Seen<T> = std::sync::Arc<std::sync::Mutex<Vec<T>>>;
 
 /// A Hugging Face lookalike: the model API, `/resolve/` links that need the token and redirect

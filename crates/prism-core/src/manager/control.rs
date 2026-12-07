@@ -9,7 +9,7 @@
 use super::capture::{is_torrent_link, is_video_page, name_from_url};
 use super::{Core, NewItem, StartMode, VideoDecision};
 use crate::events::CoreEvent;
-use crate::model::{DownloadItem, Status};
+use crate::model::{DownloadItem, ItemKind, Status};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -229,10 +229,17 @@ impl Core {
         let quality = text("quality").unwrap_or_else(|| "best".into());
 
         let server = crate::huggingface::endpoint(&self.settings().hugging_face);
+        let torrents = self.torrents_enabled();
         let mut added = Vec::new();
         let mut files = Vec::new();
         for url in urls {
             let lower = url.to_ascii_lowercase();
+            if !torrents && lower.starts_with("magnet:") {
+                return Err(fail(
+                    "unsupported",
+                    format!("{url}: {}", super::TORRENTS_OFF),
+                ));
+            }
             if !(lower.starts_with("magnet:")
                 || ["http://", "https://", "ftp://", "ftps://"]
                     .iter()
@@ -253,7 +260,8 @@ impl Core {
                     ),
                 ));
             }
-            if lower.starts_with("magnet:") || is_torrent_link(&url) {
+            // With torrents turned off a link to a .torrent file is a plain file.
+            if torrents && (lower.starts_with("magnet:") || is_torrent_link(&url)) {
                 let name = torrent_name(&url);
                 let item = self
                     .add_torrent(
@@ -387,10 +395,8 @@ impl Core {
                 ),
             ));
         }
-        let mut items: Vec<DownloadItem> = {
-            let st = self.0.state.lock();
-            st.items.values().cloned().collect()
-        };
+        // The list the app shows: without torrents while they're turned off.
+        let mut items: Vec<DownloadItem> = self.listed_items();
         items.sort_by_key(|i| std::cmp::Reverse(i.added_at));
         let mut picked = Vec::new();
         let mut total = 0usize;
@@ -471,7 +477,14 @@ impl Core {
             return Err(fail("bad_request", "give the downloads' \"ids\""));
         }
         let st = self.0.state.lock();
-        if let Some(missing) = ids.iter().find(|id| !st.items.contains_key(*id)) {
+        // Torrent downloads aren't in the list while torrents are turned off.
+        let torrents = st.settings.torrents.enabled;
+        let listed = |id: &String| {
+            st.items
+                .get(id)
+                .is_some_and(|i| torrents || i.kind != ItemKind::Torrent)
+        };
+        if let Some(missing) = ids.iter().find(|id| !listed(id)) {
             return Err(fail("not_found", format!("no download with id {missing}")));
         }
         Ok(ids)

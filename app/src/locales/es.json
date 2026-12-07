@@ -1354,5 +1354,12 @@
   "The password was changed. Other browsers are signed out.": "Se cambió la contraseña. Los demás navegadores cerraron sesión.",
   "The setup code is wrong.": "El código de configuración no es correcto.",
   "Too many tries. Try again in {seconds} s.": "Demasiados intentos. Vuelve a intentarlo en {seconds} s.",
-  "Welcome to Prism": "Te damos la bienvenida a Prism"
+  "Welcome to Prism": "Te damos la bienvenida a Prism",
+  "Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again": "Desactivado, Prism solo descarga enlaces directos: los enlaces magnet se rechazan, los archivos .torrent se descargan como archivos y los torrents salen de la lista hasta que se vuelvan a activar",
+  "Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.": "Descargar archivos y vídeos, seguir las descargas y esperar a que terminen, pausar, reanudar, quitarlas de la lista, iniciar colas, poner un límite de velocidad y leer las estadísticas.",
+  "https://… or ftp://…": "https://… o ftp://…",
+  "The dropped text contains no http(s) or ftp address.": "El texto soltado no contiene ninguna dirección http(s) o ftp.",
+  "Links": "Enlaces",
+  "Any text — every http(s) and ftp address found is added.": "Cualquier texto — se añaden todas las direcciones http(s) y ftp que contenga.",
+  "Running and partly downloaded downloads stay in their folder.": "Las descargas en curso o a medias se quedan en su carpeta."
 }

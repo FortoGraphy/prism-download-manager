@@ -427,7 +427,9 @@ export function closeServerWindow() {
  * (`side_effects` in src-tauri/src/main.rs): the Download File, links, video, torrent and model
  * windows, and "Download complete".
  */
-export function openWindowsForEvents(settings: () => { general: { showCompletionDialog: boolean } } | null): () => void {
+export function openWindowsForEvents(
+  settings: () => { general: { showCompletionDialog: boolean }; torrents?: { enabled: boolean } } | null,
+): () => void {
   const h = host();
   return serverSubscribe((e) => {
     switch (e.type) {
@@ -438,6 +440,8 @@ export function openWindowsForEvents(settings: () => { general: { showCompletion
       case "videoRequested":
         return h.open(`video/${encodeURIComponent(e.payload.id)}`);
       case "openTorrent":
+        // Torrents turned off in Settings: no "Add torrent" window.
+        if (settings()?.torrents?.enabled === false) return;
         return h.open(`torrent/${hex(e.payload.source)}`);
       case "openModel":
         return h.open(e.payload.source ? `model/${hex(e.payload.source)}` : "model");

@@ -25,6 +25,8 @@ pub struct Settings {
     pub hugging_face: HuggingFace,
     /// AI agents (MCP) and scripts controlling Prism (#232).
     pub automation: Automation,
+    /// BitTorrent: magnet links, `.torrent` files and the torrent session.
+    pub torrents: Torrents,
     pub shortcuts: BTreeMap<String, String>,
     pub onboarding_done: bool,
     /// The app version whose "What's new" the user has seen ("" before 1.1.0).
@@ -38,6 +40,23 @@ pub struct Settings {
 pub struct Automation {
     /// Off until turned on in Settings; until then they only learn that it's off.
     pub enabled: bool,
+}
+
+/// BitTorrent (see `prism-torrent`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Torrents {
+    /// Off makes Prism a direct-download manager only: the torrent session never starts (and
+    /// stops if it was running), magnet links are refused, a link to a `.torrent` file is
+    /// downloaded as a plain file, and torrent downloads leave the list until it's on again
+    /// (they're kept, paused).
+    pub enabled: bool,
+}
+
+impl Default for Torrents {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 /// Downloading models from Hugging Face (see `crate::huggingface`).

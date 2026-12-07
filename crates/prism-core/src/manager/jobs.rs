@@ -1597,7 +1597,7 @@ impl TorrentJob {
     }
 
     fn details(&self, core: &Core) -> Option<TorrentDetails> {
-        let engine = core.0.torrent.get()?;
+        let engine = core.torrent()?;
         let hash = self.hash.lock().clone()?;
         let peers = engine.peers(&hash);
         let mut rates = self.rates.lock();

@@ -186,6 +186,26 @@ pub(crate) fn is_torrent_link(url: &str) -> bool {
             || lower.starts_with("https://"))
 }
 
+/// The job kind of a link. With torrents turned off a link to a `.torrent` file is a plain file
+/// to download; a magnet link stays a torrent (there's nothing to download directly, and
+/// `add_items` leaves it out).
+pub(crate) fn link_kind(url: &str, torrents: bool) -> ItemKind {
+    let kind = ItemKind::from_url(url);
+    let lower = url.trim().to_ascii_lowercase();
+    if kind != ItemKind::Torrent || torrents || lower.starts_with("magnet:") {
+        kind
+    } else if lower.starts_with("ftp://") || lower.starts_with("ftps://") {
+        ItemKind::Ftp
+    } else {
+        ItemKind::Http
+    }
+}
+
+/// A magnet link.
+pub(crate) fn is_magnet(url: &str) -> bool {
+    url.trim().to_ascii_lowercase().starts_with("magnet:")
+}
+
 /// A plain GET (what a link click is), as opposed to a form the browser posted.
 fn is_get(n: &NewItem) -> bool {
     n.method
@@ -305,7 +325,9 @@ impl Core {
     }
 
     fn build_item(&self, n: NewItem, settings: &Settings) -> DownloadItem {
-        let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
+        let kind = n
+            .kind
+            .unwrap_or_else(|| link_kind(&n.url, settings.torrents.enabled));
         let file_name = n
             .file_name
             .clone()
@@ -391,6 +413,26 @@ impl Core {
     pub fn add_items(&self, entries: Vec<NewItem>, mode: StartMode) -> Result<Vec<DownloadItem>> {
         let _rt = crate::rt::enter();
         let settings = self.settings();
+        // Torrents turned off: magnet links (and torrents) aren't added.
+        let entries = if settings.torrents.enabled {
+            entries
+        } else {
+            let asked = entries.len();
+            let entries: Vec<NewItem> = entries
+                .into_iter()
+                .filter(|n| n.kind.unwrap_or_else(|| link_kind(&n.url, false)) != ItemKind::Torrent)
+                .collect();
+            if asked > 0 && entries.is_empty() {
+                return Err(anyhow!(super::TORRENTS_OFF));
+            }
+            if entries.len() < asked {
+                tracing::info!(
+                    "{} torrent link(s) left out: torrents are turned off",
+                    asked - entries.len()
+                );
+            }
+            entries
+        };
         let mut items = Vec::with_capacity(entries.len());
         let queue = match &mode {
             StartMode::Queue(q) => Some(q.clone()),
@@ -475,9 +517,12 @@ impl Core {
                 ..Default::default()
             };
         }
+        let settings = self.settings();
+        let torrents = settings.torrents.enabled;
         // A torrent link (a magnet, or a link to a .torrent file) opens "Add torrent", where
-        // its files are picked, instead of downloading the link as a file (#20).
-        if n.kind.is_none() && is_get(&n) && is_torrent_link(&n.url) {
+        // its files are picked, instead of downloading the link as a file (#20). With torrents
+        // turned off a .torrent file is downloaded like any file, and a magnet link is refused.
+        if n.kind.is_none() && is_get(&n) && is_torrent_link(&n.url) && torrents {
             let url = n.url.clone();
             self.open_torrent_link(n, source, None);
             return CaptureInfo {
@@ -488,8 +533,23 @@ impl Core {
                 ..Default::default()
             };
         }
-        let settings = self.settings();
-        let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
+        if !torrents && (n.kind == Some(ItemKind::Torrent) || is_magnet(&n.url)) {
+            tracing::info!("a magnet link was refused: torrents are turned off");
+            self.emit(CoreEvent::Notify {
+                title: "Torrents are turned off".into(),
+                body:
+                    "Prism downloads direct links only. Turn torrents on in Settings › Connection."
+                        .into(),
+            });
+            return CaptureInfo {
+                id: new_id(),
+                source,
+                kind: ItemKind::Torrent,
+                url: n.url,
+                ..Default::default()
+            };
+        }
+        let kind = n.kind.unwrap_or_else(|| link_kind(&n.url, torrents));
         let file_name = n
             .file_name
             .clone()
@@ -1259,6 +1319,7 @@ impl Core {
         category: Option<String>,
         mode: StartMode,
     ) -> Result<DownloadItem> {
+        self.ensure_torrents()?;
         let category = category
             .filter(|c| self.0.state.lock().categories.iter().any(|k| &k.id == c))
             .unwrap_or_else(|| "other".into());
@@ -1290,6 +1351,9 @@ impl Core {
         let core = self.clone();
         tokio::spawn(async move {
             let link = n.url.trim().to_string();
+            if core.ensure_torrents().is_err() {
+                return; // turned off meanwhile
+            }
             if link.to_ascii_lowercase().starts_with("magnet:") {
                 match mode {
                     None => core.emit(CoreEvent::OpenTorrent { source: link }),
@@ -1551,7 +1615,8 @@ impl Core {
                 }
                 // A link to a .torrent file: "Add torrent" opens (with the dialog off, the torrent
                 // goes straight into the list) instead of downloading the .torrent file (#20).
-                if is_get(&n) && is_torrent_link(&n.url) {
+                // With torrents turned off it is downloaded like any other file.
+                if settings.torrents.enabled && is_get(&n) && is_torrent_link(&n.url) {
                     let start = if settings.downloads.auto_start {
                         StartMode::Now
                     } else {

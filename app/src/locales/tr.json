@@ -1330,5 +1330,12 @@
   "The password was changed. Other browsers are signed out.": "Parola değiştirildi. Diğer tarayıcılarda oturum kapatıldı.",
   "The setup code is wrong.": "Kurulum kodu yanlış.",
   "Too many tries. Try again in {seconds} s.": "Çok fazla deneme. {seconds} sn sonra tekrar deneyin.",
-  "Welcome to Prism": "Prism’e hoş geldiniz"
+  "Welcome to Prism": "Prism’e hoş geldiniz",
+  "Off, Prism downloads direct links only: magnet links are refused, .torrent files download as files and torrent downloads leave the list until torrents are on again": "Kapalıyken Prism yalnızca doğrudan bağlantıları indirir: magnet bağlantıları reddedilir, .torrent dosyaları dosya olarak iner ve torrentler yeniden açılana kadar listeden çıkar",
+  "Download files and videos, follow downloads and wait for them, pause, resume, take them off the list, start queues, set a speed limit and read statistics.": "Dosya ve video indirmek, indirmeleri izleyip bitmelerini beklemek, duraklatmak, sürdürmek, listeden kaldırmak, kuyrukları başlatmak, hız sınırı koymak ve istatistikleri okumak.",
+  "https://… or ftp://…": "https://… veya ftp://…",
+  "The dropped text contains no http(s) or ftp address.": "Bırakılan metinde http(s) veya ftp adresi yok.",
+  "Links": "Bağlantılar",
+  "Any text — every http(s) and ftp address found is added.": "Herhangi bir metin — bulunan her http(s) ve ftp adresi eklenir.",
+  "Running and partly downloaded downloads stay in their folder.": "Süren veya kısmen inmiş indirmeler kendi klasörlerinde kalır."
 }
