@@ -221,6 +221,8 @@ export function Sidebar() {
             }
           />
         ))}
+        {/* Trash sits under the Grabber heading; without it, a line keeps it out of the section above. */}
+        {!showGrabber && <div className="side-divider" role="separator" />}
         <NavItem
           view={{ kind: "trash" }}
           icon="trash"
