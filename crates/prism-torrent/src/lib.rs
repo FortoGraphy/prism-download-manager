@@ -25,6 +25,16 @@ const PEER_SILENCE: Duration = Duration::from_secs(150);
 /// The port Prism listens on for peers when it is free (librqbit's own default).
 const LISTEN_PORT: u16 = 4240;
 
+/// uTP (over UDP) next to TCP: many peers prefer it, and some speak nothing else; librqbit calls
+/// peers over uTP only while it listens for it. Not on Windows: there an ICMP "port unreachable"
+/// for an earlier send makes the next receive fail (WSAECONNRESET), and librqbit-utp 0.7 then
+/// stops its dispatcher for good, logging "dispatcher dead" every 10 s.
+const LISTENER_MODE: ListenerMode = if cfg!(windows) {
+    ListenerMode::TcpOnly
+} else {
+    ListenerMode::TcpAndUtp
+};
+
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -198,9 +208,7 @@ impl TorrentEngine {
             ..Default::default()
         };
         let listener = |port| ListenerOptions {
-            // uTP (over UDP) next to TCP: many peers prefer it, and some speak nothing else.
-            // librqbit calls peers over uTP only while it listens for it.
-            mode: ListenerMode::TcpAndUtp,
+            mode: LISTENER_MODE,
             listen_addr: (Ipv6Addr::UNSPECIFIED, port).into(),
             enable_upnp_port_forwarding: true,
             ..Default::default()
@@ -898,7 +906,7 @@ mod tests {
             ..Default::default()
         };
         let local = |port| ListenerOptions {
-            mode: ListenerMode::TcpAndUtp,
+            mode: LISTENER_MODE,
             listen_addr: (std::net::Ipv4Addr::LOCALHOST, port).into(),
             ..Default::default()
         };
@@ -910,9 +918,11 @@ mod tests {
         let addr = engine.listen_addr().expect("the session listens");
         assert_ne!(addr.port(), LISTEN_PORT);
         assert_ne!(addr.port(), 0);
-        // Peers can call it, over TCP and over uTP (UDP, on the same port).
+        // Peers can call it, over TCP and (but on Windows) over uTP (UDP, on the same port).
         std::net::TcpStream::connect(addr).unwrap();
-        assert!(std::net::UdpSocket::bind(addr).is_err(), "no uTP listener");
+        if !cfg!(windows) {
+            assert!(std::net::UdpSocket::bind(addr).is_err(), "no uTP listener");
+        }
         engine.shutdown().await;
         drop(taken);
     }
