@@ -1403,5 +1403,12 @@
   "Greek": "اليونانية",
   "Prism speaks Greek.": "يتحدث Prism اليونانية الآن.",
   "More details": "مزيد من التفاصيل",
-  "Fewer details": "تفاصيل أقل"
+  "Fewer details": "تفاصيل أقل",
+  "Browser sign-in": "تسجيل الدخول من المتصفح",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "ملفات تعريف الارتباط وترويسات تسجيل الدخول التي يرسلها المتصفح مع التنزيل، للملفات التي تتطلب تسجيل دخولك",
+  "From every site": "من كل المواقع",
+  "Only from the sites below": "من المواقع أدناه فقط",
+  "From no site": "من لا موقع",
+  "Sites that may sign in": "المواقع المسموح لها بتسجيل الدخول",
+  "The page or the file's address; wildcards allowed": "الصفحة أو عنوان الملف؛ يُسمح بأحرف البدل"
 }

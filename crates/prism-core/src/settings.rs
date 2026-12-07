@@ -375,6 +375,20 @@ pub struct Capture {
     pub video_button_style: String,
     /// Show the floating button only for videos at least this many seconds long (0 = always).
     pub video_min_duration_secs: u32,
+    /// The sites whose browser session Prism takes (#268): the cookies and the `Cookie` and
+    /// `Authorization` headers the extension sends along, for files that need you signed in.
+    pub browser_session: SessionSharing,
+    /// The sites for [`SessionSharing::Sites`], written like [`Self::excluded_sites`].
+    pub session_sites: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionSharing {
+    #[default]
+    All,
+    Sites,
+    Off,
 }
 
 pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
@@ -418,6 +432,8 @@ impl Default for Capture {
             video_button: true,
             video_button_style: "full".into(),
             video_min_duration_secs: 0,
+            browser_session: SessionSharing::All,
+            session_sites: Vec::new(),
         }
     }
 }

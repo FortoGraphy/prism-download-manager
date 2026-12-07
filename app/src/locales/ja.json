@@ -1283,5 +1283,12 @@
   "Greek": "ギリシャ語",
   "Prism speaks Greek.": "Prism がギリシャ語に対応しました。",
   "More details": "詳細表示",
-  "Fewer details": "簡易表示"
+  "Fewer details": "簡易表示",
+  "Browser sign-in": "ブラウザーのサインイン情報",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "ダウンロードと一緒にブラウザーが送る Cookie とサインイン用ヘッダー。サインインが必要なファイルで使います",
+  "From every site": "すべてのサイトから",
+  "Only from the sites below": "下のサイトからのみ",
+  "From no site": "どのサイトからも受け取らない",
+  "Sites that may sign in": "サインイン情報を使えるサイト",
+  "The page or the file's address; wildcards allowed": "ページまたはファイルのアドレス。ワイルドカード可"
 }

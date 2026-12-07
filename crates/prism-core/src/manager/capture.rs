@@ -6,7 +6,7 @@ use crate::categories;
 use crate::events::*;
 use crate::ipc::{BoxFuture, IpcHandler};
 use crate::model::*;
-use crate::settings::{ConflictAction, Settings};
+use crate::settings::{ConflictAction, SessionSharing, Settings};
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -1430,6 +1430,19 @@ impl Core {
     /// Answer one browser message (protocol v1, see `extension/README.md`). Replies are
     /// immediate: dialogs open asynchronously so a captured browser download never waits.
     /// Whether one of these addresses is on "Never capture on these sites".
+    /// Whether the browser's session may come along for a download from these addresses (#268).
+    fn session_allowed(&self, urls: &[Option<String>]) -> bool {
+        let c = self.settings().capture;
+        match c.browser_session {
+            SessionSharing::All => true,
+            SessionSharing::Off => false,
+            SessionSharing::Sites => urls
+                .iter()
+                .flatten()
+                .any(|u| c.session_sites.iter().any(|p| site_matches(u, p))),
+        }
+    }
+
     fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
         let patterns = self.settings().capture.excluded_sites;
         urls.iter()
@@ -1437,7 +1450,14 @@ impl Core {
             .any(|u| patterns.iter().any(|p| site_matches(u, p)))
     }
 
-    async fn handle_message(&self, msg: serde_json::Value) -> serde_json::Value {
+    async fn handle_message(&self, mut msg: serde_json::Value) -> serde_json::Value {
+        // The browser's session (#268): a site without leave keeps its cookies and sign-in
+        // headers out of everything below.
+        let urls = ["url", "finalUrl", "pageUrl", "referrer"]
+            .map(|k| msg.get(k).and_then(|v| v.as_str()).map(String::from));
+        if !self.session_allowed(&urls) {
+            drop_session(&mut msg);
+        }
         let now = now_ms();
         let before = self
             .0
@@ -2216,6 +2236,26 @@ fn video_formats_reply(probe: &serde_json::Value) -> serde_json::Value {
         "duration": probe.get("duration"),
         "formats": formats,
     })
+}
+
+/// Takes the browser's session out of a message from the extension: its cookies, and the
+/// `Cookie` and `Authorization` headers.
+fn drop_session(msg: &mut serde_json::Value) {
+    let Some(m) = msg.as_object_mut() else {
+        return;
+    };
+    m.remove("cookies");
+    m.remove("finalUrlCookies");
+    let secret = |name: &str| {
+        name.eq_ignore_ascii_case("cookie") || name.eq_ignore_ascii_case("authorization")
+    };
+    match m.get_mut("headers") {
+        Some(serde_json::Value::Object(h)) => h.retain(|k, _| !secret(k)),
+        Some(serde_json::Value::Array(h)) => {
+            h.retain(|e| !e.get("name").and_then(|n| n.as_str()).is_some_and(secret))
+        }
+        _ => {}
+    }
 }
 
 fn header_list(v: Option<&serde_json::Value>) -> Vec<(String, String)> {
@@ -3075,6 +3115,41 @@ mod file_name_tests {
             .add_stream(stream(&webm), page, None, StartMode::Later)
             .unwrap();
         assert_eq!(untitled.file_name, "1080p.webm");
+        core.shutdown().await;
+    }
+
+    // #268: a site without leave sends no cookies and no sign-in headers.
+    #[tokio::test]
+    async fn browser_session_only_for_the_sites_allowed() {
+        let mut msg = json!({
+            "type": "download", "url": "https://a.example/f", "cookies": "sid=1",
+            "finalUrlCookies": "sid=2",
+            "headers": {"Cookie": "sid=1", "authorization": "Bearer x", "Accept": "*/*"},
+        });
+        drop_session(&mut msg);
+        assert_eq!(msg["cookies"], serde_json::Value::Null);
+        assert_eq!(msg["finalUrlCookies"], serde_json::Value::Null);
+        assert_eq!(msg["headers"], json!({"Accept": "*/*"}));
+        let mut list = json!({"headers": [{"name": "COOKIE", "value": "s"}, {"name": "Range", "value": "bytes=0-"}]});
+        drop_session(&mut list);
+        assert_eq!(
+            list["headers"],
+            json!([{"name": "Range", "value": "bytes=0-"}])
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let at = |u: &str| [Some(u.to_string()), None];
+        assert!(core.session_allowed(&at("https://any.example/f")));
+        core.update_settings(
+            &json!({"capture": {"browserSession": "sites", "sessionSites": ["example.com"]}}),
+        )
+        .unwrap();
+        assert!(core.session_allowed(&at("https://cdn.example.com/f")));
+        assert!(!core.session_allowed(&at("https://other.org/f")));
+        core.update_settings(&json!({"capture": {"browserSession": "off"}}))
+            .unwrap();
+        assert!(!core.session_allowed(&at("https://cdn.example.com/f")));
         core.shutdown().await;
     }
 }

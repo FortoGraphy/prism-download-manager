@@ -288,6 +288,9 @@ export interface Settings {
     extensions: string[];
     mimeTypes: string[];
     excludedSites: string[];
+    /** The sites whose cookies and sign-in headers come along from the browser (#268). */
+    browserSession?: "all" | "sites" | "off";
+    sessionSites?: string[];
     minSizeKb: number;
     bypassKey: "alt" | "ctrl" | "shift" | "none";
     videoButton: boolean;

@@ -1355,5 +1355,12 @@
   "Greek": "Řečtina",
   "Prism speaks Greek.": "Prism mluví řecky.",
   "More details": "Další podrobnosti",
-  "Fewer details": "Méně podrobností"
+  "Fewer details": "Méně podrobností",
+  "Browser sign-in": "Přihlášení z prohlížeče",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "Soubory cookie a přihlašovací hlavičky, které prohlížeč posílá se stahováním, pro soubory vyžadující přihlášení",
+  "From every site": "Ze všech webů",
+  "Only from the sites below": "Jen z webů níže",
+  "From no site": "Z žádného webu",
+  "Sites that may sign in": "Weby, které se smí přihlásit",
+  "The page or the file's address; wildcards allowed": "Stránka nebo adresa souboru; zástupné znaky povoleny"
 }

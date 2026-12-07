@@ -1283,5 +1283,12 @@
   "Greek": "希腊语",
   "Prism speaks Greek.": "Prism 现已支持希腊语。",
   "More details": "详细信息",
-  "Fewer details": "简略信息"
+  "Fewer details": "简略信息",
+  "Browser sign-in": "浏览器登录信息",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "浏览器随下载一起发送的 Cookie 和登录标头，用于需要登录才能下载的文件",
+  "From every site": "来自所有网站",
+  "Only from the sites below": "仅限下面的网站",
+  "From no site": "不接受任何网站",
+  "Sites that may sign in": "允许使用登录信息的网站",
+  "The page or the file's address; wildcards allowed": "页面或文件的地址；可使用通配符"
 }

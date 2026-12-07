@@ -1355,5 +1355,12 @@
   "Greek": "Греческий",
   "Prism speaks Greek.": "Prism говорит по-гречески.",
   "More details": "Подробнее",
-  "Fewer details": "Меньше сведений"
+  "Fewer details": "Меньше сведений",
+  "Browser sign-in": "Вход из браузера",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "Файлы cookie и заголовки входа, которые браузер передаёт вместе с загрузкой, для файлов, требующих входа",
+  "From every site": "С любого сайта",
+  "Only from the sites below": "Только с сайтов ниже",
+  "From no site": "Ни с одного сайта",
+  "Sites that may sign in": "Сайты, которым разрешён вход",
+  "The page or the file's address; wildcards allowed": "Страница или адрес файла; можно использовать подстановочные знаки"
 }

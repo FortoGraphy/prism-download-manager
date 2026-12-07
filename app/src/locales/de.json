@@ -1307,5 +1307,12 @@
   "Greek": "Griechisch",
   "Prism speaks Greek.": "Prism spricht Griechisch.",
   "More details": "Mehr Details",
-  "Fewer details": "Weniger Details"
+  "Fewer details": "Weniger Details",
+  "Browser sign-in": "Anmeldung aus dem Browser",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "Die Cookies und Anmelde-Header, die der Browser mit einem Download sendet, für Dateien, die eine Anmeldung brauchen",
+  "From every site": "Von jeder Website",
+  "Only from the sites below": "Nur von den Websites unten",
+  "From no site": "Von keiner Website",
+  "Sites that may sign in": "Websites mit Anmeldung",
+  "The page or the file's address; wildcards allowed": "Die Seite oder die Adresse der Datei; Platzhalter erlaubt"
 }

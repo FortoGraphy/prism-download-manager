@@ -1283,5 +1283,12 @@
   "Greek": "Yunani",
   "Prism speaks Greek.": "Prism kini tersedia dalam bahasa Yunani.",
   "More details": "Detail lainnya",
-  "Fewer details": "Lebih sedikit detail"
+  "Fewer details": "Lebih sedikit detail",
+  "Browser sign-in": "Login dari browser",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "Cookie dan header login yang dikirim browser bersama unduhan, untuk file yang mengharuskan Anda login",
+  "From every site": "Dari semua situs",
+  "Only from the sites below": "Hanya dari situs di bawah",
+  "From no site": "Dari tidak ada situs",
+  "Sites that may sign in": "Situs yang boleh login",
+  "The page or the file's address; wildcards allowed": "Halaman atau alamat file; wildcard diizinkan"
 }

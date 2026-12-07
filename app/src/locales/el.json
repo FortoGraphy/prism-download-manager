@@ -1307,5 +1307,12 @@
   "Greek": "Ελληνικά",
   "Prism speaks Greek.": "Το Prism μιλά ελληνικά.",
   "More details": "Περισσότερες λεπτομέρειες",
-  "Fewer details": "Λιγότερες λεπτομέρειες"
+  "Fewer details": "Λιγότερες λεπτομέρειες",
+  "Browser sign-in": "Σύνδεση από το πρόγραμμα περιήγησης",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "Τα cookies και οι κεφαλίδες σύνδεσης που στέλνει το πρόγραμμα περιήγησης με μια λήψη, για αρχεία που απαιτούν σύνδεση",
+  "From every site": "Από κάθε ιστότοπο",
+  "Only from the sites below": "Μόνο από τους παρακάτω ιστότοπους",
+  "From no site": "Από κανέναν ιστότοπο",
+  "Sites that may sign in": "Ιστότοποι που επιτρέπεται να συνδέονται",
+  "The page or the file's address; wildcards allowed": "Η σελίδα ή η διεύθυνση του αρχείου· επιτρέπονται χαρακτήρες μπαλαντέρ"
 }

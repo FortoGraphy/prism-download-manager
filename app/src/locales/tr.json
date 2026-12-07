@@ -1307,5 +1307,12 @@
   "Greek": "Yunanca",
   "Prism speaks Greek.": "Prism artık Yunanca konuşuyor.",
   "More details": "Daha fazla ayrıntı",
-  "Fewer details": "Daha az ayrıntı"
+  "Fewer details": "Daha az ayrıntı",
+  "Browser sign-in": "Tarayıcı oturumu",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "Tarayıcının bir indirmeyle gönderdiği çerezler ve oturum açma üstbilgileri; oturum açmayı gerektiren dosyalar için",
+  "From every site": "Her siteden",
+  "Only from the sites below": "Yalnızca aşağıdaki sitelerden",
+  "From no site": "Hiçbir siteden",
+  "Sites that may sign in": "Oturum açabilecek siteler",
+  "The page or the file's address; wildcards allowed": "Sayfa ya da dosyanın adresi; joker karakterlere izin verilir"
 }

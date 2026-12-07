@@ -497,6 +497,23 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Never capture from")} hint={t("Wildcards allowed")} align="start">
               <ListField value={s.capture.excludedSites} onCommit={(v) => save({ capture: { excludedSites: v } })} label={t("Excluded sites")} rows={2} placeholder="*.example.com" />
             </Row>
+            <Row title={t("Browser sign-in")} hint={t("The cookies and sign-in headers the browser sends with a download, for files that need you signed in")}>
+              <Select
+                label={t("Browser sign-in")}
+                value={s.capture.browserSession ?? "all"}
+                onChange={(v) => save({ capture: { browserSession: v as "all" | "sites" | "off" } })}
+                options={[
+                  { value: "all", label: t("From every site") },
+                  { value: "sites", label: t("Only from the sites below") },
+                  { value: "off", label: t("From no site") },
+                ]}
+              />
+            </Row>
+            {s.capture.browserSession === "sites" && (
+              <Row title={t("Sites that may sign in")} hint={t("The page or the file's address; wildcards allowed")} align="start">
+                <ListField value={s.capture.sessionSites ?? []} onCommit={(v) => save({ capture: { sessionSites: v } })} label={t("Sites that may sign in")} rows={2} placeholder="*.example.com" />
+              </Row>
+            )}
           </Group>
           <Group title={t("Video button")}>
             <Toggle title={t("Show “Download video” on web pages")} value={s.capture.videoButton} onChange={(v) => save({ capture: { videoButton: v } })} />

@@ -1283,5 +1283,12 @@
   "Greek": "Tiếng Hy Lạp",
   "Prism speaks Greek.": "Prism đã có tiếng Hy Lạp.",
   "More details": "Thêm chi tiết",
-  "Fewer details": "Ít chi tiết hơn"
+  "Fewer details": "Ít chi tiết hơn",
+  "Browser sign-in": "Đăng nhập từ trình duyệt",
+  "The cookies and sign-in headers the browser sends with a download, for files that need you signed in": "Cookie và tiêu đề đăng nhập mà trình duyệt gửi kèm khi tải xuống, cho các tệp cần đăng nhập",
+  "From every site": "Từ mọi trang web",
+  "Only from the sites below": "Chỉ từ các trang web bên dưới",
+  "From no site": "Không từ trang web nào",
+  "Sites that may sign in": "Các trang web được phép đăng nhập",
+  "The page or the file's address; wildcards allowed": "Trang hoặc địa chỉ của tệp; cho phép ký tự đại diện"
 }
