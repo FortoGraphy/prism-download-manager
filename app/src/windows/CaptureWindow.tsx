@@ -46,6 +46,8 @@ export default function CaptureWindow({ id }: { id: string }) {
   // The same address already in the list (#221): point to it before a second copy starts.
   const already = useApp((s) => (cap?.already ? s.items[cap.already] : undefined));
   const queues = useApp((s) => s.queues);
+  // A download rule put it in a queue (#220): adding it there comes first.
+  const ruleQueue = queues.find((q) => q.id === cap?.queueId);
 
   const apply = (c: CaptureInfo) => {
     setCap(c);
@@ -267,6 +269,11 @@ export default function CaptureWindow({ id }: { id: string }) {
           )}
         </div>
 
+        {cap?.rule && (
+          <span className="field__hint">
+            <Icon name="bolt" size={12} /> {t("Chosen by the rule “{rule}”", { rule: cap.rule })}
+          </span>
+        )}
         <div className="checks">
           <span className="checks__group">
             {showCats && (
@@ -297,6 +304,7 @@ export default function CaptureWindow({ id }: { id: string }) {
             disabled={!cap || busy}
             onClick={(e) =>
               openMenuAt(e.currentTarget, [
+                ...(ruleQueue ? [{ label: t("Start download"), icon: "download" as const, onSelect: () => void confirm({ type: "now" }) }] : []),
                 { label: t("Download later"), icon: "status-scheduled", onSelect: () => void confirm({ type: "later" }) },
                 { label: t("Add to queue"), icon: "queue", submenu: queues.map((q) => ({ label: displayName(q.name), icon: q.running ? "start-queue" : "queue", onSelect: () => void confirm({ type: "queue", queueId: q.id }) })) },
               ])
@@ -309,8 +317,14 @@ export default function CaptureWindow({ id }: { id: string }) {
         <button type="button" className="btn btn--ghost" onClick={cancel}>
           {t("Cancel")}
         </button>
-        <button type="button" className="btn btn--primary" disabled={!cap || busy || lowSpace} onClick={() => confirm({ type: "now" })} data-tip={lowSpace ? t("Not enough free space") : undefined}>
-          <Icon name="download" size={15} /> {t("Start download")}
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={!cap || busy || lowSpace}
+          onClick={() => confirm(ruleQueue ? { type: "queue", queueId: ruleQueue.id } : { type: "now" })}
+          data-tip={lowSpace ? t("Not enough free space") : undefined}
+        >
+          <Icon name={ruleQueue ? "queue" : "download"} size={15} /> {ruleQueue ? t("Add to {queue}", { queue: displayName(ruleQueue.name) }) : t("Start download")}
         </button>
       </footer>
     </WindowFrame>

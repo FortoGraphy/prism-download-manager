@@ -4,8 +4,8 @@ use crate::windows;
 use prism_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
 use prism_core::grabber::GrabberConfig;
 use prism_core::manager::{
-    BatchDecision, Bootstrap, CaptureDecision, Core, ItemDetails, ItemPatch, NewItem, StartMode,
-    VideoDecision,
+    BatchDecision, Bootstrap, CaptureDecision, Core, ItemDetails, ItemPatch, NewItem, Placement,
+    StartMode, VideoDecision,
 };
 use prism_core::model::*;
 use prism_core::settings::Settings;
@@ -250,6 +250,28 @@ pub struct AddTorrentArgs {
     save_dir: Option<PathBuf>,
     category: Option<String>,
     mode: Option<StartMode>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacementArgs {
+    url: String,
+    referer: Option<String>,
+    file_name: String,
+    size: Option<u64>,
+    category: Option<String>,
+}
+
+/// Where a download would go after the download rules (#220).
+#[tauri::command]
+pub async fn placement(core: State<'_, Core>, args: PlacementArgs) -> CmdResult<Placement> {
+    Ok(core.placement(
+        &args.url,
+        args.referer.as_deref(),
+        &args.file_name,
+        args.size,
+        args.category.as_deref(),
+    ))
 }
 
 #[tauri::command]

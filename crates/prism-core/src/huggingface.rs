@@ -998,6 +998,8 @@ impl Core {
                 file_name: Some(file_name(&f.path).to_string()),
                 save_dir: Some(dir),
                 category: Some(crate::categories::OTHER.to_string()),
+                // The model window picked the folder; download rules are for single files.
+                placed: true,
                 description: format!("{} · Hugging Face", d.id),
                 size: (f.size > 0).then_some(f.size),
                 checksum: f.sha256.as_ref().map(|h| format!("sha256:{h}")),

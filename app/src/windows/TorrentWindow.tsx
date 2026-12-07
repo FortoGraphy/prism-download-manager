@@ -29,7 +29,10 @@ export default function TorrentWindow({ source }: { source: string }) {
   const [dir, setDir] = useState(() => folderFor("other", useApp.getState().settings?.downloads.defaultDir ?? ""));
   const [free, setFree] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  // What a download rule chose (#220): its name, and the queue the torrent goes to.
+  const [rule, setRule] = useState<{ name: string; queueId: string | null } | null>(null);
   const dirTouched = useRef(false);
+  const ruleQueue = queues.find((q) => q.id === rule?.queueId);
 
   useEffect(() => {
     void (async () => {
@@ -40,9 +43,10 @@ export default function TorrentWindow({ source }: { source: string }) {
         setMeta(m);
         setSel(new Set(m.files.map((f) => f.index)));
         setOpen(new Set(buildTree(m.files).children.filter((c) => c.children.length).slice(0, 3).map((c) => c.path)));
-        const cat = categoryForFiles(m.files, useApp.getState().categories);
-        setCategory(cat);
-        if (!dirTouched.current) setDir((d) => folderFor(cat, d));
+        const p = await api.placement({ url: s.type === "url" ? s.value : `torrent:${m.name}`, fileName: m.name, size: m.totalSize, category: categoryForFiles(m.files, useApp.getState().categories) });
+        setCategory(p.category);
+        if (!dirTouched.current) setDir(p.saveDir);
+        if (p.rule) setRule({ name: p.rule, queueId: p.queueId });
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       }
@@ -213,6 +217,11 @@ export default function TorrentWindow({ source }: { source: string }) {
             </div>
           )}
         </div>
+        {rule && (
+          <span className="field__hint">
+            <Icon name="bolt" size={12} /> {t("Chosen by the rule “{rule}”", { rule: rule.name })}
+          </span>
+        )}
       </div>
 
       <footer className="dialog__footer">
@@ -227,6 +236,7 @@ export default function TorrentWindow({ source }: { source: string }) {
             disabled={!ready}
             onClick={(e) =>
               openMenuAt(e.currentTarget, [
+                ...(ruleQueue ? [{ label: t("Start download"), icon: "download" as const, onSelect: () => void add({ type: "now" }) }] : []),
                 { label: t("Download later"), icon: "status-scheduled", onSelect: () => void add({ type: "later" }) },
                 { label: t("Add to queue"), icon: "queue", submenu: queues.map((q) => ({ label: displayName(q.name), icon: q.running ? "start-queue" : "queue", onSelect: () => void add({ type: "queue", queueId: q.id }) })) },
               ])
@@ -239,8 +249,14 @@ export default function TorrentWindow({ source }: { source: string }) {
         <button type="button" className="btn btn--ghost" onClick={() => void win.close()}>
           {t("Cancel")}
         </button>
-        <button type="button" className="btn btn--primary" disabled={!ready || lowSpace} onClick={() => add({ type: "now" })} data-tip={lowSpace ? t("Not enough free space") : undefined}>
-          <Icon name="download" size={15} /> {t("Start download")}
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={!ready || lowSpace}
+          onClick={() => add(ruleQueue ? { type: "queue", queueId: ruleQueue.id } : { type: "now" })}
+          data-tip={lowSpace ? t("Not enough free space") : undefined}
+        >
+          <Icon name={ruleQueue ? "queue" : "download"} size={15} /> {ruleQueue ? t("Add to {queue}", { queue: displayName(ruleQueue.name) }) : t("Start download")}
         </button>
       </footer>
     </WindowFrame>

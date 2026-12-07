@@ -3,20 +3,21 @@ import { TOOLBAR_TOOLS } from "../Toolbar";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
+import { IconButton } from "../../components/IconButton";
 import { ColorPicker } from "../../components/ColorPicker";
 import { BrandTile, LogoMark } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
-import { formatAgo, formatDate } from "../../lib/format";
+import { formatAgo, formatBytes, formatDate } from "../../lib/format";
 import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
-import type { Settings } from "../../lib/types";
+import type { Category, DownloadRule, Placement, Queue, Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
@@ -37,6 +38,7 @@ export const SECTIONS: Section[] = (
     { id: "speed", label: tk("Speed & queues"), icon: "speed-limiter" },
     { id: "capture", label: tk("File types & capture"), icon: "filter", group: true },
     { id: "categories", label: tk("Categories"), icon: "all" },
+    { id: "rules", label: tk("Download rules"), icon: "bolt" },
     { id: "browser", label: tk("Browser integration"), icon: "browser" },
     { id: "video", label: tk("Video & streams"), icon: "video" },
     { id: "models", label: tk("AI models"), icon: "model" },
@@ -508,6 +510,8 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       );
     case "categories":
       return <Categories />;
+    case "rules":
+      return <Rules s={s} />;
     case "browser":
       return <BrowserIntegration />;
     case "video":
@@ -963,6 +967,94 @@ function Categories() {
         <Icon name="plus" size={15} /> {t("New category")}
       </button>
     </>
+  );
+}
+
+/** What a download rule looks at and what it sets, in a line. */
+function ruleSummary(r: DownloadRule, cats: Category[], queues: Queue[]): string {
+  const mb = (n: number) => formatBytes(n * 2 ** 20);
+  const size = r.minSizeMb && r.maxSizeMb ? `${mb(r.minSizeMb)}–${mb(r.maxSizeMb)}` : r.minSizeMb ? `≥ ${mb(r.minSizeMb)}` : r.maxSizeMb ? `≤ ${mb(r.maxSizeMb)}` : "";
+  const cat = cats.find((c) => c.id === r.category);
+  const queue = queues.find((q) => q.id === r.queueId);
+  const when = [r.sites, r.files, size].filter(Boolean).join(" · ");
+  const then = [r.saveDir, cat && displayName(cat.name), queue && displayName(queue.name)].filter(Boolean).join(" · ");
+  return `${when} → ${then}`;
+}
+
+function Rules({ s }: { s: Settings }) {
+  const cats = useApp((st) => st.categories);
+  const queues = useApp((st) => st.queues);
+  const rules = s.downloads.rules ?? [];
+  const set = (next: DownloadRule[]) => save({ downloads: { rules: next } });
+  const move = (from: number, to: number) => {
+    const next = [...rules];
+    next.splice(to, 0, ...next.splice(from, 1));
+    set(next);
+  };
+  return (
+    <>
+      <p className="lead">{t("New downloads that match a rule get its folder, category and queue. The first match wins, and what you pick in the Download file window wins over the rules.")}</p>
+      {rules.length > 0 && (
+        <Group>
+          {rules.map((r, i) => (
+            <Row key={i} title={r.name} hint={ruleSummary(r, cats, queues)}>
+              <div className="inline">
+                <IconButton variant="button" icon="arrow-up" size={15} label={t("Move up")} disabled={i === 0} onClick={() => move(i, i - 1)} />
+                <IconButton variant="button" icon="arrow-down" size={15} label={t("Move down")} disabled={i === rules.length - 1} onClick={() => move(i, i + 1)} />
+                <Switch checked={r.enabled} label={t("Use this rule")} onChange={(enabled) => set(rules.map((x, j) => (j === i ? { ...x, enabled } : x)))} />
+                <button type="button" className="btn btn--sm" onClick={() => useUi.getState().openDialog({ kind: "rule", index: i })}>
+                  {t("Edit…")}
+                </button>
+              </div>
+            </Row>
+          ))}
+        </Group>
+      )}
+      <button type="button" className="btn" onClick={() => useUi.getState().openDialog({ kind: "rule" })}>
+        <Icon name="plus" size={15} /> {t("New rule")}
+      </button>
+      {rules.length > 0 && <TryRules rules={rules} />}
+    </>
+  );
+}
+
+/** Where a download would go with the rules as they are: an address, a name and a size in, the rule and its choice out. */
+function TryRules({ rules }: { rules: DownloadRule[] }) {
+  const cats = useApp((st) => st.categories);
+  const queues = useApp((st) => st.queues);
+  const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
+  const [sizeMb, setSizeMb] = useState(0);
+  const [out, setOut] = useState<Placement | null>(null);
+  const fileName = name.trim() || url.split(/[?#]/)[0]!.split("/").pop() || "";
+  useEffect(() => {
+    if (!url.trim() && !fileName) {
+      setOut(null);
+      return;
+    }
+    const timer = window.setTimeout(() => void api.placement({ url: url.trim(), fileName, size: sizeMb ? sizeMb * 2 ** 20 : undefined }).then(setOut, () => setOut(null)), 200);
+    return () => window.clearTimeout(timer);
+  }, [url, fileName, sizeMb, rules]);
+  const cat = cats.find((c) => c.id === out?.category);
+  const queue = queues.find((q) => q.id === out?.queueId);
+  const where = out && [cat && displayName(cat.name), out.saveDir, queue && displayName(queue.name)].filter(Boolean).join(" · ");
+  return (
+    <Group title={t("Try the rules")}>
+      <Row title={t("Address")} hint={t("The file's address or the page it's on")}>
+        <TextField value={url} onChange={setUrl} label={t("Address")} mono placeholder="https://example.com/files/report.pdf" />
+      </Row>
+      <Row title={t("File name")} hint={t("Empty = the end of the address")}>
+        <TextField value={name} onChange={setName} label={t("File name")} placeholder={fileName || "report.pdf"} />
+      </Row>
+      <Row title={t("Size")} hint={t("0 = not known")}>
+        <NumberField value={sizeMb} min={0} max={10_000_000} suffix="MB" label={t("Size")} onCommit={setSizeMb} width={110} />
+      </Row>
+      <Row title={out?.rule ? t("Chosen by the rule “{rule}”", { rule: out.rule }) : t("No rule matches")} hint={where || undefined}>
+        <span aria-live="polite" className="sr-only">
+          {out ? `${out.rule ?? t("No rule matches")}: ${where}` : ""}
+        </span>
+      </Row>
+    </Group>
   );
 }
 

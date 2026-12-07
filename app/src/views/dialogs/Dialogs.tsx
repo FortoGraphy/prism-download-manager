@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
-import { Checkbox, Field, RateField, Segmented, Select, Stepper, TextArea, TextField } from "../../components/Controls";
+import { Checkbox, Field, NumberField, RateField, Segmented, Select, Stepper, TextArea, TextField } from "../../components/Controls";
 import { Modal } from "../../components/Modal";
 import { FileTile } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
-import { actions } from "../../lib/actions";
+import { actions, patchSettings } from "../../lib/actions";
 import { api, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
 import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
 import { useApp, useCategoriesShown } from "../../lib/store";
-import type { Category } from "../../lib/types";
+import type { Category, DownloadRule } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { pickFolder } from "../../lib/win";
 import { propertiesTitle, showInFolderLabel } from "../../lib/platform";
@@ -21,6 +21,7 @@ export function Dialogs() {
   return (
     <>
       <CategoryDialog open={dialog?.kind === "category"} category={dialog?.kind === "category" ? dialog.category : undefined} onClose={close} />
+      <RuleDialog open={dialog?.kind === "rule"} index={dialog?.kind === "rule" ? dialog.index : undefined} onClose={close} />
       <PropertiesDialog id={dialog?.kind === "properties" ? dialog.id : null} onClose={close} />
       <DeleteDialog state={dialog?.kind === "delete" ? dialog : null} onClose={close} />
       <BatchDialog open={dialog?.kind === "batch"} onClose={close} />
@@ -125,6 +126,87 @@ function CategoryDialog({ open, category, onClose }: { open: boolean; category?:
           </button>
         </div>
       </Field>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+const NO_RULE: DownloadRule = { name: "", enabled: true, sites: "", files: "", minSizeMb: 0, maxSizeMb: 0, saveDir: "", category: "", queueId: "" };
+
+/** A download rule (#220): new, or the one at `index` in Settings → Download rules. */
+function RuleDialog({ open, index, onClose }: { open: boolean; index?: number; onClose: () => void }) {
+  const [r, setR] = useState<DownloadRule>(NO_RULE);
+  const cats = useApp((s) => s.categories);
+  const queues = useApp((s) => s.queues);
+  useEffect(() => {
+    if (open) setR((index === undefined ? undefined : useApp.getState().settings?.downloads.rules?.[index]) ?? NO_RULE);
+  }, [open, index]);
+  const edit = (patch: Partial<DownloadRule>) => setR((x) => ({ ...x, ...patch }));
+  const ready = !!r.name.trim() && !!(r.sites.trim() || r.files.trim() || r.minSizeMb || r.maxSizeMb) && !!(r.saveDir.trim() || r.category || r.queueId);
+  const commit = async (change: (rules: DownloadRule[]) => DownloadRule[]) => {
+    if (await patchSettings({ downloads: { rules: change([...(useApp.getState().settings?.downloads.rules ?? [])]) } })) onClose();
+  };
+  const save = () => {
+    if (!ready) return;
+    const rule = { ...r, name: r.name.trim(), sites: r.sites.trim(), files: r.files.trim(), saveDir: r.saveDir.trim() };
+    void commit((rules) => (index === undefined ? [...rules, rule] : rules.map((x, i) => (i === index ? rule : x))));
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={index === undefined ? t("New rule") : t("Edit rule")}
+      icon={<Icon name="bolt" size={18} className="text-accent" />}
+      footer={
+        <>
+          {index !== undefined && (
+            <button type="button" className="btn btn--danger" onClick={() => void commit((rules) => rules.filter((_, i) => i !== index))}>
+              {t("Delete")}
+            </button>
+          )}
+          <span className="spacer" />
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="btn btn--primary" disabled={!ready} onClick={save} data-tip={ready ? undefined : t("A rule needs a name, at least one condition and something to set.")}>
+            {index === undefined ? t("Create rule") : t("Save")}
+          </button>
+        </>
+      }
+    >
+      <Field label={t("Name")}>
+        <TextField value={r.name} onChange={(name) => edit({ name })} label={t("Name")} autoFocus onEnter={save} />
+      </Field>
+      <Field label={t("Sites")} hint={t("The page the link is on, or the file's own address. Separated by spaces.")}>
+        <TextField value={r.sites} onChange={(sites) => edit({ sites })} label={t("Sites")} icon="globe" placeholder="university.edu *.example.com" mono />
+      </Field>
+      <Field label={t("File names")} hint={t("Separated by spaces: an extension, a name, or a pattern with *.")}>
+        <TextField value={r.files} onChange={(files) => edit({ files })} label={t("File names")} icon="file" placeholder="pdf iso invoice-*.pdf" mono />
+      </Field>
+      <Field label={t("Size")} hint={t("In MB, 0 = no limit. A file whose size isn't known doesn't match.")}>
+        <div className="inline">
+          <NumberField value={r.minSizeMb} onCommit={(minSizeMb) => edit({ minSizeMb })} label={t("At least")} suffix="MB" max={100_000_000} />
+          <span>–</span>
+          <NumberField value={r.maxSizeMb} onCommit={(maxSizeMb) => edit({ maxSizeMb })} label={t("At most")} suffix="MB" max={100_000_000} />
+        </div>
+      </Field>
+      <Field label={t("Save folder")} hint={t("Leave empty to keep the category's folder.")}>
+        <div className="withbtn">
+          <TextField value={r.saveDir} onChange={(saveDir) => edit({ saveDir })} icon="folder" label={t("Save folder")} placeholder={t("Default folder")} />
+          <button type="button" className="btn" onClick={() => void browse(r.saveDir, (saveDir) => edit({ saveDir }))}>
+            {t("Browse…")}
+          </button>
+        </div>
+      </Field>
+      <div className="row2">
+        <Field label={t("Category")}>
+          <Select label={t("Category")} value={r.category} onChange={(category) => edit({ category })} options={[{ value: "", label: t("By extension") }, ...cats.map((c) => ({ value: c.id, label: displayName(c.name), icon: categoryIcon(c) }))]} />
+        </Field>
+        <Field label={t("Queue")}>
+          <Select label={t("Queue")} value={r.queueId} onChange={(queueId) => edit({ queueId })} options={[{ value: "", label: t("None") }, ...queues.map((q) => ({ value: q.id, label: displayName(q.name), icon: "queue" as const }))]} />
+        </Field>
+      </div>
     </Modal>
   );
 }
