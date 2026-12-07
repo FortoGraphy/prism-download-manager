@@ -1,20 +1,24 @@
 # Liquid Glass review captures
 
-Captured on December 4, 2026 using Playwright with headless Google Chrome
-158.0.8127.108, a 1440 × 1000 CSS-pixel viewport, device scale factor 1, and
-the English browser demo backend. Fonts were allowed to load and the UI was
-allowed to settle before each unmodified PNG capture.
+The baseline captures were taken on December 4, 2026. All updated captures were
+refreshed on December 7, 2026 after adding the glass lens effects, restoring the
+original theme button, and adding the resizable sidebar and development preview.
+Both runs used Playwright with headless Google Chrome 158.0.8127.108, a
+1440 × 1000 CSS-pixel viewport, device scale factor 1, and the English browser
+demo backend. Fonts were allowed to load and the UI was allowed to settle before
+each unmodified PNG capture. The screenshots were not composited or retouched.
 
 ## Source and scenarios
 
-The **before** captures use the actual baseline commit
-`fb99f7c25cb600bbb4c263b2f5479573954b4724`, extracted with `git archive` into
-a temporary directory. Its app dependencies were junctioned to the existing
-local installation. The **after** and **settings** captures use commit
-`97a5274670d14cc4df96bfdb042ff14a0655eb39`. Baseline and current Vite servers
-ran sequentially on separate temporary localhost ports to avoid a shared
-dependency optimization cache conflict. Capture scripts and logs stayed outside
-the repository; only the PNGs and this description are included here.
+The **before** captures retain the actual baseline commit
+`fb99f7c25cb600bbb4c263b2f5479573954b4724`, originally extracted with
+`git archive` into a temporary directory. They have not been recaptured from the
+updated code. All six updated captures use application code from commit
+`ffa121342f00c0683e5e790aea6b09bd46f322c6` through the local Vite development
+server. Each updated scenario used a fresh browser context to avoid carrying
+saved sidebar widths or other UI preferences between captures. Capture scripts
+and logs stayed outside the repository; only the PNGs and this description are
+included here.
 
 | File | Scenario | Query and route |
 | --- | --- | --- |
@@ -24,37 +28,53 @@ the repository; only the PNGs and this description are included here.
 | `after-light.png` | Current main window, light Liquid Glass | `?theme=light&glass=liquid-glass#/` |
 | `settings-dark.png` | Current Settings → Appearance, dark Liquid Glass | `?theme=dark&glass=liquid-glass&sheet=settings:appearance#/` |
 | `settings-light.png` | Current Settings → Appearance, light Liquid Glass | `?theme=light&glass=liquid-glass&sheet=settings:appearance#/` |
+| `hover-selection-dark.png` | Active filter, selected Ubuntu download, Music item hovered | `?theme=dark&glass=liquid-glass#/`, then mouse interactions |
+| `sidebar-resized-light.png` | Sidebar widened from 228 to 320 px, divider focused | `?theme=light&glass=liquid-glass#/`, then divider drag |
 
 The demo simulates live downloads, so progress, speed, and timestamps can vary
-between captures. All six captures were visually inspected.
+between captures. All eight captures were visually inspected. A still image
+shows the lens appearance; use the development preview to review its motion.
 
 ## Focused browser smoke checks
 
-All of the following passed using browser mouse interactions or actual viewport
-changes, with DOM geometry and computed styles checked afterward:
+The December 7 pass completed 34 assertions using actual mouse/keyboard input,
+page reloads and viewport changes, with DOM geometry and computed styles checked
+afterward. The Arabic layout check changed language through the existing app
+settings action before testing pointer and keyboard behavior.
 
-- Dragging the Settings header by 55 × 35 pixels moved the panel by that amount.
-- Dragging the east resize edge by 65 pixels increased the panel width by 65
-  pixels without moving its left edge.
-- Dragging the northwest corner by −30 × −25 pixels increased width and height
-  while preserving the opposite corner.
-- Dragging beyond the top-left viewport boundary stopped the panel at the
-  intended 24-pixel inset.
-- Resizing the viewport to 700 × 500 kept the panel at `(24, 24)` with dimensions
-  `652 × 452`, fully within the intended viewport inset.
-- Switching between Classic and Liquid Glass updated the selected surface style.
-- Switching between Light and Dark preserved the selected Liquid Glass style.
-- Turning Background blur off applied the `no-blur` class and changed the
-  Settings content pane's computed `backdrop-filter` to `none`; turning it on
-  removed the class.
-- No uncaught JavaScript errors occurred during the completed capture/check run.
+- Dragging the sidebar divider by 92 px changed its width from 228 to 320 px
+  and preserved the 8 px gutter. Reloading restored the saved 320 px width.
+- Left/Right changed width by 8 px, Shift increased the step to 32 px, and
+  Home/End selected the 180/420 px limits. Enter and double-click restored 228 px.
+- A 760 px viewport constrained the preferred 320 px width to 256 px; growing
+  the viewport restored 320 px. Compact view removed the divider.
+- Arabic right-to-left layout widened the sidebar when dragged left and used
+  the matching arrow direction.
+- Selecting the Active filter moved the glass capsule, and download row
+  selection remained functional. Moving across Music changed the highlight
+  coordinates from 11.3% to 87.7%; its icon reached a scale of 1.13.
+- The original theme button remained 30 × 30 px with one icon, opted out of
+  pointer lens tracking, and switched between Light and Dark.
+- Dragging Settings by 55 × 35 px moved it by that amount. East-edge and
+  northwest-corner resizing preserved the expected opposite edges.
+- Dragging Settings beyond the viewport clamped it to the 24 px inset.
+  A 700 × 500 viewport kept it at `(24, 24)` with dimensions `652 × 452`.
+- Classic removed the glass selection capsules. Changing theme preserved the
+  selected Liquid Glass surface style.
+- Disabling Background blur gave the lens an opaque fill with computed
+  `backdrop-filter: none`. Both the Reduced setting and emulated system reduced
+  motion disabled pointer tracking.
+- The full development preview opened the existing Details speed graph; its
+  secondary window could be dragged and closed.
+- No uncaught JavaScript errors occurred during the completed run.
 
 ## Limits
 
-These captures and checks cover Chrome's browser demo, not the native Tauri
-application or real download/persistence behavior. They do not verify Windows
-Mica, macOS vibrancy, OS-driven reduced transparency, an unsupported WebView,
-native interface zoom, touch input, all eight resize handles, or accessibility
-with assistive technology. The small-window check verifies panel bounds, not
-every Settings control's layout. Rust/native compilation was not part of this
-browser pass.
+These captures and checks cover Chrome’s simulated browser backend. They do not
+establish native Tauri settings persistence after restart, real downloads,
+Windows Mica, macOS vibrancy, OS-driven reduced transparency, behavior in a
+WebView without backdrop filters, native interface zoom, touch gestures, all
+eight Settings resize handles, or accessibility with assistive technology.
+Sidebar persistence was verified through browser reloads. The small-window
+check verifies panel bounds, not every Settings control’s layout. Rust tests
+and Clippy remain unrun locally because Cargo is unavailable.
