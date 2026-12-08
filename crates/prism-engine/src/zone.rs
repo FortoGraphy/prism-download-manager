@@ -18,6 +18,7 @@ use url::Url;
 /// `ZoneId=3` is the Internet zone. User names and passwords are removed from both URLs, and a
 /// URL that isn't http(s) or ftp(s) is left out, since it says nothing about where the file came
 /// from (a `data:` URL can also be huge).
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build writes the stream
 pub(crate) fn contents(host: &Url, referrer: Option<&str>) -> String {
     let mut out = String::from("[ZoneTransfer]\r\nZoneId=3\r\n");
     if let Some(r) = referrer
@@ -36,6 +37,7 @@ pub(crate) fn contents(host: &Url, referrer: Option<&str>) -> String {
     out
 }
 
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build writes the stream
 fn shareable(url: &Url) -> Option<String> {
     if !matches!(url.scheme(), "http" | "https" | "ftp" | "ftps") {
         return None;
