@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import en from '../static/_locales/en/messages.json';
+import fa from '../static/_locales/fa/messages.json';
 import ja from '../static/_locales/ja/messages.json';
 import { t } from '../src/shared/i18n';
 
@@ -11,6 +12,14 @@ describe('extension translations', () => {
     for (const key of Object.keys(en) as Array<keyof typeof en>) {
       expect(ja[key].message.trim(), key).not.toBe('');
       expect(placeholders(ja[key].message), key).toEqual(placeholders(en[key].message));
+    }
+  });
+
+  it('keeps every key and placeholder in the Persian catalog', () => {
+    expect(Object.keys(fa).sort()).toEqual(Object.keys(en).sort());
+    for (const key of Object.keys(en) as Array<keyof typeof en>) {
+      expect(fa[key].message.trim(), key).not.toBe('');
+      expect(placeholders(fa[key].message), key).toEqual(placeholders(en[key].message));
     }
   });
 

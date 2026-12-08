@@ -3,6 +3,9 @@ import { api } from './api';
 
 type Message = keyof typeof english;
 
+const SUPPORTED_LANGUAGES = new Set(['en', 'ja', 'fa']);
+const RTL_LANGUAGES = new Set(['fa']);
+
 export function t(key: Message, substitutions?: string | string[]): string {
   const localized = api?.i18n?.getMessage(key, substitutions);
   if (localized) return localized;
@@ -11,7 +14,10 @@ export function t(key: Message, substitutions?: string | string[]): string {
 }
 
 export function setDocumentLanguage(): void {
-  document.documentElement.lang = api.i18n.getUILanguage().split(/[-_]/)[0]?.toLowerCase() === 'ja' ? 'ja' : 'en';
+  const code = api.i18n.getUILanguage().split(/[-_]/)[0]?.toLowerCase() ?? 'en';
+  const lang = SUPPORTED_LANGUAGES.has(code) ? code : 'en';
+  document.documentElement.lang = lang;
+  document.documentElement.dir = RTL_LANGUAGES.has(lang) ? 'rtl' : 'ltr';
 }
 
 export function localizeDocument(): void {

@@ -1,0 +1,375 @@
+{
+  "extensionName": {
+    "message": "Prism Download Manager"
+  },
+  "extensionDescription": {
+    "message": "دانلودها، ویدیوها و پیوندها را به مدیر دانلود Prism بسپارید."
+  },
+  "extensionOptions": {
+    "message": "Prism — تنظیمات افزونه"
+  },
+  "downloadManager": {
+    "message": "مدیر دانلود"
+  },
+  "connected": {
+    "message": "متصل"
+  },
+  "checking": {
+    "message": "در حال بررسی…"
+  },
+  "notConnected": {
+    "message": "متصل نیست"
+  },
+  "integrationMissing": {
+    "message": "یکپارچگی با مرورگر نصب نشده است"
+  },
+  "prismUnreachable": {
+    "message": "دسترسی به Prism ممکن نیست"
+  },
+  "repairHint": {
+    "message": "راه‌حل: در Prism به تنظیمات › یکپارچگی با مرورگر بروید و روی «تعمیر» کلیک کنید."
+  },
+  "startOrRepairHint": {
+    "message": "Prism را اجرا کنید یا در Prism به تنظیمات › یکپارچگی با مرورگر › تعمیر بروید. تا آن زمان دانلودها در مرورگر انجام می‌شوند."
+  },
+  "details": {
+    "message": "جزئیات: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "startPrism": {
+    "message": "اجرای Prism"
+  },
+  "retry": {
+    "message": "تلاش مجدد"
+  },
+  "captureDownloads": {
+    "message": "دریافت دانلودها"
+  },
+  "disabledInSettings": {
+    "message": "در تنظیمات غیرفعال است"
+  },
+  "capturePaused": {
+    "message": "متوقف موقت — خود مرورگر فایل‌ها را دانلود می‌کند"
+  },
+  "matchingOpenInPrism": {
+    "message": "فایل‌های منطبق در Prism باز می‌شوند"
+  },
+  "pauseCapture": {
+    "message": "توقف موقت دریافت"
+  },
+  "mediaOnPage": {
+    "message": "رسانه‌های این صفحه"
+  },
+  "download": {
+    "message": "دانلود"
+  },
+  "noMedia": {
+    "message": "هنوز رسانه‌ای شناسایی نشده است"
+  },
+  "playMediaHint": {
+    "message": "یک ویدیو یا صدا را در صفحه پخش کنید تا اینجا نمایش داده شود."
+  },
+  "allLinks": {
+    "message": "همه پیوندها"
+  },
+  "allImages": {
+    "message": "همه تصاویر"
+  },
+  "allVideos": {
+    "message": "همه ویدیوها"
+  },
+  "openPrism": {
+    "message": "باز کردن Prism"
+  },
+  "options": {
+    "message": "گزینه‌ها"
+  },
+  "sentToPrism": {
+    "message": "به Prism ارسال شد"
+  },
+  "sentOne": {
+    "message": "۱ مورد به Prism ارسال شد"
+  },
+  "sentMany": {
+    "message": "$value1$ مورد به Prism ارسال شد",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "nothingFound": {
+    "message": "موردی در این صفحه پیدا نشد"
+  },
+  "somethingWentWrong": {
+    "message": "مشکلی پیش آمد"
+  },
+  "extensionRestarting": {
+    "message": "افزونه Prism در حال راه‌اندازی مجدد است — دوباره تلاش کنید"
+  },
+  "browserIntegration": {
+    "message": "یکپارچگی Prism با مرورگر"
+  },
+  "settingsFollowApp": {
+    "message": "تنظیمات از برنامه Prism پیروی می‌کنند."
+  },
+  "syncFromPrism": {
+    "message": "همگام‌سازی از Prism"
+  },
+  "captureHint": {
+    "message": "دانلودهای منطبق مرورگر را به Prism بسپارید."
+  },
+  "showVideoButton": {
+    "message": "نمایش دکمه «دانلود» روی ویدیوها"
+  },
+  "showVideoButtonHint": {
+    "message": "با بردن نشانگر روی ویدیو، یک دکمه شناور ظاهر می‌شود."
+  },
+  "smallButton": {
+    "message": "دکمه کوچک"
+  },
+  "smallButtonHint": {
+    "message": "فقط یک آیکون دایره‌ای Prism تا بخش کمتری از ویدیو را بپوشاند."
+  },
+  "bypassKey": {
+    "message": "کلید رد شدن"
+  },
+  "bypassKeyHint": {
+    "message": "هنگام کلیک روی پیوند این کلید را نگه دارید تا خود مرورگر آن را دانلود کند."
+  },
+  "none": {
+    "message": "هیچ‌کدام"
+  },
+  "captureFileTypes": {
+    "message": "انواع فایل برای دریافت"
+  },
+  "captureFileTypesHint": {
+    "message": "پسوندها با فاصله جدا شوند. نویسه‌های جایگزین مجاز هستند (مثلاً $value1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureMimeTypes": {
+    "message": "انواع MIME برای دریافت"
+  },
+  "captureMimeTypesHint": {
+    "message": "در هر سطر یکی. مواردی که به $value1$، $value2$ یا $value3$ ختم می‌شوند پیشوند هستند.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "minSize": {
+    "message": "حداقل حجم (کیلوبایت)"
+  },
+  "minSizeHint": {
+    "message": "دانلودهای کوچک‌تر (در صورت مشخص بودن حجم) در مرورگر می‌مانند. 0 = نامحدود."
+  },
+  "excludeSites": {
+    "message": "هرگز در این سایت‌ها دریافت نشود"
+  },
+  "excludeSitesHint": {
+    "message": "در هر سطر یکی: $value1$، $value2$ یا $value3$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "videoSites": {
+    "message": "سایت‌های پردازش‌شده توسط Prism (انتخابگر کیفیت)"
+  },
+  "videoSitesHint": {
+    "message": "در این سایت‌ها، دکمه ویدیو فرمت‌های موجود را از برنامه استعلام می‌کند."
+  },
+  "resetDefaults": {
+    "message": "بازنشانی به پیش‌فرض‌ها"
+  },
+  "save": {
+    "message": "ذخیره"
+  },
+  "localOverridesApp": {
+    "message": "تنظیمات از برنامه Prism پیروی می‌کنند$value1$. ذخیره در اینجا، آن‌ها را به‌صورت محلی بازنویسی می‌کند.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "usingLocalSettings": {
+    "message": "در حال استفاده از تنظیمات محلی. «همگام‌سازی از Prism» به تنظیمات برنامه برمی‌گردد."
+  },
+  "saved": {
+    "message": "ذخیره شد."
+  },
+  "couldNotSave": {
+    "message": "ذخیره ناموفق بود."
+  },
+  "defaultsRestored": {
+    "message": "پیش‌فرض‌ها بازیابی شدند — برای ثبت، روی «ذخیره» کلیک کنید."
+  },
+  "askingPrism": {
+    "message": "در حال استعلام از Prism…"
+  },
+  "settingsSynced": {
+    "message": "تنظیمات با Prism همگام‌سازی شد."
+  },
+  "syncFailed": {
+    "message": "دسترسی به Prism ممکن نشد: $value1$. آیا برنامه در حال اجراست؟",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noAnswer": {
+    "message": "بدون پاسخ"
+  },
+  "downloadWithPrism": {
+    "message": "دانلود با Prism"
+  },
+  "downloadSelectionWithPrism": {
+    "message": "دانلود پیوندهای انتخاب‌شده با Prism"
+  },
+  "downloadAllLinksWithPrism": {
+    "message": "دانلود همه پیوندها با Prism"
+  },
+  "downloadAllImagesWithPrism": {
+    "message": "دانلود همه تصاویر با Prism"
+  },
+  "downloadAllVideosWithPrism": {
+    "message": "دانلود همه ویدیوها با Prism"
+  },
+  "downloadThisVideo": {
+    "message": "دانلود این ویدیو با Prism"
+  },
+  "hidePrismForVideo": {
+    "message": "پنهان کردن Prism برای این ویدیو"
+  },
+  "hidePrismUntilReload": {
+    "message": "پنهان کردن Prism برای این ویدیو تا زمان بازآوری صفحه"
+  },
+  "findingQualities": {
+    "message": "در حال یافتن کیفیت‌ها…"
+  },
+  "bestQuality": {
+    "message": "بهترین کیفیت"
+  },
+  "downloadBeforeList": {
+    "message": "دانلود فوری، بدون انتظار برای فهرست"
+  },
+  "detected": {
+    "message": "شناسایی‌شده"
+  },
+  "overlayRestarting": {
+    "message": "افزونه Prism در حال راه‌اندازی مجدد است — لحظه‌ای دیگر دوباره تلاش کنید."
+  },
+  "thisVideo": {
+    "message": "این ویدیو"
+  },
+  "video": {
+    "message": "ویدیو"
+  },
+  "audioOnly": {
+    "message": "فقط صدا"
+  },
+  "audio": {
+    "message": "صدا"
+  },
+  "stream": {
+    "message": "استریم"
+  },
+  "otherStreams": {
+    "message": "سایر استریم‌های این صفحه"
+  },
+  "streamsOnPage": {
+    "message": "استریم‌های این صفحه"
+  },
+  "noStreams": {
+    "message": "هنوز استریم قابل دانلودی یافت نشده است — پخش را شروع کرده و دوباره تلاش کنید."
+  },
+  "sending": {
+    "message": "در حال ارسال…"
+  },
+  "prismUnavailable": {
+    "message": "Prism در دسترس نیست"
+  },
+  "failed": {
+    "message": "ناموفق"
+  },
+  "couldNotReachPrism": {
+    "message": "دسترسی به Prism ممکن نشد"
+  },
+  "badgeUnreachable": {
+    "message": "در دسترس نیست"
+  },
+  "badgeMissing": {
+    "message": "یکپارچگی با مرورگر نصب نشده است"
+  },
+  "downloadKept": {
+    "message": "دانلود در مرورگر انجام شد ($value1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoIntegrationMissing": {
+    "message": "یکپارچگی با مرورگر نصب نشده است — در Prism به تنظیمات › یکپارچگی با مرورگر بروید."
+  },
+  "videoPrismNotRunning": {
+    "message": "Prism در حال اجرا نیست — نمایش استریم‌های یافت‌شده در این صفحه."
+  },
+  "videoProbeTimeout": {
+    "message": "خواندن این صفحه توسط Prism بیش از حد طول کشید — نمایش استریم‌های یافت‌شده در این صفحه."
+  },
+  "videoCookiesFailed": {
+    "message": "Prism نتوانست کوکی‌های مرورگر شما را بخواند (تنظیمات › ویدیو و استریم › کوکی‌ها از مرورگر) — نمایش استریم‌های یافت‌شده در این صفحه."
+  },
+  "videoLoginRequired": {
+    "message": "این ویدیو نیاز به ورود به حساب دارد: در این مرورگر وارد سایت شوید و دوباره تلاش کنید."
+  },
+  "videoFormatsFailed": {
+    "message": "Prism نتوانست فرمت‌های این ویدیو را دریافت کند — نمایش استریم‌های یافت‌شده در این صفحه (برخی ممکن است فقط ویدیو یا فقط صدا باشند)."
+  },
+  "videoSiteExcluded": {
+    "message": "Prism در این سایت خاموش است (هرگز در این سایت‌ها دریافت نشود)."
+  },
+  "videoNoFormats": {
+    "message": "Prism هیچ فرمت قابل دانلودی در این صفحه پیدا نکرد."
+  },
+  "videoDeclined": {
+    "message": "Prism این ویدیو را نپذیرفت"
+  },
+  "mediaGone": {
+    "message": "رسانه دیگر در دسترس نیست (صفحه تغییر کرده است؟)"
+  },
+  "clearMedia": {
+    "message": "پاک کردن"
+  },
+  "clearMediaHint": {
+    "message": "فهرست را پاک می‌کند. رسانه‌هایی که صفحه بعداً پخش کند دوباره نمایش داده می‌شوند."
+  },
+  "quality": {
+    "message": "کیفیت"
+  }
+}
