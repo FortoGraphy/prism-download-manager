@@ -18,11 +18,14 @@ const same = (a: View, b: View) => a.kind === b.kind && ("id" in a ? a.id : "") 
 
 function NavItem({ view, icon, label, extra, onContext }: { view: View; icon: IconName; label: string; extra?: ReactNode; onContext?: (e: React.MouseEvent) => void }) {
   const current = useApp((s) => same(s.view, view));
+  const rail = useUi((s) => s.sidebarCollapsed);
   return (
     <button
       type="button"
       className="side-item"
       aria-current={current ? "true" : undefined}
+      aria-label={rail ? label : undefined}
+      data-tip={rail ? label : undefined}
       onClick={() => useApp.getState().setView(view)}
       onContextMenu={
         onContext &&
@@ -43,8 +46,9 @@ const Count = ({ n }: { n: number }) => <span className="count">{n}</span>;
 
 /** A Tools entry: opens the Tools window (with the selected finished media files, if any). */
 function ToolItem({ icon, label, tab }: { icon: IconName; label: string; tab: "convert" | "shrink" }) {
+  const rail = useUi((s) => s.sidebarCollapsed);
   return (
-    <button type="button" className="side-item" onClick={() => openTools({ tab, paths: selectedMediaPaths() })}>
+    <button type="button" className="side-item" aria-label={rail ? label : undefined} data-tip={rail ? label : undefined} onClick={() => openTools({ tab, paths: selectedMediaPaths() })}>
       <Icon name={icon} size={16} />
       <span className="side-item__label">{label}</span>
     </button>
@@ -63,6 +67,8 @@ export function Sidebar() {
   const queues = useApp((s) => s.queues);
   const projects = useApp((s) => s.grabberProjects);
   const ui = useUi.getState;
+  // #239: the sidebar as a narrow icon rail, kept per viewer between launches.
+  const rail = useUi((s) => s.sidebarCollapsed);
   // The list scrolls without a scrollbar: a soft fade at an edge says there's more there (with
   // the Tools section, Grabber and Trash can be below the edge in a small window).
   const navRef = useRef<HTMLElement>(null);
@@ -110,12 +116,22 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="sidebar glass" aria-label={t("Library")}>
+    <aside className="sidebar glass" aria-label={t("Library")} data-collapsed={rail || undefined}>
       <div className="brand" data-tauri-drag-region>
         <BrandTile size={28} />
         <span className="brand__name" data-tauri-drag-region>
           Prism
         </span>
+        <button
+          type="button"
+          className="tb-btn"
+          aria-label={rail ? t("Expand sidebar") : t("Collapse sidebar")}
+          aria-expanded={!rail}
+          data-tip={rail ? t("Expand sidebar") : t("Collapse sidebar")}
+          onClick={() => ui().setSidebarCollapsed(!rail)}
+        >
+          <Icon name="sidebar" size={16} />
+        </button>
       </div>
       <nav className="nav" ref={navRef} data-more-below={moreBelow || undefined} data-more-above={moreAbove || undefined}>
         <NavItem view={{ kind: "all" }} icon="all" label={t("All downloads")} extra={<Count n={c.all} />} />
@@ -162,7 +178,7 @@ export function Sidebar() {
         <Section title={t("Tools")} />
         <ToolItem icon="convert" label={t("Convert")} tab="convert" />
         <ToolItem icon="shrink" label={t("Make smaller")} tab="shrink" />
-        <button type="button" className="side-item" title={t("Download a model from Hugging Face")} onClick={() => void attempt(api.openWindow("model"))}>
+        <button type="button" className="side-item" title={t("Download a model from Hugging Face")} aria-label={rail ? t("AI models") : undefined} data-tip={rail ? t("AI models") : undefined} onClick={() => void attempt(api.openWindow("model"))}>
           <Icon name="model" size={16} />
           <span className="side-item__label">{t("AI models")}</span>
         </button>
@@ -215,6 +231,7 @@ function Section({ title, onAdd, addLabel }: { title: string; onAdd?: () => void
 
 /** Total speed with a 60-sample sparkline (1 sample/s, component-level ring buffer). */
 function SpeedCard() {
+  const rail = useUi((s) => s.sidebarCollapsed);
   const ring = useRef(new Ring(60));
   const [samples, setSamples] = useState<number[]>([]);
   const limiter = useApp((s) => s.settings?.downloads.speedLimiterEnabled ?? false);
@@ -242,7 +259,7 @@ function SpeedCard() {
   }, [now]);
 
   return (
-    <section className="speedcard" aria-label={t("Total speed")}>
+    <section className="speedcard" aria-label={t("Total speed")} data-tip={rail ? t("Total speed") : undefined}>
       <div className="speedcard__top">
         <span className="t-overline">{t("Total speed")}</span>
       </div>
@@ -262,6 +279,7 @@ function SpeedCard() {
 }
 
 function SideFooter() {
+  const rail = useUi((s) => s.sidebarCollapsed);
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const theme = useApp((s) => s.settings?.appearance.theme ?? "system");
   useEffect(() => {
@@ -281,6 +299,7 @@ function SideFooter() {
         type="button"
         className="side-foot__status"
         onClick={() => useUi.getState().openSheet({ kind: "settings", section: "browser" })}
+        aria-label={rail ? t("Browser integration") : undefined}
         data-tip={ok ? t("The browser extension is connected") : closed ? t("Prism connects when your browser is open") : t("Set up browser integration")}
       >
         <Icon name="browser" size={15} />

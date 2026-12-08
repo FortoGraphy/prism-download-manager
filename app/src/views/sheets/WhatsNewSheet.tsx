@@ -20,6 +20,42 @@ type Change = { since: string; icon: IconName; title: string; body: string; cred
  */
 const CHANGES: Change[] = [
   {
+    since: "1.3.2",
+    icon: "columns",
+    title: tk("Arrange the columns"),
+    body: tk("Drag a column header to put the column where you want it."),
+    credit: "JlassiRafet",
+  },
+  {
+    since: "1.3.2",
+    icon: "sidebar",
+    title: tk("Narrow sidebar"),
+    body: tk("The button next to the Prism logo narrows the sidebar to its icons."),
+    credit: "JlassiRafet",
+  },
+  {
+    since: "1.3.2",
+    icon: "tag",
+    title: tk("Move to category"),
+    body: tk("Right-click downloads to move them to another category."),
+    credit: "limburatorul",
+  },
+  {
+    since: "1.3.2",
+    icon: "subtitle",
+    title: tk("Auto-generated subtitles"),
+    body: tk("When a video has no subtitles in your languages, Prism can save the ones the site made automatically."),
+  },
+  {
+    since: "1.3.2",
+    icon: "globe",
+    title: tk("Greek"),
+    body: tk("Prism speaks Greek."),
+    credit: "Camthalion77",
+    action: "language",
+  },
+  // 1.3.1
+  {
     since: "1.3.1",
     icon: "drag-handle",
     title: tk("Drag files out of the list"),
@@ -30,33 +66,6 @@ const CHANGES: Change[] = [
     icon: "bell",
     title: tk("Open from the notification"),
     body: tk("On Windows, clicking the Download complete notification opens the file."),
-  },
-  // 1.3.0
-  {
-    since: "1.3.0",
-    icon: "terminal",
-    title: tk("Prism for AI agents"),
-    body: tk("Claude, Cursor and other AI agents can download with Prism through its MCP server, and your scripts through the command line. Off until you turn it on."),
-    action: "automation",
-  },
-  {
-    since: "1.3.0",
-    icon: "start-all",
-    title: tk("Start all"),
-    body: tk("A toolbar button starts every paused or failed download at once."),
-  },
-  {
-    since: "1.3.0",
-    icon: "check",
-    title: tk("Select by dragging"),
-    body: tk("Drag over the list to select downloads. The box in the header selects them all."),
-  },
-  {
-    since: "1.3.0",
-    icon: "globe",
-    title: tk("Japanese"),
-    body: tk("Prism and its browser extension speak Japanese."),
-    credit: "syumari",
   },
 ];
 
@@ -82,7 +91,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Drag finished files out of the list, and open them from their notification.")}</p>
+          <p className="text-secondary">{t("Arrange the columns, narrow the sidebar and move downloads between categories.")}</p>
         </div>
       </header>
 

@@ -832,11 +832,18 @@ impl Core {
                     Some(n) => categories::classify(&categories, n),
                     None => e.category.clone(),
                 };
-                (e, typed.unwrap_or_else(|| e.file_name.clone()), category)
+                // A name Prism only guessed from the address gives way to the server's, as for a
+                // single link (#264: short links name the file only in their answer).
+                let file_name = match typed {
+                    Some(n) => Some(n),
+                    None if e.file_name == name_from_url(&e.url) => None,
+                    None => Some(e.file_name.clone()),
+                };
+                (e, file_name, category)
             })
             .map(|(e, file_name, category)| NewItem {
                 url: e.url.clone(),
-                file_name: Some(file_name),
+                file_name,
                 save_dir: d.save_dir.clone(),
                 category: Some(category),
                 referer: e.referer.clone().or(batch.page_url.clone()),
@@ -1357,7 +1364,7 @@ impl Core {
         let settings = self.settings();
         let mut req: prism_engine::DownloadRequest =
             serde_json::from_value(jobs::request_json(n, &settings))?;
-        req.proxy = Some(jobs::proxy_config(&settings));
+        req.proxy = Some(jobs::proxy_for(&settings, &req.url));
         req.http = jobs::http_preference(&settings);
         let cfg = jobs::engine_config(&settings);
         let fetch = prism_engine::fetch_small_file(&cfg, &req, MAX_TORRENT_FILE);
@@ -1689,6 +1696,7 @@ impl Core {
                     .into_iter()
                     .flatten()
                     .any(|u| on_sites(u, ACCOUNT_LOCK_SITES));
+                let proxy = jobs::proxy_for(&self.settings(), &parsed);
                 let probe = prism_engine::VariantProbeRequest {
                     url: parsed,
                     kind,
@@ -1704,7 +1712,7 @@ impl Core {
                     cookies: s("cookies").filter(|_| !locks),
                     referer,
                     user_agent: s("userAgent"),
-                    proxy: None,
+                    proxy: Some(proxy),
                 };
                 let cfg = jobs::engine_config(&self.settings());
                 match prism_engine::list_variants(&cfg, &probe).await {
@@ -2090,7 +2098,7 @@ fn on_sites(url: &str, sites: &[&str]) -> bool {
 }
 
 /// A `*` / `?` wildcard match, ignoring case (the extension's `globToRegExp`).
-fn wildcard(pattern: &str, text: &str) -> bool {
+pub(crate) fn wildcard(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.to_lowercase().chars().collect();
     let t: Vec<char> = text.to_lowercase().chars().collect();
     let (mut pi, mut ti) = (0, 0);
@@ -2736,6 +2744,63 @@ mod file_name_tests {
         assert_eq!(items[0].category, "video");
         assert_eq!(items[1].file_name, "b.zip");
         assert_eq!(items[1].category, "compressed");
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_batch_takes_the_name_the_server_gives() {
+        // #264: a short link's file kept the name guessed from its address; the server names
+        // it only in its answer (Content-Disposition). A typed name still wins.
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let dl = tmp.path().join("dl");
+        let cd = "attachment%3B%20filename%3D%22Real%20name.mkv%22";
+        let short = server.url(&format!("/file/a1b2c3d4?size=2000&cd={cd}"));
+        let typed = server.url(&format!("/file/e5f6?size=2000&cd={cd}"));
+        let b = core.open_batch(
+            "Links".into(),
+            None,
+            [&short, &typed]
+                .into_iter()
+                .map(|u| BatchEntry {
+                    url: u.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+        let items = core
+            .confirm_batch(BatchDecision {
+                id: b.id,
+                urls: vec![short.to_string(), typed.to_string()],
+                save_dir: Some(dl.clone()),
+                mode: StartMode::Now,
+                names: [(typed.to_string(), "Mine.mkv".to_string())].into(),
+            })
+            .unwrap();
+        let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let done: Vec<_> = ids
+                .iter()
+                .filter_map(|id| core.item(id))
+                .filter(|i| i.status == Status::Completed)
+                .collect();
+            if done.len() == ids.len() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the batch didn't finish"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(core.item(&ids[0]).unwrap().file_name, "Real name.mkv");
+        assert!(dl.join("Real name.mkv").exists());
+        assert_eq!(core.item(&ids[1]).unwrap().file_name, "Mine.mkv");
+        assert!(dl.join("Mine.mkv").exists());
         core.shutdown().await;
     }
 

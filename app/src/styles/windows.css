@@ -181,6 +181,13 @@
 .details .sstat { padding: 7px 8px; }
 .details .sstat .v { font-size: 12.5px; }
 .details .lane { grid-template-columns: 20px minmax(60px, 1fr) 104px 64px; }
+/* Fewer details: no file map or connections; the footer stays at the bottom. Nothing stretches,
+   so the window can be measured to fit its content. */
+.details--fewer .dialog__footer { margin-top: auto; }
+.details__more { margin-inline-end: 4px; color: var(--text-secondary); }
+/* Dev preview: the pretend window shrinks to its content, as the real one does. */
+.preview-window:has(.details--fewer) { height: auto !important; }
+.preview-window .details--fewer { position: relative; }
 .details .dialog__footer .opt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); }
 
 /* ---- mini ---------------------------------------------------------------------- */

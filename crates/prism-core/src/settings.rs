@@ -85,7 +85,7 @@ pub struct General {
     /// Finished downloads leave the list this many days after they finished (0 = never, #224);
     /// their files stay, and so do downloads kept with "Keep in list".
     pub remove_finished_after_days: u32,
-    /// UI language code ("en", "cs", "de", "es", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
+    /// UI language code ("en", "cs", "de", "el", "es", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
     /// the system's language.
     pub language: String,
     /// macOS (#34): no Dock icon while Prism waits in the menu bar (it's back while the main
@@ -378,12 +378,13 @@ pub struct Capture {
 }
 
 pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
-    "3gp", "7z", "aac", "ace", "aif", "aiff", "apk", "appimage", "arj", "asf", "avi", "bin", "bz2",
-    "cab", "deb", "dmg", "exe", "flac", "flv", "gz", "gzip", "img", "iso", "lzh", "m4a", "m4v",
-    "mkv", "mov", "mp3", "mp4", "mpa", "mpe", "mpeg", "mpg", "msi", "msix", "msu", "ogg", "ogv",
-    "opus", "pdf", "pkg", "ppt", "pptx", "qt", "r00", "r01", "ra", "rar", "rm", "rmvb", "rpm",
-    "sea", "sit", "sitx", "tar", "tgz", "tif", "tiff", "torrent", "wav", "webm", "wma", "wmv",
-    "xz", "z", "zip", "zst",
+    // Split archives: file.7z.001, file.zip.002 (#277).
+    "0??", "3gp", "7z", "aac", "ace", "aif", "aiff", "apk", "appimage", "arj", "asf", "avi", "bin",
+    "bz2", "cab", "deb", "dmg", "exe", "flac", "flv", "gz", "gzip", "img", "iso", "lzh", "m4a",
+    "m4v", "mkv", "mov", "mp3", "mp4", "mpa", "mpe", "mpeg", "mpg", "msi", "msix", "msu", "ogg",
+    "ogv", "opus", "pdf", "pkg", "ppt", "pptx", "qt", "r00", "r01", "ra", "rar", "rm", "rmvb",
+    "rpm", "sea", "sit", "sitx", "tar", "tgz", "tif", "tiff", "torrent", "wav", "webm", "wma",
+    "wmv", "xz", "z", "zip", "zst",
 ];
 
 impl Default for Capture {
@@ -573,6 +574,9 @@ pub struct Video {
     /// "srt" (what almost every player reads) or "original" (as the site serves them).
     pub subtitle_format: String,
     pub subtitle_langs: String,
+    /// When a video has no subtitles in those languages, take the site's machine-made ones
+    /// (YouTube's automatic captions, #257).
+    pub auto_subtitles: bool,
     pub embed_thumbnail: bool,
     pub embed_metadata: bool,
     pub embed_chapters: bool,
@@ -600,6 +604,7 @@ impl Default for Video {
             write_subtitles: false,
             subtitle_format: "srt".into(),
             subtitle_langs: "en.*".into(),
+            auto_subtitles: false,
             embed_thumbnail: true,
             embed_metadata: true,
             embed_chapters: true,

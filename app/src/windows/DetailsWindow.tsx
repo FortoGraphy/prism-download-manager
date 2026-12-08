@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { RateField, Switch } from "../components/Controls";
 import { IconButton } from "../components/IconButton";
 import { useItemDetails } from "../components/useItemDetails";
 import { ConnectionLanes, FileMap, FileTile, PeerLanes, PieceMap, ProgressBar, SpeedChart } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
-import { api } from "../lib/api";
+import { api, inTauri } from "../lib/api";
 import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
 import { canPause, formatPct, progressOf, statusView } from "../lib/present";
@@ -13,6 +13,7 @@ import { useApp } from "../lib/store";
 import { attempt } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText, win } from "../lib/win";
+import { uiZoom } from "../lib/zoom";
 
 export default function DetailsWindow({ id, simple }: { id: string; simple?: boolean }) {
   const item = useApp((s) => s.items[id]);
@@ -21,6 +22,17 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
   const details = useItemDetails(id, 500);
   const [pinned, setPinned] = useState(false);
   const [limitDraft, setLimitDraft] = useState<number | null>(null);
+  // Like Windows Explorer's copy dialog: "Fewer details" keeps the progress and hides the
+  // file map and the connections, and the window shrinks to fit. Each kind of window remembers it.
+  const kind = simple ? "progress" : "details";
+  const [fewer, setFewerState] = useState(() => loadFewer(kind));
+  const setFewer = (on: boolean) => {
+    setFewerState(on);
+    saveFewer(kind, on);
+  };
+  // The state and an error banner change how tall the content is: fit the window again.
+  const shape = `${useApp((s) => s.progress[id]?.status ?? s.items[id]?.status)}|${!!item?.error}`;
+  useFitDetails(kind, fewer, !!item, shape);
 
   if (!item)
     return (
@@ -57,7 +69,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
     <WindowFrame
       kind="details"
       minimizable
-      className="details"
+      className={`details${fewer ? " details--fewer" : ""}`}
       icon={<Icon name={sv.icon} size={16} className={`text-${sv.tone === "neutral" ? "tertiary" : sv.tone}`} />}
       title={`${sv.label}${p.pct != null && status !== "completed" ? ` · ${Math.floor(p.pct)}%` : ""} · ${item.fileName}`}
       actions={
@@ -134,11 +146,13 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
           </div>
         </div>
         <ProgressBar value={p.fraction} state={sv.bar} size="thick" label={t("Progress")} />
-        <div className="map">
-          <span>{t("File map")}</span>
-          {isTorrent ? <PieceMap pieces={pieces} /> : <FileMap segments={segments} size={item.size ?? 0} unit={unit} />}
-          <span className="tnum">{isTorrent ? (pieces ? t("Pieces {done} / {total}", { done: pieces.done, total: pieces.total }) : "—") : t("{count} segments", { count: segments.length })}</span>
-        </div>
+        {!fewer && (
+          <div className="map">
+            <span>{t("File map")}</span>
+            {isTorrent ? <PieceMap pieces={pieces} /> : <FileMap segments={segments} size={item.size ?? 0} unit={unit} />}
+            <span className="tnum">{isTorrent ? (pieces ? t("Pieces {done} / {total}", { done: pieces.done, total: pieces.total }) : "—") : t("{count} segments", { count: segments.length })}</span>
+          </div>
+        )}
         {status === "failed" && item.error && (
           <div className="banner banner--danger">
             <Icon name="status-error" size={16} />
@@ -147,42 +161,47 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
         )}
       </div>
 
-      <div className={`panel${simple ? " panel--single" : ""}`}>
-        <div className="panel__conn">
-          <div className="ph">{isTorrent ? t("Peers") : t("Connections")}</div>
-          {status === "completed" ? (
-            <p className="lanes__empty">{t("Download complete.")}</p>
-          ) : isTorrent ? (
-            <PeerLanes peers={torrent?.peers ?? []} max={12} />
-          ) : (
-            <ConnectionLanes segments={segments} max={12} unit={unit} />
+      {!fewer && (
+        <div className={`panel${simple ? " panel--single" : ""}`}>
+          <div className="panel__conn">
+            <div className="ph">{isTorrent ? t("Peers") : t("Connections")}</div>
+            {status === "completed" ? (
+              <p className="lanes__empty">{t("Download complete.")}</p>
+            ) : isTorrent ? (
+              <PeerLanes peers={torrent?.peers ?? []} max={12} />
+            ) : (
+              <ConnectionLanes segments={segments} max={12} unit={unit} />
+            )}
+          </div>
+          {!simple && (
+            <div className="panel__speed">
+              <div className="ph">
+                {t("Speed")} <span>{t("last 60 s")}</span>
+              </div>
+              <SpeedChart samples={samples} height={150} />
+              <div className="sstats">
+                <div className="sstat">
+                  <div className="k">{t("Now")}</div>
+                  <div className="v tnum">{formatSpeed(speed)}</div>
+                </div>
+                <div className="sstat">
+                  <div className="k">{t("Average")}</div>
+                  <div className="v tnum">{formatSpeed(avg)}</div>
+                </div>
+                <div className="sstat">
+                  <div className="k">{t("Peak")}</div>
+                  <div className="v tnum">{formatSpeed(Math.max(0, ...history))}</div>
+                </div>
+              </div>
+            </div>
           )}
         </div>
-        {!simple && (
-          <div className="panel__speed">
-            <div className="ph">
-              {t("Speed")} <span>{t("last 60 s")}</span>
-            </div>
-            <SpeedChart samples={samples} height={150} />
-            <div className="sstats">
-              <div className="sstat">
-                <div className="k">{t("Now")}</div>
-                <div className="v tnum">{formatSpeed(speed)}</div>
-              </div>
-              <div className="sstat">
-                <div className="k">{t("Average")}</div>
-                <div className="v tnum">{formatSpeed(avg)}</div>
-              </div>
-              <div className="sstat">
-                <div className="k">{t("Peak")}</div>
-                <div className="v tnum">{formatSpeed(Math.max(0, ...history))}</div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      )}
 
       <footer className="dialog__footer">
+        <button type="button" className="btn btn--ghost btn--sm details__more" aria-expanded={!fewer} onClick={() => setFewer(!fewer)}>
+          <Icon name={fewer ? "chevron-down" : "chevron-up"} size={14} /> {fewer ? t("More details") : t("Fewer details")}
+        </button>
         <label className="opt" data-tip={limit === 0 && settings?.downloads.speedLimiterEnabled ? t("Also shares the global {speed} limit (Settings → Speed & queues)", { speed: formatSpeed(settings.downloads.speedLimit) }) : undefined}>
           <Switch checked={limit > 0} label={t("Limit speed")} onChange={(on) => setLimit(on ? limit || 2 * 1024 * 1024 : 0)} />
           {t("Limit")}
@@ -224,4 +243,82 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
       </footer>
     </WindowFrame>
   );
+}
+
+const FEWER_KEY = "prism.details.fewer";
+const HEIGHT_KEY = "prism.details.height";
+/** The smallest size of each kind with every detail shown (as in `src-tauri/src/windows.rs`). */
+const FULL_MIN: Record<string, [number, number]> = { details: [640, 480], progress: [640, 340] };
+
+function readJson(key: string): Record<string, unknown> {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+function writeJson(key: string, kind: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...readJson(key), [kind]: value }));
+  } catch {
+    /* storage unavailable (private mode / preview) */
+  }
+}
+
+function loadFewer(kind: string): boolean {
+  return readJson(FEWER_KEY)[kind] === true;
+}
+
+function saveFewer(kind: string, on: boolean) {
+  writeJson(FEWER_KEY, kind, on);
+}
+
+/** Fewer details: the window shrinks to its content and keeps its full height to grow back to. */
+function useFitDetails(kind: string, fewer: boolean, ready: boolean, shape: string) {
+  const zoom = useApp((s) => uiZoom(s.settings));
+  // What the switch was at the last fit; null until the download is shown. Only a switch made
+  // in this window saves the full height or brings it back: a window that opens with fewer
+  // details keeps the height saved before, and one showing every detail keeps the size and the
+  // limits it has (also when its state or an error banner changes).
+  const was = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    if (!inTauri || !ready) return;
+    const before = was.current;
+    was.current = fewer;
+    const toFewer = fewer && before === false;
+    const toMore = !fewer && before === true;
+    if (!fewer && !toMore) return;
+    const fit = async () => {
+      const frame = document.querySelector<HTMLElement>(".details");
+      if (!frame) return;
+      // The frame fills the window, so add up its parts instead of measuring the frame itself
+      // (their margins are 0, except the footer's `auto`, which is only the leftover space).
+      const content = [...frame.children].reduce((sum, el) => sum + (el as HTMLElement).offsetHeight, 0);
+      const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
+      const w = getCurrentWindow();
+      if (await w.isMaximized()) return;
+      const [scale, inner] = await Promise.all([w.scaleFactor(), w.innerSize()]);
+      const width = inner.width / scale;
+      const height = inner.height / scale;
+      const [minW, minH] = FULL_MIN[kind];
+      if (fewer) {
+        const target = Math.ceil(content * zoom);
+        if (toFewer && height > target + 1) writeJson(HEIGHT_KEY, kind, height);
+        // Never wider than the window is: on a small screen it opened narrower than its minimum.
+        await w.setMinSize(new LogicalSize(Math.min(minW * zoom, width), target));
+        if (Math.abs(height - target) > 1) await w.setSize(new LogicalSize(width, target));
+      } else {
+        const saved = Number(readJson(HEIGHT_KEY)[kind]) || 0;
+        const full = Math.max(height, saved || minH * zoom);
+        await w.setMinSize(new LogicalSize(Math.min(minW * zoom, width), Math.min(minH * zoom, full)));
+        if (full > height + 1) await w.setSize(new LogicalSize(width, full));
+      }
+    };
+    const run = () => void fit().catch((e) => console.warn("details: could not fit the window", e));
+    run();
+    // A newly opened window may still get its remembered size back just after: fit it again.
+    const later = window.setTimeout(run, 500);
+    return () => window.clearTimeout(later);
+  }, [kind, fewer, ready, zoom, shape]);
 }

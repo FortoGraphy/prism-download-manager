@@ -289,11 +289,52 @@ pub(crate) fn proxy_config(s: &Settings) -> ProxyConfig {
     }
 }
 
-fn proxy_url(s: &Settings) -> Option<String> {
+/// The proxy for a request to `url`: none for a host on the bypass list (#262). The system
+/// proxy keeps its own exceptions.
+pub(crate) fn proxy_for(s: &Settings, url: &Url) -> ProxyConfig {
     match proxy_config(s) {
-        ProxyConfig::Http { url, .. } | ProxyConfig::Socks5 { url, .. } => Some(url),
-        _ => None,
+        ProxyConfig::Http { .. } | ProxyConfig::Socks5 { .. }
+            if url
+                .host_str()
+                .is_some_and(|h| prism_video::proxy_bypassed(h, &s.proxy.bypass)) =>
+        {
+            ProxyConfig::None
+        }
+        p => p,
     }
+}
+
+/// The proxy as one URL, for yt-dlp and the tool downloads: its user name and password go
+/// inside, percent-encoded (#262: SOCKS5 with a password failed for videos without them).
+fn proxy_url(s: &Settings) -> Option<String> {
+    let (url, username, password) = match proxy_config(s) {
+        ProxyConfig::Http {
+            url,
+            username,
+            password,
+        }
+        | ProxyConfig::Socks5 {
+            url,
+            username,
+            password,
+        } => (url, username, password),
+        _ => return None,
+    };
+    let Some(user) = username else {
+        return Some(url);
+    };
+    let Ok(mut parsed) = Url::parse(&url) else {
+        return Some(url);
+    };
+    if parsed.set_username(&user).is_err()
+        || parsed
+            .set_password(Some(password.as_deref().unwrap_or("")))
+            .is_err()
+    {
+        return Some(url);
+    }
+    // `Url` adds a "/" path to http URLs; yt-dlp takes the proxy either way.
+    Some(parsed.to_string())
 }
 
 pub(crate) fn engine_config(s: &Settings) -> EngineConfig {
@@ -326,6 +367,7 @@ pub(crate) fn video_options(s: &Settings) -> VideoOptions {
         cookies_from_browser: (!s.video.cookies_from_browser.is_empty())
             .then(|| s.video.cookies_from_browser.clone()),
         proxy: proxy_url(s),
+        proxy_bypass: s.proxy.bypass.clone(),
         preferred_codec: (!s.video.preferred_codec.is_empty())
             .then(|| s.video.preferred_codec.clone()),
         ..VideoOptions::default()
@@ -517,7 +559,7 @@ pub(crate) struct ProbeFailure {
 /// the settings. `None` for an address that isn't one.
 pub(crate) fn capture_request(n: &NewItem, settings: &Settings) -> Option<DownloadRequest> {
     let mut req: DownloadRequest = serde_json::from_value(request_json(n, settings)).ok()?;
-    req.proxy = Some(proxy_config(settings));
+    req.proxy = Some(proxy_for(settings, &req.url));
     req.http = http_preference(settings);
     crate::huggingface::authorize(&mut req, settings);
     Some(req)
@@ -600,7 +642,7 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     req.expect_file = crate::categories::is_binary_file_name(&item.file_name);
     req.connections = item.connections.max(1);
     req.speed_limit = item.speed_limit;
-    req.proxy = Some(proxy_config(settings));
+    req.proxy = Some(proxy_for(settings, &req.url));
     req.http = http_preference(settings);
     req.max_retries = Some(settings.downloads.max_retries);
     req.use_server_timestamp = settings.downloads.use_server_timestamp;
@@ -1071,7 +1113,7 @@ impl VideoJob {
             };
             req.max_request_size = s.chunk_size;
             req.speed_limit = item.speed_limit;
-            req.proxy = Some(proxy_config(&settings));
+            req.proxy = Some(proxy_for(&settings, &req.url));
             let key = piece.map_or(&s.file_name, |p| &p.body);
             let resume = stored.get(key).cloned().map(|st| st.with_url(url));
             let h = core.0.engine.start(req, resume, limiters_for(core, item));
@@ -1316,7 +1358,7 @@ async fn find_part(
         let url = Url::parse(&s.url).context("stream URL")?;
         let mut req = DownloadRequest::new(url, temp.to_path_buf());
         req.headers = s.headers.clone();
-        req.proxy = Some(proxy_config(&settings));
+        req.proxy = Some(proxy_for(&settings, &req.url));
         let mut file = core.0.engine.remote_file(&req).map_err(engine_err)?;
         let mut head = file.read(0, index::HEAD).await.map_err(engine_err)?;
         let ix = loop {
@@ -1440,6 +1482,7 @@ fn output_options(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect(),
+        auto_subtitles: v.auto_subtitles,
         embed_thumbnail: v.embed_thumbnail,
         embed_metadata: v.embed_metadata,
         embed_chapters: v.embed_chapters,
@@ -2047,6 +2090,18 @@ mod tests {
     }
 
     #[test]
+    fn auto_generated_subtitles_follow_the_setting_and_the_window() {
+        // #257: YouTube's automatic captions were never asked for.
+        let item = DownloadItem::default();
+        let mut settings = Settings::default();
+        assert!(!output_options(&serde_json::json!({}), &item, &settings).auto_subtitles);
+        settings.video.auto_subtitles = true;
+        assert!(output_options(&serde_json::json!({}), &item, &settings).auto_subtitles);
+        let spec = serde_json::json!({"options": {"autoSubtitles": false}});
+        assert!(!output_options(&spec, &item, &settings).auto_subtitles);
+    }
+
+    #[test]
     fn the_probe_cache_stays_small() {
         // #186: every probed page was kept for good.
         let mut probes = HashMap::new();
@@ -2163,6 +2218,53 @@ mod tests {
         );
         s.proxy.mode = ProxyMode::None;
         assert_eq!(proxy_config(&s), ProxyConfig::None);
+    }
+
+    /// #262: yt-dlp gets the proxy's user name and password inside its URL, and a host on the
+    /// bypass list connects directly (downloads and videos alike).
+    #[test]
+    fn proxy_login_and_bypass() {
+        let mut s = Settings::default();
+        s.proxy.mode = ProxyMode::Socks5;
+        s.proxy.address = "proxy.example:1080".into();
+        assert_eq!(
+            video_options(&s).proxy.as_deref(),
+            Some("socks5h://proxy.example:1080")
+        );
+        s.proxy.username = "user".into();
+        s.proxy.password = "p@ss word".into();
+        assert_eq!(
+            video_options(&s).proxy.as_deref(),
+            Some("socks5h://user:p%40ss%20word@proxy.example:1080")
+        );
+        s.proxy.mode = ProxyMode::Http;
+        s.proxy.address = "http://proxy.example:3128".into();
+        assert_eq!(
+            video_options(&s).proxy.as_deref(),
+            Some("http://user:p%40ss%20word@proxy.example:3128/")
+        );
+
+        s.proxy.bypass = vec!["*.lan".into(), "x.com".into()];
+        assert_eq!(video_options(&s).proxy_bypass, s.proxy.bypass);
+        let url = |u: &str| Url::parse(u).unwrap();
+        assert_eq!(
+            proxy_for(&s, &url("http://nas.lan/a.zip")),
+            ProxyConfig::None
+        );
+        assert_eq!(
+            proxy_for(&s, &url("https://video.x.com/v.mp4")),
+            ProxyConfig::None
+        );
+        assert!(matches!(
+            proxy_for(&s, &url("https://example.com/a.zip")),
+            ProxyConfig::Http { .. }
+        ));
+        // The system proxy keeps its own exceptions.
+        s.proxy.mode = ProxyMode::System;
+        assert_eq!(
+            proxy_for(&s, &url("http://nas.lan/a.zip")),
+            ProxyConfig::System
+        );
     }
 
     #[test]

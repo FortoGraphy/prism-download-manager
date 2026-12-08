@@ -1,5 +1,5 @@
-// Download table column model. Visibility is persisted in settings.appearance.visibleColumns,
-// widths (a per-viewer convenience) in localStorage.
+// Download table column model. Visibility and order are persisted in settings.appearance.visibleColumns
+// (the columns shown, left to right), widths (a per-viewer convenience) in localStorage.
 
 import { tk } from "./i18n";
 import type { SortKey } from "./store";
@@ -43,19 +43,38 @@ export const COLUMNS: ColumnDef[] = [
 
 export const COLUMN_KEYS = COLUMNS.map((c) => c.key);
 
-/** Visible columns in canonical order; the name column is always shown. */
+const DEFAULT_VISIBLE: ColumnKey[] = ["name", "size", "status", "progress", "speed", "eta", "added"];
+
+/** The columns to show, in the order of `visible` (#224); the name column is always shown. */
 export function resolveColumns(visible: string[] | undefined): ColumnDef[] {
-  const set = new Set(visible?.length ? visible : ["name", "size", "status", "progress", "speed", "eta", "added"]);
-  set.add("name");
-  return COLUMNS.filter((c) => set.has(c.key));
+  const out: ColumnDef[] = [];
+  for (const key of visible?.length ? visible : DEFAULT_VISIBLE) {
+    const col = COLUMNS.find((c) => c.key === key);
+    if (col && !out.includes(col)) out.push(col);
+  }
+  if (!out.some((c) => c.key === "name")) out.unshift(COLUMNS[0]!);
+  return out;
 }
 
+/** Shows or hides a column; a column that comes back goes before the next one it precedes in the default order. */
 export function toggleColumn(visible: string[], key: ColumnKey): string[] {
   if (key === "name") return visible;
-  const set = new Set(visible);
-  if (set.has(key)) set.delete(key);
-  else set.add(key);
-  return COLUMN_KEYS.filter((k) => set.has(k) || k === "name");
+  const keys = resolveColumns(visible).map((c) => c.key);
+  if (keys.includes(key)) return keys.filter((k) => k !== key);
+  const next = COLUMN_KEYS.slice(COLUMN_KEYS.indexOf(key) + 1).find((k) => keys.includes(k));
+  const at = next ? keys.indexOf(next) : keys.length;
+  return [...keys.slice(0, at), key, ...keys.slice(at)];
+}
+
+/** Moves `from` to where `to` is: past it when it came from before it, before it otherwise. */
+export function moveColumn(visible: string[], from: ColumnKey, to: ColumnKey): string[] {
+  const keys = resolveColumns(visible).map((c) => c.key);
+  const a = keys.indexOf(from);
+  const b = keys.indexOf(to);
+  if (a < 0 || b < 0 || a === b) return keys;
+  keys.splice(a, 1);
+  keys.splice(b, 0, from);
+  return keys;
 }
 
 /** CSS grid template: leading checkbox, columns (name flexes), trailing actions. */

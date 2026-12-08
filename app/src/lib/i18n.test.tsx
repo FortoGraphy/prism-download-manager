@@ -29,6 +29,13 @@ const forms = (entry: string | PluralEntry) => (typeof entry === "string" ? [ent
 describe("translations", () => {
   const keys = usedKeys();
 
+  it("covers the complete reference catalog in Greek", () => {
+    expect(Object.keys(CATALOGS.el).sort()).toEqual(Object.keys(CATALOGS.de).sort());
+    for (const key of Object.keys(CATALOGS.en)) {
+      expect(Object.keys(CATALOGS.el[key]).sort(), key).toEqual(["one", "other"]);
+    }
+  });
+
   it("finds the texts the code translates", () => {
     expect(keys.size).toBeGreaterThan(300);
   });
@@ -72,6 +79,9 @@ describe("t()", () => {
     expect(resolveLanguage("de", ["cs-CZ"])).toBe("de");
     expect(resolveLanguage("", ["ja-JP", "it-IT", "en"])).toBe("ja");
     expect(resolveLanguage("ja", ["en-US"])).toBe("ja");
+    expect(resolveLanguage("", ["el-GR"])).toBe("el");
+    expect(resolveLanguage("", ["ko-KR", "el-CY"])).toBe("el");
+    expect(resolveLanguage("EL_cy", ["en-US"])).toBe("el");
     expect(resolveLanguage("", ["cs"])).toBe("cs");
     expect(resolveLanguage("", ["vi-VN"])).toBe("vi");
     expect(resolveLanguage("", ["vi"])).toBe("vi");
@@ -128,6 +138,13 @@ describe("t()", () => {
     } finally {
       setLanguage("en");
     }
+  });
+
+  it("uses Greek singular only for one and interpolates the count", () => {
+    setLanguage("el");
+    expect([0, 1, 2, 1.5].map((count) => t("{count} files", { count }))).toEqual([
+      "0 αρχεία", "1 αρχείο", "2 αρχεία", "1.5 αρχεία",
+    ]);
   });
 
   it("uses the same Japanese counter for every count", () => {

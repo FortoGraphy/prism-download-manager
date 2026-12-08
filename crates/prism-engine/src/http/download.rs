@@ -469,6 +469,7 @@ fn record_meta(
     m.total = total;
     m.etag = info.etag.clone();
     m.last_modified = info.last_modified.clone();
+    m.content_encoding = info.content_encoding.clone();
     m.resumable = ranged;
     m.part_path = Some(p.part_path.clone());
     m.final_path = Some(p.final_path.clone());
@@ -506,6 +507,7 @@ async fn setup_resume(
         m.total = Some(total);
         m.etag = state.etag.clone();
         m.last_modified = state.last_modified.clone();
+        m.content_encoding = state.content_encoding.clone();
         m.resumable = true;
         m.part_path = Some(state.part_path.clone());
         m.final_path = Some(state.final_path.clone());

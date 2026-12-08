@@ -173,7 +173,7 @@ impl TorrentEngine {
         keep: &(dyn Fn(&str) -> bool + Send + Sync),
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
-        forget_saved(state_dir, keep);
+        prepare_saved(state_dir, keep);
         let opts = || SessionOptions {
             fastresume: true,
             persistence: Some(SessionPersistenceConfig::Json {
@@ -209,7 +209,7 @@ impl TorrentEngine {
         keep: &(dyn Fn(&str) -> bool + Send + Sync),
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
-        forget_saved(state_dir, keep);
+        prepare_saved(state_dir, keep);
         let opts = || SessionOptions {
             dht: None,
             disable_trackers: true,
@@ -503,9 +503,9 @@ fn piece_map(total: u32, runs: usize, has: impl Fn(u32) -> bool) -> TorrentPiece
 }
 
 /// Drops the torrents `keep` says no to from the session's saved state (librqbit's
-/// `session.json` and its `<hash>.torrent` / `<hash>.bitv` files). Best effort: a state it can't
-/// read is left as it is.
-fn forget_saved(state_dir: &Path, keep: &dyn Fn(&str) -> bool) {
+/// `session.json` and its `<hash>.torrent` / `<hash>.bitv` files), and marks the others paused.
+/// Best effort: a state it can't read is left as it is.
+fn prepare_saved(state_dir: &Path, keep: &dyn Fn(&str) -> bool) {
     let db = state_dir.join("session.json");
     let Ok(text) = std::fs::read_to_string(&db) else {
         return;
@@ -524,11 +524,26 @@ fn forget_saved(state_dir: &Path, keep: &dyn Fn(&str) -> bool) {
             (!keep(&hash)).then(|| (id.clone(), hash))
         })
         .collect();
-    if gone.is_empty() {
-        return;
-    }
     for (id, _) in &gone {
         torrents.remove(id);
+    }
+    // Saved as running when Prism stopped without pausing them (killed, or closed by an
+    // installer), the session would start them itself: they downloaded unseen while their rows
+    // said paused, and resuming one failed with "torrent is already live". Prism decides what
+    // runs: a download's job resumes its own torrent. (Pausing them once loaded doesn't hold:
+    // librqbit drops a pause asked for while it checks the data.)
+    let mut paused = 0;
+    for t in torrents.values_mut() {
+        if let Some(p) = t
+            .get_mut("is_paused")
+            .filter(|p| p.as_bool() == Some(false))
+        {
+            *p = serde_json::Value::Bool(true);
+            paused += 1;
+        }
+    }
+    if gone.is_empty() && paused == 0 {
+        return;
     }
     let tmp = state_dir.join("session.json.prism-tmp");
     let written = serde_json::to_vec(&doc)
@@ -545,7 +560,9 @@ fn forget_saved(state_dir: &Path, keep: &dyn Fn(&str) -> bool) {
             let _ = std::fs::remove_file(state_dir.join(format!("{hash}.{ext}")));
         }
     }
-    tracing::info!("forgot {} finished torrents", gone.len());
+    if !gone.is_empty() {
+        tracing::info!("forgot {} finished torrents", gone.len());
+    }
 }
 
 /// Where a torrent's content ends up inside `output_folder`: its own folder (named after the

@@ -26,6 +26,7 @@
 mod backoff;
 mod checksum;
 mod config;
+mod encoding;
 mod engine;
 mod error;
 pub mod filename;

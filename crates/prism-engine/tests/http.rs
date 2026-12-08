@@ -831,6 +831,117 @@ async fn global_and_queue_limiters_apply() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_body_gzipped_against_identity_is_saved_decoded() {
+    // #290: S3 sends a stored-gzipped installer with `Content-Encoding: gzip` though the engine
+    // asks for `identity`. The ranges count the gzipped bytes; the saved file is the installer.
+    use std::io::Write;
+    let srv = default_server().await;
+    let original = expected_bytes(31, 0..4 * MIB);
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(&original).unwrap();
+    let gzipped = gz.finish().unwrap();
+    assert!(
+        gzipped.len() as u64 > 2 * MIB,
+        "big enough for several connections"
+    );
+    srv.put_blob(
+        "OverwolfInstaller.exe",
+        gzipped.clone(),
+        "application/octet-stream",
+    );
+    srv.put_blob("kernel.tar.gz", gzipped.clone(), "application/x-gzip");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = request(
+        &srv.url("/blob/OverwolfInstaller.exe?encoding=gzip"),
+        dir.path(),
+        4,
+    );
+    req.checksum = Some(ExpectedChecksum {
+        algo: ChecksumAlgo::Sha256,
+        hex: prism_testserver::sha256_hex(&original),
+    });
+    let h = engine().start(req, None, vec![]);
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(done.size, original.len() as u64);
+    assert_eq!(done.checksum_ok, Some(true));
+    assert_eq!(std::fs::read(&done.path).unwrap(), original);
+    assert!(
+        srv.stats()
+            .requests
+            .iter()
+            .filter(|r| r.range.is_some())
+            .count()
+            >= 2,
+        "the gzipped bytes still came over ranges"
+    );
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        ["OverwolfInstaller.exe"],
+        "no part or temporary file left"
+    );
+
+    // A .gz archive stays an archive, as in a browser.
+    let dir = tempfile::tempdir().unwrap();
+    let done = wait(
+        &engine().start(
+            request(&srv.url("/blob/kernel.tar.gz?encoding=gzip"), dir.path(), 4),
+            None,
+            vec![],
+        ),
+        60,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&done.path).unwrap(), gzipped);
+
+    // A server that says gzip but sends plain bytes: kept as sent.
+    srv.put_blob("plain.exe", original.clone(), "application/octet-stream");
+    let dir = tempfile::tempdir().unwrap();
+    let done = wait(
+        &engine().start(
+            request(&srv.url("/blob/plain.exe?encoding=gzip"), dir.path(), 4),
+            None,
+            vec![],
+        ),
+        60,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&done.path).unwrap(), original);
+
+    // The gzip mark, but cut off: the download fails instead of saving a broken file.
+    let mut broken = gzipped.clone();
+    broken.truncate(gzipped.len() / 2);
+    srv.put_blob("broken.exe", broken, "application/octet-stream");
+    let dir = tempfile::tempdir().unwrap();
+    let err = wait(
+        &engine().start(
+            request(&srv.url("/blob/broken.exe?encoding=gzip"), dir.path(), 4),
+            None,
+            vec![],
+        ),
+        60,
+    )
+    .await
+    .unwrap_err();
+    assert!(err.user_message().contains("gzip"), "{err}");
+    assert!(!dir.path().join("broken.exe").exists());
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names.iter().all(|n| !n.ends_with(".decoded")),
+        "no decoded copy left: {names:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn checksum_verification() {
     let srv = default_server().await;
     let size = 2 * MIB;

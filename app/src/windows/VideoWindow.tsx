@@ -7,7 +7,7 @@ import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, onCoreEvent, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
 import { formatBytes, formatClock, hostOf } from "../lib/format";
-import { noSubtitlesFor, splitLangs } from "../lib/subtitles";
+import { autoSubtitleFor, noSubtitlesFor, splitLangs, trackLangs } from "../lib/subtitles";
 import { t, tk } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { displayName } from "../lib/present";
@@ -112,6 +112,7 @@ export default function VideoWindow({ id }: { id: string }) {
   const [saveSubs, setSaveSubs] = useState(settings?.video.writeSubtitles ?? false);
   const [subFormat, setSubFormat] = useState<"srt" | "original">(settings?.video.subtitleFormat ?? "srt");
   const [langs, setLangs] = useState(settings?.video.subtitleLangs ?? "en.*");
+  const [autoSubs, setAutoSubs] = useState(settings?.video.autoSubtitles ?? false);
   const [thumb, setThumb] = useState(settings?.video.embedThumbnail ?? true);
   const [meta, setMeta] = useState(settings?.video.embedMetadata ?? true);
   const [embedChapters, setEmbedChapters] = useState(settings?.video.embedChapters ?? true);
@@ -174,7 +175,9 @@ export default function VideoWindow({ id }: { id: string }) {
   const choices = probe?.kind === "video" ? probe.choices : PLAYLIST_CHOICES;
   const { video, mp3 } = useMemo(() => splitChoices(choices), [choices]);
   const picked = format === "mp3" ? mp3 : video.find((c) => c.id === choice) ?? video[0];
-  const subLangs = useMemo(() => (probe?.kind === "video" ? Object.keys(probe.subtitles ?? {}) : []), [probe]);
+  // The core sends a list of tracks; its indexes were shown as languages (#257).
+  const subLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, false) : []), [probe]);
+  const autoLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, true) : []), [probe]);
   const named = (probe?.kind === "video" ? probe.title : probe?.kind === "playlist" ? probe.title : null) ?? cap?.title;
   // The English fallback goes to the core; only the shown one is translated.
   const title = named ?? "Video";
@@ -240,6 +243,7 @@ export default function VideoWindow({ id }: { id: string }) {
           writeSubtitles: saveSubs,
           subtitleFormat: subFormat,
           subLangs: splitLangs(langs),
+          autoSubtitles: autoSubs,
           embedThumbnail: thumb,
           embedMetadata: meta,
           embedChapters,
@@ -432,13 +436,25 @@ export default function VideoWindow({ id }: { id: string }) {
                 <Switch checked={saveSubs} label={t("Save as files")} onChange={setSaveSubs} />
               </div>
             </div>
-            {(subs || saveSubs) && !section && probe.kind === "video" && noSubtitlesFor(splitLangs(langs), subLangs) && (
+            {(subs || saveSubs) && !section && (probe.kind !== "video" || autoLangs.length > 0) && (
+              <div className="vopt">
+                <span>
+                  <Icon name="subtitle" size={15} /> {t("Auto-generated subtitles")}
+                </span>
+                <div className="inline">
+                  <Switch checked={autoSubs} label={t("Auto-generated subtitles")} onChange={setAutoSubs} />
+                </div>
+              </div>
+            )}
+            {(subs || saveSubs) && !section && probe.kind === "video" && noSubtitlesFor(splitLangs(langs), subLangs) && !(autoSubs && autoSubtitleFor(splitLangs(langs), autoLangs)) && (
               <div className="vopt vopt--note">
                 <Icon name="info" size={15} />
                 <span>
-                  {subLangs.length
-                    ? t("This video has no subtitles in {langs}, only in {available}. Type one of them under Subtitles.", { langs: splitLangs(langs).join(", "), available: subLangs.join(", ") })
-                    : t("This video has no subtitles.")}
+                  {autoSubtitleFor(splitLangs(langs), autoLangs)
+                    ? t("This video has only auto-generated subtitles in {langs}. Turn on Auto-generated subtitles to get them.", { langs: splitLangs(langs).join(", ") })
+                    : subLangs.length
+                      ? t("This video has no subtitles in {langs}, only in {available}. Type one of them under Subtitles.", { langs: splitLangs(langs).join(", "), available: subLangs.join(", ") })
+                      : t("This video has no subtitles.")}
                 </span>
               </div>
             )}

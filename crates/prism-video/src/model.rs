@@ -46,6 +46,8 @@ pub struct VideoOptions {
     /// Proxy URL (`http://`, `https://`, `socks5://` ...) for yt-dlp and tool downloads.
     #[serde(deserialize_with = "empty_as_none")]
     pub proxy: Option<String>,
+    /// Hosts that skip [`Self::proxy`] (Settings → Proxy → Proxy bypass), see [`proxy_bypassed`].
+    pub proxy_bypass: Vec<String>,
     /// Use an ffmpeg found on PATH instead of downloading a managed copy.
     pub prefer_system_ffmpeg: bool,
     /// `-N` for yt-dlp fragment downloads.
@@ -70,6 +72,7 @@ impl Default for VideoOptions {
             cookies_from_browser: None,
             user_agent: None,
             proxy: None,
+            proxy_bypass: Vec::new(),
             prefer_system_ffmpeg: true,
             concurrent_fragments: 8,
             delete_temp_inputs: true,
@@ -77,6 +80,74 @@ impl Default for VideoOptions {
             preferred_codec: None,
         }
     }
+}
+
+/// Whether `host` is on a proxy bypass list: `*` (every host), `<local>` (a name without a
+/// dot), a pattern with `*` wildcards (`*.lan`, `192.168.*`), or a name, which also covers the
+/// names under it (`example.com` and `.example.com` both match `cdn.example.com`). Entries may
+/// carry a scheme or a port, as people paste them; case doesn't matter.
+pub fn proxy_bypassed(host: &str, list: &[String]) -> bool {
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    list.iter()
+        .flat_map(|e| e.split([',', ';', ' ', '\n', '\r', '\t']))
+        .filter_map(|e| {
+            let e = e.trim().to_ascii_lowercase();
+            let e = e.split_once("://").map_or(e.as_str(), |(_, rest)| rest);
+            let e = e.split('/').next().unwrap_or_default();
+            // A port, but not the colons of an IPv6 address.
+            let e = match e.rsplit_once(':') {
+                Some((name, port))
+                    if !name.contains(':') && port.chars().all(|c| c.is_ascii_digit()) =>
+                {
+                    name
+                }
+                _ => e,
+            };
+            let e = e
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .trim_end_matches('.');
+            (!e.is_empty()).then(|| e.to_string())
+        })
+        .any(|e| match e.as_str() {
+            "*" => true,
+            "<local>" => !host.contains('.') && !host.contains(':'),
+            p if p.contains('*') => wildcard_match(p, &host),
+            p => {
+                let name = p.trim_start_matches('.');
+                host == name || host.ends_with(&format!(".{name}"))
+            }
+        })
+}
+
+/// `*` matches any run of characters (none included); everything else matches itself.
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let (p, t) = (pattern.as_bytes(), text.as_bytes());
+    let (mut pi, mut ti, mut star, mut mark) = (0, 0, None, 0);
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == b'*' {
+            star = Some(pi);
+            mark = ti;
+            pi += 1;
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|&c| c == b'*')
 }
 
 /// Request context captured by the browser extension for the page.

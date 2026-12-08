@@ -9,7 +9,7 @@ import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
-import { formatDate } from "../../lib/format";
+import { formatAgo, formatDate } from "../../lib/format";
 import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
@@ -1026,8 +1026,17 @@ export function IntegrationList({ status }: { status: IntegrationStatus | null }
 }
 
 function BrowserIntegration() {
-  const { status, busy, repair } = useIntegration();
+  const { status: loaded, busy, repair } = useIntegration();
   const live = useExtensionStatus();
+  // The banner, the guide and the browsers all show the status polled every 2 s (#291): the
+  // banner used to keep what it read when the page opened.
+  const status = live.status ?? loaded;
+  // The repaired status comes back from the repair; read the live one again right away so it
+  // doesn't show the old one until the next tick.
+  const repairNow = async () => {
+    await repair();
+    live.refresh();
+  };
   return (
     <>
       <p className="lead">{t("The Prism extension hands downloads and videos to this app through a native messaging host.")}</p>
@@ -1047,20 +1056,24 @@ function BrowserIntegration() {
                 ? t("This one was added by hand and doesn't update by itself. Prism's extension is now in the Chrome Web Store: remove this one and add it from the store (steps below).")
                 : t("Browsers don't reload an unpacked extension's files by themselves. Click ↻ Reload next to Prism on the extensions page, or restart the browser; if it stays old, remove it and load it again from the folder below.")
               : status?.lastSeen
-                ? t("Last message {date}", { date: formatDate(status.lastSeen) })
+                ? (
+                    <span data-tip={t("{date} · The extension checks in about once a minute while the browser is open, also when nothing is downloading.", { date: formatDate(status.lastSeen) })}>
+                      {t("Last contact from the extension: {when}", { when: formatAgo(status.lastSeen) })}
+                    </span>
+                  )
                 : t("Install the extension, then open any web page.")}
           </div>
         </div>
         <span className="spacer" />
         {needsRepair(status) && (
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={repair}>
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void repairNow()}>
             <Icon name="refresh-url" size={15} /> {busy ? t("Repairing…") : t("Repair")}
           </button>
         )}
       </div>
       <div className="group">
         <div className="group__t">{t("Install the extension")}</div>
-        <BrowserConnect status={live.status ?? status} connected={live.connected} hideOwnStatus />
+        <BrowserConnect status={status} connected={live.connected} hideOwnStatus />
       </div>
       <div className="group">
         <div className="group__t">{t("Browsers")}</div>
@@ -1222,6 +1235,7 @@ function Video({ s }: { s: Settings }) {
         <Row title={t("Subtitle languages")} hint={t("e.g. en.*, cs, all")}>
           <TextField value={s.video.subtitleLangs} onCommit={(v) => save({ video: { subtitleLangs: v } })} label={t("Subtitle languages")} mono />
         </Row>
+        <Toggle title={t("Auto-generated subtitles")} hint={t("When a video has none in these languages")} value={s.video.autoSubtitles ?? false} onChange={(v) => save({ video: { autoSubtitles: v } })} />
         <Toggle title={t("Embed thumbnail")} value={s.video.embedThumbnail} onChange={(v) => save({ video: { embedThumbnail: v } })} />
         <Toggle title={t("Embed metadata")} value={s.video.embedMetadata} onChange={(v) => save({ video: { embedMetadata: v } })} />
         <Toggle title={t("Embed chapters")} value={s.video.embedChapters} onChange={(v) => save({ video: { embedChapters: v } })} />

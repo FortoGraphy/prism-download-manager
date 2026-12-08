@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "../design/icons";
 import { api, type BrowserIntegration, type IntegrationStatus } from "../lib/api";
 import { t, tr } from "../lib/i18n";
@@ -50,6 +50,7 @@ const OS: "windows" | "mac" | "linux" = /Mac/i.test(navigator.userAgent) ? "mac"
 /** Polls the integration status while mounted; `connected` turns true when the extension says hello. */
 export function useExtensionStatus(intervalMs = 2000) {
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
+  const poll = useRef<() => void>(() => undefined);
   useEffect(() => {
     let alive = true;
     const tick = () =>
@@ -57,14 +58,18 @@ export function useExtensionStatus(intervalMs = 2000) {
         (s) => alive && setStatus(s),
         () => undefined,
       );
+    poll.current = tick;
     tick();
     const timer = window.setInterval(tick, intervalMs);
     return () => {
       alive = false;
+      poll.current = () => undefined;
       window.clearInterval(timer);
     };
   }, [intervalMs]);
-  return { status, connected: !!status?.extensionConnected };
+  /** Reads the status now instead of at the next tick (after a repair, say). */
+  const refresh = useCallback(() => poll.current(), []);
+  return { status, connected: !!status?.extensionConnected, refresh };
 }
 
 function pickDefault(browsers: BrowserIntegration[]): string {

@@ -320,6 +320,7 @@ async fn probe_ftp(ctx: &FtpCtx, url: &Url) -> Result<FtpProbe, FetchError> {
         etag: None,
         last_modified,
         accept_ranges: resumable,
+        content_encoding: None,
     };
     Ok(FtpProbe {
         info,

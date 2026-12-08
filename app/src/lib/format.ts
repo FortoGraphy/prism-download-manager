@@ -54,6 +54,14 @@ export function formatDate(ms?: number | null): string {
   return d.toLocaleDateString(getLocale(), { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 
+/** How long ago `ms` was, for a status line: "just now", "5 min ago", then the date (#291). */
+export function formatAgo(ms: number, now = Date.now()): string {
+  const secs = Math.max(0, now - ms) / 1000;
+  if (secs < 60) return t("just now");
+  if (secs < 3600) return t("{count} min ago", { count: Math.floor(secs / 60) });
+  return formatDate(ms);
+}
+
 export function percent(done: number, total?: number | null): number | null {
   if (!total || total <= 0) return null;
   return Math.min(100, (done / total) * 100);

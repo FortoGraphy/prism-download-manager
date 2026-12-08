@@ -24,7 +24,7 @@ pub fn extract_urls(text: &str, extensions: &[String]) -> Vec<String> {
             let path = token.split(['?', '#']).next().unwrap_or("");
             let last = path.rsplit('/').next().unwrap_or("");
             if let Some((_, ext)) = last.rsplit_once('.')
-                && extensions.iter().any(|e| e.eq_ignore_ascii_case(ext))
+                && extensions.iter().any(|e| extension_matches(e, ext))
             {
                 out.push(token.to_string());
             }
@@ -35,6 +35,16 @@ pub fn extract_urls(text: &str, extensions: &[String]) -> Vec<String> {
     }
     out.dedup();
     out
+}
+
+/// One entry of the captured extensions: a name (`zip`) or, as in the browser extension, a
+/// pattern with `*` / `?` (`0??` for split archives, #277).
+fn extension_matches(entry: &str, ext: &str) -> bool {
+    if entry.contains(['*', '?']) {
+        crate::manager::wildcard(entry, ext)
+    } else {
+        entry.eq_ignore_ascii_case(ext)
+    }
 }
 
 /// Background clipboard poller. Dropping the handle stops it.
@@ -173,5 +183,20 @@ mod tests {
             ]
         );
         assert!(extract_urls("hello world", &exts).is_empty());
+    }
+
+    /// Patterns work as in the browser extension: `0??` takes the parts of a split archive (#277).
+    #[test]
+    fn a_pattern_takes_split_archive_parts() {
+        let exts = vec!["0??".to_string(), "zip".to_string()];
+        let text = "https://ex.com/big.7z.001 https://ex.com/big.7z.002 https://ex.com/big.7z.1 https://ex.com/a.0123 https://ex.com/b.ZIP";
+        assert_eq!(
+            extract_urls(text, &exts),
+            vec![
+                "https://ex.com/big.7z.001",
+                "https://ex.com/big.7z.002",
+                "https://ex.com/b.ZIP"
+            ]
+        );
     }
 }
