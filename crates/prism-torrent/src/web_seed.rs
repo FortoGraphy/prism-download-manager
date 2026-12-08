@@ -193,7 +193,7 @@ impl std::fmt::Display for Changed {
 
 impl std::error::Error for Changed {}
 
-/// Every mirror that has the piece's files has one of them changed.
+/// The remaining mirrors could not supply a verified copy of this piece.
 #[derive(Debug)]
 struct Unavailable(u32);
 
@@ -420,9 +420,12 @@ async fn fetch_piece(
     let multifile = info.info().files.is_some();
 
     let mut retried = false;
-    // Mirrors before `next` have a file of this piece changed; they stay for other pieces.
+    // Skip size changes in place and send checksum failures to the back. The count
+    // of remaining mirrors keeps either group from being tried again for this piece.
     let mut next = 0;
-    while let Some(base) = seed.mirrors.get(next) {
+    let mut remaining = seed.mirrors.len();
+    while remaining > 0 {
+        let base = &seed.mirrors[next];
         out.clear();
         let fetch = async {
             for file in files[first..].iter().take_while(|file| file.start < end) {
@@ -439,18 +442,21 @@ async fn fetch_piece(
                 read_range(client, url, from, to, file.end - file.start, out).await?;
             }
             ensure!(
-                out.len() as u64 == end - start && Sha1::digest(&*out).as_slice() == expected,
-                "web seed piece checksum mismatch"
+                out.len() as u64 == end - start,
+                "web seed piece length mismatch"
             );
             Ok::<_, anyhow::Error>(())
         };
         match fetch.await {
-            Ok(()) => return Ok(()),
+            Ok(()) if Sha1::digest(&*out).as_slice() == expected => return Ok(()),
+            Ok(()) => {
+                tracing::debug!(index, "web seed piece checksum mismatch");
+                let mirror = seed.mirrors.remove(next).expect("current web seed");
+                seed.mirrors.push_back(mirror);
+            }
             Err(error) if error.is::<Changed>() => {
                 tracing::debug!(%error, index, "web seed lacks this piece");
                 next += 1;
-                retried = false;
-                continue;
             }
             Err(error) => {
                 let transient = error.downcast_ref::<reqwest::Error>().is_some_and(|error| {
@@ -467,12 +473,13 @@ async fn fetch_piece(
                     continue;
                 }
                 tracing::debug!(%error, index, "discarding web seed");
+                seed.mirrors.remove(next);
             }
         }
-        seed.mirrors.remove(next);
+        remaining -= 1;
         retried = false;
     }
-    if next > 0 {
+    if !seed.mirrors.is_empty() {
         return Err(Unavailable(index).into());
     }
     anyhow::bail!("all web seeds failed")
