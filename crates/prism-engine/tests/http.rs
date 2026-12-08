@@ -1359,3 +1359,34 @@ async fn cross_origin_redirect_strips_cookie_and_auth() {
         );
     }
 }
+
+/// A finished download carries the Mark of the Web, with the URL it finally came from after the
+/// redirect and the page that linked it, so Windows checks it like a browser download.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_download_carries_the_mark_of_the_web() {
+    let origin = default_server().await;
+    let cdn = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 256 * 1024;
+    let target = cdn.url(&format!("/file/setup.exe?size={size}&seed=41"));
+    let enc: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
+    let mut req = request(
+        &origin.url(&format!("/redirect/1?code=302&to={enc}")),
+        dir.path(),
+        2,
+    );
+    req.referer = Some("https://example.com/downloads".into());
+    let done = wait(&engine().start(req, None, vec![]), 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(41, size));
+
+    let mut stream = done.path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let mark = std::fs::read_to_string(&stream).expect("Zone.Identifier stream");
+    assert_eq!(
+        mark,
+        format!(
+            "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.com/downloads\r\nHostUrl={target}\r\n"
+        )
+    );
+}

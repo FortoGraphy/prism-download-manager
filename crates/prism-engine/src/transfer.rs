@@ -348,6 +348,13 @@ pub(crate) async fn end_job(
                 run_started,
             )
             .await;
+            if let Ok(c) = &r {
+                // After a redirect the file came from where it ended up, which is what
+                // SmartScreen should judge.
+                let host = job.meta().final_url.clone();
+                let host = host.as_ref().unwrap_or(&req.url);
+                crate::zone::mark(&c.path, host, req.referer.as_deref());
+            }
             (r, None)
         }
         Ok(Outcome::Stopped(StopReason::Pause)) => {
