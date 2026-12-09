@@ -41,6 +41,9 @@ enum Msg {
         sync: bool,
         reply: oneshot::Sender<Result<Vec<SegmentState>, EngineError>>,
     },
+    RestartSingle {
+        reply: oneshot::Sender<Result<(), EngineError>>,
+    },
     Close {
         /// Every byte is written: the file can stop being sparse.
         complete: bool,
@@ -171,6 +174,15 @@ impl Writer {
         rx.await.map_err(|_| self.closed_error())?
     }
 
+    /// Discards the previous attempt before restarting a non-resumable stream.
+    pub(crate) async fn restart_single(&self) -> Result<(), EngineError> {
+        let (reply, rx) = oneshot::channel();
+        self.sender()?
+            .send(Msg::RestartSingle { reply })
+            .map_err(|_| self.closed_error())?;
+        rx.await.map_err(|_| self.closed_error())?
+    }
+
     /// Flushes, fsyncs, closes the file and joins the thread. Further submits fail. `complete`
     /// is for a finished download only (see [`storage::finish_file`]).
     pub(crate) async fn close(&self, complete: bool) -> Result<(), EngineError> {
@@ -271,6 +283,15 @@ impl WriterThread {
                             self.file.sync_data().map_err(|e| self.fail(&e))?;
                         }
                         Ok(self.table.durable_states())
+                    });
+                    let _ = reply.send(r);
+                }
+                Ok(Msg::RestartSingle { reply }) => {
+                    self.pending.clear();
+                    let r = self.check().and_then(|()| {
+                        self.file.set_len(0).map_err(|e| self.fail(&e))?;
+                        self.table.reset_single();
+                        Ok(())
                     });
                     let _ = reply.send(r);
                 }
@@ -427,6 +448,43 @@ mod tests {
             .is_err()
         );
         assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
+
+    #[tokio::test]
+    async fn restart_single_discards_previous_attempt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("single.prismpart");
+        let file = storage::create_part_file(&path, None, false).unwrap();
+        let table = Arc::new(SegmentTable::new(None, 1 << 20, false));
+        let budget = Arc::new(Semaphore::new(1 << 20));
+        let writer = Writer::spawn(file, table.clone(), budget.clone(), 1 << 20, 4096).unwrap();
+        let (assignment, _) = table.acquire(0, false).unwrap();
+        let previous = Bytes::from_static(b"longer previous response");
+        let previous_len = previous.len();
+        let permit = writer.reserve(previous_len).await.unwrap();
+        table.advance(assignment.seg, 0, 0, previous_len as u64);
+        writer.submit(0, assignment.seg, 0, previous, permit).unwrap();
+        assert_eq!(writer.flush(false).await.unwrap()[0].pos, previous_len as u64);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), previous_len as u64);
+
+        let buffered = Bytes::from_static(b"still buffered");
+        let buffered_len = buffered.len();
+        let permit = writer.reserve(buffered_len).await.unwrap();
+        table.advance(assignment.seg, 0, previous_len as u64, buffered_len as u64);
+        writer
+            .submit(0, assignment.seg, previous_len as u64, buffered, permit)
+            .unwrap();
+        writer.restart_single().await.unwrap();
+        assert_eq!(writer.flush(false).await.unwrap()[0].pos, 0);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        assert_eq!(budget.available_permits(), 1 << 20);
+
+        let next = Bytes::from_static(b"new");
+        let permit = writer.reserve(next.len()).await.unwrap();
+        table.advance(assignment.seg, 0, 0, next.len() as u64);
+        writer.submit(0, assignment.seg, 0, next, permit).unwrap();
+        writer.close(true).await.unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"new");
     }
 
     /// A cancelled-and-deleted download: buffered data is dropped, the budget comes back, and the
