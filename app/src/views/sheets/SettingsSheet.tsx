@@ -193,7 +193,7 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
  * value and, for a newly chosen file, its path.
  */
 function SoundSelect({ label, kind, file, value, builtIn, onPick }: { label: string; kind: string; file: string; value: string; builtIn?: { value: string; label: string }[]; onPick: (v: string, file?: string) => void }) {
-  const fileName = file.split(/[\/]/).pop();
+  const fileName = file.split(/[\\/]/).pop();
   const options = [
     ...(builtIn ?? [{ value: "default", label: t("Prism's sound") }]),
     ...(file ? [{ value: "custom", label: fileName ?? file }] : []),
