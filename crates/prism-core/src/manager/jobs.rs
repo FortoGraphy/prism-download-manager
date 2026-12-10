@@ -45,6 +45,8 @@ pub struct TorrentDetails {
     pub pieces: Option<prism_torrent::TorrentPieces>,
     /// The connected peers, the ones that sent the most first.
     pub peers: Vec<PeerInfo>,
+    /// How many peers the torrent knows of, connected or not.
+    pub known: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1116,6 +1118,11 @@ impl VideoJob {
             req.proxy = Some(proxy_for(&settings, &req.url));
             let key = piece.map_or(&s.file_name, |p| &p.body);
             let resume = stored.get(key).cloned().map(|st| st.with_url(url));
+            // A stream an earlier run finished is in place: a finished download keeps no resume
+            // state, and starting it again overwrote it from the first byte (#270).
+            if resume.is_none() && temp.join(key).is_file() {
+                continue;
+            }
             let h = core.0.engine.start(req, resume, limiters_for(core, item));
             if s.optional {
                 optional.push(h.clone());
@@ -1134,6 +1141,11 @@ impl VideoJob {
                     tracing::info!("optional stream skipped: {}", e.user_message())
                 }
                 Err(EngineError::Paused) | Err(EngineError::Cancelled) => {
+                    // The resume state is read once this returns: let the other streams finish
+                    // stopping first, or theirs is lost and they start over (#270).
+                    for (other, _) in &handles {
+                        let _ = other.wait().await;
+                    }
                     return Err(anyhow!("stopped"));
                 }
                 Err(e) => {
@@ -1646,6 +1658,7 @@ impl TorrentJob {
         let mut rates = self.rates.lock();
         rates.update(Instant::now(), &peers);
         Some(TorrentDetails {
+            known: engine.progress(&hash).map_or(0, |p| p.peers_known),
             pieces: engine.pieces(&hash, PIECE_RUNS),
             peers: peers
                 .into_iter()
@@ -1733,6 +1746,7 @@ impl TorrentJob {
         };
         *self.hash.lock() = Some(hash.clone());
         let started = Instant::now();
+        let mut stall = prism_torrent::StallWatch::new(started);
         loop {
             if let Some(p) = engine.progress(&hash) {
                 // The torrent's name is the sender's: as the item's file name it must be one
@@ -1760,6 +1774,12 @@ impl TorrentJob {
                 }
                 if p.state == prism_torrent::TorrentState::Error {
                     return Err(anyhow!(p.error.unwrap_or_else(|| "torrent error".into())));
+                }
+                if stall.check(Instant::now(), &p) {
+                    tracing::info!(id = %item.id, "torrent stalled; connecting to its peers again");
+                    if let Err(e) = engine.restart(&hash).await {
+                        tracing::warn!(id = %item.id, "could not restart a stalled torrent: {e:#}");
+                    }
                 }
                 *self.last.lock() = Some(p);
             } else if started.elapsed() > Duration::from_secs(5) && !engine.is_managed(&hash) {

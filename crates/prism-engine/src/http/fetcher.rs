@@ -380,8 +380,10 @@ impl HttpFetcher {
                                 }),
                             });
                         }
-                        // Unknown total or odd range: fall back to a plain request.
-                        _ => use_ranges = false,
+                        // Unknown total or odd range: fall back to a plain request, once (a
+                        // server answering that one the same way would be asked forever).
+                        _ if use_ranges => use_ranges = false,
+                        _ => return Err(FetchError::fatal(EngineError::RangeNotSupported)),
                     }
                 }
                 200 => {

@@ -374,6 +374,7 @@ impl VideoService {
     /// `yt-dlp -J` the URL. Playlists/channels (or `list=` URLs with
     /// `ctx.want_playlist`) are listed flat.
     pub async fn probe(&self, url: &str, ctx: &RequestContext) -> Result<Probe> {
+        let url = &probe::extractor_url(url);
         match self.probe_opts(url, ctx).await {
             Err(e) => match without_page_cookies(url, ctx, &e) {
                 Some(clean) => self.probe_opts(url, &clean).await,

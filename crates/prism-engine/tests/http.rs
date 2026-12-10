@@ -979,6 +979,72 @@ async fn checksum_verification() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bad_checksum_cannot_replace_an_existing_file() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("keep.bin");
+    std::fs::write(&target, b"previous verified file").unwrap();
+    let mut req = request(&srv.url("/file/keep.bin?size=1024&seed=23"), dir.path(), 2);
+    req.destination.conflict = ConflictPolicy::Overwrite;
+    req.checksum = Some(ExpectedChecksum {
+        algo: ChecksumAlgo::Sha256,
+        hex: "00".repeat(32),
+    });
+    let error = wait(&engine().start(req, None, vec![]), 10)
+        .await
+        .unwrap_err();
+    assert_eq!(std::fs::read(&target).unwrap(), b"previous verified file");
+    match error {
+        EngineError::ChecksumMismatch { path, .. } => {
+            assert_ne!(path, target);
+            assert!(path.exists(), "unverified bytes are kept for inspection");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn malformed_partial_answers_fail_after_one_plain_request() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let seen = requests.clone();
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request).await;
+            seen.fetch_add(1, Ordering::Relaxed);
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 206 Partial Content
+Content-Range: bytes nonsense
+Content-Length: 1
+Connection: close
+
+x",
+                )
+                .await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let req = request(&format!("http://{address}/bad.bin"), dir.path(), 1);
+    let result = tokio::time::timeout(Duration::from_secs(5), engine().probe(&req)).await;
+    server.abort();
+    assert_eq!(
+        result
+            .expect("the probe must not loop forever")
+            .unwrap_err(),
+        EngineError::RangeNotSupported
+    );
+    assert_eq!(requests.load(Ordering::Relaxed), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn file_name_from_content_disposition_and_conflict_rename() {
     let srv = default_server().await;
     let dir = tempfile::tempdir().unwrap();
@@ -1358,4 +1424,35 @@ async fn cross_origin_redirect_strips_cookie_and_auth() {
             "cross-origin redirect leaked Authorization: {r:?}"
         );
     }
+}
+
+/// A finished download carries the Mark of the Web, with the URL it finally came from after the
+/// redirect and the page that linked it, so Windows checks it like a browser download.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_download_carries_the_mark_of_the_web() {
+    let origin = default_server().await;
+    let cdn = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 256 * 1024;
+    let target = cdn.url(&format!("/file/setup.exe?size={size}&seed=41"));
+    let enc: String = url::form_urlencoded::byte_serialize(target.as_bytes()).collect();
+    let mut req = request(
+        &origin.url(&format!("/redirect/1?code=302&to={enc}")),
+        dir.path(),
+        2,
+    );
+    req.referer = Some("https://example.com/downloads".into());
+    let done = wait(&engine().start(req, None, vec![]), 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(41, size));
+
+    let mut stream = done.path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let mark = std::fs::read_to_string(&stream).expect("Zone.Identifier stream");
+    assert_eq!(
+        mark,
+        format!(
+            "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.com/downloads\r\nHostUrl={target}\r\n"
+        )
+    );
 }

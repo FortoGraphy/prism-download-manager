@@ -8,14 +8,37 @@ use anyhow::{Context, Result};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, ManagedTorrent, Session,
-    SessionOptions, SessionPersistenceConfig, TorrentStatsState, ValidatedTorrentMetaV1Info,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, ConnectionOptions,
+    ManagedTorrent, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
+    TorrentStatsState, ValidatedTorrentMetaV1Info,
 };
+use librqbit::{ListenerMode, ListenerOptions};
 use std::str::FromStr;
+use std::time::{Duration, Instant};
+
+/// How long a peer may say nothing before Prism hangs up. A seeder keeps most of its peers
+/// choked and sends them only a keep-alive every two minutes (BEP 3); librqbit's 10 s default
+/// dropped every one of them, and called it again only after 10 s, then a minute, then six,
+/// so a torrent with few peers stopped after a minute or two until it was paused and resumed.
+const PEER_SILENCE: Duration = Duration::from_secs(150);
+
+/// The port Prism listens on for peers when it is free (librqbit's own default).
+const LISTEN_PORT: u16 = 4240;
+
+/// uTP (over UDP) next to TCP: many peers prefer it, and some speak nothing else; librqbit calls
+/// peers over uTP only while it listens for it. Not on Windows: there an ICMP "port unreachable"
+/// for an earlier send makes the next receive fail (WSAECONNRESET), and librqbit-utp 0.7 then
+/// stops its dispatcher for good, logging "dispatcher dead" every 10 s.
+const LISTENER_MODE: ListenerMode = if cfg!(windows) {
+    ListenerMode::TcpOnly
+} else {
+    ListenerMode::TcpAndUtp
+};
 
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::net::{Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -119,7 +142,12 @@ pub struct TorrentProgress {
     /// Bytes per second.
     pub download_speed: u64,
     pub upload_speed: u64,
+    /// Peers connected now.
     pub peers: u32,
+    /// Peers the torrent knows of (from trackers, the DHT and other peers): the connected
+    /// ones, the ones being called or waiting to be called again, and the ones not needed now.
+    /// The number in brackets other clients show next to the connected peers.
+    pub peers_known: u32,
     pub eta_secs: Option<u64>,
     pub finished: bool,
     pub error: Option<String>,
@@ -170,7 +198,8 @@ impl TorrentEngine {
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
         prepare_saved(state_dir, keep);
-        let opts = SessionOptions {
+        let opts = |listen| SessionOptions {
+            listen,
             fastresume: true,
             persistence: Some(SessionPersistenceConfig::Json {
                 folder: Some(state_dir.to_path_buf()),
@@ -178,7 +207,40 @@ impl TorrentEngine {
             client_name_and_version: Some(format!("Prism/{}", env!("CARGO_PKG_VERSION"))),
             ..Default::default()
         };
-        Self::with_options(default_output, opts).await
+        let listener = |port| ListenerOptions {
+            mode: LISTENER_MODE,
+            listen_addr: (Ipv6Addr::UNSPECIFIED, port).into(),
+            enable_upnp_port_forwarding: true,
+            ..Default::default()
+        };
+        Self::listening(default_output, opts, listener).await
+    }
+
+    /// A session that peers can call: without it, Prism reaches only the peers that accept
+    /// calls themselves, and the port it gives the trackers leads nowhere. It listens on
+    /// [`LISTEN_PORT`], else on a port the system picks (another program has it), else not
+    /// at all, rather than not starting.
+    async fn listening(
+        default_output: PathBuf,
+        opts: impl Fn(Option<ListenerOptions>) -> SessionOptions,
+        listener: impl Fn(u16) -> ListenerOptions,
+    ) -> Result<Self> {
+        let mut failed = None;
+        for port in [Some(LISTEN_PORT), Some(0), None] {
+            match Self::with_options(default_output.clone(), opts(port.map(&listener))).await {
+                Ok(engine) => return Ok(engine),
+                Err(e) => {
+                    tracing::warn!("torrent session didn't start, listening on {port:?}: {e:#}");
+                    failed = Some(e);
+                }
+            }
+        }
+        Err(failed.expect("tried to start"))
+    }
+
+    /// Where peers can call this session, if it listens.
+    pub fn listen_addr(&self) -> Option<SocketAddr> {
+        self.session.listen_addr()
     }
 
     /// A session that never touches the network (no DHT, trackers, listening or local
@@ -220,7 +282,14 @@ impl TorrentEngine {
         Self::with_options(default_output, opts).await
     }
 
-    async fn with_options(default_output: PathBuf, opts: SessionOptions) -> Result<Self> {
+    async fn with_options(default_output: PathBuf, mut opts: SessionOptions) -> Result<Self> {
+        opts.connect = Some(ConnectionOptions {
+            peer_opts: Some(PeerConnectionOptions {
+                read_write_timeout: Some(PEER_SILENCE),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
         let session = Session::new_with_opts(default_output, opts)
             .await
             .context("start torrent session")?;
@@ -297,6 +366,21 @@ impl TorrentEngine {
         only_files: Option<Vec<usize>>,
         paused: bool,
     ) -> Result<String> {
+        self.add_with_peers(source, output_folder, only_files, paused, None)
+            .await
+    }
+
+    /// [`Self::add`] with peers to connect to next to the ones the trackers and the DHT name:
+    /// for tests, whose sessions find no peers by themselves.
+    #[doc(hidden)]
+    pub async fn add_with_peers(
+        &self,
+        source: &TorrentSource,
+        output_folder: &Path,
+        only_files: Option<Vec<usize>>,
+        paused: bool,
+        peers: Option<Vec<SocketAddr>>,
+    ) -> Result<String> {
         let meta = self.layout(source).await?;
         // The session writes every file of the torrent (picked or not) at the folder joined
         // with its path. librqbit refuses `..` and separators in a path, but on Windows a part
@@ -319,6 +403,7 @@ impl TorrentEngine {
             output_folder: Some(folder.to_string_lossy().into_owned()),
             overwrite: true,
             trackers,
+            initial_peers: peers,
             ..Default::default()
         };
         let resp = self.session.add_torrent(add, Some(opts)).await?;
@@ -361,6 +446,12 @@ impl TorrentEngine {
             download_speed,
             upload_speed: live.map(|l| mib(l.upload_speed.mbps)).unwrap_or(0),
             peers: live.map(|l| l.snapshot.peer_stats.live).unwrap_or(0),
+            peers_known: live
+                .map(|l| {
+                    let p = &l.snapshot.peer_stats;
+                    p.queued + p.connecting + p.live + p.dead + p.not_needed
+                })
+                .unwrap_or(0),
             eta_secs: (download_speed > 0 && !stats.finished).then(|| remaining / download_speed),
             finished: stats.finished,
             error: stats.error.clone(),
@@ -417,6 +508,15 @@ impl TorrentEngine {
         self.session.unpause(&handle).await
     }
 
+    /// Pause and resume a torrent at once: it connects again to every peer it knows (also the
+    /// ones it waits minutes to call again after an error) and asks the trackers and the DHT
+    /// for more. What a user did by hand when a download stood still; see [`StallWatch`].
+    pub async fn restart(&self, info_hash: &str) -> Result<()> {
+        let handle = self.handle(info_hash).context("unknown torrent")?;
+        self.session.pause(&handle).await?;
+        self.session.unpause(&handle).await
+    }
+
     /// Stop managing a torrent, optionally deleting its files. Without deleting, its files are
     /// closed and stay where they are, and the session no longer remembers it.
     pub async fn remove(&self, info_hash: &str, delete_files: bool) -> Result<()> {
@@ -441,6 +541,56 @@ impl TorrentEngine {
     /// Default limits used by tests and as a template for the app.
     pub fn default_limits() -> LimitsConfig {
         LimitsConfig::default()
+    }
+}
+
+/// Tells when a downloading torrent has stood still long enough to [restart] it. The wait
+/// doubles after each restart that didn't help (up to [`StallWatch::LONGEST`]), so a torrent
+/// that nobody seeds isn't restarted every minute, and is back to [`StallWatch::FIRST`] once
+/// data comes in again.
+///
+/// [restart]: TorrentEngine::restart
+#[derive(Debug, Clone)]
+pub struct StallWatch {
+    downloaded: u64,
+    since: Instant,
+    wait: Duration,
+}
+
+impl StallWatch {
+    pub const FIRST: Duration = Duration::from_secs(60);
+    pub const LONGEST: Duration = Duration::from_secs(15 * 60);
+
+    pub fn new(now: Instant) -> Self {
+        Self {
+            downloaded: 0,
+            since: now,
+            wait: Self::FIRST,
+        }
+    }
+
+    /// Takes a progress reading; true when the torrent should be restarted now. Only a
+    /// torrent that is downloading counts: one starting, checking its data, paused or done
+    /// isn't stalled. Data counts as coming in while the speed isn't zero, as a piece is
+    /// counted only once it is complete and checked.
+    pub fn check(&mut self, now: Instant, p: &TorrentProgress) -> bool {
+        let moving = p.downloaded > self.downloaded || p.download_speed > 0;
+        self.downloaded = self.downloaded.max(p.downloaded);
+        if p.state != TorrentState::Downloading || p.finished {
+            self.since = now;
+            return false;
+        }
+        if moving {
+            self.since = now;
+            self.wait = Self::FIRST;
+            return false;
+        }
+        if now.duration_since(self.since) < self.wait {
+            return false;
+        }
+        self.since = now;
+        self.wait = (self.wait * 2).min(Self::LONGEST);
+        true
     }
 }
 
@@ -674,6 +824,107 @@ mod tests {
         assert_eq!((m.done, m.map.len()), (7, 3));
         assert!(m.map.iter().all(|f| *f == 1.0));
         assert_eq!(piece_map(0, 10, |_| true).done, 0);
+    }
+
+    fn reading(state: TorrentState, downloaded: u64, speed: u64) -> TorrentProgress {
+        TorrentProgress {
+            state,
+            downloaded,
+            uploaded: 0,
+            total: 1 << 30,
+            download_speed: speed,
+            upload_speed: 0,
+            peers: 2,
+            peers_known: 40,
+            eta_secs: None,
+            finished: false,
+            error: None,
+            name: None,
+        }
+    }
+
+    #[test]
+    fn stall_watch_restarts_a_torrent_that_stands_still() {
+        use TorrentState::*;
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut w = StallWatch::new(t0);
+        assert!(!w.check(at(0), &reading(Downloading, 100, 50_000)));
+        // Speed alone counts as progress: a piece is counted once it is complete.
+        assert!(!w.check(at(50), &reading(Downloading, 100, 10)));
+        assert!(!w.check(at(100), &reading(Downloading, 100, 0)));
+        assert!(w.check(at(110), &reading(Downloading, 100, 0)));
+        // Didn't help: the next restart waits twice as long.
+        assert!(!w.check(at(200), &reading(Downloading, 100, 0)));
+        assert!(w.check(at(230), &reading(Downloading, 100, 0)));
+        assert!(!w.check(at(400), &reading(Downloading, 100, 0)));
+        assert!(w.check(at(470), &reading(Downloading, 100, 0)));
+        // Data again: back to the first wait.
+        assert!(!w.check(at(480), &reading(Downloading, 200, 0)));
+        assert!(!w.check(at(530), &reading(Downloading, 200, 0)));
+        assert!(w.check(at(540), &reading(Downloading, 200, 0)));
+    }
+
+    #[test]
+    fn stall_watch_ignores_torrents_that_are_not_downloading() {
+        use TorrentState::*;
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut w = StallWatch::new(t0);
+        for (i, state) in [Initializing, Paused, Seeding, Error]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(!w.check(at(100 * (i as u64 + 1)), &reading(state, 0, 0)));
+        }
+        // Checking existing data took long: the wait starts once it downloads.
+        assert!(!w.check(at(450), &reading(Downloading, 0, 0)));
+        assert!(w.check(at(510), &reading(Downloading, 0, 0)));
+        let mut done = reading(Downloading, 1 << 30, 0);
+        done.finished = true;
+        let mut w = StallWatch::new(t0);
+        assert!(!w.check(at(3600), &done));
+        // The wait never grows past the longest.
+        let mut w = StallWatch::new(t0);
+        let mut t = 0;
+        for _ in 0..10 {
+            t += 3600;
+            assert!(w.check(at(t), &reading(Downloading, 0, 0)));
+        }
+        assert_eq!(w.wait, StallWatch::LONGEST);
+    }
+
+    #[tokio::test]
+    async fn listens_on_another_port_when_its_own_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = |listen| SessionOptions {
+            listen,
+            dht: None,
+            disable_trackers: true,
+            disable_local_service_discovery: true,
+            persistence: None,
+            ..Default::default()
+        };
+        let local = |port| ListenerOptions {
+            mode: LISTENER_MODE,
+            listen_addr: (std::net::Ipv4Addr::LOCALHOST, port).into(),
+            ..Default::default()
+        };
+        // Whoever has the port, it is taken while the session starts.
+        let taken = std::net::TcpListener::bind(("127.0.0.1", LISTEN_PORT));
+        let engine = TorrentEngine::listening(dir.path().to_path_buf(), opts, local)
+            .await
+            .unwrap();
+        let addr = engine.listen_addr().expect("the session listens");
+        assert_ne!(addr.port(), LISTEN_PORT);
+        assert_ne!(addr.port(), 0);
+        // Peers can call it, over TCP and (but on Windows) over uTP (UDP, on the same port).
+        std::net::TcpStream::connect(addr).unwrap();
+        if !cfg!(windows) {
+            assert!(std::net::UdpSocket::bind(addr).is_err(), "no uTP listener");
+        }
+        engine.shutdown().await;
+        drop(taken);
     }
 
     #[test]

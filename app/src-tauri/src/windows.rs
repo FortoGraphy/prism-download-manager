@@ -306,7 +306,10 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         .inner_size(width, height)
         .min_inner_size(min_w, min_h)
         .resizable(sp.resizable)
-        .decorations(false)
+        .decorations(
+            app.state::<Core>().settings().appearance.system_title_bar
+                && !matches!(kind, "mini" | "dropzone"),
+        )
         .transparent(true)
         .shadow(false)
         .always_on_top(sp.always_on_top)

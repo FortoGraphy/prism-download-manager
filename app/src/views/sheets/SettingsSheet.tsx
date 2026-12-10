@@ -1,4 +1,5 @@
 import { checkForUpdates } from "../UpdateBanner";
+import { SIDEBAR_SECTIONS } from "../Sidebar";
 import { TOOLBAR_TOOLS } from "../Toolbar";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -193,7 +194,7 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
  * value and, for a newly chosen file, its path.
  */
 function SoundSelect({ label, kind, file, value, builtIn, onPick }: { label: string; kind: string; file: string; value: string; builtIn?: { value: string; label: string }[]; onPick: (v: string, file?: string) => void }) {
-  const fileName = file.split(/[\/]/).pop();
+  const fileName = file.split(/[\\/]/).pop();
   const options = [
     ...(builtIn ?? [{ value: "default", label: t("Prism's sound") }]),
     ...(file ? [{ value: "custom", label: fileName ?? file }] : []),
@@ -306,6 +307,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />
             )}
             <Toggle title={t("Show the completion dialog")} value={s.general.showCompletionDialog} onChange={(v) => save({ general: { showCompletionDialog: v } })} />
+            {s.general.showCompletionDialog && (
+              <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.completionWindowInBackgroundOnly} onChange={(v) => save({ general: { completionWindowInBackgroundOnly: v } })} />
+            )}
           </Group>
           <Group title={t("Deleting")}>
             <Toggle title={t("Confirm before deleting")} value={s.general.confirmDelete} onChange={(v) => save({ general: { confirmDelete: v } })} />
@@ -497,6 +501,23 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Never capture from")} hint={t("Wildcards allowed")} align="start">
               <ListField value={s.capture.excludedSites} onCommit={(v) => save({ capture: { excludedSites: v } })} label={t("Excluded sites")} rows={2} placeholder="*.example.com" />
             </Row>
+            <Row title={t("Browser sign-in")} hint={t("The cookies and sign-in headers the browser sends with a download, for files that need you signed in")}>
+              <Select
+                label={t("Browser sign-in")}
+                value={s.capture.browserSession ?? "all"}
+                onChange={(v) => save({ capture: { browserSession: v as "all" | "sites" | "off" } })}
+                options={[
+                  { value: "all", label: t("From every site") },
+                  { value: "sites", label: t("Only from the sites below") },
+                  { value: "off", label: t("From no site") },
+                ]}
+              />
+            </Row>
+            {s.capture.browserSession === "sites" && (
+              <Row title={t("Sites that may sign in")} hint={t("The page or the file's address; wildcards allowed")} align="start">
+                <ListField value={s.capture.sessionSites ?? []} onCommit={(v) => save({ capture: { sessionSites: v } })} label={t("Sites that may sign in")} rows={2} placeholder="*.example.com" />
+              </Row>
+            )}
           </Group>
           <Group title={t("Video button")}>
             <Toggle title={t("Show “Download video” on web pages")} value={s.capture.videoButton} onChange={(v) => save({ capture: { videoButton: v } })} />
@@ -836,6 +857,7 @@ function Appearance({ s }: { s: Settings }) {
         <Group title={t("Materials & motion")}>
           <Toggle title={t("Liquid glass")} hint={t("Frosted, translucent sidebar & toolbars")} value={!s.appearance.reduceTransparency} onChange={(v) => save({ appearance: { reduceTransparency: !v } })} />
           <Toggle title={t("Window material")} hint={IS_MAC ? t("Vibrancy behind the window (restart window)") : t("Mica / vibrancy behind the window (restart window)")} value={s.appearance.windowMaterial} onChange={(v) => save({ appearance: { windowMaterial: v } })} />
+          <Toggle title={t("System title bar")} hint={t("The system's own title bar and window frame instead of Prism's")} value={!!s.appearance.systemTitleBar} onChange={(v) => save({ appearance: { systemTitleBar: v } })} />
           <Row title={t("Motion")}>
             <Segmented
               size="sm"
@@ -896,6 +918,27 @@ function Appearance({ s }: { s: Settings }) {
                 checked={!hidden.includes(id)}
                 label={t(label)}
                 onChange={(v) => save({ appearance: { hiddenTools: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
+              />
+            </Row>
+          );
+        })}
+      </Group>
+      <Group title={t("Sidebar sections")}>
+        {SIDEBAR_SECTIONS.map(([id, label, icon]) => {
+          const hidden = s.appearance.hiddenSidebar ?? [];
+          return (
+            <Row
+              key={id}
+              title={
+                <span className="inline">
+                  <Icon name={icon} size={16} /> {t(label)}
+                </span>
+              }
+            >
+              <Switch
+                checked={!hidden.includes(id)}
+                label={t(label)}
+                onChange={(v) => save({ appearance: { hiddenSidebar: v ? hidden.filter((x) => x !== id) : [...hidden, id] } })}
               />
             </Row>
           );

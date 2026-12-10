@@ -102,7 +102,7 @@ interface UiState extends Persisted {
   focusSearch: () => void;
   setBottom: (p: Partial<Pick<Persisted, "bottomOpen" | "bottomTab" | "bottomHeight">>) => void;
   setSidebarCollapsed: (v: boolean) => void;
-  setWidth: (key: ColumnKey, w: number) => void;
+  setWidths: (widths: Partial<Record<ColumnKey, number>>) => void;
   setDragOver: (v: boolean) => void;
   dismissToast: (id: number) => void;
 }
@@ -135,8 +135,8 @@ export const useUi = create<UiState>((set, get) => ({
     set({ sidebarCollapsed });
     save(persisted(get()));
   },
-  setWidth: (key, w) => {
-    set({ widths: { ...get().widths, [key]: Math.round(w) } });
+  setWidths: (widths) => {
+    set({ widths: { ...get().widths, ...widths } });
     save(persisted(get()));
   },
   setDragOver: (dragOver) => set({ dragOver }),

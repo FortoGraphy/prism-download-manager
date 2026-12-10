@@ -55,6 +55,14 @@ function ToolItem({ icon, label, tab }: { icon: IconName; label: string; tab: "c
   );
 }
 
+/** The sidebar sections that can be hidden in Settings › Appearance (#224), with their icons.
+ *  Categories have their own setting; queues and the grabber stay in the toolbar. */
+export const SIDEBAR_SECTIONS = [
+  ["queues", "Queues", "queue"],
+  ["tools", "Tools", "convert"],
+  ["grabber", "Grabber", "grabber"],
+] as const;
+
 export function Sidebar() {
   const items = useApp((s) => s.items);
   const c = useMemo(() => counts({ items } as AppState), [items]);
@@ -64,6 +72,15 @@ export function Sidebar() {
   useEffect(() => {
     if (!showCategories && useApp.getState().view.kind === "category") useApp.getState().setView({ kind: "all" });
   }, [showCategories]);
+  const hiddenSidebar = useApp((s) => s.settings?.appearance.hiddenSidebar);
+  const hidden = new Set(hiddenSidebar ?? []);
+  const showQueues = !hidden.has("queues");
+  const showGrabber = !hidden.has("grabber");
+  // Likewise for a queue or grabber project whose section was just hidden.
+  useEffect(() => {
+    const kind = useApp.getState().view.kind;
+    if ((!showQueues && kind === "queue") || (!showGrabber && kind === "grabber")) useApp.getState().setView({ kind: "all" });
+  }, [showQueues, showGrabber]);
   const queues = useApp((s) => s.queues);
   const projects = useApp((s) => s.grabberProjects);
   const ui = useUi.getState;
@@ -150,8 +167,8 @@ export function Sidebar() {
           />
         ))}
 
-        <Section title={t("Queues")} onAdd={() => ui().openSheet({ kind: "scheduler", queueId: "new" })} addLabel={t("New queue")} />
-        {queues.map((q) => (
+        {showQueues && <Section title={t("Queues")} onAdd={() => ui().openSheet({ kind: "scheduler", queueId: "new" })} addLabel={t("New queue")} />}
+        {showQueues && queues.map((q) => (
           <NavItem
             key={q.id}
             view={{ kind: "queue", id: q.id }}
@@ -175,16 +192,20 @@ export function Sidebar() {
           />
         ))}
 
-        <Section title={t("Tools")} />
-        <ToolItem icon="convert" label={t("Convert")} tab="convert" />
-        <ToolItem icon="shrink" label={t("Make smaller")} tab="shrink" />
-        <button type="button" className="side-item" title={t("Download a model from Hugging Face")} aria-label={rail ? t("AI models") : undefined} data-tip={rail ? t("AI models") : undefined} onClick={() => void attempt(api.openWindow("model"))}>
-          <Icon name="model" size={16} />
-          <span className="side-item__label">{t("AI models")}</span>
-        </button>
+        {!hidden.has("tools") && (
+          <>
+            <Section title={t("Tools")} />
+            <ToolItem icon="convert" label={t("Convert")} tab="convert" />
+            <ToolItem icon="shrink" label={t("Make smaller")} tab="shrink" />
+            <button type="button" className="side-item" title={t("Download a model from Hugging Face")} aria-label={rail ? t("AI models") : undefined} data-tip={rail ? t("AI models") : undefined} onClick={() => void attempt(api.openWindow("model"))}>
+              <Icon name="model" size={16} />
+              <span className="side-item__label">{t("AI models")}</span>
+            </button>
+          </>
+        )}
 
-        <Section title={t("Grabber")} onAdd={() => ui().openSheet({ kind: "grabber", projectId: null })} addLabel={t("New grabber project")} />
-        {projects.map((p) => (
+        {showGrabber && <Section title={t("Grabber")} onAdd={() => ui().openSheet({ kind: "grabber", projectId: null })} addLabel={t("New grabber project")} />}
+        {showGrabber && projects.map((p) => (
           <NavItem
             key={p.id}
             view={{ kind: "grabber", id: p.id }}
@@ -200,6 +221,8 @@ export function Sidebar() {
             }
           />
         ))}
+        {/* Trash sits under the Grabber heading; without it, a line keeps it out of the section above. */}
+        {!showGrabber && <div className="side-divider" role="separator" />}
         <NavItem
           view={{ kind: "trash" }}
           icon="trash"
