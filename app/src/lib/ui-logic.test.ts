@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitColumns, gridTemplate, minRowWidth, moveColumn, resolveColumns, toggleColumn } from "./columns";
+import { fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns, toggleColumn } from "./columns";
 import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
@@ -85,6 +85,18 @@ describe("selection", () => {
 });
 
 describe("columns", () => {
+  it("resizing moves only the dragged edge, taking room from the columns it moves towards", () => {
+    const cols = resolveColumns(["name", "size", "status", "progress"]);
+    const w = [300, 84, 150, 210]; // name (on screen), size, status, progress
+    // Status' edge: progress gives up what status gains, size stays.
+    expect(resizeEdge(cols, 2, w, 40)).toEqual({ size: 84, status: 190, progress: 170 });
+    // The name's edge: size gives up its 20 px above its minimum, then status the rest.
+    expect(resizeEdge(cols, 0, w, 50)).toEqual({ size: 64, status: 120, progress: 210 });
+    // Back to the left: size, then the name down to the room it keeps (220), give way to status.
+    expect(resizeEdge(cols, 1, w, -100)).toEqual({ size: 64, status: 250, progress: 210 });
+    // Never past every column's minimum: the edge stops.
+    expect(resizeEdge(cols, 2, w, 1000)).toEqual({ size: 84, status: 240, progress: 120 });
+  });
   it("follows the saved order and always shows the name", () => {
     expect(resolveColumns(["speed", "size"]).map((c) => c.key)).toEqual(["name", "speed", "size"]);
     expect(resolveColumns(["size", "name", "size", "bogus", "eta"]).map((c) => c.key)).toEqual(["size", "name", "eta"]);

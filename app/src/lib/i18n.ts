@@ -15,6 +15,7 @@ import de from "../locales/de.json";
 import el from "../locales/el.json";
 import en from "../locales/en.json";
 import es from "../locales/es.json";
+import fa from "../locales/fa.json";
 import fr from "../locales/fr.json";
 import id from "../locales/id.json";
 import it from "../locales/it.json";
@@ -45,14 +46,15 @@ export const LANGUAGES = [
   { code: "vi", name: "Tiếng Việt" },
   { code: "zh", name: "简体中文" },
   { code: "ar", name: "العربية" },
+  { code: "fa", name: "فارسی" },
 ] as const;
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, cs, de, el, es, fr, id, it, ja, pt, ru, tr: turkish, vi, zh, ar };
+export const CATALOGS: Record<Language, Catalog> = { en, cs, de, el, es, fr, id, it, ja, pt, ru, tr: turkish, vi, zh, ar, fa };
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
-const RTL: readonly Language[] = ["ar"];
+const RTL: readonly Language[] = ["ar", "fa"];
 
 let current: Language = "en";
 let plurals = new Intl.PluralRules("en");
@@ -97,7 +99,7 @@ export function getLanguage(): Language {
 
 /** Locale for dates and times: the UI language, with Western digits like the rest of the UI. */
 export function getLocale(): string {
-  return current === "ar" ? "ar-u-nu-latn" : current;
+  return current === "ar" || current === "fa" ? `${current}-u-nu-latn` : current;
 }
 
 type Vars = Record<string, string | number>;

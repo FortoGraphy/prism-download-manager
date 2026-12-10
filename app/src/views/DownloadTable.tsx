@@ -6,7 +6,7 @@ import { openMenuAt } from "../components/MenuHost";
 import { FileTile, ProgressBar } from "../components/Visuals";
 import { Icon } from "../design/icons";
 import { actions, patchSettings } from "../lib/actions";
-import { type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, moveColumn, resolveColumns } from "../lib/columns";
+import { type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns } from "../lib/columns";
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
@@ -216,15 +216,20 @@ function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
     return ids.reduce((n, id) => n + (sel.has(id) ? 1 : 0), 0);
   });
   const all = ids.length > 0 && picked === ids.length;
-  const startResize = (e: React.PointerEvent, col: ColumnDef) => {
+  // Dragging the edge after column `i` moves the edge between it and the next one.
+  const startResize = (e: React.PointerEvent, i: number) => {
     e.preventDefault();
     e.stopPropagation();
-    const cell = (e.currentTarget as HTMLElement).parentElement!;
-    const startW = cell.getBoundingClientRect().width;
+    const row = (e.currentTarget as HTMLElement).closest(".thead")!;
+    const shown = Array.from(row.querySelectorAll<HTMLElement>(".th[data-col]"), (c) => c.getBoundingClientRect().width);
+    const ui = useUi.getState();
+    // The stored widths move (their sum stays, so fitColumns neither hides nor brings back a
+    // column mid-drag); the name, which flexes, counts with what it has on screen.
+    const w = cols.map((c, j) => (c.key === "name" ? shown[j]! : Math.max(c.min, ui.widths[c.key] ?? c.width)));
     const x0 = e.clientX;
     // The handle sits on the column's end edge: in a right-to-left layout that's its left side.
     const dir = document.documentElement.dir === "rtl" ? -1 : 1;
-    const move = (ev: PointerEvent) => useUi.getState().setWidth(col.key, Math.max(col.min, startW + (ev.clientX - x0) * dir));
+    const move = (ev: PointerEvent) => ui.setWidths(resizeEdge(cols, i, w, (ev.clientX - x0) * dir));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -285,7 +290,7 @@ function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
           />
         )}
       </div>
-      {cols.map((c) => {
+      {cols.map((c, i) => {
         const active = c.sort && sort.key === c.sort;
         return (
           <div
@@ -299,7 +304,8 @@ function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
           >
             <span className="th__label">{t(c.label)}</span>
             {active && <Icon name={sort.dir === 1 ? "chevron-up" : "chevron-down"} size={12} strokeWidth={2.2} />}
-            {c.key !== "name" && <span className="th__resize" onPointerDown={(e) => startResize(e, c)} onClick={(e) => e.stopPropagation()} aria-hidden="true" />}
+            {/* The last column's end is the list's own edge: it's resized from the edge before it. */}
+            {i < cols.length - 1 && <span className="th__resize" onPointerDown={(e) => startResize(e, i)} onClick={(e) => e.stopPropagation()} aria-hidden="true" />}
           </div>
         );
       })}

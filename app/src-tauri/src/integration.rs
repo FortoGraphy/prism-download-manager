@@ -54,19 +54,32 @@ fn host_present(host: &std::path::Path) -> bool {
     host.exists() || std::fs::symlink_metadata(host).is_ok()
 }
 
+/// Where registration writes and checks. A Store install keeps the browsers' manifests in its
+/// LocalCache folder (see `packaged::native_messaging_dir`); other builds use the defaults.
+fn locations() -> Locations {
+    Locations {
+        manifest_dir: crate::packaged::native_messaging_dir(),
+        ..Locations::default()
+    }
+}
+
 /// Register the host for every supported browser (idempotent).
 pub fn register() -> Result<serde_json::Value, String> {
     let host = host_path();
     if !host_present(&host) {
         return Err(format!("Native host not found at {}", host.display()));
     }
-    registration::register(&RegisterOptions::new(&host)).map_err(|e| e.to_string())?;
+    let opts = RegisterOptions {
+        locations: locations(),
+        ..RegisterOptions::new(&host)
+    };
+    registration::register(&opts).map_err(|e| e.to_string())?;
     Ok(status())
 }
 
 pub fn status() -> serde_json::Value {
     let host = host_path();
-    let browsers = registration::status(&Browser::ALL, &host, &Locations::default());
+    let browsers = registration::status(&Browser::ALL, &host, &locations());
     serde_json::json!({
         "hostExists": host_present(&host),
         "hostPath": host,

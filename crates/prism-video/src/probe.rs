@@ -104,6 +104,22 @@ pub fn context_args(
     a
 }
 
+/// `url` as yt-dlp's extractors know it. bilibili's English pages (`bilibili.com/en/video/…`)
+/// show the same video as `/video/…`, but yt-dlp only reads the latter and falls back to its
+/// generic reader, which finds no formats.
+pub fn extractor_url(url: &str) -> String {
+    if let Ok(mut u) = url::Url::parse(url)
+        && let Some(host) = u.host_str()
+        && (host == "bilibili.com" || host.ends_with(".bilibili.com"))
+        && let Some(rest) = u.path().strip_prefix("/en/")
+    {
+        let path = format!("/{rest}");
+        u.set_path(&path);
+        return u.into();
+    }
+    url.into()
+}
+
 /// Probe-specific arguments (`-J`, flat playlists).
 pub fn probe_args(url: &str, ctx: &RequestContext) -> Vec<String> {
     vec![
@@ -404,6 +420,21 @@ pub(crate) async fn run_job(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bilibili_english_pages_become_the_video_page() {
+        assert_eq!(
+            extractor_url("https://www.bilibili.com/en/video/BV1k9WX6JEj7/?spm_id_from=x"),
+            "https://www.bilibili.com/video/BV1k9WX6JEj7/?spm_id_from=x"
+        );
+        for same in [
+            "https://www.bilibili.com/video/BV1k9WX6JEj7/",
+            "https://www.bilibili.com/en",
+            "https://example.com/en/video/1",
+        ] {
+            assert_eq!(extractor_url(same), same);
+        }
+    }
+
     use super::*;
 
     #[test]

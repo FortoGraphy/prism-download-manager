@@ -74,6 +74,9 @@ pub struct General {
     /// download shows there.
     pub progress_window_in_background_only: bool,
     pub show_completion_dialog: bool,
+    /// Only while the main window is closed or minimized (#224), like the progress window: with
+    /// the list on screen the finished download shows there, with a notification.
+    pub completion_window_in_background_only: bool,
     pub notifications: bool,
     pub confirm_delete: bool,
     /// Move deleted items to Trash (restorable) instead of forgetting them.
@@ -105,6 +108,7 @@ impl Default for General {
             show_progress_window: false,
             progress_window_in_background_only: false,
             show_completion_dialog: true,
+            completion_window_in_background_only: false,
             notifications: true,
             confirm_delete: true,
             use_trash: true,
@@ -159,6 +163,9 @@ pub struct Appearance {
     pub reduce_transparency: bool,
     /// Use the OS window material (Mica / vibrancy) behind the window.
     pub window_material: bool,
+    /// The system's own title bar and window frame instead of Prism's (#236). Not for the mini
+    /// window and the drop zone, which are small floating panels.
+    pub system_title_bar: bool,
     pub visible_columns: Vec<String>,
     /// Just the download list: no sidebar, details pane or tips (like a classic download manager).
     pub compact_view: bool,
@@ -169,6 +176,9 @@ pub struct Appearance {
     pub start_view: String,
     /// Toolbar buttons hidden in Settings › Appearance (#224, #222), by id ("model", "mini"…).
     pub hidden_tools: Vec<String>,
+    /// Sidebar sections hidden in Settings › Appearance (#224), by id ("queues", "tools",
+    /// "grabber"). Categories have their own setting, `show_categories`.
+    pub hidden_sidebar: Vec<String>,
     /// Interface size in percent (#86): every window's page is zoomed by it, apart from the
     /// system's display scaling. See [`Self::ui_zoom`].
     pub ui_scale: u32,
@@ -192,6 +202,7 @@ impl Default for Appearance {
             motion: MotionPref::System,
             reduce_transparency: false,
             window_material: true,
+            system_title_bar: false,
             visible_columns: [
                 "name", "size", "status", "progress", "speed", "eta", "added",
             ]
@@ -202,6 +213,7 @@ impl Default for Appearance {
             show_categories: true,
             start_view: "all".into(),
             hidden_tools: Vec::new(),
+            hidden_sidebar: Vec::new(),
             ui_scale: 100,
         }
     }
@@ -375,6 +387,20 @@ pub struct Capture {
     pub video_button_style: String,
     /// Show the floating button only for videos at least this many seconds long (0 = always).
     pub video_min_duration_secs: u32,
+    /// The sites whose browser session Prism takes (#268): the cookies and the `Cookie` and
+    /// `Authorization` headers the extension sends along, for files that need you signed in.
+    pub browser_session: SessionSharing,
+    /// The sites for [`SessionSharing::Sites`], written like [`Self::excluded_sites`].
+    pub session_sites: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionSharing {
+    #[default]
+    All,
+    Sites,
+    Off,
 }
 
 pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
@@ -418,6 +444,8 @@ impl Default for Capture {
             video_button: true,
             video_button_style: "full".into(),
             video_min_duration_secs: 0,
+            browser_session: SessionSharing::All,
+            session_sites: Vec::new(),
         }
     }
 }

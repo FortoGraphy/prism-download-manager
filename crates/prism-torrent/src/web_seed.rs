@@ -40,9 +40,19 @@ impl Tasks {
     }
 
     pub(crate) fn start(&self, session: &Session, handle: &ManagedTorrentHandle) {
-        let Some(addr) = session.listen_addr().filter(|addr| addr.ip().is_loopback()) else {
+        let Some(mut addr) = session.listen_addr() else {
             return;
         };
+        if addr.ip().is_unspecified() {
+            addr.set_ip(if addr.is_ipv4() {
+                std::net::Ipv4Addr::LOCALHOST.into()
+            } else {
+                std::net::Ipv6Addr::LOCALHOST.into()
+            });
+        }
+        if !addr.ip().is_loopback() {
+            return;
+        }
         let mut tasks = self.running.lock().unwrap_or_else(|e| e.into_inner());
         tasks.retain(|_, task| !task.is_finished());
         if tasks.contains_key(&handle.id()) || handle.is_paused() {
