@@ -216,6 +216,22 @@ pub enum ConflictAction {
     Overwrite,
 }
 
+/// What the secondary button in a download dialog does.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SecondaryDownloadAction {
+    #[default]
+    Later,
+    QueuePicker,
+    Queue {
+        queue_id: String,
+    },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Downloads {
@@ -223,6 +239,7 @@ pub struct Downloads {
     pub default_dir: PathBuf,
     /// Put files into per-category sub-folders (Video, Music, ...).
     pub use_category_folders: bool,
+    pub secondary_action: SecondaryDownloadAction,
     pub default_connections: u8,
     pub max_connections: u8,
     pub conflict: ConflictAction,
@@ -252,6 +269,7 @@ impl Default for Downloads {
         Self {
             default_dir: crate::paths::default_download_dir(),
             use_category_folders: true,
+            secondary_action: SecondaryDownloadAction::default(),
             default_connections: 8,
             max_connections: 32,
             conflict: ConflictAction::Ask,
@@ -648,8 +666,52 @@ mod tests {
             serde_json::from_str(r#"{"downloads":{"defaultConnections":16}}"#).unwrap();
         assert_eq!(s.downloads.default_connections, 16);
         assert_eq!(s.downloads.max_connections, 32);
+        assert_eq!(s.downloads.secondary_action, SecondaryDownloadAction::Later);
         assert!(!s.general.hide_tray_icon);
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
+    }
+
+    #[test]
+    fn secondary_download_action_round_trips_through_settings_patches() {
+        use serde_json::json;
+
+        let mut settings = Settings::default();
+        for (wire, expected) in [
+            (
+                json!({"type": "queue", "queueId": "main"}),
+                SecondaryDownloadAction::Queue {
+                    queue_id: "main".into(),
+                },
+            ),
+            (
+                json!({"type": "queue", "queueId": "custom-id"}),
+                SecondaryDownloadAction::Queue {
+                    queue_id: "custom-id".into(),
+                },
+            ),
+            (
+                json!({"type": "queuePicker"}),
+                SecondaryDownloadAction::QueuePicker,
+            ),
+            (
+                json!({"type": "queue", "queueId": "custom-id"}),
+                SecondaryDownloadAction::Queue {
+                    queue_id: "custom-id".into(),
+                },
+            ),
+            (json!({"type": "later"}), SecondaryDownloadAction::Later),
+        ] {
+            settings
+                .apply_patch(&json!({"downloads": {"secondaryAction": wire}}))
+                .unwrap();
+            assert_eq!(settings.downloads.secondary_action, expected);
+            let serialized = serde_json::to_value(&settings).unwrap();
+            assert_eq!(serialized["downloads"]["secondaryAction"], wire);
+            assert_eq!(
+                serde_json::from_value::<Settings>(serialized).unwrap(),
+                settings
+            );
+        }
     }
 
     #[test]

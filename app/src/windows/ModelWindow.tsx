@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, TextField } from "../components/Controls";
-import { openMenuAt } from "../components/MenuHost";
+import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { patchSettings } from "../lib/actions";
@@ -8,8 +8,7 @@ import { api, type HfContext, type HfHit, type HfPresent, type HfRepo } from "..
 import { formatBytes } from "../lib/format";
 import { getLocale, t } from "../lib/i18n";
 import { openUrl } from "../lib/links";
-import { displayName, fileVisual } from "../lib/present";
-import { useApp } from "../lib/store";
+import { fileVisual } from "../lib/present";
 import { buildTree, nodeState, type TreeNode } from "../lib/tree";
 import type { StartMode } from "../lib/types";
 import { attempt } from "../lib/ui";
@@ -45,7 +44,6 @@ function problemText(code: string): string {
  * after another in the "Hugging Face" queue, each with many connections and checked by SHA-256.
  */
 export default function ModelWindow({ source }: { source: string }) {
-  const queues = useApp((s) => s.queues);
   const [ctx, setCtx] = useState<HfContext | null>(null);
   const [query, setQuery] = useState(source);
   const [hits, setHits] = useState<HfHit[] | null>(null);
@@ -410,26 +408,7 @@ export default function ModelWindow({ source }: { source: string }) {
       </div>
 
       <footer className="dialog__footer">
-        <div className="split">
-          <button type="button" className="btn" disabled={!ready} onClick={() => void add({ type: "later" })}>
-            <Icon name="status-scheduled" size={15} /> {t("Download later")}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label={t("More start options")}
-            disabled={!ready}
-            onClick={(e) =>
-              openMenuAt(e.currentTarget, [
-                { label: t("Start all now"), icon: "download", onSelect: () => void add({ type: "now" }) },
-                { label: t("Download later"), icon: "status-scheduled", onSelect: () => void add({ type: "later" }) },
-                { label: t("Add to queue"), icon: "queue", submenu: queues.map((q) => ({ label: displayName(q.name), icon: q.running ? "start-queue" : "queue", onSelect: () => void add({ type: "queue", queueId: q.id }) })) },
-              ])
-            }
-          >
-            <Icon name="chevron-down" size={13} strokeWidth={2.2} />
-          </button>
-        </div>
+        <SecondaryDownloadButton disabled={!ready} onStart={add} startAllNow />
         <span className="spacer" />
         <button type="button" className="btn btn--ghost" onClick={() => void win.close()}>
           {t("Cancel")}

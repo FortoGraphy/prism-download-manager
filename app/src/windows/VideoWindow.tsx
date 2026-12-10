@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Segmented, Switch, TextField } from "../components/Controls";
 import { RecentDirs } from "../components/RecentDirs";
-import { openMenuAt } from "../components/MenuHost";
+import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { PartPicker } from "../components/PartPicker";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
@@ -10,7 +10,6 @@ import { formatBytes, formatClock, hostOf } from "../lib/format";
 import { autoSubtitleFor, noSubtitlesFor, splitLangs, trackLangs } from "../lib/subtitles";
 import { t, tk } from "../lib/i18n";
 import { useApp } from "../lib/store";
-import { displayName } from "../lib/present";
 import type { SniffedStream, StartMode, VideoCapture, VideoSection } from "../lib/types";
 import { attempt, toast } from "../lib/ui";
 import { MIN_PART, defaultRange, formatRange, isWhole, ltr, partSize, timelineLength } from "../lib/videoPart";
@@ -175,6 +174,7 @@ export default function VideoWindow({ id }: { id: string }) {
   const choices = probe?.kind === "video" ? probe.choices : PLAYLIST_CHOICES;
   const { video, mp3 } = useMemo(() => splitChoices(choices), [choices]);
   const picked = format === "mp3" ? mp3 : video.find((c) => c.id === choice) ?? video[0];
+  const oneAtATime = probe?.kind === "playlist" && oneByOne;
   // The core sends a list of tracks; its indexes were shown as languages (#257).
   const subLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, false) : []), [probe]);
   const autoLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, true) : []), [probe]);
@@ -257,7 +257,7 @@ export default function VideoWindow({ id }: { id: string }) {
           probe?.kind === "playlist"
             ? probe.entries.flatMap((e, i) => (entries.has(e.url) ? [{ url: e.url, title: e.title ?? null, index: i + 1 }] : []))
             : [],
-        oneAtATime: probe?.kind === "playlist" && oneByOne,
+        oneAtATime,
         section: section ?? undefined,
         fileName: probe?.kind === "video" && fileName && fileName !== stem ? fileName : undefined,
         conflict: exists ? conflict : undefined,
@@ -500,20 +500,12 @@ export default function VideoWindow({ id }: { id: string }) {
           {t("Cancel")}
         </button>
         <span className="spacer" />
-        <div className="split">
-          <button type="button" className="btn" disabled={!picked || busy} onClick={() => confirm({ type: "later" })}>
-            {t("Later")}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label={t("Add to queue")}
-            disabled={!picked || busy}
-            onClick={(e) => openMenuAt(e.currentTarget, [{ heading: t("Add to queue") }, ...useApp.getState().queues.map((q) => ({ label: displayName(q.name), icon: "queue" as const, onSelect: () => void confirm({ type: "queue", queueId: q.id }) }))])}
-          >
-            <Icon name="chevron-down" size={13} strokeWidth={2.2} />
-          </button>
-        </div>
+        <SecondaryDownloadButton
+          disabled={!picked || busy}
+          onStart={confirm}
+          shortLater
+          queueUnavailableReason={oneAtATime ? t("Turn off One at a time to choose a queue") : undefined}
+        />
         <button type="button" className="btn btn--primary" disabled={!picked || busy || (probe?.kind === "playlist" && !entries.size)} onClick={() => confirm({ type: "now" })}>
           <Icon name="download" size={15} />
           {probe?.kind === "playlist"

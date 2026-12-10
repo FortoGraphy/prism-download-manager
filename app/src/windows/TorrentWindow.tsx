@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Select, TextField } from "../components/Controls";
 import { RecentDirs } from "../components/RecentDirs";
-import { openMenuAt } from "../components/MenuHost";
+import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, type TorrentMeta, type TorrentSource } from "../lib/api";
@@ -19,7 +19,6 @@ import { pickFolder, win } from "../lib/win";
 export default function TorrentWindow({ source }: { source: string }) {
   const categories = useApp((s) => s.categories);
   const showCats = useCategoriesShown();
-  const queues = useApp((s) => s.queues);
   const [src, setSrc] = useState<TorrentSource | null>(null);
   const [meta, setMeta] = useState<TorrentMeta | null>(null);
   const [error, setError] = useState("");
@@ -216,25 +215,7 @@ export default function TorrentWindow({ source }: { source: string }) {
       </div>
 
       <footer className="dialog__footer">
-        <div className="split">
-          <button type="button" className="btn" disabled={!ready} onClick={() => add({ type: "later" })}>
-            <Icon name="status-scheduled" size={15} /> {t("Download later")}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label={t("More start options")}
-            disabled={!ready}
-            onClick={(e) =>
-              openMenuAt(e.currentTarget, [
-                { label: t("Download later"), icon: "status-scheduled", onSelect: () => void add({ type: "later" }) },
-                { label: t("Add to queue"), icon: "queue", submenu: queues.map((q) => ({ label: displayName(q.name), icon: q.running ? "start-queue" : "queue", onSelect: () => void add({ type: "queue", queueId: q.id }) })) },
-              ])
-            }
-          >
-            <Icon name="chevron-down" size={13} strokeWidth={2.2} />
-          </button>
-        </div>
+        <SecondaryDownloadButton disabled={!ready} onStart={add} />
         <span className="spacer" />
         <button type="button" className="btn btn--ghost" onClick={() => void win.close()}>
           {t("Cancel")}
