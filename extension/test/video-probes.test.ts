@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaItem } from '../src/shared/media';
 
 // Instagram and JioHotstar locked accounts after the video button sent their session to yt-dlp
-// on its own. No probe for an excluded or account-locking site may read the cookie store.
+// on its own. No probe for an excluded or account-locking site may read the cookie store; an
+// account-locking site's page still goes to yt-dlp, without cookies, as *Add URL* sends it.
 const getAll = vi.fn(async () => [{ name: 'sessionid', value: 's1', path: '/' }]);
 (globalThis as unknown as { chrome: unknown }).chrome = {
   runtime: { getManifest: () => ({ version: '0.0.0' }) },
@@ -44,10 +45,14 @@ describe('video button probes', () => {
     expect(getAll).not.toHaveBeenCalled();
   });
 
-  it('runs no yt-dlp for Instagram or Facebook even on the video sites list', async () => {
+  it('reads Instagram and Facebook with yt-dlp, but without their session (#240)', async () => {
+    const res = await ask('https://www.facebook.com/watch/?v=1');
     await ask('https://www.instagram.com/reel/abc/');
-    await ask('https://www.facebook.com/watch/?v=1');
-    expect(request).not.toHaveBeenCalled();
+    expect(request.mock.calls.map((c) => c[0])).toMatchObject([
+      { type: 'probeVideo', pageUrl: 'https://www.facebook.com/watch/?v=1', cookies: '' },
+      { type: 'probeVideo', pageUrl: 'https://www.instagram.com/reel/abc/', cookies: '' },
+    ]);
+    expect(res.source).toBe('probe');
     expect(getAll).not.toHaveBeenCalled();
   });
 
