@@ -96,7 +96,6 @@ export function itemMenu(ids: string[]): MenuEntry[] {
     { label: t("Move down in queue"), icon: "chevron-down", disabled: !inQueue, onSelect: () => actions.moveInQueue(ids, 1) },
     { separator: true },
     { label: ids.length > 1 ? t("Copy links") : t("Copy link"), icon: "copy", kbd: "Ctrl C", onSelect: () => void actions.copyLinks(ids) },
-    { label: t("Details"), icon: "activity", disabled: !one, onSelect: () => one && actions.details(one.id) },
     {
       label: t("Keep in list"),
       icon: "lock-closed",

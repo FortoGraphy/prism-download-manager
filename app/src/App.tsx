@@ -48,9 +48,8 @@ function View({ route }: { route: Route }) {
     case "complete":
       return <CompleteWindow id={route.id} />;
     case "details":
-      return <DetailsWindow id={route.id} />;
     case "progress":
-      return <DetailsWindow id={route.id} simple />;
+      return <DetailsWindow id={route.id} />;
     case "mini":
       return <MiniWindow />;
     case "dropzone":

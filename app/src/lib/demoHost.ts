@@ -8,7 +8,7 @@ type Backend = typeof import("./mock");
 
 /** What the demo page (`site/demo/index.html`) puts on its window as `__prismDemoHost`. */
 export interface DemoHost {
-  /** Opens a window: `hash` is the route, e.g. `addurl` or `details/demo3`. */
+  /** Opens a window: `hash` is the route, e.g. `addurl` or `progress/demo3`. */
   open(hash: string): void;
   /** Closes the frame this window runs in (the main window stays). */
   close(frame: Window): void;
@@ -79,7 +79,7 @@ function withWindows(backend: Backend, host: DemoHost): Backend {
         host.open(args.id ? `${String(args.kind)}/${String(args.id)}` : String(args.kind));
         return undefined;
       case "open_details":
-        host.open(`details/${String(args.id)}`);
+        host.open(`progress/${String(args.id)}`);
         return undefined;
       case "open_tools": {
         const r = (args.request ?? {}) as { tab?: string };

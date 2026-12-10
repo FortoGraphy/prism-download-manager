@@ -42,8 +42,8 @@ fn spec(kind: &str) -> Spec {
             min_size: Some((640.0, 480.0)),
             ..s(760.0, 600.0, false, true, "Download Details")
         },
-        // The auto-opened progress popup: header + connections only, no speed chart/stats —
-        // matches IDM's simpler always-on progress dialog, so it's shorter than "details".
+        // One progress popup for manual and automatic opens. The expanded view can toggle
+        // its speed chart and statistics without opening another window.
         "progress" => Spec {
             min_size: Some((640.0, 340.0)),
             ..s(700.0, 420.0, false, true, "Downloading")
@@ -410,17 +410,16 @@ fn place_bottom_right(window: &WebviewWindow, higher: bool) {
 }
 
 pub fn open_details(app: &AppHandle, id: &str) -> tauri::Result<()> {
-    open(app, "details", Some(id))
+    open_progress(app, id)
 }
 
-/// The auto-opened progress popup — a distinct window kind from `open_details` so it never
-/// collides with (or gets reused by) a manually-opened full details window for the same item.
+/// Opens or focuses the same per-download popup for manual and automatic requests.
 pub fn open_progress(app: &AppHandle, id: &str) -> tauri::Result<()> {
     open(app, "progress", Some(id))
 }
 
 /// Closes the auto-opened progress popup for `id`, if one is open (used when the download
-/// finishes — the completion dialog takes over, so the simpler popup doesn't need to linger).
+/// finishes — the completion dialog takes over, so the progress popup doesn't need to linger).
 pub fn close_progress(app: &AppHandle, id: &str) {
     if let Some(w) = app.get_webview_window(&format!("progress-{id}")) {
         dispose(&w);
