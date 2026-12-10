@@ -9,7 +9,7 @@ use reqwest::header::{self, HeaderValue};
 use url::Url;
 
 use super::auth::ChallengeAction;
-use super::client::build_client;
+use super::client::{build_client, build_client_no_redirects, MAX_REDIRECTS};
 use super::{
     HttpCtx, SourceRef, Validators, header_string, parse_content_range, parse_unsatisfied_range,
     retry_after, strong_etag,
@@ -74,6 +74,8 @@ pub(crate) struct HttpFetcher {
     ctx: Arc<HttpCtx>,
     worker: WorkerId,
     client: Result<reqwest::Client, EngineError>,
+    /// Pawchive requests use manual redirects so each destination is policy-checked.
+    manual_redirects: bool,
     /// The NTLM handshake succeeded on the current connection.
     ntlm_ready: bool,
 }
@@ -133,11 +135,18 @@ fn status_error(status: u16) -> EngineError {
 
 impl HttpFetcher {
     pub(crate) fn new(ctx: Arc<HttpCtx>, worker: WorkerId) -> Self {
-        let client = build_client(&ctx.spec);
+        let manual_redirects = ctx.method == HttpMethod::Get
+            && crate::site_policy::user_agent(&ctx.sources.original()).is_some();
+        let client = if manual_redirects {
+            build_client_no_redirects(&ctx.spec)
+        } else {
+            build_client(&ctx.spec)
+        };
         Self {
             ctx,
             worker,
             client,
+            manual_redirects,
             ntlm_ready: false,
         }
     }
@@ -163,6 +172,11 @@ impl HttpFetcher {
             headers.remove(header::COOKIE);
         }
         let mut rb = client.request(method, url.clone()).headers(headers);
+        if let Some(user_agent) = crate::site_policy::user_agent(url)
+            && let Ok(value) = HeaderValue::from_str(&user_agent)
+        {
+            rb = rb.header(header::USER_AGENT, value);
+        }
         if let Some((from, to)) = range {
             let v = match to {
                 Some(to) if to > from => format!("bytes={from}-{}", to - 1),
@@ -248,22 +262,54 @@ impl HttpFetcher {
             HttpMethod::Get => "GET",
             HttpMethod::Post => "POST",
         };
-        let own_site = self.ctx.sources.is_own_site(url);
+        let mut target = url.clone();
         let mut rounds = 0;
+        let mut redirects = 0usize;
         loop {
+            let own_site = self.ctx.sources.is_own_site(&target);
             let resp = if own_site && self.ctx.auth.uses_ntlm() && !self.ntlm_ready {
-                self.ntlm_handshake(&client, url, range, if_range).await?
+                self.ntlm_handshake(&client, &target, range, if_range).await?
             } else {
                 let auth = if own_site {
-                    self.ctx.auth.authorization(method, url)
+                    self.ctx.auth.authorization(method, &target)
                 } else {
                     None
                 };
-                self.request(&client, url, range, if_range, auth)
-                    .send()
-                    .await
-                    .map_err(map_send_error)?
+                let request = self.request(&client, &target, range, if_range, auth);
+                crate::site_policy::wait_for_request(&target).await;
+                request.send().await.map_err(map_send_error)?
             };
+
+            if self.manual_redirects
+                && matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308)
+                && let Some(location) = resp
+                    .headers()
+                    .get(header::LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned)
+            {
+                if redirects >= MAX_REDIRECTS {
+                    return Err(FetchError::fatal(EngineError::network(
+                        "too many redirects while applying site download policy",
+                    )));
+                }
+                let next = resp
+                    .url()
+                    .join(&location)
+                    .map_err(|e| FetchError::fatal(EngineError::network(format!(
+                        "invalid redirect URL: {e}"
+                    ))))?;
+                if !matches!(next.scheme(), "http" | "https") {
+                    return Err(FetchError::fatal(EngineError::InvalidUrl {
+                        message: format!("unsupported redirect scheme {}", next.scheme()),
+                    }));
+                }
+                target = next;
+                redirects += 1;
+                self.ntlm_ready = false;
+                continue;
+            }
+
             if own_site
                 && resp.status() == StatusCode::UNAUTHORIZED
                 && rounds < 2
@@ -304,11 +350,9 @@ impl HttpFetcher {
             .auth
             .ntlm_negotiate()
             .ok_or_else(|| FetchError::fatal(EngineError::AuthRequired))?;
-        let r1 = self
-            .request(client, url, range, if_range, Some(negotiate))
-            .send()
-            .await
-            .map_err(map_send_error)?;
+        let request = self.request(client, url, range, if_range, Some(negotiate));
+        crate::site_policy::wait_for_request(url).await;
+        let r1 = request.send().await.map_err(map_send_error)?;
         if r1.status() != StatusCode::UNAUTHORIZED {
             return Ok(r1);
         }
@@ -327,10 +371,9 @@ impl HttpFetcher {
             .auth
             .ntlm_authenticate(&challenge)
             .ok_or_else(|| FetchError::fatal(EngineError::AuthRequired))?;
-        self.request(client, url, range, if_range, Some(authenticate))
-            .send()
-            .await
-            .map_err(map_send_error)
+        let request = self.request(client, url, range, if_range, Some(authenticate));
+        crate::site_policy::wait_for_request(url).await;
+        request.send().await.map_err(map_send_error)
     }
 
     /// First request of a fresh download: `GET Range: bytes=0-<first_chunk-1>`, `bytes=0-` for

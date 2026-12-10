@@ -376,7 +376,7 @@ pub(crate) async fn plan(
             let vurl = url
                 .join(&v.uri)
                 .map_err(|e| hls_err(format!("bad variant URI: {e}")))?;
-            let (vtext, vfinal) = fetch_text(client, &headers.for_url(&vurl), &vurl).await?;
+            let (vtext, vfinal) = fetch_text(client, headers, &vurl).await?;
             let mut tracks = vec![build_track(
                 vurl.to_string(),
                 TrackKind::Main,
@@ -392,7 +392,7 @@ pub(crate) async fn plan(
                 let aurl = url
                     .join(alt.uri.as_deref().expect("filtered"))
                     .map_err(|e| hls_err(format!("bad audio URI: {e}")))?;
-                let (atext, afinal) = fetch_text(client, &headers.for_url(&aurl), &aurl).await?;
+                let (atext, afinal) = fetch_text(client, headers, &aurl).await?;
                 tracks.push(build_track(
                     aurl.to_string(),
                     TrackKind::Audio,

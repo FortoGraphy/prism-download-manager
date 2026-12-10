@@ -626,7 +626,7 @@ impl Core {
                 }
                 continue;
             }
-            if let Err(e) = self.start_item(id) {
+            if let Err(e) = self.start_item(id, None) {
                 tracing::warn!("start {id}: {e:#}");
                 self.with_item(id, |i| {
                     i.status = Status::Failed;
@@ -645,7 +645,11 @@ impl Core {
             .count()
     }
 
-    pub(crate) fn start_item(&self, id: &str) -> Result<()> {
+    pub(crate) fn start_item(
+        &self,
+        id: &str,
+        site_permit: Option<prism_engine::SiteDownloadPermit>,
+    ) -> Result<()> {
         let item = {
             let st = self.0.state.lock();
             if st.jobs.contains_key(id) {
@@ -659,12 +663,37 @@ impl Core {
         if item.trashed || item.status == Status::Completed {
             return Ok(());
         }
+        let site_permit = match site_permit {
+            Some(permit) => Some(permit),
+            None if matches!(item.kind, ItemKind::Http | ItemKind::Hls | ItemKind::Dash) => {
+                match item.url.parse::<prism_engine::Url>() {
+                    Ok(url) => match self.0.engine.try_site_download_permit(&url) {
+                        prism_engine::SiteAdmission::Acquired(permit) => Some(permit),
+                        prism_engine::SiteAdmission::AtCapacity => {
+                            self.with_item(id, |i| {
+                                if !i.trashed
+                                    && !i.status.is_active()
+                                    && !matches!(i.status, Status::Completed | Status::Queued)
+                                {
+                                    i.status = Status::Queued;
+                                    i.error = None;
+                                }
+                            });
+                            return Ok(());
+                        }
+                        prism_engine::SiteAdmission::NotLimited => None,
+                    },
+                    Err(_) => None,
+                }
+            }
+            None => None,
+        };
         self.with_item(id, |i| {
             i.status = Status::Connecting;
             i.error = None;
             i.last_try_at = Some(now_ms());
         });
-        let job = jobs::spawn(self, &item)?;
+        let job = jobs::spawn(self, &item, site_permit)?;
         self.0.state.lock().jobs.insert(id.to_string(), job);
         platform_keep_awake(self);
         Ok(())
@@ -934,7 +963,7 @@ impl Core {
             i.finished_at = None;
             i.trashed = false;
         });
-        self.start_item(id)
+        self.start_item(id, None)
     }
 
     pub fn item_details(&self, id: &str) -> Option<ItemDetails> {

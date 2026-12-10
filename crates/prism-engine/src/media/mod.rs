@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use reqwest::header::{self, HeaderMap};
+use reqwest::header::{self, HeaderMap, HeaderValue};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -27,7 +27,7 @@ use crate::config::EngineConfig;
 use crate::engine::EngineInner;
 use crate::error::EngineError;
 use crate::filename::{self, part_path_for};
-use crate::http::client::{ClientSpec, base_tls_config, build_client};
+use crate::http::client::{ClientSpec, MAX_REDIRECTS, base_tls_config, build_client_no_redirects};
 use crate::http::fetcher::error_chain;
 use crate::http::{base_headers, header_string, parse_content_range};
 use crate::job::{Command, JobShared, ProgressSource, StopReason};
@@ -158,12 +158,15 @@ pub async fn list_variants(
         })?,
         pool_max_idle: 1,
     };
-    let client = build_client(&spec)?;
-    let headers = base_headers(
-        &probe.headers,
-        probe.cookies.as_deref(),
-        probe.referer.as_deref(),
-    )?;
+    let client = build_client_no_redirects(&spec)?;
+    let headers = StreamHeaders::new(
+        base_headers(
+            &probe.headers,
+            probe.cookies.as_deref(),
+            probe.referer.as_deref(),
+        )?,
+        probe.url.clone(),
+    );
     let (text, manifest_url) = fetch_text(&client, &headers, &probe.url).await?;
     let kind = detect_kind(probe.kind, &manifest_url, &text)?;
     let variants = match kind {
@@ -215,18 +218,77 @@ impl StreamHeaders {
     }
 }
 
+/// Sends a GET request while applying per-destination request policy to every redirect
+/// hop. Redirects are manual so a site-specific User-Agent and request interval are never
+/// inherited by an unrelated redirect destination.
+async fn send_media_get(
+    client: &reqwest::Client,
+    headers: &StreamHeaders,
+    url: &Url,
+    extra_headers: Option<&HeaderMap>,
+) -> Result<reqwest::Response, EngineError> {
+    let mut target = url.clone();
+    for redirects in 0..=MAX_REDIRECTS {
+        crate::site_policy::wait_for_request(&target).await;
+        let mut request_headers = headers.for_url(&target);
+        if let Some(extra) = extra_headers {
+            for (name, value) in extra {
+                request_headers.insert(name.clone(), value.clone());
+            }
+        }
+        if let Some(user_agent) = crate::site_policy::user_agent(&target) {
+            let value = HeaderValue::from_str(&user_agent)
+                .map_err(|e| EngineError::network(format!("invalid site User-Agent: {e}")))?;
+            request_headers.insert(header::USER_AGENT, value);
+        }
+        let response = client
+            .get(target.clone())
+            .headers(request_headers)
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    EngineError::Timeout
+                } else {
+                    EngineError::network(error_chain(&e))
+                }
+            })?;
+        if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            return Ok(response);
+        }
+        let Some(location) = response
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+        else {
+            return Ok(response);
+        };
+        if redirects == MAX_REDIRECTS {
+            return Err(EngineError::network("too many media redirects"));
+        }
+        let next = response
+            .url()
+            .join(&location)
+            .map_err(|e| EngineError::network(format!("invalid media redirect: {e}")))?;
+        if !matches!(next.scheme(), "http" | "https") {
+            return Err(EngineError::InvalidUrl {
+                message: format!("unsupported media redirect scheme {}", next.scheme()),
+            });
+        }
+        drop(response);
+        target = next;
+    }
+    unreachable!("redirect loop returns or errors")
+}
+
 /// Fetches a small text resource (manifest).
 pub(crate) async fn fetch_text(
     client: &reqwest::Client,
-    headers: &HeaderMap,
+    headers: &StreamHeaders,
     url: &Url,
 ) -> Result<(String, Url), EngineError> {
-    let mut resp = client
-        .get(url.clone())
-        .headers(headers.clone())
-        .send()
-        .await
-        .map_err(|e| EngineError::network(error_chain(&e)))?;
+    let mut resp = send_media_get(client, headers, url, None).await?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(match status {
@@ -420,13 +482,7 @@ impl Fetch {
         if let Some(k) = keys.get(uri) {
             return Ok(*k);
         }
-        let resp = self
-            .client
-            .get(uri.clone())
-            .headers(self.headers.for_url(uri))
-            .send()
-            .await
-            .map_err(|e| EngineError::network(error_chain(&e)))?;
+        let resp = send_media_get(&self.client, &self.headers, uri, None).await?;
         if !resp.status().is_success() {
             return Err(EngineError::Http {
                 status: resp.status().as_u16(),
@@ -445,20 +501,19 @@ impl Fetch {
 
     /// Downloads one segment into memory (rate limited), decrypting if needed.
     async fn download(&self, seg: &MediaSegment) -> Result<Vec<u8>, EngineError> {
-        let mut rb = self
-            .client
-            .get(seg.url.clone())
-            .headers(self.headers.for_url(&seg.url));
+        let mut extra_headers = HeaderMap::new();
         if let Some((a, b)) = seg.range {
-            rb = rb.header(header::RANGE, format!("bytes={a}-{}", b - 1));
+            let value = HeaderValue::from_str(&format!("bytes={a}-{}", b - 1))
+                .map_err(|e| EngineError::network(format!("invalid segment range: {e}")))?;
+            extra_headers.insert(header::RANGE, value);
         }
-        let mut resp = rb.send().await.map_err(|e| {
-            if e.is_timeout() {
-                EngineError::Timeout
-            } else {
-                EngineError::network(error_chain(&e))
-            }
-        })?;
+        let mut resp = send_media_get(
+            &self.client,
+            &self.headers,
+            &seg.url,
+            Some(&extra_headers),
+        )
+        .await?;
         let status = resp.status().as_u16();
         let skip = match (status, seg.range) {
             (206, Some((a, _))) => {
@@ -716,23 +771,25 @@ async fn run_inner(
         tls: engine.tls().map_err(fail)?,
         pool_max_idle: connections,
     };
-    let client = build_client(&spec).map_err(fail)?;
+    let client = build_client_no_redirects(&spec).map_err(fail)?;
     let headers = StreamHeaders::new(
         base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref()).map_err(fail)?,
         req.url.clone(),
     );
 
     // Resolve the manifest.
-    let own_headers = headers.for_url(&req.url);
     let (text, manifest_url) = tokio::select! {
-        r = fetch_text(&client, &own_headers, &req.url) => r.map_err(fail)?,
+        r = fetch_text(&client, &headers, &req.url) => r.map_err(fail)?,
         _ = job.stop.cancelled() => return Err(Box::new((stopped(job), None))),
     };
     let kind = detect_kind(req.kind, &manifest_url, &text).map_err(fail)?;
     let plan = tokio::select! {
         r = async {
             match kind {
-                MediaKind::Dash => dash::plan(&client, &own_headers, &manifest_url, &text, req.variant).await,
+                MediaKind::Dash => {
+                    let manifest_headers = headers.for_url(&manifest_url);
+                    dash::plan(&client, &manifest_headers, &manifest_url, &text, req.variant).await
+                }
                 _ => hls::plan(&client, &headers, &manifest_url, &text, req.variant).await,
             }
         } => r.map_err(fail)?,
