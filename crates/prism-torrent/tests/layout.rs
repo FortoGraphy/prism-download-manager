@@ -358,3 +358,196 @@ async fn the_piece_map_shows_the_pieces_on_disk() {
     assert!(engine.pieces("0123", 10).is_none());
     engine.shutdown().await;
 }
+
+fn with_web_seeds(mut torrent: Vec<u8>, urls: &[String]) -> Vec<u8> {
+    assert_eq!(torrent.pop(), Some(b'e'));
+    bstr(&mut torrent, b"url-list");
+    if let [url] = urls {
+        bstr(&mut torrent, url.as_bytes());
+    } else {
+        torrent.push(b'l');
+        for url in urls {
+            bstr(&mut torrent, url.as_bytes());
+        }
+        torrent.push(b'e');
+    }
+    torrent.push(b'e');
+    torrent
+}
+
+async fn wait_for_web_seed(engine: &TorrentEngine, hash: &str) {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let progress = engine.progress(hash).unwrap();
+            assert!(progress.error.is_none(), "{progress:?}");
+            if progress.finished {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("web seed did not finish: {:?}", engine.progress(hash)));
+}
+
+#[tokio::test]
+async fn remote_torrent_uses_next_web_seed_when_the_first_sends_corrupt_bytes() {
+    let server = prism_testserver::TestServer::start(Default::default())
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let data = contents(8, 2 * PIECE + 13);
+    server.put_blob("bad", vec![0; data.len()], "application/octet-stream");
+    server.put_blob("good", data.clone(), "application/octet-stream");
+    let bytes = with_web_seeds(
+        torrent("web.bin", &[(&["web.bin"], data.clone())]),
+        &[server.url("/blob/bad"), server.url("/blob/good")],
+    );
+    server.put_blob("web.torrent", bytes, "application/x-bittorrent");
+    let source = TorrentSource::Url(server.url("/blob/web.torrent"));
+    let engine = TorrentEngine::start_offline(dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let hash = engine.add(&source, dir.path(), None, false).await.unwrap();
+    wait_for_web_seed(&engine, &hash).await;
+    assert_eq!(std::fs::read(dir.path().join("web.bin")).unwrap(), data);
+
+    let requests = server.stats();
+    assert_eq!(requests.requests_to("/blob/bad"), 1);
+    assert!(requests.requests_to("/blob/good") >= 3);
+    assert!(
+        requests
+            .requests
+            .iter()
+            .any(|r| { r.uri == "/blob/good" && r.range.as_deref() == Some("bytes=32768-32780") })
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn paused_web_seed_resumes_after_restart_and_downloads_a_shared_piece() {
+    let server = prism_testserver::TestServer::start(Default::default())
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("downloads");
+    let state = dir.path().join("state");
+    let a = contents(9, PIECE + 303);
+    let b = contents(10, PIECE - 23);
+    server.put_blob("My%20Pack/a.bin", a.clone(), "application/octet-stream");
+    server.put_blob(
+        "My%20Pack/nested/b%20%23.bin",
+        b.clone(),
+        "application/octet-stream",
+    );
+    let source = TorrentSource::File(with_web_seeds(
+        torrent(
+            "My Pack",
+            &[(&["a.bin"], a), (&["nested", "b #.bin"], b.clone())],
+        ),
+        &[server.url("/blob/?token=X")],
+    ));
+    let keep_all = |_: &str| true;
+    let engine = TorrentEngine::start_offline_saved(&state, out.clone(), &keep_all)
+        .await
+        .unwrap();
+    let hash = engine
+        .add(&source, &out, Some(vec![1]), true)
+        .await
+        .unwrap();
+    assert!(managed(&engine, &hash, true).await);
+    engine.shutdown().await;
+    assert_eq!(server.stats().total_requests(), 0);
+
+    let engine = TorrentEngine::start_offline_saved(&state, out.clone(), &keep_all)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while engine.progress(&hash).unwrap().state != prism_torrent::TorrentState::Paused {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
+    engine.resume(&hash).await.unwrap();
+    wait_for_web_seed(&engine, &hash).await;
+    assert_eq!(
+        std::fs::read(out.join("My Pack/nested/b #.bin")).unwrap(),
+        b
+    );
+    let requests = server.stats().requests;
+    let a_ranges: Vec<_> = requests
+        .iter()
+        .filter(|r| r.uri == "/blob/My%20Pack/a.bin?token=X")
+        .map(|r| r.range.as_deref().unwrap())
+        .collect();
+    // File a is unselected. Only the end of it, which shares a piece with b, is needed.
+    assert_eq!(a_ranges, ["bytes=16384-16686"]);
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_file_changed_on_the_mirror_leaves_the_other_pieces_to_it() {
+    // The Internet Archive regenerates small files (thumbnails) after making a torrent: the
+    // mirror then has that file at another size. Its pieces can't be had; the rest still can.
+    let server = prism_testserver::TestServer::start(Default::default())
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let a = contents(11, 100);
+    let b = contents(12, 2 * PIECE + 50);
+    server.put_blob("Item/a.jpg", contents(13, 106), "image/jpeg");
+    server.put_blob("Item/b.bin", b.clone(), "application/octet-stream");
+    let source = TorrentSource::File(with_web_seeds(
+        torrent("Item", &[(&["a.jpg"], a), (&["b.bin"], b)]),
+        &[server.url("/blob/")],
+    ));
+    let engine = TorrentEngine::start_offline(dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let hash = engine.add(&source, dir.path(), None, false).await.unwrap();
+    // Piece 0 holds a.jpg and the start of b.bin; pieces 1 and 2 hold only b.bin.
+    let rest = (PIECE + 150) as u64;
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while engine.progress(&hash).unwrap().downloaded < rest {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the other pieces didn't come: {:?}", engine.progress(&hash)));
+    assert!(!engine.progress(&hash).unwrap().finished);
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_same_size_file_changed_on_the_mirror_leaves_the_other_pieces_to_it() {
+    let server = prism_testserver::TestServer::start(Default::default())
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let a = contents(11, 100);
+    let b = contents(12, 2 * PIECE + 50);
+    // Piece 0 spans a.jpg and the start of b.bin. Only a.jpg has different bytes.
+    let rest = (a.len() + b.len() - PIECE) as u64;
+    server.put_blob("Item/a.jpg", contents(13, a.len()), "image/jpeg");
+    server.put_blob("Item/b.bin", b.clone(), "application/octet-stream");
+    let source = TorrentSource::File(with_web_seeds(
+        torrent("Item", &[(&["a.jpg"], a), (&["b.bin"], b)]),
+        &[server.url("/blob/")],
+    ));
+    let engine = TorrentEngine::start_offline(dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let hash = engine.add(&source, dir.path(), None, false).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while engine.progress(&hash).unwrap().downloaded < rest {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the other pieces didn't come: {:?}", engine.progress(&hash)));
+    let progress = engine.progress(&hash).unwrap();
+    assert_eq!(progress.downloaded, rest);
+    assert!(!progress.finished);
+    engine.shutdown().await;
+}
