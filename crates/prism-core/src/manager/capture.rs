@@ -2650,6 +2650,64 @@ mod file_name_tests {
         core
     }
 
+    #[tokio::test]
+    async fn secondary_queue_preference_persists_and_uses_normal_queue_admission() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let main = core.queues().into_iter().find(|q| q.builtin).unwrap();
+        let mut custom = main.clone();
+        custom.id = "night".into();
+        custom.name = "Night downloads".into();
+        custom.builtin = false;
+        core.upsert_queue(custom.clone()).unwrap();
+
+        for (id, running) in [(&main.id, false), (&custom.id, true)] {
+            core.0
+                .state
+                .lock()
+                .queues
+                .iter_mut()
+                .find(|q| &q.id == id)
+                .unwrap()
+                .running = running;
+            core.update_settings(&json!({
+                "downloads": {"secondaryAction": {"type": "queue", "queueId": id}},
+            }))
+            .unwrap();
+            let db = crate::db::Db::open(&tmp.path().join("data/prism.db")).unwrap();
+            let stored: Settings =
+                serde_json::from_str(&db.get_setting("settings").unwrap().unwrap()).unwrap();
+            let crate::settings::SecondaryDownloadAction::Queue {
+                queue_id: preferred,
+            } = stored.downloads.secondary_action
+            else {
+                panic!("expected a persisted queue preference");
+            };
+            assert_eq!(&preferred, id);
+            let item = core
+                .add_items(
+                    vec![NewItem {
+                        url: "https://example.test/file.bin".into(),
+                        ..Default::default()
+                    }],
+                    StartMode::Queue(preferred),
+                )
+                .unwrap()
+                .remove(0);
+            let item = core.item(&item.id).unwrap();
+            assert_eq!(item.queue_id.as_ref(), Some(id));
+            assert_eq!(
+                item.status,
+                if running {
+                    Status::Queued
+                } else {
+                    Status::Idle
+                }
+            );
+            assert_eq!(core.queue_running(id), running);
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_video_is_saved_under_the_name_typed_in_the_window() {
         let tmp = tempfile::tempdir().unwrap();

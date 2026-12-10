@@ -168,7 +168,7 @@ function demoParam(name: string): string | null {
 const settings: Settings = {
   general: { launchAtStartup: true, startMinimized: false, closeToTray: true, hideTrayIcon: false, showCaptureDialog: true, skipDialogForCategorized: false, showProgressWindow: false, progressWindowInBackgroundOnly: false, showCompletionDialog: true, completionWindowInBackgroundOnly: false, notifications: true, confirmDelete: true, useTrash: true, checkUpdates: true, language: "", removeDeletedFiles: false, hideDockIcon: false },
   appearance: { theme: (demoParam("theme") as "dark" | "light" | null) ?? "system", accent: "prism", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1", showCategories: true },
-  downloads: { defaultDir: "C:\\Users\\you\\Downloads", useCategoryFolders: true, defaultConnections: 8, maxConnections: 32, conflict: "ask", maxRetries: 20, maxSimultaneous: 0, speedLimit: 5 * MB, speedLimiterEnabled: false, verifyChecksums: true, autoStart: true, useServerTimestamp: false },
+  downloads: { defaultDir: "C:\\Users\\you\\Downloads", useCategoryFolders: true, defaultConnections: 8, maxConnections: 32, conflict: "ask", maxRetries: 20, maxSimultaneous: 0, speedLimit: 5 * MB, speedLimiterEnabled: false, verifyChecksums: true, autoStart: true, useServerTimestamp: false, secondaryAction: { type: "later" } },
   connection: { userAgent: "", connectTimeoutSecs: 15, readTimeoutSecs: 30, httpVersion: "http1", maxConnectionsPerHost: 0 },
   proxy: { mode: "system", address: "", username: "", password: "", bypass: [] },
   capture: { enabled: true, extensions: ["zip", "rar", "7z", "exe", "msi", "iso", "mp4", "mkv", "mp3", "pdf"], mimeTypes: ["application/octet-stream"], excludedSites: ["*.update.microsoft.com"], minSizeKb: 0, bypassKey: "alt", videoButton: true, videoMinDurationSecs: 0 },
@@ -311,7 +311,10 @@ function newItem(fileName: string, url: string, size: number | null, category: s
 }
 
 function startStatus(mode: StartMode): Partial<DownloadItem> {
-  return mode.type === "now" ? { status: "downloading" } : mode.type === "queue" ? { status: "queued", queueId: mode.queueId } : { status: "idle" };
+  if (mode.type === "now") return { status: "downloading" };
+  if (mode.type === "later") return { status: "idle" };
+  const running = queues.find((q) => q.id === mode.queueId)?.running;
+  return { status: running ? "queued" : "idle", queueId: mode.queueId };
 }
 
 function categoryFor(name: string): string {

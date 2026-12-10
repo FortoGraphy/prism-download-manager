@@ -255,6 +255,7 @@ export interface Settings {
     uiScale?: number;
   };
   downloads: {
+    secondaryAction: SecondaryDownloadAction;
     defaultDir: string;
     useCategoryFolders: boolean;
     defaultConnections: number;
@@ -442,6 +443,7 @@ export interface VideoCapture {
 }
 
 export type StartMode = { type: "now" } | { type: "later" } | { type: "queue"; queueId: string };
+export type SecondaryDownloadAction = Exclude<StartMode, { type: "now" }> | { type: "queuePicker" };
 
 /** Files and bytes of one day (`2026-12-02`), site or category (stats.rs). */
 export interface StatTotal {

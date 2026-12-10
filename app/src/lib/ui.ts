@@ -88,7 +88,7 @@ interface UiState extends Persisted {
   setFilter: (f: StatusFilter) => void;
   sheet: Sheet | null;
   dialog: Dialog | null;
-  menu: MenuState | null;
+  menu: (MenuState & { id: number }) | null;
   toasts: Toast[];
   searchFocus: number;
   dragOver: boolean;
@@ -108,6 +108,7 @@ interface UiState extends Persisted {
 }
 
 const persisted = (s: UiState): Persisted => ({ bottomOpen: s.bottomOpen, bottomTab: s.bottomTab, bottomHeight: s.bottomHeight, sidebarCollapsed: s.sidebarCollapsed, widths: s.widths });
+let nextMenuId = 0;
 
 export const useUi = create<UiState>((set, get) => ({
   ...load(),
@@ -124,7 +125,7 @@ export const useUi = create<UiState>((set, get) => ({
   closeSheet: () => set({ sheet: null, menu: null }),
   openDialog: (dialog) => set({ dialog, menu: null }),
   closeDialog: () => set({ dialog: null, menu: null }),
-  openMenu: (menu) => set({ menu }),
+  openMenu: (menu) => set({ menu: { ...menu, id: ++nextMenuId } }),
   closeMenu: () => set({ menu: null }),
   focusSearch: () => set({ searchFocus: get().searchFocus + 1 }),
   setBottom: (p) => {

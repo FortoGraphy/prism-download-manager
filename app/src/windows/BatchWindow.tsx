@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, TextField } from "../components/Controls";
 import { RecentDirs } from "../components/RecentDirs";
-import { openMenuAt } from "../components/MenuHost";
+import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { FileTile } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
@@ -62,7 +62,6 @@ export default function BatchWindow({ id }: { id: string }) {
   const [editing, setEditing] = useState<string | null>(null);
   const categories = useApp((s) => s.categories);
   const showCats = useCategoriesShown();
-  const queues = useApp((s) => s.queues);
 
   useEffect(() => {
     void api.getBatch(id).then((b) => {
@@ -188,20 +187,7 @@ export default function BatchWindow({ id }: { id: string }) {
         <span className="sumtext">
           {tr("{selected} of {total} · {size}", { selected: <b>{sel.length}</b>, total: entries.length, size: <b>{formatBytes(sel.reduce((s, e) => s + (e.size ?? 0), 0))}</b> })}
         </span>
-        <div className="split">
-          <button type="button" className="btn" disabled={!sel.length || busy} onClick={() => confirm({ type: "later" })}>
-            {t("Later")}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-label={t("Add to queue")}
-            disabled={!sel.length || busy}
-            onClick={(ev) => openMenuAt(ev.currentTarget, [{ heading: t("Add to queue") }, ...queues.map((q) => ({ label: displayName(q.name), icon: "queue" as const, onSelect: () => void confirm({ type: "queue", queueId: q.id }) }))])}
-          >
-            <Icon name="chevron-down" size={13} strokeWidth={2.2} />
-          </button>
-        </div>
+        <SecondaryDownloadButton disabled={!sel.length || busy} onStart={confirm} shortLater />
         <button type="button" className="btn btn--primary" disabled={!sel.length || busy} onClick={() => confirm({ type: "now" })}>
           <Icon name="download" size={15} /> {t("Download {number}", { number: sel.length })}
         </button>

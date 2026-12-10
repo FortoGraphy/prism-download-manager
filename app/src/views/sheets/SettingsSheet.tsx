@@ -374,6 +374,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 width={200}
               />
             </Row>
+            <SecondaryDownloadSetting preference={s.downloads.secondaryAction} />
           </Group>
           <Group title={t("Engine")}>
             <Row title={t("Connections per download")} hint={t("Prism splits files into this many segments (work-stealing keeps all busy)")}>
@@ -626,6 +627,34 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
     default:
       return null;
   }
+}
+
+function SecondaryDownloadSetting({ preference }: { preference?: Settings["downloads"]["secondaryAction"] }) {
+  const queues = useApp((state) => state.queues);
+  const title = t("Default secondary download action");
+  const options = [
+    { value: "later", label: t("Download later") },
+    { value: "queuePicker", label: t("Add to queue") },
+    ...queues.map((q) => ({ value: `queue:${q.id}`, label: t("Add to {queue}", { queue: displayName(q.name) }) })),
+  ];
+  const selected = preference?.type === "queue" ? `queue:${preference.queueId}` : preference?.type ?? "later";
+  const fallback = queues.length ? "queuePicker" : "later";
+  return (
+    <Row title={title}>
+      <Select
+        label={title}
+        options={options}
+        value={options.some((option) => option.value === selected) ? selected : fallback}
+        onChange={(value) => {
+          const secondaryAction: Settings["downloads"]["secondaryAction"] = value === "later" || value === "queuePicker"
+            ? { type: value }
+            : { type: "queue", queueId: value.slice("queue:".length) };
+          save({ downloads: { secondaryAction } });
+        }}
+        width={200}
+      />
+    </Row>
+  );
 }
 
 // ---- sections with more logic -------------------------------------------------------
