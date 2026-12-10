@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Live demo — Prism download manager</title>
-<meta name="description" content="Try Prism's real interface in your browser: add a link, open a download's details, pick a video quality, change the theme. The downloads are simulated; nothing leaves your browser.">
+<meta name="description" content="Try Prism's real interface in your browser: add a link, inspect a download's progress and speed graph, pick a video quality, and change the theme. Downloads are simulated; nothing leaves your browser.">
 <link rel="canonical" href="https://prismdl.site/demo/">
 <meta name="theme-color" content="#07080b" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Prism Download Manager">
 <meta property="og:title" content="Live demo — Prism download manager">
-<meta property="og:description" content="Try Prism's real interface in your browser. The downloads are simulated; nothing leaves your browser.">
+<meta property="og:description" content="Try Prism's real interface, including integrated download speed details. Downloads are simulated; nothing leaves your browser.">
 <meta property="og:url" content="https://prismdl.site/demo/">
 <meta property="og:image" content="https://prismdl.site/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -188,7 +188,7 @@
   var MAIN = { w: 1440, h: 850 };
   var SIZES = {
     addurl: [600, 300], capture: [600, 440], batch: [820, 600], video: [680, 640], complete: [500, 300],
-    details: [760, 600], progress: [700, 420], torrent: [680, 600], model: [760, 680], tools: [640, 600]
+    progress: [700, 420], torrent: [680, 600], model: [760, 680], tools: [640, 600]
   };
   var screen = document.getElementById("screen");
   var desk = document.getElementById("desk");
@@ -198,7 +198,7 @@
   // Links from the home page open a part of the app: /demo/?sheet=scheduler, /demo/?open=video
   var q = new URLSearchParams(location.search);
   var SHEETS = { settings: 1, scheduler: 1, grabber: 1 };
-  var OPEN = { addurl: "addurl", video: "video/demo", model: "model", tools: "tools/convert", details: "details/demo0" };
+  var OPEN = { addurl: "addurl", video: "video/demo", model: "model", tools: "tools/convert", details: "progress/demo0" };
   var extra = SHEETS[(q.get("sheet") || "").split(":")[0]] ? "&sheet=" + encodeURIComponent(q.get("sheet")) : "";
   var first = OPEN[q.get("open")] || "";
 
@@ -281,6 +281,8 @@
 
   window.__prismDemoHost = {
     open: function (hash) {
+      // Old demo links with a Details route use the shared progress popup too.
+      if (hash.indexOf("details/") === 0) hash = "progress/" + hash.slice("details/".length);
       var kind = hash.split("/")[0];
       // one window per kind and item, as in the app: a second click brings it to the front
       for (var i = 0; i < frames.length; i++) if (frames[i].dataset.hash === hash) { front(frames[i]); return; }

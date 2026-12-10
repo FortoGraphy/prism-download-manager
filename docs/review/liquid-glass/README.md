@@ -1,11 +1,12 @@
 # Liquid Glass review captures
 
-The baseline captures were taken on December 4, 2026. All updated captures were
-refreshed on December 7, 2026 after adding the glass lens effects, restoring the
-original theme button, and adding the resizable sidebar and development preview.
-Both runs used Playwright with headless Google Chrome 158.0.8127.108, a
-1440 × 1000 CSS-pixel viewport, device scale factor 1, and the English browser
-demo backend. Fonts were allowed to load and the UI was allowed to settle before
+The baseline captures were taken on December 4, 2026. The six Liquid Glass
+appearance captures were refreshed on December 7, 2026 after adding the glass
+lens effects, restoring the original theme button, and adding the resizable
+sidebar and development preview. Both historical runs used Playwright with
+headless Google Chrome 158.0.8127.108, a 1440 × 1000 CSS-pixel viewport, device
+scale factor 1, and the English browser demo backend. Fonts were allowed to load
+and the UI was allowed to settle before
 each unmodified PNG capture. The screenshots were not composited or retouched.
 
 ## Source and scenarios
@@ -13,8 +14,8 @@ each unmodified PNG capture. The screenshots were not composited or retouched.
 The **before** captures retain the actual baseline commit
 `fb99f7c25cb600bbb4c263b2f5479573954b4724`, originally extracted with
 `git archive` into a temporary directory. They have not been recaptured from the
-updated code. All six updated captures use application code from commit
-`ffa121342f00c0683e5e790aea6b09bd46f322c6` through the local Vite development
+updated code. All six December 7 appearance captures use application code from
+commit `ffa121342f00c0683e5e790aea6b09bd46f322c6` through the local Vite development
 server. Each updated scenario used a fresh browser context to avoid carrying
 saved sidebar widths or other UI preferences between captures. Capture scripts
 and logs stayed outside the repository; only the PNGs and this description are
@@ -24,34 +25,74 @@ included here.
 | --- | --- | --- |
 | `before-dark.png` | Baseline main window, dark theme | `?theme=dark#/` |
 | `before-light.png` | Baseline main window, light theme | `?theme=light#/` |
-| `after-dark.png` | Current main window, dark Liquid Glass | `?theme=dark&glass=liquid-glass#/` |
-| `after-light.png` | Current main window, light Liquid Glass | `?theme=light&glass=liquid-glass#/` |
-| `settings-dark.png` | Current Settings → Appearance, dark Liquid Glass | `?theme=dark&glass=liquid-glass&sheet=settings:appearance#/` |
-| `settings-light.png` | Current Settings → Appearance, light Liquid Glass | `?theme=light&glass=liquid-glass&sheet=settings:appearance#/` |
+| `after-dark.png` | December 7 main window, dark Liquid Glass | `?theme=dark&glass=liquid-glass#/` |
+| `after-light.png` | December 7 main window, light Liquid Glass | `?theme=light&glass=liquid-glass#/` |
+| `settings-dark.png` | December 7 Settings → Appearance, dark Liquid Glass | `?theme=dark&glass=liquid-glass&sheet=settings:appearance#/` |
+| `settings-light.png` | December 7 Settings → Appearance, light Liquid Glass | `?theme=light&glass=liquid-glass&sheet=settings:appearance#/` |
 | `hover-selection-dark.png` | Active filter, selected Ubuntu download, Music item hovered | `?theme=dark&glass=liquid-glass#/`, then mouse interactions |
 | `sidebar-resized-light.png` | Sidebar widened from 228 to 320 px, divider focused | `?theme=light&glass=liquid-glass#/`, then divider drag |
 
 The demo simulates live downloads, so progress, speed, and timestamps can vary
-between captures. All eight captures were visually inspected. A still image
-shows the lens appearance; use the development preview to review its motion.
+between captures. All eight historical captures were visually inspected. A still
+image shows the lens appearance; use the development preview to review its motion.
 
-## Download progress details review — December 10, 2026
+## Download progress details review — December 11, 2026
 
 The download-window changes were reviewed in the unmodified live development
 preview using its shared simulated backend. Manual and automatic requests now
 reuse the same per-download progress window. The separate right-click **Details**
-action is removed. With **More details** open, **Speed Details** appears between
-**Fewer details** and **Limit** as a disclosure button: a right arrow opens the
-existing speed graph and Now/Average/Peak statistics, and a left arrow closes
+action is removed. Legacy `details/<id>` preview and website-demo links are
+normalized to `progress/<id>`, so they reuse that same window. With **More details**
+open, **Speed Details** appears between **Fewer details** and **Limit** as a
+disclosure button: a right arrow opens the existing speed graph and
+Now/Average/Peak statistics, and a left arrow closes
 them. The arrow follows the surrounding RTL layout. **Fewer details** hides the
-graph and its disclosure button; the Speed Details preference is remembered when
-the window is reopened.
+graph and its disclosure button; **More details** restores the expanded view.
+The Speed Details preference is remembered when the window is reopened. The
+website demo's generated app bundle is refreshed to include the same behavior.
 
-The existing committed screenshots remain unchanged because they document the
-Liquid Glass surfaces and sidebar/settings work from the earlier review. The
-download-window states were checked live through these preview routes instead of
-adding a duplicate screenshot set: `?theme=dark&glass=liquid-glass&open=progress/demo0`
-and `?theme=light&glass=liquid-glass&open=progress/demo0`.
+The three December 11 progress-window captures use application commit `2a0ccaa`
+on Prism 1.3.3, plus the host's legacy details-route alias added in the accompanying
+review commit. They use the live `/preview.html` host in headless Google Chrome
+159.0.8154.59, the English simulated backend, a 1440 × 1000 CSS-pixel viewport
+and device scale factor 1. The states are selected through the real disclosure
+buttons; the screenshots
+are not composited or retouched. Progress, speed and timestamps are simulated
+and vary between captures. The eight historical appearance captures above retain
+their original source commits and dates.
+
+| File | Scenario | Preview query |
+| --- | --- | --- |
+| `progress-dark.png` | Expanded dark Liquid Glass progress window, speed graph and statistics visible | `?theme=dark&glass=liquid-glass&open=progress/demo0` |
+| `progress-light.png` | Expanded light Liquid Glass progress window, speed graph and statistics visible | `?theme=light&glass=liquid-glass&open=progress/demo0` |
+| `progress-collapsed-dark.png` | Expanded dark progress window, Speed Details graph hidden and right arrow visible | `?theme=dark&glass=liquid-glass&open=progress/demo0` |
+
+The graph-hidden capture keeps the connections and file map expanded. Only the
+Speed Details disclosure is closed.
+
+Final verification of the integrated code on December 11, 2026 passed:
+
+- App tests: 167 tests across 22 files. New coverage verifies that manual and
+  automatic download-window requests use the same progress route, and that the
+  context menu omits Details while retaining its download controls.
+- Extension tests: 73 tests across 10 files.
+- Both type checks and production builds, including Chromium and Firefox
+  extension packages.
+- `node site/tools/build-demo.mjs`, refreshing the website demo bundle.
+- `git diff --check`.
+- Chrome browser checks: **147 assertions**, comprising all 75 compatibility
+  regressions rerun against the integrated code and 72 progress-window and
+  built website-demo checks. No uncaught JavaScript errors occurred.
+
+The browser run used the same headless Chrome version, viewport and device scale
+factor as the new captures. It covered all four surface-style/theme combinations,
+real disclosure clicks, Space/Enter activation, More/Fewer details, speed-limit
+control fitting, preferences through reopen/reload, single-popup requests,
+context-menu removal, Persian arrows and legacy routes. The built website demo
+checks covered its speed graph, popup reuse and close behavior. The 75 rerun
+compatibility regressions cover the sidebar, paired column widths, Settings,
+Compact view, localization and preview caption controls described in the earlier
+1.3.3 compatibility record below.
 
 ## Focused browser smoke checks
 
