@@ -26,11 +26,29 @@ import "./design/fonts.css";
 import "./design/tokens.css";
 import "./design/base.css";
 import "./design/components.css";
+import "./styles/liquid-glass.css";
+import "./styles/glass-lens.css";
 ```
 
 ```html
-<html data-theme="dark" data-accent="prism" data-density="comfortable" class="">  <!-- add "no-blur" / "reduce-motion" from settings -->
+<html data-theme="dark" data-glass-style="classic" data-accent="prism" data-density="comfortable" class="">  <!-- add "no-blur" / "reduce-motion" from settings -->
 ```
+
+Prism's colour theme and glass surface style are independent. Settings → Appearance → Theme
+continues to select System, Light or Dark. Settings → Appearance → Surface style selects
+`classic` or `liquid-glass` through the persisted `appearance.glassStyle` setting, which defaults
+to `classic`. Liquid Glass adds reflective glass surfaces that follow the active system, light or
+dark palette, including its text and accent colours. Its Background blur control adjusts the blur
+and translucency of glass surfaces through the existing Reduce Transparency preference.
+Disabling Background blur uses solid surface fallbacks while preserving the selected style
+and palette. The existing Motion preference applies to either style.
+
+Liquid Glass also adds pointer-following highlights, small icon/control magnification and shared
+selection capsules for sidebar navigation and segmented controls. `components/GlassLens.tsx`
+tracks the nearest enabled control once per animation frame; `styles/glass-lens.css` paints the
+decorative surfaces. The surfaces do not intercept input, and reduced motion suppresses the
+magnification and selection travel. The sidebar's existing light/dark toggle keeps its original
+icon and sizing and opts out of these effects with `data-lens="off"`.
 
 ---
 
@@ -142,7 +160,7 @@ elements are icons, dots or badges (non-text, ≥ 3:1 required — all pass) pai
 
 | Metric | Token | Value |
 |---|---|---|
-| Sidebar width | `--sidebar-w` | 236 (glass panel 228 + gutter) |
+| Sidebar width | `--sidebar-w` | 228 by default; adjustable within viewport bounds |
 | Window gutter (glass ↔ sheet) | `--window-gutter` | 8 |
 | Toolbar | `--toolbar-h` | 52 |
 | Title row (page title + filters) | — | 60 |
@@ -151,6 +169,14 @@ elements are icons, dots or badges (non-text, ≥ 3:1 required — all pass) pai
 | Status bar | `--statusbar-h` | 30 |
 | Controls | `--control-h-xs/-sm/(default)/-lg` | 22 / 26 / 30 / 36 |
 | Icon sizes | `--icon-xs…xl` | 14 / 16 / 18 / 20 / 24 |
+
+The divider between the sidebar and content sheet changes the sidebar width in either surface
+style. Its preferred width is stored locally in `prism.ui`, constrained to 180–420 px when space
+allows, and reduced further for narrow windows. Drag the divider or use Left/Right (8 px, or
+32 px with Shift); Home/End select the available limits. Double-click or Enter restores 228 px.
+Escape during a drag restores the starting width. Compact view hides the sidebar and divider.
+The collapsed icon rail also hides the divider; expanding restores the preferred width,
+constrained to the current viewport. Its collapsed state and expanded width persist together.
 
 Radii: `--radius-xs 4` (badges, bars) · `-sm 6` (small buttons, chips) · `-md 8` (controls, rows) ·
 `-lg 12` (panels, sheet, popovers) · `-xl 16` (dialogs) · `-2xl 22` (hero tiles) · `-full`.
@@ -197,20 +223,27 @@ wrap content if a component needs its own pseudo-elements.
 
 ### Rules — where glass is allowed
 
-1. **At most ~6 blurred surfaces visible at once**, all large and mostly static: sidebar, status bar,
-   (floating) toolbar, one dialog, one menu/popover, toast.
-2. **Never** on table rows, list items, badges, chips, thumbnails, or anything inside the virtualized
-   list. Never animate the *size* of a blurred element; animate `transform`/`opacity` only.
+1. Classic keeps blur on a few large, mostly static surfaces: sidebar, status bar, (floating)
+   toolbar, one dialog, one menu/popover and toast. Liquid Glass extends it to content panes and
+   cards, plus 2 px blur on the hovered/focused control lens or selected navigation capsule.
+2. Keep virtualized table rows unblurred and fixed in size. Their lens effect uses a background
+   highlight and scales the file icon inside the row. Decorative selection capsules animate
+   through transforms; do not animate the layout dimensions of blurred controls.
 3. Glass must sit over something that varies (the ambient canvas or scrolling content). Glass over a
    flat colour equal to its tint is just grey — use `.solid` instead.
 4. Dense data (tables, logs, lanes) sits on solid surfaces, even inside a glass window (`.wbody-solid`
    pattern in the mockups).
-5. **Fallback:** `<html class="no-blur">` (Settings → Appearance → Liquid glass off, auto on remote
-   desktop / software rendering / WebKitGTK without GPU), `@media (prefers-reduced-transparency: reduce)`
+5. **Fallback:** `<html class="no-blur">` (Settings → Appearance → Background blur off),
+   `@media (prefers-reduced-transparency: reduce)`
    and browsers without `backdrop-filter` all switch to `--glass-fallback*` — same rim, sheen and
    shadow, near-opaque tint. Layout and hierarchy are identical (`design/screens/a-dark-noblur.png`).
 6. Secondary OS windows: on Windows 11 use native Mica/Acrylic behind a transparent WebView and keep
    the CSS tint; on Linux default those windows to `.no-blur`.
+
+For local interaction review, `app/preview.html` hosts the real UI and secondary windows over a
+shared simulated backend. Start Vite from `app` and open `/preview.html`; it defaults to dark
+Liquid Glass. See `app/src/preview/README.md` for review parameters. This entry is development
+only and is not included in the native application's production entry.
 
 ---
 

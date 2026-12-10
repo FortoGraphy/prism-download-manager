@@ -1,4 +1,10 @@
 {
+  "Resize sidebar": "تغییر عرض نوار کناری",
+  "Drag to resize sidebar. Double-click to reset.": "برای تغییر عرض نوار کناری بکشید. برای بازنشانی دوبار کلیک کنید.",
+  "Surface style": "سبک سطوح",
+  "Liquid Glass": "شیشه مایع",
+  "Background blur": "تاری پس‌زمینه",
+  "Controls blur and translucency on glass surfaces.": "تاری و نیمه‌شفاف بودن سطوح شیشه‌ای را تنظیم می‌کند.",
   "Prism could not start": "اجرای Prism ناموفق بود",
   "Decrease {label}": "کاهش {label}",
   "Increase {label}": "افزایش {label}",
@@ -632,8 +638,6 @@
   "Accent colour": "رنگ تاکیدی",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "رنگ تاکیدی، انتخاب‌ها، حلقه‌های فوکوس، پیشرفت و نور محیطی پنجره را رنگ‌آمیزی می‌کند. رنگ وضعیت‌ها هرگز تغییر نمی‌کند.",
   "Materials & motion": "جلوه‌ها و حرکت",
-  "Liquid glass": "شیشه مایع",
-  "Frosted, translucent sidebar & toolbars": "نوار کناری و نوار ابزارهای نیمه‌شفاف و مات",
   "Window material": "جنس پنجره",
   "Mica / vibrancy behind the window (restart window)": "جلوه Mica / vibrancy پشت پنجره (نیاز به باز کردن مجدد پنجره)",
   "Vibrancy behind the window (restart window)": "جلوه vibrancy پشت پنجره (نیاز به باز کردن مجدد پنجره)",
@@ -1322,5 +1326,6 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "سایت‌هایی را انتخاب کنید که Prism بتواند برای دانلود از ورود آن‌ها در مرورگر استفاده کند.",
   "Persian": "فارسی",
   "Prism speaks Persian.": "Prism اکنون به زبان فارسی صحبت می‌کند.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "صدا در قالب‌های بیشتر، تورنت‌های سریع‌تر، نوار عنوان سیستم و فارسی."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "صدا در قالب‌های بیشتر، تورنت‌های سریع‌تر، نوار عنوان سیستم و فارسی.",
+  "Speed Details": "جزئیات سرعت"
 }

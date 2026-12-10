@@ -1,4 +1,10 @@
 {
+  "Resize sidebar": "Kenar çubuğunu yeniden boyutlandır",
+  "Drag to resize sidebar. Double-click to reset.": "Kenar çubuğunu yeniden boyutlandırmak için sürükleyin. Sıfırlamak için çift tıklayın.",
+  "Surface style": "Yüzey stili",
+  "Liquid Glass": "Sıvı Cam",
+  "Background blur": "Arka plan bulanıklığı",
+  "Controls blur and translucency on glass surfaces.": "Cam yüzeylerdeki bulanıklığı ve yarı saydamlığı ayarlar.",
   "Prism could not start": "Prism başlatılamadı",
   "Decrease {label}": "Azalt: {label}",
   "Increase {label}": "Artır: {label}",
@@ -625,8 +631,6 @@
   "Accent colour": "Vurgu rengi",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Seçim, odak halkaları, ilerleme ve pencerenin ortam ışığı vurgu rengiyle renklenir. Durum renkleri hiç değişmez.",
   "Materials & motion": "Malzeme ve animasyon",
-  "Liquid glass": "Sıvı cam",
-  "Frosted, translucent sidebar & toolbars": "Buzlu, yarı saydam kenar çubuğu ve araç çubukları",
   "Window material": "Pencere malzemesi",
   "Mica / vibrancy behind the window (restart window)": "Pencerenin arkasında Mica / vibrancy (pencereyi yeniden açın)",
   "Vibrancy behind the window (restart window)": "Pencerenin arkasında vibrancy (pencereyi yeniden açın)",
@@ -1322,5 +1326,6 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Prism'in indirmeler için tarayıcı oturumunu kullanabileceği siteleri seçin.",
   "Persian": "Farsça",
   "Prism speaks Persian.": "Prism artık Farsça konuşuyor.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Daha fazla ses biçimi, daha hızlı torrentler, sistem başlık çubuğu ve Farsça."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Daha fazla ses biçimi, daha hızlı torrentler, sistem başlık çubuğu ve Farsça.",
+  "Speed Details": "Hız ayrıntıları"
 }

@@ -31,7 +31,8 @@ describe("translations", () => {
 
   it("covers the complete reference catalog in Greek", () => {
     expect(Object.keys(CATALOGS.el).sort()).toEqual(Object.keys(CATALOGS.de).sort());
-    for (const key of Object.keys(CATALOGS.en)) {
+    for (const [key, entry] of Object.entries(CATALOGS.en)) {
+      if (typeof entry === "string") continue;
       expect(Object.keys(CATALOGS.el[key]).sort(), key).toEqual(["one", "other"]);
     }
   });

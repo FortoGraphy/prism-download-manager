@@ -1,4 +1,10 @@
 {
+  "Resize sidebar": "Αλλαγή πλάτους πλαϊνής στήλης",
+  "Drag to resize sidebar. Double-click to reset.": "Σύρετε για να αλλάξετε το πλάτος της πλαϊνής στήλης. Διπλό κλικ για επαναφορά.",
+  "Surface style": "Στυλ επιφάνειας",
+  "Liquid Glass": "Liquid Glass",
+  "Background blur": "Θόλωση φόντου",
+  "Controls blur and translucency on glass surfaces.": "Ελέγχει τη θόλωση και τη διαφάνεια των γυάλινων επιφανειών.",
   "Prism could not start": "Δεν ήταν δυνατή η εκκίνηση του Prism",
   "Decrease {label}": "Μείωση: {label}",
   "Increase {label}": "Αύξηση: {label}",
@@ -627,8 +633,6 @@
   "Accent colour": "Χρώμα έμφασης",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "Το χρώμα έμφασης εφαρμόζεται στην επιλογή, στα περιγράμματα εστίασης, στην πρόοδο και στον φωτισμό του παραθύρου. Τα χρώματα κατάστασης διατηρούνται.",
   "Materials & motion": "Υλικά και κίνηση",
-  "Liquid glass": "Υγρό γυαλί",
-  "Frosted, translucent sidebar & toolbars": "Ημιδιαφανής πλαϊνή στήλη και γραμμές εργαλείων με εφέ παγωμένου γυαλιού",
   "Window material": "Υλικό παραθύρου",
   "Mica / vibrancy behind the window (restart window)": "Εφέ Mica / διαφάνειας πίσω από το παράθυρο (απαιτείται εκ νέου άνοιγμα)",
   "Vibrancy behind the window (restart window)": "Εφέ διαφάνειας πίσω από το παράθυρο (απαιτείται εκ νέου άνοιγμα)",
@@ -1322,5 +1326,6 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Επιλέξτε τους ιστότοπους των οποίων τη σύνδεση από το πρόγραμμα περιήγησης μπορεί να χρησιμοποιεί το Prism για λήψεις.",
   "Persian": "Περσικά",
   "Prism speaks Persian.": "Το Prism μιλά περσικά.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Ήχος σε περισσότερες μορφές, ταχύτερα torrent, γραμμή τίτλου του συστήματος και περσικά."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Ήχος σε περισσότερες μορφές, ταχύτερα torrent, γραμμή τίτλου του συστήματος και περσικά.",
+  "Speed Details": "Λεπτομέρειες ταχύτητας"
 }

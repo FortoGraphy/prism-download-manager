@@ -5,7 +5,11 @@
 
 /* ---- settings -------------------------------------------------------------------- */
 .settings { flex: 1; min-height: 0; display: flex; }
-.snav { width: 230px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; overflow-y: auto; }
+.snav { width: 270px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; overflow-y: auto; }
+/* Keep the search roomy even when the section list overflows a short sheet. */
+.snav__search { flex: none; width: 100%; height: 40px; min-height: 40px; gap: 10px; padding-inline: 14px; }
+.snav__search > input { font-size: 14px; line-height: var(--leading-snug); }
+.snav__search .search__clear { flex: none; width: 24px; height: 24px; }
 .snav .side-item { width: 100%; text-align: start; height: 30px; }
 .snav .grp { height: 1px; margin: 3px 2px; background: var(--divider); }
 .snav__none { padding: 4px 8px; font-size: 12px; line-height: 1.4; color: var(--text-tertiary); overflow-wrap: anywhere; }

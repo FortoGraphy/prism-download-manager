@@ -1,4 +1,10 @@
 {
+  "Resize sidebar": "Redimensionner la barre latérale",
+  "Drag to resize sidebar. Double-click to reset.": "Faites glisser pour redimensionner la barre latérale. Double-cliquez pour rétablir la largeur par défaut.",
+  "Surface style": "Style de surface",
+  "Liquid Glass": "Verre liquide",
+  "Background blur": "Flou d’arrière-plan",
+  "Controls blur and translucency on glass surfaces.": "Règle le flou et la translucidité des surfaces vitrées.",
   "Prism could not start": "Impossible de démarrer Prism",
   "Decrease {label}": "Diminuer {label}",
   "Increase {label}": "Augmenter {label}",
@@ -638,8 +644,6 @@
   "Accent colour": "Couleur d’accentuation",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "La couleur d’accentuation teinte la sélection, les contours de focus, la progression et la lumière ambiante de la fenêtre. Les couleurs d’état ne changent jamais.",
   "Materials & motion": "Matières et animations",
-  "Liquid glass": "Verre liquide",
-  "Frosted, translucent sidebar & toolbars": "Barre latérale et barres d’outils en verre dépoli translucide",
   "Window material": "Matière de la fenêtre",
   "Mica / vibrancy behind the window (restart window)": "Mica / vibrancy derrière la fenêtre (rouvrir la fenêtre)",
   "Vibrancy behind the window (restart window)": "Vibrancy derrière la fenêtre (rouvrir la fenêtre)",
@@ -1346,5 +1350,6 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Choisissez les sites dont la connexion du navigateur peut servir à Prism pour les téléchargements.",
   "Persian": "Persan",
   "Prism speaks Persian.": "Prism parle persan.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "L’audio dans plus de formats, des torrents plus rapides, la barre de titre du système et le persan."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "L’audio dans plus de formats, des torrents plus rapides, la barre de titre du système et le persan.",
+  "Speed Details": "Détails de la vitesse"
 }

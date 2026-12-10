@@ -5,6 +5,7 @@ import { Icon, type IconName } from "../design/icons";
 import { formatBytes, parseRate } from "../lib/format";
 import { t } from "../lib/i18n";
 import { openMenuAt } from "./MenuHost";
+import { GlassSelection } from "./GlassLens";
 
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -70,6 +71,7 @@ export function Segmented<T extends string>({
   size?: "sm";
   label: string;
 }) {
+  const lensId = useId();
   return (
     <div className={`segmented${size ? " segmented--sm" : ""}`} role="tablist" aria-label={label}>
       {options.map((o) => (
@@ -81,8 +83,11 @@ export function Segmented<T extends string>({
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
         >
-          {o.label}
-          {o.count !== undefined && <span className="segmented__count">{o.count}</span>}
+          {o.value === value && <GlassSelection id={`segmented-${lensId}`} />}
+          <span className="segmented__label">
+            {o.label}
+            {o.count !== undefined && <span className="segmented__count">{o.count}</span>}
+          </span>
         </button>
       ))}
     </div>

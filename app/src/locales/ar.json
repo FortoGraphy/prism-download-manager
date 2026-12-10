@@ -1,4 +1,10 @@
 {
+  "Resize sidebar": "تغيير عرض الشريط الجانبي",
+  "Drag to resize sidebar. Double-click to reset.": "اسحب لتغيير عرض الشريط الجانبي. انقر نقرًا مزدوجًا لإعادة الضبط.",
+  "Surface style": "نمط السطح",
+  "Liquid Glass": "الزجاج السائل",
+  "Background blur": "تمويه الخلفية",
+  "Controls blur and translucency on glass surfaces.": "يتحكم في التمويه والشفافية على الأسطح الزجاجية.",
   "Prism could not start": "تعذّر بدء تشغيل Prism",
   "Decrease {label}": "تقليل {label}",
   "Increase {label}": "زيادة {label}",
@@ -688,8 +694,6 @@
   "Accent colour": "لون التمييز",
   "Accent tints selection, focus rings, progress and the window’s ambient light. Status colours never change.": "يلوّن لون التمييز التحديد وحلقات التركيز والتقدم والإضاءة المحيطة بالنافذة. ألوان الحالات لا تتغير أبدًا.",
   "Materials & motion": "الخامات والحركة",
-  "Liquid glass": "الزجاج السائل",
-  "Frosted, translucent sidebar & toolbars": "شريط جانبي وأشرطة أدوات شفافة بمظهر الزجاج المصنفر",
   "Window material": "خامة النافذة",
   "Mica / vibrancy behind the window (restart window)": "تأثير Mica / vibrancy خلف النافذة (يلزم إعادة فتح النافذة)",
   "Vibrancy behind the window (restart window)": "تأثير vibrancy خلف النافذة (يلزم إعادة فتح النافذة)",
@@ -1418,5 +1422,6 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "اختر المواقع التي يمكن لـ Prism استخدام تسجيل الدخول إليها من المتصفح في التنزيلات.",
   "Persian": "الفارسية",
   "Prism speaks Persian.": "يتحدث Prism الفارسية الآن.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "الصوت بصيغ أكثر، وتورنت أسرع، وشريط عنوان النظام، والفارسية."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "الصوت بصيغ أكثر، وتورنت أسرع، وشريط عنوان النظام، والفارسية.",
+  "Speed Details": "تفاصيل السرعة"
 }

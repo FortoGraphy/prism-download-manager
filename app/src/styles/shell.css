@@ -147,6 +147,27 @@ button.input:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3p
 .modal__body { flex: 1; min-height: 0; overflow: auto; padding: 4px 20px 18px; display: grid; gap: 14px; align-content: start; }
 .modal--sheet .modal__body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .modal--sheet .modal__header { border-bottom: 1px solid var(--divider); padding-bottom: 12px; }
+.modal--floating { position: absolute; max-width: none; max-height: none; }
+.modal__header--draggable { cursor: grab; touch-action: none; user-select: none; }
+.modal__resize { position: absolute; z-index: 2; touch-action: none; user-select: none; }
+.modal__resize--n, .modal__resize--s { left: 16px; right: 16px; height: 4px; cursor: ns-resize; }
+.modal__resize--n { top: 0; }
+.modal__resize--s { bottom: 0; }
+.modal__resize--e, .modal__resize--w { top: 16px; bottom: 16px; width: 4px; cursor: ew-resize; }
+.modal__resize--e { right: 0; }
+.modal__resize--w { left: 0; }
+.modal__resize--ne, .modal__resize--se, .modal__resize--sw, .modal__resize--nw { width: 16px; height: 16px; }
+.modal__resize--ne { top: 0; right: 0; cursor: nesw-resize; }
+.modal__resize--se { bottom: 0; right: 0; cursor: nwse-resize; }
+.modal__resize--sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.modal__resize--nw { top: 0; left: 0; cursor: nwse-resize; }
+.modal-scrim[data-interaction] { user-select: none; }
+.modal-scrim[data-interaction="move"] { cursor: grabbing; }
+.modal-scrim[data-interaction="n"], .modal-scrim[data-interaction="s"] { cursor: ns-resize; }
+.modal-scrim[data-interaction="e"], .modal-scrim[data-interaction="w"] { cursor: ew-resize; }
+.modal-scrim[data-interaction="ne"], .modal-scrim[data-interaction="sw"] { cursor: nesw-resize; }
+.modal-scrim[data-interaction="nw"], .modal-scrim[data-interaction="se"] { cursor: nwse-resize; }
+.modal-scrim[data-interaction] .modal * { cursor: inherit; }
 .dialog-text { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
 .batch-preview { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--control-bg); font-size: 11.5px; }
 

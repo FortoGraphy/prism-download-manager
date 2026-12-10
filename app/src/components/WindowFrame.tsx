@@ -12,6 +12,7 @@ export const WINDOW_SIZES: Record<string, [number, number]> = {
   video: [680, 640],
   complete: [500, 300],
   details: [760, 600],
+  progress: [700, 420],
   torrent: [680, 600],
   model: [760, 680],
   tools: [640, 600],

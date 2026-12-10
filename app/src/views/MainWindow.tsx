@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { t } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { attempt, toast, useUi } from "../lib/ui";
+import { useSidebarResize } from "../lib/useSidebarResize";
 import { BottomPane } from "./BottomPane";
 import { useWhatsNew } from "./sheets/WhatsNewSheet";
 import { ConnectBanner } from "./BrowserConnect";
@@ -37,6 +38,7 @@ export function MainWindow() {
   const compact = useApp((s) => s.settings?.appearance.compactView ?? false);
   const detailsOpen = bottomOpen && !compact;
   const rail = useUi((s) => s.sidebarCollapsed);
+  const sidebar = useSidebarResize(!compact && !rail);
 
   useEffect(() => {
     // Shown after the first paint, unless Prism started in the background (autostart) or
@@ -93,8 +95,24 @@ export function MainWindow() {
   };
 
   return (
-    <div className={compact ? "win canvas win--compact" : rail ? "win canvas win--rail" : "win canvas"} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div ref={sidebar.containerRef} className={compact ? "win canvas win--compact" : rail ? "win canvas win--rail" : "win canvas"} style={{ ["--sidebar-w" as string]: `${sidebar.width}px` }} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {!compact && <Sidebar />}
+      {!compact && !rail && (
+        <div
+          className="sidebar-resizer"
+          role="separator"
+          tabIndex={0}
+          aria-label={t("Resize sidebar")}
+          aria-orientation="vertical"
+          aria-controls="library-sidebar"
+          aria-valuemin={sidebar.limits.min}
+          aria-valuemax={sidebar.limits.max}
+          aria-valuenow={sidebar.width}
+          title={t("Drag to resize sidebar. Double-click to reset.")}
+          data-dragging={sidebar.dragging || undefined}
+          {...sidebar.dividerProps}
+        />
+      )}
       <main className="sheet" style={{ ["--bottom-h" as string]: detailsOpen ? `${bottomHeight}px` : "0px" }}>
         <Toolbar />
         <TitleRow />

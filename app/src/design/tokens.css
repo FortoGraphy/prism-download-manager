@@ -106,7 +106,7 @@
   /* ---- Layout metrics --------------------------------------------------- */
   --titlebar-h: 40px;
   --toolbar-h: 52px;
-  --sidebar-w: 236px;
+  --sidebar-w: 228px;
   --sidebar-w-collapsed: 60px;
   --statusbar-h: 30px;
   --window-gutter: 8px;     /* gap between glass sidebar and content sheet */

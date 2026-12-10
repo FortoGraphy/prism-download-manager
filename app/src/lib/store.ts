@@ -2,7 +2,7 @@
 // the 4 Hz progress stream only re-renders the rows that changed.
 
 import { create } from "zustand";
-import { api, onCoreEvent } from "./api";
+import { api, inTauri, onCoreEvent } from "./api";
 import { parseHex, setCustomAccent } from "./color";
 import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
 import { applyZoom, uiZoom } from "./zoom";
@@ -220,6 +220,7 @@ export function applyAppearance(s: Settings) {
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
   const theme = a.theme === "system" ? (systemDark ? "dark" : "light") : a.theme;
   root.dataset.theme = theme;
+  root.dataset.glassStyle = a.glassStyle ?? "classic";
   // A custom accent sets the same tokens a preset does, on the root itself.
   const custom = a.accent === "custom" ? parseHex(a.customAccent) : null;
   root.dataset.accent = custom ? "custom" : a.accent || "prism";
@@ -230,7 +231,8 @@ export function applyAppearance(s: Settings) {
     a.motion === "reduced" || (a.motion === "system" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   root.classList.toggle("reduce-motion", !!reduced);
   root.classList.toggle("window-material", a.windowMaterial && nativeMaterial);
-  root.classList.toggle("system-frame", !!a.systemTitleBar);
+  // Browser previews have no native title bar to replace their caption buttons.
+  root.classList.toggle("system-frame", inTauri && !!a.systemTitleBar);
   applyZoom(uiZoom(s));
 }
 

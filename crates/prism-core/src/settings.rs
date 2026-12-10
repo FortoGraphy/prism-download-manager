@@ -131,6 +131,14 @@ pub enum Theme {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum GlassStyle {
+    #[default]
+    Classic,
+    LiquidGlass,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Density {
     #[default]
@@ -151,6 +159,7 @@ pub enum MotionPref {
 #[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
     pub theme: Theme,
+    pub glass_style: GlassStyle,
     /// A preset's name, or "custom" for [`Self::custom_accent`].
     pub accent: String,
     /// The colour picked for the custom accent (`#rrggbb`).
@@ -195,6 +204,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: Theme::System,
+            glass_style: GlassStyle::Classic,
             accent: "prism".into(),
             custom_accent: String::new(),
             saved_colors: Vec::new(),
@@ -688,6 +698,23 @@ mod tests {
         assert_eq!(s.appearance.theme, Theme::Light);
         assert!(s.downloads.speed_limiter_enabled);
         assert_eq!(s.appearance.accent, "prism");
+    }
+
+    #[test]
+    fn liquid_glass_style_round_trips_and_persists_from_a_patch() {
+        let mut settings = Settings::default();
+        settings
+            .apply_patch(&serde_json::json!({"appearance": {"theme": "dark", "glassStyle": "liquid-glass"}}))
+            .unwrap();
+        assert_eq!(settings.appearance.theme, Theme::Dark);
+        assert_eq!(settings.appearance.glass_style, GlassStyle::LiquidGlass);
+
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["appearance"]["theme"], "dark");
+        assert_eq!(saved["appearance"]["glassStyle"], "liquid-glass");
+        let reopened: Settings = serde_json::from_value(saved).unwrap();
+        assert_eq!(reopened.appearance.theme, Theme::Dark);
+        assert_eq!(reopened.appearance.glass_style, GlassStyle::LiquidGlass);
     }
 
     #[test]
