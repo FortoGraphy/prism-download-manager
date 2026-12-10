@@ -43,6 +43,10 @@
             <option value="none" data-i18n="none">None</option>
           </select>
         </section>
+        <section class="field toggle">
+          <div><label for="holdToCapture" data-i18n="holdToCapture">Capture only with the key</label><p class="muted small" data-i18n="holdToCaptureHint">The browser downloads as usual; hold the key while clicking a link to send it to Prism. Needs a key above other than None.</p></div>
+          <label class="switch"><input type="checkbox" id="holdToCapture" /><span></span></label>
+        </section>
         <section class="field">
           <label for="extensions" data-i18n="captureFileTypes">File types to capture</label>
           <p class="muted small" data-i18n="captureFileTypesHint">Extensions separated by spaces. Wildcards allowed (e.g. <code>R0*</code>).</p>

@@ -300,6 +300,8 @@ export interface Settings {
     sessionSites?: string[];
     minSizeKb: number;
     bypassKey: "alt" | "ctrl" | "shift" | "none";
+    /** Invert the key (#191): the browser keeps every download unless the key is held while clicking. */
+    holdToCapture: boolean;
     videoButton: boolean;
     /** The extension's button on videos: the "Download" pill or a small round Prism icon (#215). */
     videoButtonStyle?: "full" | "compact";

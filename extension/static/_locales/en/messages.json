@@ -141,6 +141,12 @@
   "bypassKeyHint": {
     "message": "Hold this key while clicking a link to let the browser download it."
   },
+  "holdToCapture": {
+    "message": "Capture only with the key"
+  },
+  "holdToCaptureHint": {
+    "message": "The browser downloads as usual; hold the key while clicking a link to send it to Prism. Needs a key above other than None."
+  },
   "none": {
     "message": "None"
   },

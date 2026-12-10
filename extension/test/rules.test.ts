@@ -105,6 +105,11 @@ describe('decideCapture', () => {
   it('honours pause, bypass, disable, exclusions and minimum size', () => {
     expect(decideCapture(base, S, { paused: true, bypass: false }).capture).toBe(false);
     expect(decideCapture(base, S, { paused: false, bypass: true }).capture).toBe(false);
+    // Hold to capture (#191): the key turns around, and with no key it stays off.
+    const hold = { ...S, holdToCapture: true, bypassKey: 'alt' as const };
+    expect(decideCapture(base, hold, { paused: false, bypass: false }).capture).toBe(false);
+    expect(decideCapture(base, hold, { paused: false, bypass: true }).capture).toBe(true);
+    expect(decideCapture(base, { ...hold, bypassKey: 'none' }, { paused: false, bypass: false }).capture).toBe(true);
     expect(decideCapture(base, { ...S, captureEnabled: false }, ctx).capture).toBe(false);
     expect(decideCapture({ ...base, pageUrl: 'https://intranet.corp/x' }, { ...S, excludedSites: ['intranet.corp'] }, ctx).capture).toBe(false);
     expect(decideCapture(base, { ...S, excludedSites: ['example.com'] }, ctx).capture).toBe(false);
@@ -123,6 +128,8 @@ describe('settings normalization', () => {
     expect(s.extensions).toEqual(['ZIP', 'ISO', 'RAR']);
     expect(s.minSize).toBe(DEFAULT_SETTINGS.minSize);
     expect(s.bypassKey).toBe('alt');
+    expect(s.holdToCapture).toBe(false);
+    expect(normalizeSettings({ holdToCapture: true }).holdToCapture).toBe(true);
     expect(s.mimeTypes).toEqual(['video/']);
     expect(s.showVideoButton).toBe(true);
     expect(normalizeState(null).settingsSource).toBe('app');

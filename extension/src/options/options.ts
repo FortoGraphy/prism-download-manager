@@ -22,6 +22,7 @@ function fill(s: CaptureSettings, st?: StoredState): void {
   $<HTMLInputElement>('showVideoButton').checked = s.showVideoButton;
   $<HTMLInputElement>('compactVideoButton').checked = s.videoButtonStyle === 'compact';
   $<HTMLSelectElement>('bypassKey').value = s.bypassKey;
+  $<HTMLInputElement>('holdToCapture').checked = s.holdToCapture;
   $<HTMLTextAreaElement>('extensions').value = s.extensions.join(' ');
   $<HTMLTextAreaElement>('mimeTypes').value = s.mimeTypes.join('\n');
   $<HTMLInputElement>('minSize').value = String(Math.round(s.minSize / 1024));
@@ -42,6 +43,7 @@ function read(): Partial<CaptureSettings> {
     showVideoButton: $<HTMLInputElement>('showVideoButton').checked,
     videoButtonStyle: $<HTMLInputElement>('compactVideoButton').checked ? 'compact' : 'full',
     bypassKey: $<HTMLSelectElement>('bypassKey').value as CaptureSettings['bypassKey'],
+    holdToCapture: $<HTMLInputElement>('holdToCapture').checked,
     extensions: $<HTMLTextAreaElement>('extensions').value.split(/[\s,;]+/).filter(Boolean),
     mimeTypes: lines('mimeTypes'),
     minSize: Math.max(0, Number($<HTMLInputElement>('minSize').value) || 0) * 1024,

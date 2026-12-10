@@ -13,6 +13,7 @@ export const MOCK_SETTINGS = {
   minSize: 0,
   excludedSites: ['never-capture.test'],
   bypassKey: 'alt',
+  holdToCapture: false,
   showVideoButton: true,
 };
 
