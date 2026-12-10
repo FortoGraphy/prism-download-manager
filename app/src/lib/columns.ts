@@ -91,6 +91,27 @@ export function minRowWidth(cols: ColumnDef[], widths: Partial<Record<ColumnKey,
   return 36 + 40 + 24 + cols.reduce((sum, c) => sum + (c.key === "name" ? (widths.name ?? c.min) : Math.max(c.min, widths[c.key] ?? c.width)), 0);
 }
 
+/**
+ * Dragging the edge after column `i` by `delta` pixels (`w`: the columns' widths when the drag
+ * began). The edge follows the pointer: the column it moves towards gives up the room, then the
+ * ones past it in turn, each down to its minimum; the column on the other side gains it. The row
+ * keeps its width, so nothing else moves. The name column flexes: its width isn't stored, the grid
+ * gives it what the others leave, and it keeps the room it needs before `fitColumns` squeezes.
+ */
+export function resizeEdge(cols: ColumnDef[], i: number, w: number[], delta: number): Partial<Record<ColumnKey, number>> {
+  const floor = (j: number) => (cols[j]!.key === "name" ? Math.max(cols[j]!.min, Math.min(w[j]!, NAME_ROOM)) : cols[j]!.min);
+  const next = [...w];
+  const giving = delta > 0 ? cols.map((_, j) => j).slice(i + 1) : cols.map((_, j) => j).slice(0, i + 1).reverse();
+  let left = Math.abs(delta);
+  for (const j of giving) {
+    const take = Math.max(0, Math.min(left, next[j]! - floor(j)));
+    next[j]! -= take;
+    left -= take;
+  }
+  next[delta > 0 ? i : i + 1]! += Math.abs(delta) - left;
+  return Object.fromEntries(cols.flatMap((c, j) => (c.key === "name" ? [] : [[c.key, Math.round(next[j]!)]])));
+}
+
 /** Columns that give way first when the list is too narrow for all of them. */
 const GIVE_WAY: ColumnKey[] = ["description", "saveDir", "lastTry", "category", "added", "eta", "speed", "size", "status"];
 /** The name keeps at least this much while other columns can still give way. */

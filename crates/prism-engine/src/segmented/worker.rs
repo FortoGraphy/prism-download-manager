@@ -300,10 +300,9 @@ impl<F: RangeFetcher> Worker<F> {
         }
         // A non-resumable stream can only restart from zero.
         if !ctx.table_resumable() && *cursor > 0 {
-            if let Err(err) = ctx.writer.flush(false).await {
+            if let Err(err) = ctx.writer.restart_single().await {
                 return Some(WorkerExit::Fatal(err));
             }
-            ctx.table.reset_single();
             *cursor = 0;
             ctx.job.emit(DownloadEvent::Restarted {
                 reason: format!("{} (server does not support resuming)", e.error),

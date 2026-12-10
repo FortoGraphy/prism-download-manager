@@ -64,6 +64,7 @@ export function BottomPane() {
           {details?.torrent ? (
             <span className="badge badge--accent">
               {t("Peers")} {details.torrent.peers.length}
+              {(details.torrent.known ?? 0) > details.torrent.peers.length ? ` (${details.torrent.known})` : ""}
             </span>
           ) : details?.segments.length ? (
             <span className="badge badge--accent">{t("{count} conn", { count: details.segments.filter((s) => s.state === "active").length })}</span>

@@ -36,6 +36,7 @@
 .sidebar .side-item { width: 100%; text-align: start; }
 .sidebar .side-item .count { margin-inline-end: -4px; }
 .side-section { padding: 14px 6px 5px 10px; display: flex; align-items: center; justify-content: space-between; }
+.side-divider { height: 1px; margin: 12px 10px 6px; background: var(--divider); }
 .side-section__add { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--text-tertiary); opacity: 0.8; }
 .side-section__add:hover { background: var(--state-hover); color: var(--text-primary); opacity: 1; }
 .q-live { color: var(--accent); font-size: var(--text-xs); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
