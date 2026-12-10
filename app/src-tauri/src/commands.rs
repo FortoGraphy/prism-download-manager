@@ -1074,5 +1074,5 @@ pub async fn clipboard_write(text: String) -> CmdResult<()> {
 
 #[tauri::command]
 pub async fn data_dir(app: AppHandle) -> CmdResult<PathBuf> {
-    Ok(app.state::<Core>().data_dir().to_path_buf())
+    Ok(crate::packaged::shown_data_dir(app.state::<Core>().data_dir()))
 }

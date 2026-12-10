@@ -20,6 +20,51 @@ type Change = { since: string; icon: IconName; title: string; body: string; cred
  */
 const CHANGES: Change[] = [
   {
+    since: "1.3.3",
+    icon: "music",
+    title: tk("Audio in more formats"),
+    body: tk("Audio only in the video window saves MP3, M4A, Opus or FLAC."),
+  },
+  {
+    since: "1.3.3",
+    icon: "torrent",
+    title: tk("Faster torrents"),
+    body: tk("Peers can now connect to Prism too, and a torrent that stands still starts again by itself."),
+    credit: "MrBlizo",
+  },
+  {
+    since: "1.3.3",
+    icon: "sidebar",
+    title: tk("Sidebar sections"),
+    body: tk("Queues, Tools and Grabber can be hidden from the sidebar."),
+    credit: "Abosmra",
+    action: "appearance",
+  },
+  {
+    since: "1.3.3",
+    icon: "monitor",
+    title: tk("System title bar"),
+    body: tk("Prism's windows can have the system's own title bar and frame."),
+    credit: "limburatorul",
+    action: "appearance",
+  },
+  {
+    since: "1.3.3",
+    icon: "lock",
+    title: tk("Browser sign-in"),
+    body: tk("Choose the sites whose browser sign-in Prism may use for downloads."),
+    credit: "limburatorul",
+  },
+  {
+    since: "1.3.3",
+    icon: "globe",
+    title: tk("Persian"),
+    body: tk("Prism speaks Persian."),
+    credit: "EbiDevSharp",
+    action: "language",
+  },
+  // 1.3.2
+  {
     since: "1.3.2",
     icon: "columns",
     title: tk("Arrange the columns"),
@@ -54,19 +99,6 @@ const CHANGES: Change[] = [
     credit: "Camthalion77",
     action: "language",
   },
-  // 1.3.1
-  {
-    since: "1.3.1",
-    icon: "drag-handle",
-    title: tk("Drag files out of the list"),
-    body: tk("Drag a finished download by its icon into a folder, a chat or a video editor. Select several to drag them all at once."),
-  },
-  {
-    since: "1.3.1",
-    icon: "bell",
-    title: tk("Open from the notification"),
-    body: tk("On Windows, clicking the Download complete notification opens the file."),
-  },
 ];
 
 /** An update from `seen` brings something listed here (a release of fixes alone opens nothing). */
@@ -91,7 +123,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Arrange the columns, narrow the sidebar and move downloads between categories.")}</p>
+          <p className="text-secondary">{t("Audio in more formats, faster torrents, a system title bar and Persian.")}</p>
         </div>
       </header>
 

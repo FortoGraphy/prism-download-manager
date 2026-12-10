@@ -483,6 +483,7 @@ fn window_theme(theme: prism_core::settings::Theme) -> Option<tauri::Theme> {
 }
 
 pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Settings) {
+    let _ = window.set_decorations(settings.appearance.system_title_bar);
     #[cfg(target_os = "windows")]
     {
         // Windows 11 rounds undecorated windows (and their shadow) only when asked to.
@@ -810,6 +811,7 @@ fn side_effects(
                 // A model's files finish one after another: one notification when the queue is
                 // done instead of a dialog for every config file and weights part.
             } else if settings.general.show_completion_dialog
+                && !(settings.general.completion_window_in_background_only && main_in_view(app))
                 && windows::count(app, "complete") < MAX_DOWNLOAD_WINDOWS
             {
                 let _ = windows::open(app, "complete", Some(&item.id));
@@ -974,9 +976,13 @@ fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
         .build(&dir)
         .ok()?;
     let (writer, guard) = tracing_appender::non_blocking(appender);
+    // The UDP tracker client's only warning is a failed recv_from, which it skips and carries on.
+    // On Windows that is every ICMP port unreachable from a tracker that is down (os error
+    // 10054): several lines a minute for one dead tracker.
     let filter = EnvFilter::try_from_env("PRISM_LOG").unwrap_or_else(|_| {
         EnvFilter::new(
-            "info,prism_core=info,prism_engine=info,hyper=warn,reqwest=warn,librqbit=warn",
+            "info,prism_core=info,prism_engine=info,hyper=warn,reqwest=warn,librqbit=warn,\
+             librqbit_tracker_comms::tracker_comms_udp=error",
         )
     });
     tracing_subscriber::registry()

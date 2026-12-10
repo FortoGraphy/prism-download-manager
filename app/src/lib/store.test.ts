@@ -53,7 +53,10 @@ describe("live progress (#41)", () => {
 });
 
 describe("appearance theme application", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
 
   it("applies Liquid Glass independently of light and dark color modes", () => {
     const customAccent = "#173cbd";
@@ -101,5 +104,43 @@ describe("appearance theme application", () => {
     applyAppearance(makeSettings("dark", "classic"));
     expect(root.dataset.theme).toBe("dark");
     expect(root.dataset.glassStyle).toBe("classic");
+  });
+
+  it.each([
+    { host: "browser preview", native: false },
+    { host: "native app", native: true },
+  ])("keeps caption controls appropriate for the $host when system title bar changes", async ({ native }) => {
+    const classes = new Set<string>();
+    const root = {
+      dataset: {} as DOMStringMap,
+      classList: {
+        toggle: (name: string, enabled: boolean) => enabled ? classes.add(name) : classes.delete(name),
+      },
+      style: { setProperty: vi.fn(), removeProperty: vi.fn() },
+    };
+    vi.stubGlobal("document", { documentElement: root });
+    vi.stubGlobal("window", {
+      ...(native ? { __TAURI_INTERNALS__: {} } : {}),
+      matchMedia: () => ({ matches: false }),
+    });
+    vi.resetModules();
+    const { applyAppearance: apply } = await import("./store");
+    const settings = {
+      appearance: {
+        theme: "dark", glassStyle: "liquid-glass", accent: "prism", density: "comfortable",
+        motion: "system", reduceTransparency: false, windowMaterial: false, systemTitleBar: true, uiScale: 100,
+      },
+    } as Settings;
+
+    apply(settings);
+
+    // This class hides the custom caption buttons; only a native window can replace them.
+    expect(classes.has("system-frame")).toBe(native);
+    expect(root.dataset).toMatchObject({ theme: "dark", glassStyle: "liquid-glass" });
+
+    apply({ ...settings, appearance: { ...settings.appearance, systemTitleBar: false, theme: "light", glassStyle: "classic" } });
+
+    expect(classes.has("system-frame")).toBe(false);
+    expect(root.dataset).toMatchObject({ theme: "light", glassStyle: "classic" });
   });
 });

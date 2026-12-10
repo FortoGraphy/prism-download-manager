@@ -98,6 +98,41 @@ language through the existing settings action. Temporary rail screenshots
 and scripts stayed outside the repository; the eight committed captures
 above still document application code from `ffa1213`.
 
+## Compatibility with 1.3.3
+
+On December 10, 2026 the PR was merged with upstream `main` at `7a413e5`
+(Prism 1.3.3). The UI persistence conflict now keeps upstream's paired column
+resizing API alongside the preferred sidebar width and collapsed icon rail.
+The demo settings include the new background-only completion-window preference
+while retaining the independent theme and surface style.
+
+The new Persian catalog includes the appearance and sidebar-divider labels.
+The upstream System title bar and Sidebar sections controls remain available.
+System title bar applies native-frame CSS only inside Tauri, so secondary
+windows in the browser preview retain working caption controls.
+
+Validation of the combined code passed:
+
+- App tests: 161 tests across 21 files, including a saved-layout regression
+  for paired column widths and two caption-control cases covering browser and
+  native environment detection.
+- App type check and production build.
+- Extension tests: 73 tests across 10 files, plus type check and both
+  Chromium and Firefox builds.
+- Chrome browser checks: 75 assertions across both surface styles and themes,
+  with no uncaught JavaScript errors. They cover sidebar pointer/keyboard
+  resizing, collapse/reload/expand persistence and viewport fitting, paired
+  column resizing, hidden sidebar sections and navigation, Settings movement
+  and resizing, Compact view, Persian labels and RTL, and preview caption
+  controls with System title bar enabled.
+- `git diff --check`.
+
+The December 10 browser pass used headless Chrome 159.0.8154.59, a 1440 × 1000
+CSS-pixel viewport and the shared simulated backend. Three temporary screenshots
+were visually inspected. The eight committed screenshots retain their original
+capture commits and dates. Rust compilation and native application behavior
+remain subject to the limitations below.
+
 ## Limits
 
 These captures and checks cover Chrome’s simulated browser backend. They do not

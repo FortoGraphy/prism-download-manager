@@ -110,6 +110,8 @@ export interface PeerInfo {
 export interface TorrentDetails {
   pieces?: TorrentPieces | null;
   peers: PeerInfo[];
+  /** Peers the torrent knows of, connected or not (shown in brackets, like other clients). */
+  known?: number;
 }
 
 export interface Category {
@@ -212,6 +214,7 @@ export interface Settings {
     showProgressWindow: boolean;
     progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;
+    completionWindowInBackgroundOnly: boolean;
     notifications: boolean;
     confirmDelete: boolean;
     useTrash: boolean;
@@ -238,6 +241,8 @@ export interface Settings {
     motion: "system" | "full" | "reduced";
     reduceTransparency: boolean;
     windowMaterial: boolean;
+    /** The system's title bar and frame instead of Prism's (#236). */
+    systemTitleBar?: boolean;
     visibleColumns: string[];
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;
@@ -246,6 +251,8 @@ export interface Settings {
     startView?: "all" | "unfinished";
     /** Toolbar buttons hidden in Settings › Appearance (ids from `TOOLBAR_TOOLS`). */
     hiddenTools?: string[];
+    /** Sidebar sections hidden in Settings › Appearance (ids from `SIDEBAR_SECTIONS`). */
+    hiddenSidebar?: string[];
     /** Interface size in percent (#86), see `lib/zoom.ts`. */
     uiScale?: number;
   };
@@ -290,6 +297,9 @@ export interface Settings {
     extensions: string[];
     mimeTypes: string[];
     excludedSites: string[];
+    /** The sites whose cookies and sign-in headers come along from the browser (#268). */
+    browserSession?: "all" | "sites" | "off";
+    sessionSites?: string[];
     minSizeKb: number;
     bypassKey: "alt" | "ctrl" | "shift" | "none";
     videoButton: boolean;

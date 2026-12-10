@@ -132,7 +132,10 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
             {isTorrent ? (
               <div>
                 <div className="kpi__k">{t("Peers")}</div>
-                <div className="kpi__v tnum">{torrent?.peers.length ?? progress?.connections ?? 0}</div>
+                <div className="kpi__v tnum">
+                  {torrent?.peers.length ?? progress?.connections ?? 0}
+                  {torrent && (torrent.known ?? 0) > torrent.peers.length ? <small> ({torrent.known})</small> : null}
+                </div>
               </div>
             ) : (
               <div>

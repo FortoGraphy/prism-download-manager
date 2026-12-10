@@ -49,6 +49,7 @@ mod speed;
 mod storage;
 mod transfer;
 pub mod util;
+mod zone;
 
 pub use config::EngineConfig;
 pub use engine::Engine;

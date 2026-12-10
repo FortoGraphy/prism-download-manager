@@ -176,7 +176,7 @@ function demoGlassStyle(): GlassStyle {
 }
 
 const settings: Settings = {
-  general: { launchAtStartup: true, startMinimized: false, closeToTray: true, hideTrayIcon: false, showCaptureDialog: true, skipDialogForCategorized: false, showProgressWindow: false, progressWindowInBackgroundOnly: false, showCompletionDialog: true, notifications: true, confirmDelete: true, useTrash: true, checkUpdates: true, language: "", removeDeletedFiles: false, hideDockIcon: false },
+  general: { launchAtStartup: true, startMinimized: false, closeToTray: true, hideTrayIcon: false, showCaptureDialog: true, skipDialogForCategorized: false, showProgressWindow: false, progressWindowInBackgroundOnly: false, showCompletionDialog: true, completionWindowInBackgroundOnly: false, notifications: true, confirmDelete: true, useTrash: true, checkUpdates: true, language: "", removeDeletedFiles: false, hideDockIcon: false },
   appearance: { theme: demoTheme(), glassStyle: demoGlassStyle(), accent: "prism", density: demoParam("density") === "compact" ? "compact" : "comfortable", motion: "system", reduceTransparency: false, windowMaterial: false, visibleColumns: ["name", "size", "status", "progress", "speed", "eta", "added"], compactView: demoParam("compact") === "1", showCategories: true },
   downloads: { defaultDir: "C:\\Users\\you\\Downloads", useCategoryFolders: true, defaultConnections: 8, maxConnections: 32, conflict: "ask", maxRetries: 20, maxSimultaneous: 0, speedLimit: 5 * MB, speedLimiterEnabled: false, verifyChecksums: true, autoStart: true, useServerTimestamp: false },
   connection: { userAgent: "", connectTimeoutSecs: 15, readTimeoutSecs: 30, httpVersion: "http1", maxConnectionsPerHost: 0 },
@@ -290,6 +290,7 @@ setInterval(tick, 250);
 
 let captureSeq = 0;
 let itemSeq = 0;
+let categorySeq = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const captures: Record<string, CaptureInfo> = {};
 const batches: Record<string, BatchInfo> = {};
@@ -999,7 +1000,8 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     return [...queues];
   },
   upsert_category: ({ category }) => {
-    const c = category as Category;
+    const requested = category as Category;
+    const c = requested.id ? requested : { ...requested, id: `custom-category-${++categorySeq}` };
     const i = categories.findIndex((x) => x.id === c.id);
     if (i >= 0) categories[i] = c;
     else categories.push(c);

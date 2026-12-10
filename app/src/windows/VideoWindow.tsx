@@ -37,9 +37,27 @@ export const PLAYLIST_CHOICES: VideoChoice[] = [
   preset("v480", "video", "480p", tk("smaller files"), { height: 480 }),
   preset("v360", "video", "360p", tk("smaller files"), { height: 360 }),
   preset("a-mp3", "audio", "MP3", "320 kbps", { audioFormat: "mp3", audioBitrateKbps: 320 }),
+  preset("a-m4a", "audio", "M4A", "", { audioFormat: "m4a" }),
+  preset("a-opus", "audio", "Opus", "", { audioFormat: "opus" }),
+  preset("a-flac", "audio", "FLAC", "", { audioFormat: "flac" }),
 ];
 
-type Format = "mp4" | "mp3";
+type Format = "mp4" | "audio";
+
+/** An audio format's name as the buttons show it. */
+const audioName = (f: string | null | undefined) => (f === "opus" ? "Opus" : (f || "mp3").toUpperCase());
+
+/** The audio-only rows (#315): the format as the label, what the file holds underneath. */
+function audioRow(c: VideoChoice): VideoChoice {
+  const kbps = c.audioBitrateKbps;
+  const detail =
+    c.audioFormat === "flac"
+      ? t("Lossless, smaller than WAV")
+      : kbps
+        ? `${c.audioFormat === "m4a" ? "AAC " : ""}${kbps} kbps`
+        : t("Original quality, not converted");
+  return { ...c, label: audioName(c.audioFormat), subLabel: detail };
+}
 type Extent = "whole" | "part";
 
 /** The video's id where its address has it (prism-core `video_id`: YouTube links). */
@@ -82,8 +100,8 @@ function videoFileStem(template: string, title: string, pageUrl: string): string
   return safe || "download";
 }
 
-/** The simple model: MP4 at a chosen quality, or MP3 audio only. */
-function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; mp3: VideoChoice | undefined } {
+/** The simple model: MP4 at a chosen quality, or audio only in one of its formats. */
+function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; audio: VideoChoice[] } {
   const seen = new Set<string>();
   const video = all.filter((c) => {
     if (c.kind !== "video") return false;
@@ -92,8 +110,15 @@ function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; mp3: VideoCho
     seen.add(key);
     return true;
   });
-  const mp3 = all.find((c) => c.kind === "audio" && c.audioFormat === "mp3") ?? all.find((c) => c.kind === "audio");
-  return { video, mp3 };
+  const formats = new Set<string>();
+  const audio = all.filter((c) => {
+    if (c.kind !== "audio") return false;
+    const f = c.audioFormat ?? "";
+    if (formats.has(f)) return false;
+    formats.add(f);
+    return true;
+  });
+  return { video, audio };
 }
 
 /** The tools' names as `toolsProgress` gives them. */
@@ -106,6 +131,8 @@ export default function VideoWindow({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<string>("");
   const [format, setFormat] = useState<Format>("mp4");
+  // The audio-only format (#315): the one picked in the browser's menu, else Settings' own.
+  const [audioId, setAudioId] = useState("");
   const [more, setMore] = useState(false);
   const [entries, setEntries] = useState<Set<string>>(new Set());
   const [subs, setSubs] = useState(settings?.video.embedSubtitles ?? false);
@@ -155,9 +182,12 @@ export default function VideoWindow({ id }: { id: string }) {
         if (p.kind === "video") {
           const pref = settings?.video.preferredHeight ?? 1080;
           const pick = p.choices.find((x) => x.kind === "video" && (x.height ?? 0) <= pref) ?? p.choices[0];
-          // A quality picked in the browser's menu comes picked here; "Audio only" opens on MP3.
+          // A quality or audio format picked in the browser's menu comes picked here.
           const pre = c.preselected ? p.choices.find((x) => x.id === c.preselected) : undefined;
-          if (pre?.kind === "audio") setFormat("mp3");
+          if (pre?.kind === "audio") {
+            setFormat("audio");
+            setAudioId(pre.id);
+          }
           setChoice((pre && pre.kind !== "audio" ? pre.id : pick?.id) ?? "");
         } else {
           // The preferred quality from Settings, or the closest preset below it (#99).
@@ -173,8 +203,11 @@ export default function VideoWindow({ id }: { id: string }) {
   }, [id, settings?.video.preferredHeight]);
 
   const choices = probe?.kind === "video" ? probe.choices : PLAYLIST_CHOICES;
-  const { video, mp3 } = useMemo(() => splitChoices(choices), [choices]);
-  const picked = format === "mp3" ? mp3 : video.find((c) => c.id === choice) ?? video[0];
+  const { video, audio } = useMemo(() => splitChoices(choices), [choices]);
+  const audioPicked =
+    audio.find((c) => c.id === audioId) ?? audio.find((c) => c.audioFormat === (settings?.video.audioFormat ?? "m4a")) ?? audio[0];
+  const audioLabel = audioName(audioPicked?.audioFormat);
+  const picked = format === "audio" ? audioPicked : video.find((c) => c.id === choice) ?? video[0];
   // The core sends a list of tracks; its indexes were shown as languages (#257).
   const subLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, false) : []), [probe]);
   const autoLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, true) : []), [probe]);
@@ -183,7 +216,7 @@ export default function VideoWindow({ id }: { id: string }) {
   const title = named ?? "Video";
   // A single video can be renamed (#94); the format decides the extension, as in the core.
   const stem = cap ? videoFileStem(settings?.video.fileTemplate ?? "", title, cap.pageUrl) : "";
-  const ext = format === "mp3" ? (picked?.audioFormat ?? "mp3") : container;
+  const ext = format === "audio" ? (picked?.audioFormat ?? "mp3") : container;
   const fileName = typedName?.trim();
   // The same file already in the folder (#108): ask, as the download dialog does.
   const [exists, setExists] = useState(false);
@@ -194,7 +227,7 @@ export default function VideoWindow({ id }: { id: string }) {
     let live = true;
     const timer = setTimeout(() => {
       api
-        .videoFileExists(dir.trim() || undefined, target, format === "mp3")
+        .videoFileExists(dir.trim() || undefined, target, format === "audio")
         .then((e) => live && setExists(!!e))
         .catch(() => live && setExists(false));
     }, 250);
@@ -238,7 +271,7 @@ export default function VideoWindow({ id }: { id: string }) {
         choice: picked,
         options: {
           container,
-          audioFormat: "mp3",
+          audioFormat: picked.audioFormat ?? "mp3",
           embedSubtitles: subs,
           writeSubtitles: saveSubs,
           subtitleFormat: subFormat,
@@ -331,7 +364,7 @@ export default function VideoWindow({ id }: { id: string }) {
               onChange={setFormat}
               options={[
                 { value: "mp4", label: t("{format} video", { format: containerName }) },
-                { value: "mp3", label: t("MP3 audio") },
+                { value: "audio", label: t("Audio only") },
               ]}
             />
             {canCut && (
@@ -357,10 +390,12 @@ export default function VideoWindow({ id }: { id: string }) {
             ))}
           </div>
         )}
-        {probe && format === "mp3" && mp3 && (
-          <div className="choices" role="radiogroup" aria-label={t("Audio")}>
-            <div className="qsec">{t("Audio only")}</div>
-            <ChoiceRow c={{ ...mp3, label: "MP3", subLabel: `320 kbps${mp3.estSize ? ` · ~${formatBytes(mp3.estSize)}` : ""}` }} on onPick={() => undefined} />
+        {probe && format === "audio" && audio.length > 0 && (
+          <div className="choices" role="radiogroup" aria-label={t("Audio format")}>
+            <div className="qsec">{t("Audio format")}</div>
+            {audio.map((c) => (
+              <ChoiceRow key={c.id} c={audioRow(c)} on={c.id === audioPicked?.id} onPick={() => setAudioId(c.id)} />
+            ))}
           </div>
         )}
 
@@ -381,7 +416,7 @@ export default function VideoWindow({ id }: { id: string }) {
                 <Icon name="folder" size={15} /> {t("Save to")}
               </span>
               <div className="withbtn">
-                <TextField value={dir} onChange={setDir} label={t("Save folder")} placeholder={format === "mp3" ? t("Music folder (default)") : t("Video folder (default)")} />
+                <TextField value={dir} onChange={setDir} label={t("Save folder")} placeholder={format === "audio" ? t("Music folder (default)") : t("Video folder (default)")} />
                 <button type="button" className="btn" onClick={async () => setDir((await pickFolder(dir)) ?? dir)}>
                   {t("Browse…")}
                 </button>
@@ -517,15 +552,15 @@ export default function VideoWindow({ id }: { id: string }) {
         <button type="button" className="btn btn--primary" disabled={!picked || busy || (probe?.kind === "playlist" && !entries.size)} onClick={() => confirm({ type: "now" })}>
           <Icon name="download" size={15} />
           {probe?.kind === "playlist"
-            ? format === "mp3"
-              ? t("Download {number} as MP3", { number: entries.size })
+            ? format === "audio"
+              ? t("Download {number} as {format}", { number: entries.size, format: audioLabel })
               : t("Download {count} videos", { count: entries.size })
             : section
-              ? format === "mp3"
-                ? t("Download {range} · {format}", { range: ltr(formatRange(section)), format: "MP3" })
+              ? format === "audio"
+                ? t("Download {range} · {format}", { range: ltr(formatRange(section)), format: audioLabel })
                 : t("Download {range} · {quality} {format}", { range: ltr(formatRange(section)), quality: quality(picked), format: containerName })
-              : format === "mp3"
-                ? t("Download MP3")
+              : format === "audio"
+                ? t("Download {format}", { format: audioLabel })
                 : picked
                   ? t("Download {quality} {format}", { quality: quality(picked), format: containerName })
                   : t("Download")}

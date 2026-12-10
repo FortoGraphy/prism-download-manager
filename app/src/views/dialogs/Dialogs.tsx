@@ -54,7 +54,7 @@ function CategoryDialog({ open, category, onClose }: { open: boolean; category?:
     if (!name.trim()) return;
     const cats = useApp.getState().categories;
     const c: Category = {
-      id: category?.id ?? (name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || `cat-${Date.now()}`),
+      id: category?.id ?? "", // The core assigns an ID when creating a category.
       name: name.trim(),
       // A built-in category left on its own icon keeps the core's name for it.
       icon: category && icon === categoryIcon({ id: category.id, builtin: category.builtin }) ? category.icon : icon,
