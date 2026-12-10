@@ -35,6 +35,24 @@ The demo simulates live downloads, so progress, speed, and timestamps can vary
 between captures. All eight captures were visually inspected. A still image
 shows the lens appearance; use the development preview to review its motion.
 
+## Download progress details review — December 10, 2026
+
+The download-window changes were reviewed in the unmodified live development
+preview using its shared simulated backend. Manual and automatic requests now
+reuse the same per-download progress window. The separate right-click **Details**
+action is removed. With **More details** open, **Speed Details** appears between
+**Fewer details** and **Limit** as a disclosure button: a right arrow opens the
+existing speed graph and Now/Average/Peak statistics, and a left arrow closes
+them. The arrow follows the surrounding RTL layout. **Fewer details** hides the
+graph and its disclosure button; the Speed Details preference is remembered when
+the window is reopened.
+
+The existing committed screenshots remain unchanged because they document the
+Liquid Glass surfaces and sidebar/settings work from the earlier review. The
+download-window states were checked live through these preview routes instead of
+adding a duplicate screenshot set: `?theme=dark&glass=liquid-glass&open=progress/demo0`
+and `?theme=light&glass=liquid-glass&open=progress/demo0`.
+
 ## Focused browser smoke checks
 
 The December 7 pass completed 34 assertions using actual mouse/keyboard input,
@@ -64,8 +82,8 @@ settings action before testing pointer and keyboard behavior.
 - Disabling Background blur gave the lens an opaque fill with computed
   `backdrop-filter: none`. Both the Reduced setting and emulated system reduced
   motion disabled pointer tracking.
-- The full development preview opened the existing Details speed graph; its
-  secondary window could be dragged and closed.
+- The full development preview opened the existing progress-window speed graph;
+  its secondary window could be dragged and closed.
 - No uncaught JavaScript errors occurred during the completed run.
 
 ## Compatibility with 1.3.2

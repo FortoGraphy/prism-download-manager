@@ -30,3 +30,31 @@ describe("item menu: Move to category", () => {
     move.mockRestore();
   });
 });
+
+describe("item menu: download window", () => {
+  it.each(["downloading", "paused", "completed"] as const)("omits a separate Details action for a %s download", (status) => {
+    useApp.setState({ items: { a: { ...item("a", "work"), status } } });
+
+    const labels = itemMenu(["a"]).flatMap((entry) => "label" in entry ? [entry.label] : []);
+    expect(labels).not.toContain("Details");
+    expect(labels).toContain("Speed limit…");
+    expect(labels).toContain("Copy link");
+  });
+
+  it("omits the Details action for multiple downloads and preserves bulk controls", () => {
+    useApp.setState({ items: { a: item("a", "work"), b: item("b", "work") } });
+
+    const labels = itemMenu(["a", "b"]).flatMap((entry) => "label" in entry ? [entry.label] : []);
+    expect(labels).not.toContain("Details");
+    expect(labels).toContain("Pause");
+    expect(labels).toContain("Resume");
+    expect(labels).toContain("Copy links");
+  });
+
+  it("keeps the trash menu limited to restoring and permanently deleting downloads", () => {
+    useApp.setState({ items: { a: { ...item("a", "work"), trashed: true } } });
+
+    const labels = itemMenu(["a"]).flatMap((entry) => "label" in entry ? [entry.label] : []);
+    expect(labels).toEqual(["Restore", "Delete permanently…"]);
+  });
+});

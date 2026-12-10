@@ -175,6 +175,7 @@
 .panel__conn { padding: 0 16px 10px; overflow-y: auto; min-height: 0; }
 .panel__speed { border-inline-start: 1px solid var(--divider); padding: 0 16px 12px 14px; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
 .panel__speed .chart { flex: 1; min-height: 100px; }
+.panel__speed .ph, .panel__speed .sstats { flex: none; }
 .ph { display: flex; align-items: center; justify-content: space-between; height: 36px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
 .ph span { font-weight: 400; font-size: 11px; color: var(--text-tertiary); }
 .details .sstats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -188,6 +189,10 @@
 /* Dev preview: the pretend window shrinks to its content, as the real one does. */
 .preview-window:has(.details--fewer) { height: auto !important; }
 .preview-window .details--fewer { position: relative; }
+.preview-window:has(.panel__speed) { min-height: 480px; }
+.details .dialog__footer { flex-wrap: wrap; }
+.details__options { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.details__actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .details .dialog__footer .opt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); }
 
 /* ---- mini ---------------------------------------------------------------------- */
