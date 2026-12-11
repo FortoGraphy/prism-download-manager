@@ -45,6 +45,7 @@ export const DEFAULT_VIDEO_SITES = [
   'x.com',
   'twitter.com',
   'tiktok.com',
+  'douyin.com',
   'instagram.com',
   'facebook.com',
   'fb.watch',

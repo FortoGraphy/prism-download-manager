@@ -1950,6 +1950,7 @@ const VIDEO_SITES: &[&str] = &[
     "twitter.com",
     "instagram.com",
     "tiktok.com",
+    "douyin.com",
     "facebook.com",
     "fb.watch",
     "reddit.com",
