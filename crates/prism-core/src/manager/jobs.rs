@@ -484,6 +484,20 @@ pub(crate) fn set_request_auth(item: &mut DownloadItem, username: String, passwo
     }
 }
 
+/// Where a torrent item's torrent comes from: the magnet or `.torrent` it was added with.
+pub(crate) fn torrent_source(item: &DownloadItem) -> Result<prism_torrent::TorrentSource> {
+    let spec = item.request.as_ref();
+    match spec.and_then(|s| s.get("source")).filter(|s| !s.is_null()) {
+        Some(s) => serde_json::from_value(s.clone()).context("unreadable torrent source"),
+        // A link to a .torrent file added as a download had no torrent of its own (#20): the
+        // torrent engine reads it from the link.
+        None if super::capture::is_torrent_link(&item.url) => Ok(
+            prism_torrent::TorrentSource::Url(item.url.trim().to_string()),
+        ),
+        None => anyhow::bail!("missing torrent source"),
+    }
+}
+
 pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
     item.request
         .as_ref()?
@@ -1716,17 +1730,7 @@ impl TorrentJob {
                 h
             }
             None => {
-                let source: prism_torrent::TorrentSource =
-                    match spec.get("source").filter(|s| !s.is_null()) {
-                        Some(s) => serde_json::from_value(s.clone())
-                            .context("unreadable torrent source")?,
-                        // A link to a .torrent file added as a download had no torrent of its
-                        // own (#20): the torrent engine reads it from the link.
-                        None if super::capture::is_torrent_link(&item.url) => {
-                            prism_torrent::TorrentSource::Url(item.url.trim().to_string())
-                        }
-                        None => anyhow::bail!("missing torrent source"),
-                    };
+                let source = torrent_source(item)?;
                 let only: Option<Vec<usize>> = spec
                     .get("onlyFiles")
                     .cloned()

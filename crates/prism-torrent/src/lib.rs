@@ -498,6 +498,13 @@ impl TorrentEngine {
         peers
     }
 
+    /// Downloads only `files` (indexes) of a torrent the session has, from now on (#314).
+    pub async fn set_only_files(&self, info_hash: &str, files: &[usize]) -> Result<()> {
+        let handle = self.handle(info_hash).context("unknown torrent")?;
+        let files = files.iter().copied().collect();
+        self.session.update_only_files(&handle, &files).await
+    }
+
     pub async fn pause(&self, info_hash: &str) -> Result<()> {
         let handle = self.handle(info_hash).context("unknown torrent")?;
         self.session.pause(&handle).await

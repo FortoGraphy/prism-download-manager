@@ -9,7 +9,7 @@ use prism_core::manager::{
 };
 use prism_core::model::*;
 use prism_core::settings::Settings;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -230,6 +230,33 @@ pub async fn inspect_torrent(
     source: prism_torrent::TorrentSource,
 ) -> CmdResult<prism_torrent::TorrentMeta> {
     core.inspect_torrent(source)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentFiles {
+    meta: prism_torrent::TorrentMeta,
+    selected: Vec<usize>,
+}
+
+#[tauri::command]
+pub async fn torrent_files(core: State<'_, Core>, id: String) -> CmdResult<TorrentFiles> {
+    let (meta, selected) = core
+        .torrent_files(&id)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    Ok(TorrentFiles { meta, selected })
+}
+
+#[tauri::command]
+pub async fn set_torrent_files(
+    core: State<'_, Core>,
+    id: String,
+    files: Vec<usize>,
+) -> CmdResult<()> {
+    core.set_torrent_files(&id, files)
         .await
         .map_err(|e| format!("{e:#}"))
 }
