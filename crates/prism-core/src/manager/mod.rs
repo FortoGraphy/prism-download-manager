@@ -1120,6 +1120,16 @@ impl Core {
                 });
                 if let Some(item) = item {
                     let s = self.settings();
+                    if item.status == Status::Completed
+                        && !matches!(item.kind, ItemKind::Http | ItemKind::Ftp)
+                    {
+                        // The Mark of the Web, as the engine gives what it fetches itself.
+                        let (url, referer) = (item.url.clone(), item.referer.clone());
+                        let _ = tokio::task::spawn_blocking(move || {
+                            prism_engine::zone::mark_all(&path, &url, referer.as_deref())
+                        })
+                        .await;
+                    }
                     if item.status == Status::Completed {
                         // Settings › Statistics.
                         if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
