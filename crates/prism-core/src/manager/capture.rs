@@ -234,6 +234,18 @@ pub(crate) fn name_from_url(url: &str) -> String {
     }
 }
 
+/// The stream kind of a link added as a plain file whose server sent a playlist's type.
+fn stream_kind(kind: ItemKind, mime: Option<&str>) -> Option<ItemKind> {
+    if kind != ItemKind::Http {
+        return None;
+    }
+    match prism_engine::filename::extension_for_mime(mime?)?.as_str() {
+        "m3u8" => Some(ItemKind::Hls),
+        "mpd" => Some(ItemKind::Dash),
+        _ => None,
+    }
+}
+
 /// Extensions of the media files pages play and the video window saves.
 const MEDIA_EXTS: &[&str] = &[
     "mp4", "m4v", "webm", "mkv", "mov", "avi", "flv", "ts", "3gp", "ogv", "mp3", "m4a", "aac",
@@ -613,6 +625,19 @@ impl Core {
                     } else {
                         false
                     };
+                    // A playlist whose address doesn't end in .m3u8 or .mpd (#313): the server's
+                    // type says it is a stream, so it is downloaded as one instead of saving the
+                    // playlist's text.
+                    if let Some(kind) = stream_kind(p.info.kind, probe.mime.as_deref()) {
+                        p.info.kind = kind;
+                        p.item.kind = Some(kind);
+                        if !user_named {
+                            p.info.file_name = std::path::Path::new(&p.info.file_name)
+                                .with_extension("mp4")
+                                .to_string_lossy()
+                                .into_owned();
+                        }
+                    }
                     if renamed {
                         let cat = categories::classify(&categories_list, &p.info.file_name);
                         if cat != p.info.category {
@@ -2631,6 +2656,49 @@ mod file_name_tests {
             &probe("videoplayback.webm", bare, Some("video/webm")),
             bare
         ));
+    }
+
+    // #313: a playlist at an address without .m3u8 was saved as the playlist's text.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_link_the_server_calls_a_playlist_is_downloaded_as_a_stream() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let url = "https://cdn.example.invalid/playlist/803491?token=t&lang=it";
+        let probe = |mime: &str| {
+            Ok(jobs::ProbeResult {
+                final_url: url.into(),
+                file_name: "803491.m3u8".into(),
+                size: Some(3380),
+                mime: Some(mime.into()),
+                resumable: false,
+            })
+        };
+        let add = |mime: &str| {
+            let info = core.capture(
+                NewItem {
+                    url: url.into(),
+                    ..Default::default()
+                },
+                CaptureSource::Browser,
+            );
+            core.apply_probe(&info.id, probe(mime), &core.settings());
+            core.confirm_capture(CaptureDecision {
+                id: info.id,
+                mode: StartMode::Later,
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let hls = add("application/vnd.apple.mpegurl");
+        assert_eq!(hls.kind, ItemKind::Hls);
+        assert_eq!(hls.file_name, "803491.mp4");
+        let dash = add("application/dash+xml; charset=utf-8");
+        assert_eq!(dash.kind, ItemKind::Dash);
+        // Any other type stays a file.
+        let text = add("text/plain");
+        assert_eq!(text.kind, ItemKind::Http);
+        assert_eq!(text.file_name, "803491.m3u8");
+        core.shutdown().await;
     }
 
     async fn core_in(dir: &Path) -> Core {
