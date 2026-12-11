@@ -695,6 +695,11 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         {
             m.variant = sel;
         }
+        m.audio = item
+            .request
+            .as_ref()
+            .and_then(|r| r.get("audio"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok());
         core.0.engine.start_media(m, resume, limiters)
     } else {
         core.0.engine.start(req, resume, limiters)
