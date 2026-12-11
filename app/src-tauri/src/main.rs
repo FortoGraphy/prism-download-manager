@@ -160,14 +160,23 @@ fn main() {
             handle_args(&handle, &std::env::args().collect::<Vec<_>>());
             core.arm_wake_timers();
             // Fetch yt-dlp/deno (and ffmpeg if there is no system copy) in the background so the
-            // first "Download video" click doesn't wait for a tool download.
+            // first "Download video" click doesn't wait for a tool download. yt-dlp is then
+            // brought up to date once a day while Prism runs: sites change faster than Prism
+            // restarts (#324).
             if settings.video.auto_update {
                 let c = core.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = c.ensure_tools().await {
                         tracing::warn!("video tools not ready: {e:#}");
                     }
-                    let _ = c.update_ytdlp().await;
+                    loop {
+                        if c.settings().video.auto_update
+                            && let Err(e) = c.update_ytdlp().await
+                        {
+                            tracing::warn!("yt-dlp update: {e:#}");
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+                    }
                 });
             }
             Ok(())
