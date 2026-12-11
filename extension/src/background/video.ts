@@ -1,7 +1,7 @@
 import { t } from '../shared/i18n';
 /** Floating video button + popup media actions. */
 import type { NativeError } from '../shared/correlator';
-import { type ElementSource, type MediaItem, elementMedia, mediaDetail, mediaLabel, visibleMedia } from '../shared/media';
+import { type ElementSource, type MediaItem, audioCompanion, elementMedia, mediaDetail, mediaLabel, visibleMedia } from '../shared/media';
 import type { VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { VideoRequest, VideoStream } from '../shared/protocol';
 import { isExcluded, isVideoSite, locksAccount } from '../shared/rules';
@@ -141,6 +141,12 @@ export async function videoOptions(
 
 export async function sendVideo(pageUrl: string, title: string, option: VideoOption, tab: chrome.tabs.Tab | undefined): Promise<void> {
   const incognito = !!tab?.incognito;
+  // A video playlist whose sound the page played from a separate one (#313): both go.
+  let stream = option.stream;
+  if (stream?.kind === 'hls' && tab?.id !== undefined) {
+    const audio = audioCompanion(stream.url, await getTabMedia(tab.id));
+    if (audio) stream = { ...stream, audio };
+  }
   const msg: VideoRequest = option.formatId
     ? {
         type: 'video',
@@ -157,8 +163,8 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
         type: 'video',
         pageUrl,
         title,
-        streams: option.stream ? [option.stream] : [],
-        cookies: option.stream ? await cookieHeaderFor(option.stream.url, incognito) : '',
+        streams: stream ? [stream] : [],
+        cookies: stream ? await cookieHeaderFor(stream.url, incognito) : '',
         userAgent: userAgent(),
         incognito,
       };

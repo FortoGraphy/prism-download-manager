@@ -411,6 +411,28 @@ pub(crate) async fn plan(
     })
 }
 
+/// Adds `audio`, a media playlist the page played next to the plan's (#313), as the plan's audio
+/// track. A plan that already has one (a master playlist's rendition) stays as it is.
+pub(crate) async fn add_audio(
+    client: &reqwest::Client,
+    headers: &StreamHeaders,
+    plan: &mut MediaPlan,
+    audio: &Url,
+) -> Result<(), EngineError> {
+    if plan.tracks.len() != 1 {
+        return Ok(());
+    }
+    let (text, final_url) = fetch_text(client, &headers.for_url(audio), audio).await?;
+    plan.tracks.push(build_track(
+        audio.to_string(),
+        TrackKind::Audio,
+        &text,
+        &media_of(&text)?,
+        &final_url,
+    )?);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -51,6 +51,8 @@ pub struct NewItem {
     pub grabber_project: Option<String>,
     /// The HLS/DASH quality picked from the page menu's list (`None`: the best one).
     pub variant: Option<prism_engine::VariantSelection>,
+    /// HLS: the separate audio playlist the page played next to this one (#313).
+    pub audio: Option<prism_engine::Url>,
 }
 
 pub(crate) struct PendingCapture {
@@ -338,6 +340,9 @@ impl Core {
             // Read back by `jobs::spawn_engine` for HLS/DASH items.
             if let (Some(v), Some(obj)) = (n.variant, req.as_object_mut()) {
                 obj.insert("variant".into(), serde_json::json!(v));
+            }
+            if let (Some(a), Some(obj)) = (&n.audio, req.as_object_mut()) {
+                obj.insert("audio".into(), serde_json::json!(a));
             }
             Some(req)
         });
@@ -1843,6 +1848,13 @@ impl Core {
                         .get("variantIndex")
                         .and_then(|v| v.as_u64())
                         .map(|v| v as usize);
+                    // The page's separate audio playlist (#313): only a web address.
+                    let audio = stream
+                        .get("audio")
+                        .and_then(|v| v.as_str())
+                        .and_then(|a| prism_engine::Url::parse(a).ok())
+                        .filter(|a| matches!(a.scheme(), "http" | "https"))
+                        .filter(|_| kind == "hls");
                     let settings = self.settings();
                     // Named after the page: a manifest's video as mp4, a direct file with its own
                     // type, unless the server names that file itself (#59).
@@ -1885,6 +1897,7 @@ impl Core {
                         // request is built when the item is added, after the dialog's name,
                         // folder and overwrite choice.
                         variant: variant_index.map(prism_engine::VariantSelection::Index),
+                        audio,
                         ..Default::default()
                     };
                     // Same "Download File" dialog / `showCaptureDialog` setting as the formatId
@@ -3041,6 +3054,40 @@ mod file_name_tests {
             .await;
         let id = reply["downloadId"].as_str().expect("shown").to_string();
         assert_eq!(core.pending_capture(&id).unwrap().file_name, "photo.png");
+        core.shutdown().await;
+    }
+
+    /// #313: the page's separate audio playlist, sent next to the video's, stays with the item
+    /// for the engine; anything but a web address is dropped.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_streams_separate_audio_playlist_stays_with_it() {
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&json!({"downloads": {"autoStart": false}}))
+            .unwrap();
+        let video = server.url("/playlist/7?type=video&rendition=720p");
+        let audio = server.url("/playlist/7?type=audio&rendition=ita");
+        for (kind, sent, kept) in [
+            ("hls", audio.as_str(), Some(audio.as_str())),
+            ("hls", "file:///C:/Windows/win.ini", None),
+            ("dash", audio.as_str(), None),
+        ] {
+            let reply = core
+                .handle_message(json!({
+                    "type": "video",
+                    "pageUrl": "https://example.com/watch/7",
+                    "title": "Film",
+                    "streams": [{"url": video, "kind": kind, "audio": sent}],
+                }))
+                .await;
+            let id = reply["downloadId"].as_str().expect("added").to_string();
+            let item = core.item(&id).unwrap();
+            let stored = item.request.as_ref().and_then(|r| r.get("audio"));
+            assert_eq!(stored.and_then(|a| a.as_str()), kept, "{kind} {sent}");
+        }
         core.shutdown().await;
     }
 

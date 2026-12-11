@@ -274,6 +274,10 @@ pub struct MediaRequest {
     /// Variant selection.
     #[serde(default)]
     pub variant: VariantSelection,
+    /// HLS: the page played its sound from this separate media playlist, next to `url` (#313).
+    /// Used when `url` brings no audio rendition of its own.
+    #[serde(default)]
+    pub audio: Option<Url>,
     /// Extra request headers.
     #[serde(default)]
     pub headers: Vec<(String, String)>,
@@ -318,6 +322,7 @@ impl MediaRequest {
             url,
             kind: MediaKind::Auto,
             variant: VariantSelection::Best,
+            audio: None,
             headers: Vec::new(),
             cookies: None,
             referer: None,
