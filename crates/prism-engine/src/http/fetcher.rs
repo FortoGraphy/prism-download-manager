@@ -133,7 +133,12 @@ fn status_error(status: u16) -> EngineError {
 
 impl HttpFetcher {
     pub(crate) fn new(ctx: Arc<HttpCtx>, worker: WorkerId) -> Self {
-        let client = build_client(&ctx.spec);
+        let mut spec = ctx.spec.clone();
+        // Several networks: this worker leaves through the one its id maps to.
+        if let Some(proxy) = ctx.networks.as_ref().and_then(|p| p.proxy_for(worker)) {
+            spec.proxy = proxy;
+        }
+        let client = build_client(&spec);
         Self {
             ctx,
             worker,

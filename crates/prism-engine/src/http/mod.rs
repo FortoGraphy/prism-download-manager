@@ -15,6 +15,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use url::Url;
 
 use crate::error::EngineError;
+use crate::net::NetworkPool;
 use crate::request::HttpMethod;
 use crate::segmented::table::WorkerId;
 use auth::AuthState;
@@ -193,6 +194,8 @@ pub(crate) struct Validators {
 /// Per-download HTTP context shared by its fetchers.
 pub(crate) struct HttpCtx {
     pub spec: ClientSpec,
+    /// The networks the download is spread over; `None` = the default route.
+    pub networks: Option<Arc<NetworkPool>>,
     pub method: HttpMethod,
     pub body: Option<String>,
     pub headers: HeaderMap,

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::EngineError;
+use crate::net::NetworkView;
 
 /// Lifecycle state of a download job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +104,10 @@ pub struct ProgressSnapshot {
     pub elapsed: Duration,
     /// Segments, sorted by start.
     pub segments: Vec<SegmentView>,
+    /// Per-network progress when the download is spread over several connections; empty
+    /// otherwise.
+    #[serde(default)]
+    pub networks: Vec<NetworkView>,
 }
 
 /// Metadata learned from the first response.

@@ -11,6 +11,7 @@ use crate::hostlimits::{HostLimit, HostLimits};
 use crate::http::remote::RemoteFile;
 use crate::job::{DownloadHandle, JobShared};
 use crate::limiter::RateLimiter;
+use crate::net::NetworkInterface;
 use crate::progress::ProbeInfo;
 use crate::request::{DownloadRequest, MediaRequest};
 use crate::resume::{ResumeKind, ResumeState};
@@ -161,6 +162,13 @@ impl Engine {
         self.inner
             .host_limits
             .set(host, connections.map(|c| c as usize));
+    }
+
+    /// The active network interfaces a download can be spread over (see
+    /// [`DownloadRequest::networks`]).
+    pub fn networks(&self) -> Result<Vec<NetworkInterface>, EngineError> {
+        crate::net::list_interfaces()
+            .map_err(|e| EngineError::network(format!("cannot list network interfaces: {e}")))
     }
 
     /// Sends the first request of `req` (HTTP: `GET Range: bytes=0-…`; FTP: `SIZE`) and
