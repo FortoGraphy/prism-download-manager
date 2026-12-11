@@ -166,6 +166,9 @@ button.input:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3p
    mini window and the drop zone keep Prism's frame. */
 html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .caption { display: none; }
 html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .wframe { border-radius: 0; }
+/* The system's title bar already names the window: Prism's own row goes, or keeps only its buttons. */
+html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .wtitle:not(.wtitle--actions) { display: none; }
+html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .wtitle--actions > :not(button, .caption) { visibility: hidden; }
 .wframe {
   position: absolute;
   inset: 0;
