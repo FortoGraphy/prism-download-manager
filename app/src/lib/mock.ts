@@ -823,6 +823,8 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
       files: files.map(([path, size], index) => ({ index, path, size })),
     };
   },
+  torrent_files: async () => ({ meta: await commands.inspect_torrent({}), selected: [0, 2, 3, 4] }),
+  set_torrent_files: () => undefined,
   native_material: () => true,
   media_inspect: async ({ paths }) => {
     await sleep(350);

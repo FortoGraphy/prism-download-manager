@@ -1255,6 +1255,74 @@ impl Core {
         engine.inspect(&source).await
     }
 
+    /// An added torrent's files and the indexes of the ones it downloads (#314).
+    pub async fn torrent_files(
+        &self,
+        id: &str,
+    ) -> Result<(prism_torrent::TorrentMeta, Vec<usize>)> {
+        let item = self.item(id).ok_or_else(|| anyhow!("unknown download"))?;
+        if item.kind != ItemKind::Torrent {
+            return Err(anyhow!("not a torrent"));
+        }
+        let engine = self.torrent_engine().await?;
+        let meta = match jobs::torrent_hash(&item).and_then(|h| engine.meta(&h)) {
+            Some(meta) => meta,
+            None => engine.inspect(&jobs::torrent_source(&item)?).await?,
+        };
+        let selected = item
+            .request
+            .as_ref()
+            .and_then(|r| r.get("onlyFiles"))
+            .cloned()
+            .and_then(|v| serde_json::from_value::<Vec<usize>>(v).ok())
+            .unwrap_or_else(|| meta.files.iter().map(|f| f.index).collect());
+        Ok((meta, selected))
+    }
+
+    /// Downloads `files` of an added torrent from now on. A finished torrent given more files
+    /// starts again for them; the ones it has are checked, not downloaded again.
+    pub async fn set_torrent_files(&self, id: &str, mut files: Vec<usize>) -> Result<()> {
+        files.sort_unstable();
+        files.dedup();
+        if files.is_empty() {
+            return Err(anyhow!("Pick at least one file"));
+        }
+        let (meta, before) = self.torrent_files(id).await?;
+        if files
+            .iter()
+            .any(|f| !meta.files.iter().any(|m| m.index == *f))
+        {
+            return Err(anyhow!("not a file of this torrent"));
+        }
+        let size = meta
+            .files
+            .iter()
+            .filter(|f| files.contains(&f.index))
+            .map(|f| f.size)
+            .sum::<u64>();
+        let item = self.item(id).ok_or_else(|| anyhow!("unknown download"))?;
+        let engine = self.torrent_engine().await?;
+        if let Some(hash) = jobs::torrent_hash(&item).filter(|h| engine.is_managed(h)) {
+            engine.set_only_files(&hash, &files).await?;
+        }
+        let again = item.status == Status::Completed && files.iter().any(|f| !before.contains(f));
+        let only = (files.len() < meta.files.len()).then_some(files);
+        self.with_item(id, |i| {
+            if let Some(r) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                r.insert("onlyFiles".into(), serde_json::json!(only));
+            }
+            i.size = Some(size);
+            if again {
+                i.status = Status::Idle;
+                i.finished_at = None;
+            }
+        });
+        if again {
+            self.start_items(&[id.to_string()]);
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn add_torrent(
         &self,

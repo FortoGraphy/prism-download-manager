@@ -49,6 +49,7 @@ fn spec(kind: &str) -> Spec {
             ..s(700.0, 420.0, false, true, "Downloading")
         },
         "torrent" => s(680.0, 600.0, true, true, "Add Torrent"),
+        "torrentfiles" => s(680.0, 560.0, true, true, "Torrent Files"),
         "model" => Spec {
             min_size: Some((600.0, 520.0)),
             ..s(760.0, 680.0, false, true, "Download Model")
