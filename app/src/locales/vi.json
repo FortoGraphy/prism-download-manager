@@ -1298,5 +1298,13 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Chọn các trang mà Prism được dùng thông tin đăng nhập từ trình duyệt để tải xuống.",
   "Persian": "Tiếng Ba Tư",
   "Prism speaks Persian.": "Prism đã có tiếng Ba Tư.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Âm thanh ở nhiều định dạng hơn, torrent nhanh hơn, thanh tiêu đề của hệ thống và tiếng Ba Tư."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Âm thanh ở nhiều định dạng hơn, torrent nhanh hơn, thanh tiêu đề của hệ thống và tiếng Ba Tư.",
+  "Calendar": "Lịch",
+  "Calendar used for dates and date pickers": "Lịch dùng để hiển thị và chọn ngày",
+  "Solar Hijri": "Lịch Hồi giáo dương",
+  "Gregorian": "Dương lịch",
+  "Previous month": "Tháng trước",
+  "Next month": "Tháng sau",
+  "Previous year": "Năm trước",
+  "Next year": "Năm sau"
 }

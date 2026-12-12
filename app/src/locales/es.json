@@ -1346,5 +1346,13 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Elige los sitios cuyo inicio de sesión del navegador puede usar Prism para las descargas.",
   "Persian": "Persa",
   "Prism speaks Persian.": "Prism habla persa.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Audio en más formatos, torrents más rápidos, la barra de título del sistema y persa."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Audio en más formatos, torrents más rápidos, la barra de título del sistema y persa.",
+  "Calendar": "Calendario",
+  "Calendar used for dates and date pickers": "Calendario usado para fechas y selectores de fecha",
+  "Solar Hijri": "Hégira solar",
+  "Gregorian": "Gregoriano",
+  "Previous month": "Mes anterior",
+  "Next month": "Mes siguiente",
+  "Previous year": "Año anterior",
+  "Next year": "Año siguiente"
 }

@@ -11,13 +11,13 @@ import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatAgo, formatDate } from "../../lib/format";
-import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
+import { getLanguage, getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
-import type { Settings } from "../../lib/types";
+import type { Calendar, Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
@@ -248,6 +248,19 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 width={200}
               />
             </Row>
+            {getLanguage() === "fa" && (
+              <Row title={t("Calendar")} hint={t("Calendar used for dates and date pickers")}>
+                <Segmented<Calendar>
+                  label={t("Calendar")}
+                  value={s.general.calendar ?? "jalali"}
+                  onChange={(v) => save({ general: { calendar: v } })}
+                  options={[
+                    { value: "jalali", label: t("Solar Hijri") },
+                    { value: "gregorian", label: t("Gregorian") },
+                  ]}
+                />
+              </Row>
+            )}
           </Group>
           <Group title={t("Startup")}>
             <Toggle

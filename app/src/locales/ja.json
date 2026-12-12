@@ -1298,5 +1298,13 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Prism がダウンロードに使えるブラウザーのサインイン情報を、サイトごとに選べます。",
   "Persian": "ペルシア語",
   "Prism speaks Persian.": "Prism がペルシア語に対応しました。",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "音声の形式の追加、トレントの高速化、システムのタイトル バー、ペルシア語。"
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "音声の形式の追加、トレントの高速化、システムのタイトル バー、ペルシア語。",
+  "Calendar": "カレンダー",
+  "Calendar used for dates and date pickers": "日付の表示と日付選択に使用するカレンダー",
+  "Solar Hijri": "太陽ヒジュラ暦",
+  "Gregorian": "西暦",
+  "Previous month": "前の月",
+  "Next month": "次の月",
+  "Previous year": "前の年",
+  "Next year": "次の年"
 }
