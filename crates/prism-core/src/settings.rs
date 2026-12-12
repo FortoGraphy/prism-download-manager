@@ -88,12 +88,22 @@ pub struct General {
     /// Finished downloads leave the list this many days after they finished (0 = never, #224);
     /// their files stay, and so do downloads kept with "Keep in list".
     pub remove_finished_after_days: u32,
-    /// UI language code ("en", "cs", "de", "el", "es", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
+    /// UI language code ("en", "cs", "de", "el", "es", "fa", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
     /// the system's language.
     pub language: String,
+    /// Calendar used for dates and date pickers when the UI language is Persian.
+    pub calendar: Calendar,
     /// macOS (#34): no Dock icon while Prism waits in the menu bar (it's back while the main
     /// window is open).
     pub hide_dock_icon: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Calendar {
+    #[default]
+    Jalali,
+    Gregorian,
 }
 
 impl Default for General {
@@ -116,6 +126,7 @@ impl Default for General {
             remove_deleted_files: false,
             remove_finished_after_days: 0,
             language: String::new(),
+            calendar: Calendar::default(),
             hide_dock_icon: false,
         }
     }
@@ -766,5 +777,17 @@ mod tests {
         // Settings saved by an older version keep Prism's sounds.
         let old: Sounds = serde_json::from_str(r#"{"completeSound":"kalimba"}"#).unwrap();
         assert_eq!(old.custom_file("complete", &old.complete_sound), None);
+    }
+
+    #[test]
+    fn calendar_setting_defaults_and_patches() {
+        let mut s = Settings::default();
+        assert_eq!(s.general.calendar, Calendar::Jalali);
+        s.apply_patch(&serde_json::json!({"general": {"calendar": "gregorian"}}))
+            .unwrap();
+        assert_eq!(s.general.calendar, Calendar::Gregorian);
+        // Older settings without `calendar` deserialize cleanly to the default.
+        let old: General = serde_json::from_str(r#"{"language":"fa"}"#).unwrap();
+        assert_eq!(old.calendar, Calendar::Jalali);
     }
 }

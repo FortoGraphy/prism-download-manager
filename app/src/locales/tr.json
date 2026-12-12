@@ -1322,5 +1322,13 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Prism'in indirmeler için tarayıcı oturumunu kullanabileceği siteleri seçin.",
   "Persian": "Farsça",
   "Prism speaks Persian.": "Prism artık Farsça konuşuyor.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Daha fazla ses biçimi, daha hızlı torrentler, sistem başlık çubuğu ve Farsça."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Daha fazla ses biçimi, daha hızlı torrentler, sistem başlık çubuğu ve Farsça.",
+  "Calendar": "Takvim",
+  "Calendar used for dates and date pickers": "Tarihler ve tarih seçiciler için kullanılan takvim",
+  "Solar Hijri": "Güneş Hicri",
+  "Gregorian": "Miladi",
+  "Previous month": "Önceki ay",
+  "Next month": "Sonraki ay",
+  "Previous year": "Önceki yıl",
+  "Next year": "Sonraki yıl"
 }

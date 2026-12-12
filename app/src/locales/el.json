@@ -1322,5 +1322,13 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Επιλέξτε τους ιστότοπους των οποίων τη σύνδεση από το πρόγραμμα περιήγησης μπορεί να χρησιμοποιεί το Prism για λήψεις.",
   "Persian": "Περσικά",
   "Prism speaks Persian.": "Το Prism μιλά περσικά.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Ήχος σε περισσότερες μορφές, ταχύτερα torrent, γραμμή τίτλου του συστήματος και περσικά."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Ήχος σε περισσότερες μορφές, ταχύτερα torrent, γραμμή τίτλου του συστήματος και περσικά.",
+  "Calendar": "Ημερολόγιο",
+  "Calendar used for dates and date pickers": "Ημερολόγιο που χρησιμοποιείται για ημερομηνίες και επιλογείς ημερομηνίας",
+  "Solar Hijri": "Ηλιακό Εγίρας",
+  "Gregorian": "Γρηγοριανό",
+  "Previous month": "Προηγούμενος μήνας",
+  "Next month": "Επόμενος μήνας",
+  "Previous year": "Προηγούμενο έτος",
+  "Next year": "Επόμενο έτος"
 }

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Checkbox, RateField, Segmented, Stepper, Switch, TextField } from "../../components/Controls";
+import { DatePicker } from "../../components/DatePicker";
 import { FileTile } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
 import { api } from "../../lib/api";
-import { formatBytes } from "../../lib/format";
+import { formatBytes, formatDateKey, formatScheduleDateTime } from "../../lib/format";
 import { t, tk } from "../../lib/i18n";
 import { displayName } from "../../lib/present";
 import { useApp } from "../../lib/store";
@@ -116,7 +117,7 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
           <input className="qhead__name" aria-label={t("Queue name")} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
           {s.enabled && next && (
             <span className="badge badge--info">
-              <Icon name="status-scheduled" size={12} strokeWidth={2} /> {t("Next run {time}", { time: next })}
+              <Icon name="status-scheduled" size={12} strokeWidth={2} /> {t("Next run {time}", { time: formatScheduleDateTime(next) })}
             </span>
           )}
           <Switch checked={s.enabled} label={t("Schedule enabled")} onChange={(v) => setS({ enabled: v })} />
@@ -162,10 +163,7 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
                   <input type="time" aria-label={t("Start time")} value={s.startTime ?? ""} onChange={(e) => setS({ startTime: e.target.value || null })} />
                 </label>
                 {repeat === "once" && (
-                  <label className="input date">
-                    <Icon name="calendar" size={15} />
-                    <input type="date" aria-label={t("Date")} value={s.onceDate ?? ""} onChange={(e) => setS({ onceDate: e.target.value || null })} />
-                  </label>
+                  <DatePicker label={t("Date")} value={s.onceDate} onChange={(onceDate) => setS({ onceDate })} />
                 )}
                 {repeat === "days" && (
                   <div className="days" role="group" aria-label={t("Weekdays")}>
@@ -295,7 +293,7 @@ export function SchedulerSheet({ initial }: { initial?: string }) {
 export function scheduleSummary(q: Queue): string {
   const s = q.schedule;
   const at = s.startTime ?? "—";
-  if (s.onceDate) return t("{date} at {time}", { date: s.onceDate, time: at });
+  if (s.onceDate) return t("{date} at {time}", { date: formatDateKey(s.onceDate), time: at });
   if (!s.days.length || s.days.length === 7) return t("Daily at {time}", { time: at });
   if (s.days.join() === "1,2,3,4,5") return t("Weekdays at {time}", { time: at });
   if (s.days.join() === "6,7") return t("Weekends at {time}", { time: at });

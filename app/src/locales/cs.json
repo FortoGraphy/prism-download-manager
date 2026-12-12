@@ -1370,5 +1370,13 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Vyberte weby, jejichž přihlášení z prohlížeče smí Prism použít pro stahování.",
   "Persian": "Perština",
   "Prism speaks Persian.": "Prism mluví persky.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Zvuk ve více formátech, rychlejší torrenty, systémové záhlaví a perština."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Zvuk ve více formátech, rychlejší torrenty, systémové záhlaví a perština.",
+  "Calendar": "Kalendář",
+  "Calendar used for dates and date pickers": "Kalendář používaný pro data a výběr data",
+  "Solar Hijri": "Sluneční hidžra",
+  "Gregorian": "Gregoriánský",
+  "Previous month": "Předchozí měsíc",
+  "Next month": "Další měsíc",
+  "Previous year": "Předchozí rok",
+  "Next year": "Další rok"
 }

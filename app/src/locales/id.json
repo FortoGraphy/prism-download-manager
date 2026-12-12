@@ -1298,5 +1298,13 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "Pilih situs yang login dari browsernya boleh dipakai Prism untuk unduhan.",
   "Persian": "Persia",
   "Prism speaks Persian.": "Prism kini tersedia dalam bahasa Persia.",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "Audio dalam lebih banyak format, torrent lebih cepat, bilah judul sistem, dan bahasa Persia."
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "Audio dalam lebih banyak format, torrent lebih cepat, bilah judul sistem, dan bahasa Persia.",
+  "Calendar": "Kalender",
+  "Calendar used for dates and date pickers": "Kalender yang digunakan untuk tanggal dan pemilih tanggal",
+  "Solar Hijri": "Hijriah Syamsiah",
+  "Gregorian": "Masehi",
+  "Previous month": "Bulan sebelumnya",
+  "Next month": "Bulan berikutnya",
+  "Previous year": "Tahun sebelumnya",
+  "Next year": "Tahun berikutnya"
 }

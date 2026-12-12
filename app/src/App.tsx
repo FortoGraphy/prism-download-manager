@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { MenuHost } from "./components/MenuHost";
 import { ToastHost } from "./components/ToastHost";
 import { TooltipHost } from "./components/TooltipHost";
-import { setLanguage, t } from "./lib/i18n";
+import { setCalendar, setLanguage, t } from "./lib/i18n";
 import { applyPreviewParams } from "./lib/previewParams";
 import { type Route, parseRoute } from "./lib/route";
 import { patchSettings } from "./lib/actions";
@@ -87,8 +87,9 @@ export function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const ready = useApp((s) => s.ready);
   const reduced = useApp((s) => s.settings?.appearance.motion);
-  // Set before the views render; changing the language remounts them in the new one.
+  // Set before the views render; changing the language or calendar remounts them in the new one.
   const lang = setLanguage(useApp((s) => s.settings?.general.language));
+  const cal = setCalendar(useApp((s) => s.settings?.general.calendar));
   useZoomKeys();
 
   useEffect(() => {
@@ -111,7 +112,7 @@ export function App() {
     <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>
       {ready && (
         <Suspense fallback={null}>
-          <View key={lang} route={route} />
+          <View key={`${lang}-${cal}`} route={route} />
         </Suspense>
       )}
       <TooltipHost />
