@@ -11,7 +11,8 @@ export function t(key: Message, substitutions?: string | string[]): string {
 }
 
 export function setDocumentLanguage(): void {
-  document.documentElement.lang = api.i18n.getUILanguage().split(/[-_]/)[0]?.toLowerCase() === 'ja' ? 'ja' : 'en';
+  const language = api.i18n.getUILanguage().split(/[-_]/)[0]?.toLowerCase();
+  document.documentElement.lang = language === 'ja' || language === 'bn' ? language : 'en';
 }
 
 export function localizeDocument(): void {

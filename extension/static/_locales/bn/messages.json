@@ -1,0 +1,375 @@
+{
+  "extensionName": {
+    "message": "Prism ডাউনলোড ম্যানেজার"
+  },
+  "extensionDescription": {
+    "message": "ডাউনলোড, ভিডিও ও লিংক Prism ডাউনলোড ম্যানেজারে পাঠান।"
+  },
+  "extensionOptions": {
+    "message": "Prism — এক্সটেনশনের বিকল্প"
+  },
+  "downloadManager": {
+    "message": "ডাউনলোড ম্যানেজার"
+  },
+  "connected": {
+    "message": "যুক্ত আছে"
+  },
+  "checking": {
+    "message": "যাচাই চলছে…"
+  },
+  "notConnected": {
+    "message": "যুক্ত নেই"
+  },
+  "integrationMissing": {
+    "message": "ব্রাউজার সংযোগ ইনস্টল করা নেই"
+  },
+  "prismUnreachable": {
+    "message": "Prism-এর সঙ্গে সংযোগ করা যাচ্ছে না"
+  },
+  "repairHint": {
+    "message": "সমাধান — Prism › সেটিংস › ব্রাউজার সংযোগ খুলে ‘মেরামত করুন’ ক্লিক করুন।"
+  },
+  "startOrRepairHint": {
+    "message": "Prism চালু করুন অথবা Prism › সেটিংস › ব্রাউজার সংযোগ › মেরামত করুন খুলুন। ততক্ষণ ডাউনলোড ব্রাউজারেই চলবে।"
+  },
+  "details": {
+    "message": "বিস্তারিত: $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "startPrism": {
+    "message": "Prism চালু করুন"
+  },
+  "retry": {
+    "message": "আবার চেষ্টা করুন"
+  },
+  "captureDownloads": {
+    "message": "ডাউনলোড সংগ্রহ করুন"
+  },
+  "disabledInSettings": {
+    "message": "সেটিংসে বন্ধ আছে"
+  },
+  "capturePaused": {
+    "message": "বিরতিতে — ব্রাউজার নিজেই ফাইল ডাউনলোড করবে"
+  },
+  "matchingOpenInPrism": {
+    "message": "শর্ত মেলে এমন ফাইল Prism-এ খুলবে"
+  },
+  "pauseCapture": {
+    "message": "সংগ্রহে বিরতি দিন"
+  },
+  "mediaOnPage": {
+    "message": "এই পৃষ্ঠার মিডিয়া"
+  },
+  "download": {
+    "message": "ডাউনলোড"
+  },
+  "noMedia": {
+    "message": "এখনও কোনো মিডিয়া পাওয়া যায়নি"
+  },
+  "playMediaHint": {
+    "message": "পৃষ্ঠায় ভিডিও বা অডিও চালালে তা এখানে দেখা যাবে।"
+  },
+  "allLinks": {
+    "message": "সব লিংক"
+  },
+  "allImages": {
+    "message": "সব ছবি"
+  },
+  "allVideos": {
+    "message": "সব ভিডিও"
+  },
+  "openPrism": {
+    "message": "Prism খুলুন"
+  },
+  "options": {
+    "message": "বিকল্প"
+  },
+  "sentToPrism": {
+    "message": "Prism-এ পাঠানো হয়েছে"
+  },
+  "sentOne": {
+    "message": "১টি আইটেম Prism-এ পাঠানো হয়েছে"
+  },
+  "sentMany": {
+    "message": "$value1$টি আইটেম Prism-এ পাঠানো হয়েছে",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "nothingFound": {
+    "message": "এই পৃষ্ঠায় কিছু পাওয়া যায়নি"
+  },
+  "somethingWentWrong": {
+    "message": "কিছু একটা সমস্যা হয়েছে"
+  },
+  "extensionRestarting": {
+    "message": "Prism এক্সটেনশন আবার চালু হচ্ছে — আবার চেষ্টা করুন"
+  },
+  "browserIntegration": {
+    "message": "Prism ব্রাউজার সংযোগ"
+  },
+  "settingsFollowApp": {
+    "message": "সেটিংস Prism অ্যাপ অনুযায়ী চলছে।"
+  },
+  "syncFromPrism": {
+    "message": "Prism থেকে সিঙ্ক করুন"
+  },
+  "captureHint": {
+    "message": "শর্ত মেলে এমন ব্রাউজার ডাউনলোড Prism-এ পাঠান।"
+  },
+  "showVideoButton": {
+    "message": "ভিডিওর ওপর “ডাউনলোড” বোতাম দেখান"
+  },
+  "showVideoButtonHint": {
+    "message": "ভিডিওর ওপর মাউস রাখলে একটি ভাসমান বোতাম দেখা যাবে।"
+  },
+  "smallButton": {
+    "message": "ছোট বোতাম"
+  },
+  "smallButtonHint": {
+    "message": "ভিডিওর কম অংশ ঢাকতে শুধু একটি গোল Prism আইকন দেখাবে।"
+  },
+  "bypassKey": {
+    "message": "এড়িয়ে যাওয়ার কী"
+  },
+  "bypassKeyHint": {
+    "message": "ব্রাউজার দিয়ে ডাউনলোড করতে লিংকে ক্লিক করার সময় এই কী চেপে রাখুন।"
+  },
+  "none": {
+    "message": "নেই"
+  },
+  "captureFileTypes": {
+    "message": "যে ধরনের ফাইল সংগ্রহ করা হবে"
+  },
+  "captureFileTypesHint": {
+    "message": "স্পেস দিয়ে এক্সটেনশন আলাদা করুন। ওয়াইল্ডকার্ড ব্যবহার করা যায় (যেমন $value1$)।",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureMimeTypes": {
+    "message": "যেসব MIME ধরন সংগ্রহ করা হবে"
+  },
+  "captureMimeTypesHint": {
+    "message": "প্রতি লাইনে একটি। শেষে $value1$, $value2$ বা $value3$ থাকলে সেটি দিয়ে শুরু হয় এমন সব ধরন মিলবে।",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "minSize": {
+    "message": "সর্বনিম্ন আকার (KB)"
+  },
+  "minSizeHint": {
+    "message": "আকার জানা থাকলে এর চেয়ে ছোট ডাউনলোড ব্রাউজারেই চলবে। ০ মানে সীমা নেই।"
+  },
+  "excludeSites": {
+    "message": "এই সাইটগুলো থেকে কখনো সংগ্রহ করবেন না"
+  },
+  "excludeSitesHint": {
+    "message": "প্রতি লাইনে একটি — $value1$, $value2$ বা $value3$।",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "videoSites": {
+    "message": "Prism যেসব সাইটে ভিডিওর মান বাছতে দেয়"
+  },
+  "videoSitesHint": {
+    "message": "এই সাইটগুলোতে ভিডিওর বোতাম অ্যাপের কাছে উপলভ্য ফরম্যাটের তালিকা চায়।"
+  },
+  "resetDefaults": {
+    "message": "ডিফল্টে ফেরান"
+  },
+  "save": {
+    "message": "সংরক্ষণ করুন"
+  },
+  "localOverridesApp": {
+    "message": "Prism অ্যাপের সেটিংস অনুসরণ করা হচ্ছে$value1$। এখানে সংরক্ষণ করলে এই ব্রাউজারে নতুন সেটিংস কার্যকর হবে।",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "usingLocalSettings": {
+    "message": "স্থানীয় সেটিংস চলছে। অ্যাপের সেটিংসে ফিরতে “Prism থেকে সিঙ্ক করুন” চাপুন।"
+  },
+  "saved": {
+    "message": "সংরক্ষণ করা হয়েছে।"
+  },
+  "couldNotSave": {
+    "message": "সংরক্ষণ করা যায়নি।"
+  },
+  "defaultsRestored": {
+    "message": "ডিফল্ট সেটিংস ফিরেছে। রাখতে ‘সংরক্ষণ করুন’ ক্লিক করুন।"
+  },
+  "askingPrism": {
+    "message": "Prism থেকে তথ্য চাওয়া হচ্ছে…"
+  },
+  "settingsSynced": {
+    "message": "Prism থেকে সেটিংস সিঙ্ক করা হয়েছে।"
+  },
+  "syncFailed": {
+    "message": "Prism-এর সঙ্গে সংযোগ করা যায়নি: $value1$। অ্যাপটি কি চলছে?",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noAnswer": {
+    "message": "সাড়া নেই"
+  },
+  "downloadWithPrism": {
+    "message": "Prism দিয়ে ডাউনলোড করুন"
+  },
+  "downloadSelectionWithPrism": {
+    "message": "নির্বাচিত অংশের লিংকগুলো Prism দিয়ে ডাউনলোড করুন"
+  },
+  "downloadAllLinksWithPrism": {
+    "message": "সব লিংক Prism দিয়ে ডাউনলোড করুন"
+  },
+  "downloadAllImagesWithPrism": {
+    "message": "সব ছবি Prism দিয়ে ডাউনলোড করুন"
+  },
+  "downloadAllVideosWithPrism": {
+    "message": "সব ভিডিও Prism দিয়ে ডাউনলোড করুন"
+  },
+  "downloadThisVideo": {
+    "message": "এই ভিডিও Prism দিয়ে ডাউনলোড করুন"
+  },
+  "hidePrismForVideo": {
+    "message": "এই ভিডিওর জন্য Prism লুকান"
+  },
+  "hidePrismUntilReload": {
+    "message": "পৃষ্ঠা আবার লোড না করা পর্যন্ত এই ভিডিওর জন্য Prism লুকান"
+  },
+  "findingQualities": {
+    "message": "ভিডিওর মান খোঁজা হচ্ছে…"
+  },
+  "bestQuality": {
+    "message": "সেরা মান"
+  },
+  "downloadBeforeList": {
+    "message": "তালিকার জন্য অপেক্ষা না করে এখনই ডাউনলোড করুন"
+  },
+  "detected": {
+    "message": "শনাক্ত হয়েছে"
+  },
+  "overlayRestarting": {
+    "message": "Prism এক্সটেনশন আবার চালু হচ্ছে। একটু পর আবার চেষ্টা করুন।"
+  },
+  "thisVideo": {
+    "message": "এই ভিডিও"
+  },
+  "video": {
+    "message": "ভিডিও"
+  },
+  "audioOnly": {
+    "message": "শুধু অডিও"
+  },
+  "audio": {
+    "message": "অডিও"
+  },
+  "stream": {
+    "message": "স্ট্রিম"
+  },
+  "otherStreams": {
+    "message": "এই পৃষ্ঠার অন্যান্য স্ট্রিম"
+  },
+  "streamsOnPage": {
+    "message": "এই পৃষ্ঠার স্ট্রিম"
+  },
+  "noStreams": {
+    "message": "এখনও ডাউনলোডযোগ্য স্ট্রিম পাওয়া যায়নি। মিডিয়া চালিয়ে আবার চেষ্টা করুন।"
+  },
+  "sending": {
+    "message": "পাঠানো হচ্ছে…"
+  },
+  "prismUnavailable": {
+    "message": "Prism পাওয়া যাচ্ছে না"
+  },
+  "failed": {
+    "message": "ব্যর্থ"
+  },
+  "couldNotReachPrism": {
+    "message": "Prism-এর সঙ্গে সংযোগ করা যায়নি"
+  },
+  "badgeUnreachable": {
+    "message": "সংযোগ করা যাচ্ছে না"
+  },
+  "badgeMissing": {
+    "message": "ব্রাউজার সংযোগ ইনস্টল করা নেই"
+  },
+  "downloadKept": {
+    "message": "ডাউনলোড ব্রাউজারেই রাখা হয়েছে ($value1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoIntegrationMissing": {
+    "message": "ব্রাউজার সংযোগ ইনস্টল করা নেই। Prism › সেটিংস › ব্রাউজার সংযোগ খুলুন।"
+  },
+  "videoPrismNotRunning": {
+    "message": "Prism চলছে না। এই পৃষ্ঠায় পাওয়া স্ট্রিম দেখানো হচ্ছে।"
+  },
+  "videoProbeTimeout": {
+    "message": "পৃষ্ঠাটি পড়তে Prism-এর বেশি সময় লেগেছে। এই পৃষ্ঠায় পাওয়া স্ট্রিম দেখানো হচ্ছে।"
+  },
+  "videoCookiesFailed": {
+    "message": "Prism ব্রাউজারের কুকি পড়তে পারেনি (সেটিংস › ভিডিও ও স্ট্রিম › ব্রাউজার থেকে কুকি)। এই পৃষ্ঠায় পাওয়া স্ট্রিম দেখানো হচ্ছে।"
+  },
+  "videoLoginRequired": {
+    "message": "এই ভিডিওর জন্য সাইন ইন করতে হবে। এই ব্রাউজারে সাইটটিতে সাইন ইন করে আবার চেষ্টা করুন।"
+  },
+  "videoFormatsFailed": {
+    "message": "Prism ভিডিওটির ফরম্যাট পায়নি। এই পৃষ্ঠায় পাওয়া স্ট্রিম দেখানো হচ্ছে (কিছুতে শুধু ভিডিও বা শুধু অডিও থাকতে পারে)।"
+  },
+  "videoSiteExcluded": {
+    "message": "এই সাইটে Prism বন্ধ আছে (‘এই সাইটগুলো থেকে কখনো সংগ্রহ করবেন না’)।"
+  },
+  "videoNoFormats": {
+    "message": "Prism এই পৃষ্ঠায় ডাউনলোডযোগ্য কোনো ফরম্যাট পায়নি।"
+  },
+  "videoDeclined": {
+    "message": "Prism ভিডিওটি গ্রহণ করেনি"
+  },
+  "mediaGone": {
+    "message": "মিডিয়া আর নেই (অন্য পৃষ্ঠায় গেছেন কি?)"
+  },
+  "clearMedia": {
+    "message": "মুছুন"
+  },
+  "clearMediaHint": {
+    "message": "তালিকা মুছুন। পৃষ্ঠায় এরপর যে মিডিয়া চলবে তা আবার দেখা যাবে।"
+  },
+  "quality": {
+    "message": "মান"
+  }
+}

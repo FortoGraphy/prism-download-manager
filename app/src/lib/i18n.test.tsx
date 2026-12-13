@@ -1,6 +1,6 @@
 import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { CATALOGS, LANGUAGES, type PluralEntry, resolveLanguage, setLanguage, t, tr } from "./i18n";
+import { CATALOGS, LANGUAGES, type PluralEntry, getLocale, resolveLanguage, setLanguage, t, tr } from "./i18n";
 
 // The app's own code (no tests, no demo data), as text.
 const SOURCES = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../lib/mock.ts"], {
@@ -79,6 +79,8 @@ describe("t()", () => {
     expect(resolveLanguage("de", ["cs-CZ"])).toBe("de");
     expect(resolveLanguage("", ["ja-JP", "it-IT", "en"])).toBe("ja");
     expect(resolveLanguage("ja", ["en-US"])).toBe("ja");
+    expect(resolveLanguage("", ["bn-BD"])).toBe("bn");
+    expect(resolveLanguage("", ["bn-IN"])).toBe("bn");
     expect(resolveLanguage("", ["el-GR"])).toBe("el");
     expect(resolveLanguage("", ["ko-KR", "el-CY"])).toBe("el");
     expect(resolveLanguage("EL_cy", ["en-US"])).toBe("el");
@@ -119,6 +121,12 @@ describe("t()", () => {
       delete CATALOGS.en["{count} test files"];
       delete CATALOGS.cs["{count} test files"];
     }
+  });
+
+  it("uses the Bangla counter with Western digits", () => {
+    setLanguage("bn");
+    expect(getLocale()).toBe("bn-u-nu-latn");
+    expect([0, 1, 2].map((count) => t("{count} files", { count }))).toEqual(["0টি ফাইল", "1টি ফাইল", "2টি ফাইল"]);
   });
 
   it("uses Russian plural forms", () => {
