@@ -422,14 +422,57 @@ impl<F: RangeFetcher> Worker<F> {
         }
     }
 
-    /// Sizes the next bounded request to ~2 s of transfer at the measured speed.
     fn tune_request_size(&mut self, bytes: u64, elapsed: Duration) {
-        let secs = elapsed.as_secs_f64();
-        if secs <= 0.0 || bytes == 0 {
-            return;
+        self.request_size = next_request_size(
+            self.request_size,
+            bytes,
+            elapsed,
+            self.ctx.min_request,
+            self.ctx.max_request,
+        );
+    }
+}
+
+/// Sizes the next bounded request: ~2 s of transfer at the measured speed, but at least double
+/// the previous one. Some servers (debrid hosts, file lockers) are slow to start every response,
+/// so a small request measures slow and would keep the next one small: stuck at ~1 MB/s per
+/// connection while one long request runs at full line speed.
+fn next_request_size(prev: u64, bytes: u64, elapsed: Duration, min: u64, max: u64) -> u64 {
+    let secs = elapsed.as_secs_f64();
+    if secs <= 0.0 || bytes == 0 {
+        return prev;
+    }
+    let target = (bytes as f64 / secs * REQUEST_SECONDS) as u64;
+    target.max(prev.saturating_mul(2)).clamp(min, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIN: u64 = 4 << 20;
+    const MAX: u64 = 512 << 20;
+
+    #[test]
+    fn slow_starting_server_still_grows_requests_to_the_cap() {
+        // 4 MiB taking 3 s (1.3 MB/s) used to pin every request at the minimum.
+        let mut size = MIN;
+        for _ in 0..10 {
+            size = next_request_size(size, size, Duration::from_secs(3), MIN, MAX);
         }
-        let target = (bytes as f64 / secs * REQUEST_SECONDS) as u64;
-        self.request_size = target.clamp(self.ctx.min_request, self.ctx.max_request);
+        assert_eq!(size, MAX);
+    }
+
+    #[test]
+    fn fast_connection_jumps_to_speed_target_and_caps_hold() {
+        // 40 MB/s: ~2 s of transfer is 80 MB, more than doubling.
+        let s = next_request_size(MIN, 40_000_000, Duration::from_secs(1), MIN, MAX);
+        assert_eq!(s, 80_000_000);
+        // A per-request cap below the default (media streams) is never exceeded.
+        let cap = 1 << 20;
+        assert_eq!(next_request_size(cap, cap, Duration::from_secs(1), cap, cap), cap);
+        // Nothing measured: keep the previous size.
+        assert_eq!(next_request_size(MIN, 0, Duration::from_secs(1), MIN, MAX), MIN);
     }
 }
 
