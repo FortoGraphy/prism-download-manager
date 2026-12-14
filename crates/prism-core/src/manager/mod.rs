@@ -1071,9 +1071,7 @@ impl Core {
 
     async fn handle_outcome(&self, outcome: JobOutcome) {
         let id = outcome.id.clone();
-        self.0.state.lock().jobs.remove(&id);
-        platform_keep_awake(self);
-        match outcome.result {
+        let persisted = match outcome.result {
             jobs::JobResult::Completed { path, size } => {
                 let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                 self.with_item(&id, |i| {
@@ -1096,87 +1094,107 @@ impl Core {
                     }
                     _ => None,
                 };
-                let item = self.with_item(&id, |i| {
-                    i.finished_at = Some(now_ms());
-                    if let Some(e) = &error {
-                        i.status = Status::Failed;
-                        i.error = Some(e.clone());
-                    } else {
-                        i.status = Status::Completed;
-                        i.error = None;
-                        // Browser cookies and passwords were only needed to fetch the file.
-                        forget_credentials(i);
-                        #[cfg(unix)]
-                        if i.kind == ItemKind::Video {
-                            // Tools can leave the output executable; a video never should be.
-                            use std::os::unix::fs::PermissionsExt;
-                            let _ = std::fs::set_permissions(
-                                &path,
-                                std::fs::Permissions::from_mode(0o644),
-                            );
+                // Remove the active job, update terminal state, and emit outcome events under
+                // one lock so callers never observe a terminal status before its event or hit a
+                // stale active job entry on immediate retry.
+                let item = {
+                    let mut st = self.0.state.lock();
+                    st.jobs.remove(&id);
+                    let sounds = st.settings.sounds.clone();
+                    st.items.get_mut(&id).map(|i| {
+                        i.finished_at = Some(now_ms());
+                        if let Some(e) = &error {
+                            i.status = Status::Failed;
+                            i.error = Some(e.clone());
+                        } else {
+                            i.status = Status::Completed;
+                            i.error = None;
+                            // Browser cookies and passwords were only needed to fetch the file.
+                            forget_credentials(i);
+                            #[cfg(unix)]
+                            if i.kind == ItemKind::Video {
+                                // Tools can leave the output executable; a video never should be.
+                                use std::os::unix::fs::PermissionsExt;
+                                let _ = std::fs::set_permissions(
+                                    &path,
+                                    std::fs::Permissions::from_mode(0o644),
+                                );
+                            }
                         }
-                    }
-                    i.clone()
-                });
-                if let Some(item) = item {
-                    let s = self.settings();
-                    if item.status == Status::Completed {
-                        // Settings › Statistics.
-                        if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
-                            tracing::warn!("statistics: {e}");
+                        let snap = i.clone();
+                        self.emit(CoreEvent::ItemUpdated(snap.clone()));
+                        if snap.status == Status::Completed {
+                            if sounds.enabled && sounds.on_complete {
+                                self.emit(CoreEvent::PlaySound {
+                                    kind: "complete".into(),
+                                });
+                            }
+                            self.emit(CoreEvent::Completed(snap.clone()));
+                        } else {
+                            self.emit(CoreEvent::Failed(snap.clone()));
                         }
-                        if s.sounds.enabled && s.sounds.on_complete {
-                            self.emit(CoreEvent::PlaySound {
-                                kind: "complete".into(),
-                            });
-                        }
-                        self.emit(CoreEvent::Completed(item));
-                    } else {
-                        self.emit(CoreEvent::Failed(item));
-                    }
+                        snap
+                    })
+                };
+                if let Some(ref item) = item
+                    && item.status == Status::Completed
+                    && let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(item)])
+                {
+                    tracing::warn!("statistics: {e}");
                 }
+                item
             }
             jobs::JobResult::Paused { resume } => {
-                self.with_item(&id, |i| {
+                let mut st = self.0.state.lock();
+                st.jobs.remove(&id);
+                st.items.get_mut(&id).map(|i| {
                     if resume.is_some() {
                         i.resume = resume;
                     }
                     if i.status != Status::Completed {
                         i.status = Status::Paused;
                     }
-                });
+                    let snap = i.clone();
+                    self.emit(CoreEvent::ItemUpdated(snap.clone()));
+                    snap
+                })
             }
-            jobs::JobResult::Cancelled => {}
+            jobs::JobResult::Cancelled => {
+                self.0.state.lock().jobs.remove(&id);
+                self.item(&id)
+            }
             jobs::JobResult::Failed {
                 error,
                 resume,
                 resumable,
             } => {
-                let item = self.with_item(&id, |i| {
+                let mut st = self.0.state.lock();
+                st.jobs.remove(&id);
+                let sounds = st.settings.sounds.clone();
+                st.items.get_mut(&id).map(|i| {
                     i.status = Status::Failed;
-                    i.error = Some(error.clone());
+                    i.error = Some(error);
                     if resume.is_some() {
                         i.resume = resume;
                     }
                     if let Some(r) = resumable {
                         i.resumable = Some(r);
                     }
-                    i.clone()
-                });
-                if let Some(item) = item {
-                    let s = self.settings();
-                    if s.sounds.enabled && s.sounds.on_failed {
+                    let snap = i.clone();
+                    self.emit(CoreEvent::ItemUpdated(snap.clone()));
+                    if sounds.enabled && sounds.on_failed {
                         self.emit(CoreEvent::PlaySound {
                             kind: "failed".into(),
                         });
                     }
-                    self.emit(CoreEvent::Failed(item));
-                }
+                    self.emit(CoreEvent::Failed(snap.clone()));
+                    snap
+                })
             }
-        }
+        };
+        platform_keep_awake(self);
         // Persist immediately: completion/failure must survive a crash right after.
-        let item = self.item(&id);
-        if let Some(item) = item {
+        if let Some(item) = persisted {
             let _ = self.0.db.upsert_download(&item);
         }
     }
