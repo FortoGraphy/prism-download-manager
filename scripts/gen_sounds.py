@@ -1,5 +1,8 @@
 """Synthesize Prism's notification sounds (original, license-free) as 16-bit WAV."""
-import math, struct, sys, wave
+import math
+import struct
+import sys
+import wave
 from pathlib import Path
 
 RATE = 44100
