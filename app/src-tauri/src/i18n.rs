@@ -44,13 +44,14 @@ fn lookup(lang: &str, key: &str) -> Option<&'static str> {
         "ja" => 13,
         "el" => 14,
         "fa" => 15,
+        "bn" => 16,
         _ => return None,
     };
     Some(row[column])
 }
 
-/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian.
-const TEXTS: &[[&str; 16]] = &[
+/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali.
+const TEXTS: &[[&str; 17]] = &[
     [
         "Open Prism",
         "Otevřít Prism",
@@ -68,6 +69,7 @@ const TEXTS: &[[&str; 16]] = &[
         "Prism を開く",
         "Άνοιγμα Prism",
         "باز کردن Prism",
+        "Prism খুলুন",
     ],
     [
         "Add URL…",
@@ -86,6 +88,7 @@ const TEXTS: &[[&str; 16]] = &[
         "URL を追加…",
         "Προσθήκη URL…",
         "افزودن نشانی…",
+        "URL যোগ করুন…",
     ],
     [
         "Pause all",
@@ -104,6 +107,7 @@ const TEXTS: &[[&str; 16]] = &[
         "すべて一時停止",
         "Παύση όλων",
         "توقف موقت همه",
+        "সবগুলোতে বিরতি দিন",
     ],
     [
         "Resume all",
@@ -122,6 +126,7 @@ const TEXTS: &[[&str; 16]] = &[
         "すべて再開",
         "Συνέχιση όλων",
         "ادامه همه",
+        "সব আবার শুরু করুন",
     ],
     [
         "Speed limiter",
@@ -140,6 +145,7 @@ const TEXTS: &[[&str; 16]] = &[
         "速度制限",
         "Περιορισμός ταχύτητας",
         "محدودکننده سرعت",
+        "গতিসীমা",
     ],
     [
         "Mini window",
@@ -158,6 +164,7 @@ const TEXTS: &[[&str; 16]] = &[
         "ミニウィンドウ",
         "Μικρό παράθυρο",
         "پنجره کوچک",
+        "মিনি উইন্ডো",
     ],
     [
         "Drop zone",
@@ -176,6 +183,7 @@ const TEXTS: &[[&str; 16]] = &[
         "ドロップゾーン",
         "Ζώνη απόθεσης",
         "ناحیه رهاسازی",
+        "ড্রপ জোন",
     ],
     [
         "Hide tray icon",
@@ -194,6 +202,7 @@ const TEXTS: &[[&str; 16]] = &[
         "トレイアイコンを隠す",
         "Απόκρυψη εικονιδίου περιοχής ειδοποιήσεων",
         "پنهان کردن آیکون سینی سیستم",
+        "ট্রে আইকন লুকান",
     ],
     [
         "Hide menu bar icon",
@@ -212,6 +221,7 @@ const TEXTS: &[[&str; 16]] = &[
         "メニューバーアイコンを隠す",
         "Απόκρυψη εικονιδίου γραμμής μενού",
         "پنهان کردن آیکون نوار منو",
+        "মেনু বারের আইকন লুকান",
     ],
     [
         "Quit Prism",
@@ -230,6 +240,7 @@ const TEXTS: &[[&str; 16]] = &[
         "Prism を終了",
         "Έξοδος από το Prism",
         "خروج از Prism",
+        "Prism বন্ধ করুন",
     ],
     [
         "Prism — idle",
@@ -248,6 +259,7 @@ const TEXTS: &[[&str; 16]] = &[
         "Prism — 待機中",
         "Prism — σε αδράνεια",
         "Prism — آماده به کار",
+        "Prism — নিষ্ক্রিয়",
     ],
     [
         "Prism — {count} downloading · {speed}",
@@ -266,6 +278,7 @@ const TEXTS: &[[&str; 16]] = &[
         "Prism — {count} 件ダウンロード中 · {speed}",
         "Prism — λήψεις σε εξέλιξη: {count} · {speed}",
         "Prism — {count} در حال دانلود · {speed}",
+        "Prism — {count}টি ডাউনলোড হচ্ছে · {speed}",
     ],
     [
         "Download added",
@@ -284,6 +297,7 @@ const TEXTS: &[[&str; 16]] = &[
         "ダウンロードを追加しました",
         "Η λήψη προστέθηκε",
         "دانلود اضافه شد",
+        "ডাউনলোড যোগ করা হয়েছে",
     ],
     [
         "Download complete",
@@ -302,6 +316,7 @@ const TEXTS: &[[&str; 16]] = &[
         "ダウンロード完了",
         "Η λήψη ολοκληρώθηκε",
         "دانلود کامل شد",
+        "ডাউনলোড সম্পন্ন",
     ],
     [
         "Download failed",
@@ -320,6 +335,7 @@ const TEXTS: &[[&str; 16]] = &[
         "ダウンロードに失敗しました",
         "Η λήψη απέτυχε",
         "دانلود ناموفق بود",
+        "ডাউনলোড ব্যর্থ হয়েছে",
     ],
     [
         "Queue finished",
@@ -338,6 +354,7 @@ const TEXTS: &[[&str; 16]] = &[
         "キュー完了",
         "Η ουρά αναμονής ολοκληρώθηκε",
         "صف به پایان رسید",
+        "কিউ শেষ",
     ],
     [
         "{name} has no more downloads.",
@@ -356,6 +373,7 @@ const TEXTS: &[[&str; 16]] = &[
         "「{name}」のダウンロードがすべて完了しました。",
         "Δεν απομένουν λήψεις στην ουρά αναμονής «{name}».",
         "دیگر دانلودی در صف «{name}» باقی نمانده است.",
+        "‘{name}’ কিউতে আর কোনো ডাউনলোড নেই।",
     ],
     [
         "Added to the list",
@@ -374,6 +392,7 @@ const TEXTS: &[[&str; 16]] = &[
         "一覧に追加しました",
         "Προστέθηκε στη λίστα",
         "به فهرست اضافه شد",
+        "তালিকায় যোগ করা হয়েছে",
     ],
     [
         "Downloading in the browser",
@@ -392,6 +411,7 @@ const TEXTS: &[[&str; 16]] = &[
         "ブラウザーでダウンロード中",
         "Λήψη στο πρόγραμμα περιήγησης",
         "در حال دانلود در مرورگر",
+        "ব্রাউজারে ডাউনলোড হচ্ছে",
     ],
     [
         "{host} lets only a web browser download this file, so the browser is downloading it.",
@@ -410,6 +430,7 @@ const TEXTS: &[[&str; 16]] = &[
         "{host} はブラウザーからのみこのファイルのダウンロードを許可しているため、ブラウザーでダウンロードしています。",
         "Ο ιστότοπος {host} επιτρέπει τη λήψη αυτού του αρχείου μόνο μέσω προγράμματος περιήγησης. Η λήψη γίνεται εκεί.",
         "{host} فقط به مرورگر وب اجازه دانلود این فایل را می‌دهد، بنابراین مرورگر آن را دانلود می‌کند.",
+        "{host} শুধু ওয়েব ব্রাউজার দিয়ে এই ফাইল ডাউনলোড করতে দেয়। তাই ফাইলটি ব্রাউজারে ডাউনলোড হচ্ছে।",
     ],
     [
         "Conversion finished",
@@ -428,6 +449,7 @@ const TEXTS: &[[&str; 16]] = &[
         "変換が完了しました",
         "Η μετατροπή ολοκληρώθηκε",
         "تبدیل به پایان رسید",
+        "রূপান্তর সম্পন্ন",
     ],
     [
         "Smaller file ready",
@@ -446,6 +468,7 @@ const TEXTS: &[[&str; 16]] = &[
         "サイズの縮小が完了しました",
         "Το μικρότερο αρχείο είναι έτοιμο",
         "فایل کم‌حجم‌تر آماده است",
+        "ছোট ফাইল প্রস্তুত",
     ],
     [
         "ZIP file ready",
@@ -464,6 +487,7 @@ const TEXTS: &[[&str; 16]] = &[
         "ZIP ファイルを作成しました",
         "Το αρχείο ZIP είναι έτοιμο",
         "فایل ZIP آماده است",
+        "ZIP ফাইল প্রস্তুত",
     ],
     [
         "Conversion failed",
@@ -482,6 +506,7 @@ const TEXTS: &[[&str; 16]] = &[
         "変換に失敗しました",
         "Η μετατροπή απέτυχε",
         "تبدیل ناموفق بود",
+        "রূপান্তর ব্যর্থ হয়েছে",
     ],
 ];
 
@@ -556,6 +581,12 @@ mod tests {
         assert_eq!(
             tr("{name} has no more downloads.", &[("name", "شبانه")]),
             "دیگر دانلودی در صف «شبانه» باقی نمانده است."
+        );
+        set_language("bn");
+        assert_eq!(tr("Pause all", &[]), "সবগুলোতে বিরতি দিন");
+        assert_eq!(
+            tr("{name} has no more downloads.", &[("name", "রাত")]),
+            "‘রাত’ কিউতে আর কোনো ডাউনলোড নেই।"
         );
         set_language("en");
         assert_eq!(tr("Pause all", &[]), "Pause all");

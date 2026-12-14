@@ -65,6 +65,12 @@ export const isUnfinished = (s: Status) => s !== "completed";
 export const canPause = (s: Status) => ["queued", "connecting", "downloading", "retrying", "processing"].includes(s);
 export const canResume = (s: Status) => ["idle", "paused", "failed"].includes(s);
 
+/** Use the saved rate as a starting point even when the global limiter is off (#346). */
+export function toggledSpeedLimit(on: boolean, savedRate?: number): number {
+  if (!on) return 0;
+  return savedRate || 2 * 1024 * 1024;
+}
+
 /** Done bytes, total and 0..1 fraction (null when the size is unknown). A part of a video being
  *  cut has no size until it's done; its share done comes with the progress instead. */
 export function progressOf(item: DownloadItem, progress?: Progress | null) {

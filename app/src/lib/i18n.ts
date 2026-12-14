@@ -10,6 +10,7 @@
 
 import { createElement, Fragment, type ReactNode } from "react";
 import ar from "../locales/ar.json";
+import bn from "../locales/bn.json";
 import cs from "../locales/cs.json";
 import de from "../locales/de.json";
 import el from "../locales/el.json";
@@ -32,6 +33,7 @@ export type Catalog = Record<string, string | PluralEntry>;
 /** Languages in the Language setting, each named in itself. */
 export const LANGUAGES = [
   { code: "en", name: "English" },
+  { code: "bn", name: "বাংলা" },
   { code: "cs", name: "Čeština" },
   { code: "de", name: "Deutsch" },
   { code: "el", name: "Ελληνικά" },
@@ -51,7 +53,7 @@ export const LANGUAGES = [
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, cs, de, el, es, fr, id, it, ja, pt, ru, tr: turkish, vi, zh, ar, fa };
+export const CATALOGS: Record<Language, Catalog> = { en, bn, cs, de, el, es, fr, id, it, ja, pt, ru, tr: turkish, vi, zh, ar, fa };
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
 const RTL: readonly Language[] = ["ar", "fa"];
@@ -99,7 +101,7 @@ export function getLanguage(): Language {
 
 /** Locale for dates and times: the UI language, with Western digits like the rest of the UI. */
 export function getLocale(): string {
-  return current === "ar" || current === "fa" ? `${current}-u-nu-latn` : current;
+  return current === "ar" || current === "bn" || current === "fa" ? `${current}-u-nu-latn` : current;
 }
 
 type Vars = Record<string, string | number>;

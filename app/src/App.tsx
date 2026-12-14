@@ -40,6 +40,8 @@ function View({ route }: { route: Route }) {
       return <VideoWindow id={route.id} />;
     case "torrent":
       return <TorrentWindow source={route.source} />;
+    case "torrentfiles":
+      return <TorrentWindow itemId={route.id} />;
     case "model":
       return <ModelWindow source={route.source} />;
     case "tools":

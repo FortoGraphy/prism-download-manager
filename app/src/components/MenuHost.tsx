@@ -22,7 +22,8 @@ export function MenuHost() {
   const menu = useUi((s) => s.menu);
   const close = useUi((s) => s.closeMenu);
   if (!menu) return null;
-  return createPortal(<MenuPanel entries={menu.entries} x={menu.x} y={menu.y} minWidth={menu.minWidth} onClose={close} root />, document.body);
+  // React can batch a close and reopen. Each menu needs fresh focus and submenu state.
+  return createPortal(<MenuPanel key={menu.id} entries={menu.entries} x={menu.x} y={menu.y} minWidth={menu.minWidth} onClose={close} root />, document.body);
 }
 
 function MenuPanel({

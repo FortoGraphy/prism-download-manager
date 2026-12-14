@@ -121,6 +121,15 @@ impl Default for General {
     }
 }
 
+impl General {
+    /// Whether the main window opens when Prism starts. "Start minimized" and starting in the
+    /// background (autostart) keep it closed; a hidden tray icon is no reason to open it, since
+    /// starting Prism again brings the window back (single instance).
+    pub fn starts_with_main_window(&self, background: bool) -> bool {
+        !self.start_minimized && !background
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -228,6 +237,22 @@ pub enum ConflictAction {
     Overwrite,
 }
 
+/// What the secondary button in a download dialog does.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SecondaryDownloadAction {
+    #[default]
+    Later,
+    QueuePicker,
+    Queue {
+        queue_id: String,
+    },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Downloads {
@@ -235,6 +260,7 @@ pub struct Downloads {
     pub default_dir: PathBuf,
     /// Put files into per-category sub-folders (Video, Music, ...).
     pub use_category_folders: bool,
+    pub secondary_action: SecondaryDownloadAction,
     pub default_connections: u8,
     pub max_connections: u8,
     pub conflict: ConflictAction,
@@ -257,6 +283,8 @@ pub struct Downloads {
     /// Give a finished file the server's date (HTTP Last-Modified, FTP MDTM) instead of the time of
     /// the download (#116).
     pub use_server_timestamp: bool,
+    /// Mark finished files as downloaded from the internet (Windows' Mark of the Web, #348).
+    pub mark_of_the_web: bool,
 }
 
 impl Default for Downloads {
@@ -264,6 +292,7 @@ impl Default for Downloads {
         Self {
             default_dir: crate::paths::default_download_dir(),
             use_category_folders: true,
+            secondary_action: SecondaryDownloadAction::default(),
             default_connections: 8,
             max_connections: 32,
             conflict: ConflictAction::Ask,
@@ -277,6 +306,7 @@ impl Default for Downloads {
             verify_checksums: true,
             auto_start: true,
             use_server_timestamp: false,
+            mark_of_the_web: true,
         }
     }
 }
@@ -358,6 +388,9 @@ pub struct Proxy {
     pub password: String,
     /// Hosts that bypass the proxy (wildcards allowed).
     pub bypass: Vec<String>,
+    /// A SOCKS5 proxy carries the torrents' connections to peers too (#363). Read when the
+    /// torrent session starts.
+    pub torrents: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -676,8 +709,66 @@ mod tests {
             serde_json::from_str(r#"{"downloads":{"defaultConnections":16}}"#).unwrap();
         assert_eq!(s.downloads.default_connections, 16);
         assert_eq!(s.downloads.max_connections, 32);
+        assert_eq!(s.downloads.secondary_action, SecondaryDownloadAction::Later);
         assert!(!s.general.hide_tray_icon);
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
+    }
+
+    #[test]
+    fn start_minimized_and_autostart_keep_the_window_closed() {
+        let mut general = General::default();
+        assert!(general.starts_with_main_window(false));
+        assert!(!general.starts_with_main_window(true));
+        // A hidden tray icon is no reason to bring the window up at start.
+        general.hide_tray_icon = true;
+        assert!(general.starts_with_main_window(false));
+        assert!(!general.starts_with_main_window(true));
+        general.start_minimized = true;
+        assert!(!general.starts_with_main_window(false));
+        assert!(!general.starts_with_main_window(true));
+    }
+
+    #[test]
+    fn secondary_download_action_round_trips_through_settings_patches() {
+        use serde_json::json;
+
+        let mut settings = Settings::default();
+        for (wire, expected) in [
+            (
+                json!({"type": "queue", "queueId": "main"}),
+                SecondaryDownloadAction::Queue {
+                    queue_id: "main".into(),
+                },
+            ),
+            (
+                json!({"type": "queue", "queueId": "custom-id"}),
+                SecondaryDownloadAction::Queue {
+                    queue_id: "custom-id".into(),
+                },
+            ),
+            (
+                json!({"type": "queuePicker"}),
+                SecondaryDownloadAction::QueuePicker,
+            ),
+            (
+                json!({"type": "queue", "queueId": "custom-id"}),
+                SecondaryDownloadAction::Queue {
+                    queue_id: "custom-id".into(),
+                },
+            ),
+            (json!({"type": "later"}), SecondaryDownloadAction::Later),
+        ] {
+            settings
+                .apply_patch(&json!({"downloads": {"secondaryAction": wire}}))
+                .unwrap();
+            assert_eq!(settings.downloads.secondary_action, expected);
+            let serialized = serde_json::to_value(&settings).unwrap();
+            assert_eq!(serialized["downloads"]["secondaryAction"], wire);
+            assert_eq!(
+                serde_json::from_value::<Settings>(serialized).unwrap(),
+                settings
+            );
+        }
     }
 
     #[test]
