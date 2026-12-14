@@ -121,6 +121,15 @@ impl Default for General {
     }
 }
 
+impl General {
+    /// Whether the main window opens when Prism starts. "Start minimized" and starting in the
+    /// background (autostart) keep it closed; a hidden tray icon is no reason to open it, since
+    /// starting Prism again brings the window back (single instance).
+    pub fn starts_with_main_window(&self, background: bool) -> bool {
+        !self.start_minimized && !background
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -678,6 +687,20 @@ mod tests {
         assert_eq!(s.downloads.max_connections, 32);
         assert!(!s.general.hide_tray_icon);
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
+    }
+
+    #[test]
+    fn start_minimized_and_autostart_keep_the_window_closed() {
+        let mut general = General::default();
+        assert!(general.starts_with_main_window(false));
+        assert!(!general.starts_with_main_window(true));
+        // A hidden tray icon is no reason to bring the window up at start.
+        general.hide_tray_icon = true;
+        assert!(general.starts_with_main_window(false));
+        assert!(!general.starts_with_main_window(true));
+        general.start_minimized = true;
+        assert!(!general.starts_with_main_window(false));
+        assert!(!general.starts_with_main_window(true));
     }
 
     #[test]

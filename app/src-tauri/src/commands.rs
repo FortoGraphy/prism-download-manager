@@ -987,7 +987,7 @@ pub async fn main_window_starts_visible(core: State<'_, Core>) -> CmdResult<bool
     use std::sync::atomic::Ordering;
     let background = crate::STARTED_IN_BACKGROUND.load(Ordering::Relaxed);
     Ok(crate::windows::MAIN_WANTED.load(Ordering::SeqCst)
-        || (!background && !core.settings().general.start_minimized))
+        || core.settings().general.starts_with_main_window(background))
 }
 
 /// Identifies this run of Prism, so a main window created again after a while in the tray can

@@ -124,9 +124,9 @@ fn main() {
                 apply_window_material(&main, &settings);
                 windows::apply_zoom(&handle, settings.appearance.ui_zoom());
                 windows::restore_main(&handle, &main);
-                // Without a tray icon the window is the only way back to Prism, so it opens.
-                let show = settings.general.hide_tray_icon
-                    || (!background && !settings.general.start_minimized);
+                // "Start minimized" and autostart keep the window closed, hidden tray icon or
+                // not: starting Prism again brings the window back (single instance).
+                let show = settings.general.starts_with_main_window(background);
                 if show && windows::SHOW_ON_CREATE {
                     // macOS: WKWebView doesn't paint into a hidden window. Linux (#30): a hidden
                     // WebKitGTK window sometimes stays blank when shown. The transparent window is
