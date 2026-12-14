@@ -451,7 +451,7 @@ mod tests {
     use super::*;
 
     const MIN: u64 = 4 << 20;
-    const MAX: u64 = 512 << 20;
+    const MAX: u64 = 64 << 20;
 
     #[test]
     fn slow_starting_server_still_grows_requests_to_the_cap() {
@@ -465,9 +465,11 @@ mod tests {
 
     #[test]
     fn fast_connection_jumps_to_speed_target_and_caps_hold() {
-        // 40 MB/s: ~2 s of transfer is 80 MB, more than doubling.
-        let s = next_request_size(MIN, 40_000_000, Duration::from_secs(1), MIN, MAX);
-        assert_eq!(s, 80_000_000);
+        // 20 MB/s: ~2 s of transfer is 40 MB, more than doubling.
+        let s = next_request_size(MIN, 20_000_000, Duration::from_secs(1), MIN, MAX);
+        assert_eq!(s, 40_000_000);
+        // 40 MB/s would want 80 MB: the cap holds.
+        assert_eq!(next_request_size(MIN, 40_000_000, Duration::from_secs(1), MIN, MAX), MAX);
         // A per-request cap below the default (media streams) is never exceeded.
         let cap = 1 << 20;
         assert_eq!(next_request_size(cap, cap, Duration::from_secs(1), cap, cap), cap);
