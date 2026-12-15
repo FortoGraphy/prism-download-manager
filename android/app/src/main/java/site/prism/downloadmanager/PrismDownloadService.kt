@@ -39,7 +39,17 @@ class PrismDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        // Android may recreate a START_STICKY service with a null intent after process death.
+        if (intent == null) {
+            startForeground(
+                NOTIFICATION_ID,
+                buildNotification("Recovering interrupted downloads", 0, 0, false)
+            )
+            serviceScope.launch { recoverInterruptedTransfers(startId) }
+            return START_STICKY
+        }
+
+        when (intent.action) {
             ACTION_START -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 val url = intent.getStringExtra(EXTRA_URL).orEmpty()
@@ -86,7 +96,25 @@ class PrismDownloadService : Service() {
             }
             else -> stopSelf(startId)
         }
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    private suspend fun recoverInterruptedTransfers(startId: Int) {
+        val dao = database().engineTransferDao()
+        // No worker from the previous process can still be alive. Resume from each
+        // persisted .part file by returning interrupted transfers to the FIFO queue.
+        dao.getAll()
+            .filter { it.state == STATE_DOWNLOADING }
+            .forEach { transfer ->
+                dao.upsert(transfer.copy(state = STATE_QUEUED))
+            }
+
+        if (dao.getNextQueued() != null) {
+            ensureQueueWorker()
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+        }
     }
 
     private var queueWorker: Job? = null
