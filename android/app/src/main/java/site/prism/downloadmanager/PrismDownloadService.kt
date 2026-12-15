@@ -115,18 +115,21 @@ class PrismDownloadService : Service() {
             recoveryInProgress = true
         }
 
-        val dao = database().engineTransferDao()
-        try {
+        val hasQueuedWork = try {
+            // Acquire the database inside the guarded block too: initialization can
+            // fail, and the recovery gate must still be released in that case.
+            val dao = database().engineTransferDao()
             // The process has no surviving workers for records left Downloading.
             // Use a conditional update so a concurrent pause/cancel is never undone.
             dao.getAll()
                 .filter { it.state == STATE_DOWNLOADING }
                 .forEach { transfer -> dao.requeueInterrupted(transfer.id) }
+            dao.getNextQueued() != null
         } finally {
             synchronized(this) { recoveryInProgress = false }
         }
 
-        if (dao.getNextQueued() != null) {
+        if (hasQueuedWork) {
             ensureQueueWorker()
         } else {
             stopForeground(STOP_FOREGROUND_REMOVE)
