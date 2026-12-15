@@ -313,9 +313,11 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 val dao = database.engineTransferDao()
                 val records = dao.getAll()
-                records.filter {
-                    it.state == PrismDownloadService.STATE_DOWNLOADING &&
-                        !PrismDownloadService.isActive(it.id)
+                records.filter { stale ->
+                    (stale.state == PrismDownloadService.STATE_DOWNLOADING &&
+                        !PrismDownloadService.isActive(stale.id)) ||
+                        (stale.state == PrismDownloadService.STATE_QUEUED &&
+                            !PrismDownloadService.isQueueActive())
                 }.forEach { stale ->
                     dao.upsert(stale.copy(state = PrismDownloadService.STATE_PAUSED))
                 }
