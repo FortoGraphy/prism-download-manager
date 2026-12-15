@@ -12,6 +12,7 @@ import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import java.io.File
 import androidx.activity.ComponentActivity
+import androidx.core.content.FileProvider
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -146,6 +147,9 @@ class MainActivity : ComponentActivity() {
                                             }
                                             if (transfer.state == PrismDownloadService.STATE_PAUSED) {
                                                 Button(onClick = { PrismDownloadService.resume(this@MainActivity, transfer.id) }) { Text("Resume") }
+                                            }
+                                            if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
+                                                Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
                                             }
                                             if (transfer.state == PrismDownloadService.STATE_DOWNLOADING ||
                                                 transfer.state == PrismDownloadService.STATE_PAUSED ||
@@ -303,6 +307,22 @@ class MainActivity : ComponentActivity() {
                     engineTransfers.clear()
                     engineTransfers.addAll(records)
                 }
+        }
+    }
+
+    private fun openEngineTransfer(transfer: EngineTransfer) {
+        runCatching {
+            val file = File(transfer.destinationPath)
+            check(file.isFile) { "The downloaded file is not available." }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val mimeType = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        }.onFailure { error ->
+            message = "Could not open file: \${error.localizedMessage ?: "unknown error"}"
         }
     }
 
