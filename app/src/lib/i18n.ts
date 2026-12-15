@@ -105,10 +105,6 @@ export function setCalendar(setting: Calendar | undefined): Calendar {
   return calendar;
 }
 
-export function getCalendar(): Calendar {
-  return calendar;
-}
-
 /** Whether dates and date pickers should use the Solar Hijri (Jalali) calendar. */
 export function isJalaliCalendar(): boolean {
   return current === "fa" && calendar === "jalali";

@@ -6,6 +6,7 @@ import {
   formatJalaliNumeric,
   gregorianToJalali,
   isJalaliLeapYear,
+  isoToJalaliNumeric,
   jalaliMonthLength,
   jalaliToGregorian,
   jalaliWeekday,
@@ -81,6 +82,13 @@ describe("Jalali calendar math", () => {
     expect(formatJalaliNamed({ jy: 1405, jm: 9, jd: 21 }, false)).toBe("21 آذر");
     expect(parseIsoDate("2026-12-12")).toEqual({ gy: 2026, gm: 12, gd: 12 });
     expect(parseIsoDate("2026-02-30")).toBeNull();
+    // Years the converter can't handle are not dates (a native input accepts up to 275760).
+    expect(parseIsoDate("9999-12-31")).toBeNull();
+    expect(parseIsoDate("0500-01-01")).toBeNull();
+    expect(parseIsoDate("3798-12-31")).not.toBeNull();
+    expect(() => gregorianToJalali(3798, 12, 31)).not.toThrow();
+    expect(() => gregorianToJalali(622, 1, 1)).not.toThrow();
+    expect(isoToJalaliNumeric("9999-12-31")).toBe("9999-12-31");
     expect(toIsoDate(2026, 3, 5)).toBe("2026-03-05");
   });
 });

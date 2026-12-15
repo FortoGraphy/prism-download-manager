@@ -1,6 +1,16 @@
 // Solar Hijri (Jalali / Persian) calendar conversion and formatting.
-// Uses the Kazimierz Borkowski astronomical leap-year breaks table (accurate for years 1–3177,
-// matching the official Iranian calendar including 1399, 1403, 1408 leap years and 1404 common).
+//
+// The conversion follows jalaali-js (https://github.com/jalaali/jalaali-js), MIT License,
+// Copyright (c) 2015 Behrang Noruzi Niya, which implements Kazimierz Borkowski's leap-year
+// breaks table (matching the official Iranian calendar: 1399, 1403 and 1408 are leap years,
+// 1404 is a common one). See THIRD_PARTY.md.
+
+/** Gregorian years the converter accepts: jalaali-js throws outside Jalali -61…3177. */
+export const MIN_GREGORIAN_YEAR = 622;
+export const MAX_GREGORIAN_YEAR = 3798;
+/** Jalali years the date picker offers (well inside what converts both ways). */
+export const MIN_JALALI_YEAR = 1;
+export const MAX_JALALI_YEAR = 3000;
 
 export interface JalaliDate {
   jy: number;
@@ -171,6 +181,7 @@ export function parseIsoDate(iso: string): GregorianDate | null {
   const gy = Number(m[1]);
   const gm = Number(m[2]);
   const gd = Number(m[3]);
+  if (gy < MIN_GREGORIAN_YEAR || gy > MAX_GREGORIAN_YEAR) return null;
   if (gm < 1 || gm > 12 || gd < 1 || gd > 31) return null;
   const check = new Date(gy, gm - 1, gd);
   if (check.getFullYear() !== gy || check.getMonth() !== gm - 1 || check.getDate() !== gd) return null;
