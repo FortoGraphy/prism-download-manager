@@ -107,11 +107,10 @@ class PrismDownloadService : Service() {
             dao.upsert(initial)
             try {
                 val result = HttpDownloadEngine().download(url, destination, control) { progress ->
-                    serviceScope.launch {
+                    runBlocking {
                         val current = dao.findById(id) ?: initial
                         dao.upsert(
                             current.copy(
-                                state = if (controls[id] == null) STATE_FAILED else current.state,
                                 downloadedBytes = progress.downloadedBytes,
                                 totalBytes = progress.totalBytes
                             )
