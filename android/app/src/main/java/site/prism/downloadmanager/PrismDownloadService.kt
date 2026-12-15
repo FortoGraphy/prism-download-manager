@@ -223,7 +223,7 @@ class PrismDownloadService : Service() {
     private fun configuredConcurrency(): Int {
         val selected = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .getInt(KEY_MAX_CONCURRENT_DOWNLOADS, DEFAULT_CONCURRENCY)
-        return if (selected in ALLOWED_CONCURRENCY) selected else DEFAULT_CONCURRENCY
+        return DownloadSettings.normalizeConcurrency(selected)
     }
 
     private fun buildForegroundNotification(title: String): Notification =
@@ -372,7 +372,6 @@ class PrismDownloadService : Service() {
         private const val PREFERENCES_NAME = "prism_download_preferences"
         private const val KEY_MAX_CONCURRENT_DOWNLOADS = "max_concurrent_downloads"
         private const val DEFAULT_CONCURRENCY = 1
-        private val ALLOWED_CONCURRENCY = intArrayOf(1, 2, 3, 5)
 
         const val STATE_QUEUED = "Queued"
         const val STATE_DOWNLOADING = "Downloading"
@@ -387,7 +386,7 @@ class PrismDownloadService : Service() {
         fun isQueueActive(): Boolean = queueWorkerActive
 
         fun setMaxConcurrentDownloads(context: Context, count: Int) {
-            require(count in ALLOWED_CONCURRENCY) { "Concurrency must be one of 1, 2, 3 or 5." }
+            require(count in DownloadSettings.allowedConcurrency) { "Concurrency must be one of 1, 2, 3 or 5." }
             context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putInt(KEY_MAX_CONCURRENT_DOWNLOADS, count)
