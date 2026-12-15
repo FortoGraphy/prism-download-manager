@@ -47,15 +47,20 @@ class EngineTransferDaoTest {
             }.awaitAll()
         }
 
-        assertEquals(3, claimedIds.toSet().size)
-        assertEquals(listOf(13L, 11L, 12L), claimedIds.sortedBy { id ->
-            when (id) {
-                13L -> 1
-                11L -> 2
-                else -> 3
-            }
-        })
+        assertEquals(setOf(11L, 12L, 13L), claimedIds.toSet())
         assertEquals(emptyList<EngineTransfer>(), dao.getAll().filter { it.state == "Queued" })
+    }
+
+    @Test
+    fun sequentialClaimsFollowCreationTimeThenId() = runBlocking {
+        dao.upsert(transfer(id = 13L, createdAt = 1L))
+        dao.upsert(transfer(id = 11L, createdAt = 1L))
+        dao.upsert(transfer(id = 12L, createdAt = 2L))
+
+        assertEquals(11L, dao.claimNextQueued()?.id)
+        assertEquals(13L, dao.claimNextQueued()?.id)
+        assertEquals(12L, dao.claimNextQueued()?.id)
+        assertEquals(null, dao.claimNextQueued())
     }
 
     @Test
