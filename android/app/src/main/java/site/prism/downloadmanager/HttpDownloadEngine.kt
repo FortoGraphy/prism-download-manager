@@ -84,34 +84,23 @@ class HttpDownloadEngine(
             val startedAt = System.nanoTime()
             var downloaded = offset
             connection.inputStream.use { input ->
-                partial.outputStream().buffered(bufferSize).use { output ->
-                    if (append) {
-                        // Re-open in append mode without truncating existing partial bytes.
-                        // The stream is replaced below when resuming.
-                    }
-                }
-            }
-            // Stream with the correct append/truncate mode.
-            connection.inputStream.use { input ->
-                partial.outputStream().let { raw ->
-                    val output = if (append) FileOutputStreamCompat.append(partial) else raw
-                    output.buffered(bufferSize).use { sink ->
-                        val buffer = ByteArray(bufferSize)
-                        while (true) {
-                            control.awaitIfRunning()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            sink.write(buffer, 0, count)
-                            downloaded += count
-                            val elapsed = (System.nanoTime() - startedAt).coerceAtLeast(1L) / 1_000_000_000.0
-                            onProgress(
-                                Progress(
-                                    downloadedBytes = downloaded,
-                                    totalBytes = total,
-                                    bytesPerSecond = ((downloaded - offset) / elapsed).toLong()
-                                )
+                val output = java.io.FileOutputStream(partial, append)
+                output.buffered(bufferSize).use { sink ->
+                    val buffer = ByteArray(bufferSize)
+                    while (true) {
+                        control.awaitIfRunning()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        sink.write(buffer, 0, count)
+                        downloaded += count
+                        val elapsed = (System.nanoTime() - startedAt).coerceAtLeast(1L) / 1_000_000_000.0
+                        onProgress(
+                            Progress(
+                                downloadedBytes = downloaded,
+                                totalBytes = total,
+                                bytesPerSecond = ((downloaded - offset) / elapsed).toLong()
                             )
-                        }
+                        )
                     }
                 }
             }
@@ -178,7 +167,3 @@ class DownloadControl {
     }
 }
 
-/** Opens the existing partial file without truncating it. */
-private object FileOutputStreamCompat {
-    fun append(file: File) = java.io.FileOutputStream(file, true)
-}
