@@ -11,6 +11,7 @@ This directory contains the first native Android application slice for issue #20
 - Active downloads can be cancelled; completed files can be opened with an installed app.
 - Failed downloads show a readable failure reason and can be retried using their original URL.
 - Completed files can be shared with other Android apps through the system share sheet.
+- Completed downloads can be deleted with an explicit confirmation; Android removes the downloaded file and its system record.
 - HTTP(S) links can be shared from browsers and other apps into Prism, or opened directly with Prism; the URL is prefilled for review before starting.
 - Files are saved in the app-specific external Downloads directory; no broad storage permission is requested.
 
