@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private val engineTransfers = mutableStateListOf<EngineTransfer>()
     private val database by lazy { PrismDatabase.getInstance(this) }
     private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
+    private var maxConcurrentDownloads by mutableStateOf(1)
     private var incomingUrl by mutableStateOf("")
     private val handler = Handler(Looper.getMainLooper())
 
@@ -79,6 +80,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         acceptIncomingIntent(intent)
+        maxConcurrentDownloads = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+            .getInt("max_concurrent_downloads", 1)
+            .coerceIn(1, 5)
+            .let { if (it in listOf(1, 2, 3, 5)) it else 1 }
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -97,6 +102,16 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("Prism", style = MaterialTheme.typography.headlineLarge)
                         Text("Android download manager", style = MaterialTheme.typography.titleMedium)
+                        Text("Maximum parallel downloads", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 2, 3, 5).forEach { count ->
+                                Button(onClick = {
+                                    maxConcurrentDownloads = count
+                                    PrismDownloadService.setMaxConcurrentDownloads(this@MainActivity, count)
+                                    message = "Maximum parallel downloads set to $count."
+                                }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
+                            }
+                        }
                         OutlinedTextField(
                             value = url,
                             onValueChange = { url = it },
