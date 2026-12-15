@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var url by remember { mutableStateOf(incomingUrl) }
+                    var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     LaunchedEffect(incomingUrl) {
                         if (incomingUrl.isNotBlank()) {
                             url = incomingUrl
@@ -104,6 +106,23 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = { refreshDownloads() }) { Text("Refresh") }
                         }
                         Text(message, style = MaterialTheme.typography.bodySmall)
+                        deleteTarget?.let { item ->
+                            AlertDialog(
+                                onDismissRequest = { deleteTarget = null },
+                                title = { Text("Delete downloaded file?") },
+                                text = { Text("This removes ${item.fileName} and its download record from this device.") },
+                                confirmButton = {
+                                    Button(onClick = {
+                                        removeDownload(item.id)
+                                        deleteTarget = null
+                                        refreshDownloads()
+                                    }) { Text("Delete") }
+                                },
+                                dismissButton = {
+                                    Button(onClick = { deleteTarget = null }) { Text("Keep") }
+                                }
+                            )
+                        }
                         Text("Downloads", style = MaterialTheme.typography.titleLarge)
                         if (downloads.isEmpty()) {
                             Text("No downloads yet.", style = MaterialTheme.typography.bodyMedium)
@@ -145,6 +164,9 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                     Button(onClick = { shareDownload(item.id) }) {
                                                         Text("Share")
+                                                    }
+                                                    Button(onClick = { deleteTarget = item }) {
+                                                        Text("Delete")
                                                     }
                                                 }
                                                 if (item.status == "Waiting" ||
@@ -333,6 +355,20 @@ class MainActivity : ComponentActivity() {
             } else {
                 "Could not open file: ${error.localizedMessage ?: "unknown error"}"
             }
+        }
+    }
+
+    private fun removeDownload(id: Long) {
+        runCatching {
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val removed = manager.remove(id)
+            message = if (removed > 0) {
+                "Downloaded file and record deleted."
+            } else {
+                "Download record was already removed."
+            }
+        }.onFailure { error ->
+            message = "Could not delete download: " + (error.localizedMessage ?: "unknown error")
         }
     }
 
