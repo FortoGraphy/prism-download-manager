@@ -11,6 +11,35 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Query
 
+
+@Entity(tableName = "engine_transfers")
+data class EngineTransfer(
+    @PrimaryKey val id: Long,
+    val sourceUrl: String,
+    val fileName: String,
+    val destinationPath: String,
+    val state: String,
+    val downloadedBytes: Long,
+    val totalBytes: Long?,
+    val createdAtEpochMs: Long,
+    val errorMessage: String? = null
+)
+
+@Dao
+interface EngineTransferDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: EngineTransfer)
+
+    @Query("SELECT * FROM engine_transfers ORDER BY createdAtEpochMs DESC")
+    suspend fun getAll(): List<EngineTransfer>
+
+    @Query("SELECT * FROM engine_transfers WHERE id = :id LIMIT 1")
+    suspend fun findById(id: Long): EngineTransfer?
+
+    @Query("DELETE FROM engine_transfers WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
 @Entity(tableName = "download_metadata")
 data class DownloadMetadata(
     @PrimaryKey val downloadId: Long,
@@ -38,12 +67,13 @@ interface DownloadMetadataDao {
 }
 
 @Database(
-    entities = [DownloadMetadata::class],
-    version = 1,
+    entities = [DownloadMetadata::class, EngineTransfer::class],
+    version = 2,
     exportSchema = false
 )
 abstract class PrismDatabase : RoomDatabase() {
     abstract fun downloadMetadataDao(): DownloadMetadataDao
+    abstract fun engineTransferDao(): EngineTransferDao
 
     companion object {
         @Volatile
@@ -55,7 +85,7 @@ abstract class PrismDatabase : RoomDatabase() {
                     context.applicationContext,
                     PrismDatabase::class.java,
                     "prism-downloads.db"
-                ).build().also { INSTANCE = it }
+                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
             }
     }
 }
