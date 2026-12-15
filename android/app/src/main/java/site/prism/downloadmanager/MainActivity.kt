@@ -1,6 +1,7 @@
 package site.prism.downloadmanager
 
 import android.app.DownloadManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -141,6 +142,9 @@ class MainActivity : ComponentActivity() {
                                                 if (item.canOpen) {
                                                     Button(onClick = { openDownload(item.id) }) {
                                                         Text("Open")
+                                                    }
+                                                    Button(onClick = { shareDownload(item.id) }) {
+                                                        Text("Share")
                                                     }
                                                 }
                                                 if (item.status == "Waiting" ||
@@ -329,6 +333,24 @@ class MainActivity : ComponentActivity() {
             } else {
                 "Could not open file: ${error.localizedMessage ?: "unknown error"}"
             }
+        }
+    }
+
+    private fun shareDownload(id: Long) {
+        runCatching {
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val uri = manager.getUriForDownloadedFile(id)
+                ?: error("The downloaded file is not available.")
+            val mimeType = manager.getMimeTypeForDownloadedFile(id) ?: "*/*"
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(contentResolver, "Prism download", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(sendIntent, "Share download"))
+        }.onFailure { error ->
+            message = "Could not share file: " + (error.localizedMessage ?: "unknown error")
         }
     }
 
