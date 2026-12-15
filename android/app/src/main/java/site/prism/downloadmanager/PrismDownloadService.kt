@@ -110,11 +110,13 @@ class PrismDownloadService : Service() {
         val dao = database().engineTransferDao()
         // No worker from the previous process can still be alive. Resume from each
         // persisted .part file by returning interrupted transfers to the FIFO queue.
-        dao.getAll()
-            .filter { it.state == STATE_DOWNLOADING }
-            .forEach { transfer ->
-                dao.upsert(transfer.copy(state = STATE_QUEUED))
-            }
+        if (!queueWorkerActive) {
+            dao.getAll()
+                .filter { it.state == STATE_DOWNLOADING }
+                .forEach { transfer ->
+                    dao.upsert(transfer.copy(state = STATE_QUEUED))
+                }
+        }
 
         if (dao.getNextQueued() != null) {
             ensureQueueWorker()
