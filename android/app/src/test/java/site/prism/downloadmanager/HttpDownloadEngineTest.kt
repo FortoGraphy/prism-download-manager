@@ -224,9 +224,9 @@ class HttpDownloadEngineTest {
                         }
                         requests.incrementAndGet()
                         val response = if (attempt == 0) {
-                            "HTTP/1.1 503 Service Unavailable\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n"
+                            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         } else {
-                            "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nConnection: close\\r\\n\\r\\nfresh"
+                            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nfresh"
                         }
                         socket.getOutputStream().write(response.toByteArray())
                         socket.getOutputStream().flush()
@@ -266,7 +266,7 @@ class HttpDownloadEngineTest {
                         if (line.isEmpty()) break
                     }
                     requests.incrementAndGet()
-                    val response = "HTTP/1.1 404 Not Found\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n"
+                    val response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     socket.getOutputStream().write(response.toByteArray())
                     socket.getOutputStream().flush()
                 }
