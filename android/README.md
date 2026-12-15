@@ -9,6 +9,7 @@ This directory contains the first native Android application slice for issue #20
 - Download list is restored from Android's DownloadManager database when the app is reopened.
 - Progress and byte counts refresh automatically while the app is in the foreground.
 - Active downloads can be cancelled; completed files can be opened with an installed app.
+- HTTP(S) links can be shared from browsers and other apps into Prism, or opened directly with Prism; the URL is prefilled for review before starting.
 - Files are saved in the app-specific external Downloads directory; no broad storage permission is requested.
 
 ## Requirements and build
@@ -36,6 +37,6 @@ This is not yet feature parity with desktop Prism or a replacement for 1DM. In p
 - Android's system DownloadManager does not expose pause/resume controls to third-party apps.
 - This implementation does not yet use Prism's Rust engine or multi-connection acceleration.
 - The current list is backed by the OS download database, not an app-owned Room database.
-- Browser interception, share-sheet intake, video extraction, torrent support, and queue scheduling remain future work.
+- Automatic browser interception, video extraction, torrent support, and queue scheduling remain future work.
 
 The next architectural milestone is a Prism-owned foreground download service with persistent metadata, resumable HTTP range requests, and a JNI/UniFFI boundary for sharing the Rust engine where its dependencies and platform support permit.
