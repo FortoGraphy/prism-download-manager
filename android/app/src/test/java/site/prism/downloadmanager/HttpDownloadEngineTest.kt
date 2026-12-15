@@ -6,12 +6,14 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 class HttpDownloadEngineTest {
     @Test
     fun resumesPartialFileUsingRangeRequest() {
         val server = ServerSocket(0)
+        val receivedRange = AtomicReference<String?>()
         val serverThread = thread {
             server.use { listener ->
                 listener.accept().use { socket ->
@@ -34,7 +36,7 @@ class HttpDownloadEngineTest {
                     }
                     socket.getOutputStream().write(response.toByteArray())
                     socket.getOutputStream().flush()
-                    assertEquals("bytes=6-", range)
+                    receivedRange.set(range)
                 }
             }
         }
@@ -50,6 +52,7 @@ class HttpDownloadEngineTest {
             assertEquals("hello world", destination.readText())
             assertEquals(11L, result.downloadedBytes)
             serverThread.join(2_000)
+            assertEquals("bytes=6-", receivedRange.get())
             assertEquals(false, serverThread.isAlive)
         } finally {
             directory.deleteRecursively()
