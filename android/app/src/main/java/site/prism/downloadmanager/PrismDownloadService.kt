@@ -52,7 +52,10 @@ class PrismDownloadService : Service() {
             ACTION_RECOVER -> {
                 requestRecovery(startId, "Checking saved downloads")
             }
-            ACTION_CONFIG_CHANGED -> ensureQueueWorkers()
+            ACTION_CONFIG_CHANGED -> {
+                ensureQueueWorkers()
+                if (synchronized(this) { queueWorkers.isEmpty() }) stopSelf(startId)
+            }
             ACTION_START -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 val url = intent.getStringExtra(EXTRA_URL).orEmpty()
