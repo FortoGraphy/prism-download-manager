@@ -59,7 +59,12 @@ class HttpDownloadEngine(
                 retries++
                 val retryAfter = (error as? HttpResponseException)?.retryAfterMs
                 val backoff = retryAfter ?: (retryDelayMs * (1L shl (retries - 1).coerceAtMost(10)))
-                Thread.sleep(backoff.coerceIn(0L, 30_000L))
+                try {
+                    Thread.sleep(backoff.coerceIn(0L, 30_000L))
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException("Download retry interrupted.")
+                }
             }
         }
     }
@@ -108,7 +113,7 @@ class HttpDownloadEngine(
             val append = offset > 0 && code == HttpURLConnection.HTTP_PARTIAL
             if (append) {
                 val range = connection.getHeaderField("Content-Range")
-                    ?: throw IOException("Server returned partial content without Content-Range.")
+                    ?: throw InvalidContentRangeException("Server returned partial content without Content-Range.")
                 val rangeStart = Regex("^bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE)
                     .find(range)?.groupValues?.get(1)?.toLongOrNull()
                 if (rangeStart != offset) {
