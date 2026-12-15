@@ -209,4 +209,89 @@ class HttpDownloadEngineTest {
         }
     }
 
+    @Test
+    fun retriesTransientServerErrorAndCompletesDownload() {
+        val server = ServerSocket(0)
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val serverThread = thread {
+            server.use { listener ->
+                repeat(2) { attempt ->
+                    listener.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        requests.incrementAndGet()
+                        val response = if (attempt == 0) {
+                            "HTTP/1.1 503 Service Unavailable\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n"
+                        } else {
+                            "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nConnection: close\\r\\n\\r\\nfresh"
+                        }
+                        socket.getOutputStream().write(response.toByteArray())
+                        socket.getOutputStream().flush()
+                    }
+                }
+            }
+        }
+
+        val directory = createTempDir(prefix = "prism-retry-test")
+        try {
+            val destination = File(directory, "payload.txt")
+            val result = HttpDownloadEngine(maxRetries = 1, retryDelayMs = 1L).download(
+                "http://127.0.0.1:${server.localPort}/payload.txt",
+                destination
+            )
+            serverThread.join(2_000)
+            assertEquals("fresh", destination.readText())
+            assertEquals(5L, result.downloadedBytes)
+            assertEquals(2, requests.get())
+            assertEquals(false, serverThread.isAlive)
+        } finally {
+            directory.deleteRecursively()
+            server.close()
+        }
+    }
+
+    @Test
+    fun doesNotRetryNonTransientClientErrors() {
+        val server = ServerSocket(0)
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val serverThread = thread {
+            server.use { listener ->
+                listener.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    requests.incrementAndGet()
+                    val response = "HTTP/1.1 404 Not Found\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n"
+                    socket.getOutputStream().write(response.toByteArray())
+                    socket.getOutputStream().flush()
+                }
+            }
+        }
+
+        val directory = createTempDir(prefix = "prism-no-retry-test")
+        try {
+            val destination = File(directory, "missing.txt")
+            try {
+                HttpDownloadEngine(maxRetries = 3, retryDelayMs = 1L).download(
+                    "http://127.0.0.1:${server.localPort}/missing.txt",
+                    destination
+                )
+                throw AssertionError("Expected HTTP 404 to fail")
+            } catch (error: java.io.IOException) {
+                assertEquals("Server returned HTTP 404.", error.message)
+            }
+            serverThread.join(2_000)
+            assertEquals(1, requests.get())
+            assertEquals(false, destination.exists())
+        } finally {
+            directory.deleteRecursively()
+            server.close()
+        }
+    }
+
 }
