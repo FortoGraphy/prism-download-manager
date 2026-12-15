@@ -78,17 +78,18 @@ class PrismDownloadService : Service() {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 controls[id]?.pause()
                 serviceScope.launch {
-                    database().engineTransferDao().findById(id)?.let {
-                        database().engineTransferDao().upsert(it.copy(state = STATE_PAUSED))
-                    }
+                    database().engineTransferDao().updateActiveState(id, STATE_PAUSED)
                 }
             }
             ACTION_RESUME -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
-                controls[id]?.resume()
+                val activeControl = controls[id]
+                activeControl?.resume()
                 serviceScope.launch {
-                    database().engineTransferDao().findById(id)?.let {
-                        database().engineTransferDao().upsert(it.copy(state = STATE_DOWNLOADING))
+                    val dao = database().engineTransferDao()
+                    val nextState = if (activeControl != null) STATE_DOWNLOADING else STATE_QUEUED
+                    if (dao.updateActiveState(id, nextState) > 0 && nextState == STATE_QUEUED) {
+                        ensureQueueWorker()
                     }
                 }
             }
@@ -96,9 +97,7 @@ class PrismDownloadService : Service() {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 controls[id]?.cancel()
                 serviceScope.launch {
-                    database().engineTransferDao().findById(id)?.let {
-                        database().engineTransferDao().upsert(it.copy(state = STATE_CANCELLED))
-                    }
+                    database().engineTransferDao().updateActiveState(id, STATE_CANCELLED)
                 }
             }
             else -> stopSelf(startId)
@@ -161,7 +160,7 @@ class PrismDownloadService : Service() {
             try {
                 val dao = database().engineTransferDao()
                 while (true) {
-                    val next = dao.getNextQueued() ?: break
+                    val next = dao.claimNextQueued() ?: break
                     if (!runTransfer(next)) continue
                 }
             } finally {
@@ -183,10 +182,16 @@ class PrismDownloadService : Service() {
         val control = DownloadControl()
         if (controls.putIfAbsent(id, control) != null) return false
         val dao = database().engineTransferDao()
+        // Cancellation or pause can land after the queue claim but before this
+        // coroutine starts. Re-check persisted state before opening the socket.
+        val claimed = dao.findById(id)
+        if (claimed?.state != STATE_DOWNLOADING) {
+            controls.remove(id, control)
+            return false
+        }
         val destination = File(item.destinationPath)
         currentNotificationTransferId = id
-        val initial = item.copy(state = STATE_DOWNLOADING, errorMessage = null)
-        dao.upsert(initial)
+        val initial = claimed.copy(errorMessage = null)
         notificationManager.notify(
             NOTIFICATION_ID,
             buildNotification("Downloading ${item.fileName}", item.downloadedBytes, item.totalBytes ?: 0L, item.totalBytes != null)
