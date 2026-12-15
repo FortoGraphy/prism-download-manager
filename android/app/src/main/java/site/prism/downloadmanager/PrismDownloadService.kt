@@ -115,7 +115,7 @@ class PrismDownloadService : Service() {
         try {
             startForeground(
                 NOTIFICATION_ID,
-                buildNotification(title, 0, 0, false)
+                buildForegroundNotification(title)
             )
         } catch (error: Throwable) {
             synchronized(this) { recoveryInProgress = false }
