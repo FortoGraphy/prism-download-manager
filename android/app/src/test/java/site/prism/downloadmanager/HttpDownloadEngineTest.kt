@@ -254,6 +254,32 @@ class HttpDownloadEngineTest {
     }
 
     @Test
+    fun cancellationInterruptsRetryBackoffPromptly() {
+        val control = DownloadControl()
+        val started = java.util.concurrent.CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+        val worker = thread {
+            started.countDown()
+            try {
+                control.awaitRetryDelay(10_000L)
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        try {
+            assertEquals(true, started.await(1, java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep(50L)
+            control.cancel()
+            worker.join(1_000L)
+            assertEquals(false, worker.isAlive)
+            assertEquals(true, failure.get() is java.io.InterruptedIOException)
+        } finally {
+            control.cancel()
+            worker.join(1_000L)
+        }
+    }
+
+    @Test
     fun doesNotRetryNonTransientClientErrors() {
         val server = ServerSocket(0)
         val requests = java.util.concurrent.atomic.AtomicInteger()
