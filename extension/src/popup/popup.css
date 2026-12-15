@@ -19,6 +19,8 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .row .tx { flex: 1; min-width: 0; }
 .row .tx b { display: block; font-size: 12.5px; }
 .row .tx span { font-size: 11.5px; color: var(--text-2); }
+/* A long host name stays on one line instead of pushing the switch around. */
+.row.position .tx span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .section { padding: 6px; }
 .section h2 { margin: 4px 8px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); display: flex; align-items: center; gap: 6px; }
 .section h2 .count { padding: 0 6px; border-radius: 999px; background: var(--hover); color: var(--text-2); letter-spacing: 0; }

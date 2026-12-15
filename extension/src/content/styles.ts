@@ -13,8 +13,11 @@ export const VIDEO_BUTTON_CSS = `
   -webkit-font-smoothing: antialiased;
 }
 .wrap.show { opacity: 1; transform: translate3d(var(--x, 0px), var(--y, 0px), 0) scale(1); }
-.wrap.show .pill, .wrap.show .dismiss, .wrap.show .menu { pointer-events: auto; }
-.controls { display: flex; align-items: center; gap: 4px; }
+.wrap.show .controls, .wrap.show .pill, .wrap.show .dismiss, .wrap.show .menu { pointer-events: auto; }
+.controls { display: flex; align-items: center; gap: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* While dragging, the button must follow the pointer at once, not ease towards it. */
+.wrap.dragging { transition: none; }
+.wrap.dragging, .wrap.dragging * { cursor: grabbing !important; }
 .glass {
   background: linear-gradient(180deg, rgba(40,44,58,.62), rgba(18,20,28,.70));
   -webkit-backdrop-filter: blur(18px) saturate(170%);
@@ -78,7 +81,40 @@ export const VIDEO_BUTTON_CSS = `
 .empty, .loading { padding: 14px 10px; color: rgba(243,245,251,.65); display: flex; align-items: center; gap: 10px; }
 .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.18); border-top-color: #b8c3ff; animation: r .7s linear infinite; }
 @keyframes r { to { transform: rotate(360deg); } }
+/* One capsule: grip, "Download" and the close button share a single glass surface, split by a hairline. */
+.grip { flex: none; align-self: stretch; width: 18px; display: grid; place-items: center; cursor: grab; }
+.grip::before {
+  content: ""; width: 8px; height: 12px;
+  background: radial-gradient(circle, rgba(243,245,251,.55) 1px, transparent 1.5px) 0 0 / 4px 4px;
+}
+.wrap:not(.compact) .controls {
+  gap: 0; height: 34px; border-radius: 999px; overflow: hidden;
+  background: linear-gradient(180deg, rgba(40,44,58,.62), rgba(18,20,28,.70));
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid rgba(255,255,255,.14);
+  box-shadow: 0 10px 30px rgba(0,0,0,.38), 0 1px 0 rgba(255,255,255,.22) inset, 0 -1px 0 rgba(0,0,0,.25) inset;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.wrap:not(.compact) .controls:hover {
+  border-color: rgba(255,255,255,.26);
+  box-shadow: 0 12px 34px rgba(0,0,0,.42), 0 0 0 3px rgba(120,140,255,.18), 0 1px 0 rgba(255,255,255,.28) inset;
+}
+.wrap:not(.compact) .controls:has(.pill.done) { border-color: rgba(79,224,163,.55); }
+.wrap:not(.compact) .controls:has(.pill.err) { border-color: rgba(255,107,139,.6); }
+.wrap:not(.compact) .pill, .wrap:not(.compact) .dismiss {
+  height: 100%; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.wrap:not(.compact) .pill { padding: 0 11px 0 2px; }
+.wrap:not(.compact) .dismiss { position: relative; width: 36px; }
+.wrap:not(.compact) .dismiss::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: rgba(255,255,255,.16); }
+.wrap:not(.compact) .pill:hover, .wrap:not(.compact) .pill[aria-expanded="true"], .wrap:not(.compact) .dismiss:hover {
+  border: 0; box-shadow: none; background: rgba(255,255,255,.10);
+}
+.wrap:not(.compact) .pill:focus-visible, .wrap:not(.compact) .dismiss:focus-visible { outline-offset: -3px; }
 /* Compact (#215): a small round Prism button; its close button shows on hover, as a badge. */
+.wrap.compact .grip { display: none; }
 .wrap.compact .controls { position: relative; }
 .wrap.compact .pill { width: 34px; height: 34px; padding: 0; gap: 0; justify-content: center; }
 .wrap.compact .pill .label, .wrap.compact .pill .chev { display: none; }

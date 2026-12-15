@@ -1,5 +1,6 @@
 import { setDocumentLanguage, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
+import { POSITIONS_KEY, type SavedPositions, hostOfUrl, normalizePositions, withRemember } from '../shared/button-position';
 import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, type StreamFamily, groupStreams, humanSize, variantLabel } from '../shared/media';
 import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
@@ -13,6 +14,8 @@ let state: PopupState | null = null;
 let busy = false;
 /** The rendition picked in each stream's row (by family key); the best one otherwise. */
 const chosen = new Map<string, string>();
+/** Saved button positions (the "Remember position" switch of the tab's site lives here). */
+let positions: SavedPositions = {};
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -98,6 +101,21 @@ function mediaSection(media: MediaItem[]): string {
       }</div>`;
 }
 
+/** "Remember position for this site": per hostname, off until switched on. */
+function positionRow(): string {
+  const host = hostOfUrl(state?.tabUrl);
+  const buttonOn = !!state?.state.settings.showVideoButton;
+  const usable = !!host && buttonOn;
+  const on = !!host && !!positions[host]?.remember;
+  const sub = !host ? t('rememberPositionUnavailable') : !buttonOn ? t('disabledInSettings') : esc(host);
+  return `<section class="row position glass">
+      <div class="tx"><b>${t('rememberPosition')}</b><span>${sub}</span></div>
+      <label class="switch"><input type="checkbox" id="remember" ${on && usable ? 'checked' : ''} ${
+        usable ? '' : 'disabled'
+      } aria-label="${t('rememberPosition')}"><span></span></label>
+    </section>`;
+}
+
 function render(): void {
   if (!state) return;
   const { connection, media, state: st } = state;
@@ -117,6 +135,7 @@ function render(): void {
         st.settings.captureEnabled ? '' : 'disabled'
       } aria-label="${t('captureDownloads')}"><span></span></label>
     </section>
+    ${positionRow()}
     <section class="section glass" id="media-section">${mediaSection(media)}</section>
     <section class="grab">
       <button class="btn" data-act="collect" data-mode="links">${icons.link(18)}${t('allLinks')}</button>
@@ -130,10 +149,19 @@ function render(): void {
     </footer>`;
 }
 
+async function loadPositions(): Promise<SavedPositions> {
+  try {
+    return normalizePositions((await api.storage.local.get(POSITIONS_KEY))[POSITIONS_KEY]);
+  } catch {
+    return {};
+  }
+}
+
 async function load(): Promise<void> {
   const s = await sendInternal<PopupState>({ kind: 'popupState', tabId });
   if (s) {
     state = s;
+    positions = await loadPositions();
     render();
   }
 }
@@ -226,6 +254,15 @@ app.addEventListener('change', async (e) => {
   if (t instanceof HTMLSelectElement && t.dataset.fam) {
     chosen.set(t.dataset.fam, t.value);
     renderMedia();
+    return;
+  }
+  if (t.id === 'remember') {
+    const host = hostOfUrl(state?.tabUrl);
+    if (!host) return;
+    // Read again right before writing: Options may have removed other sites since the popup opened.
+    positions = withRemember(await loadPositions(), host, t.checked);
+    await api.storage.local.set({ [POSITIONS_KEY]: positions }).catch(() => {});
+    render();
     return;
   }
   if (t.id === 'capture') {

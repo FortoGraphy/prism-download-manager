@@ -371,5 +371,26 @@
   },
   "quality": {
     "message": "Quality"
+  },
+  "rememberPosition": {
+    "message": "Remember position for this site"
+  },
+  "rememberPositionUnavailable": {
+    "message": "Not available on this page"
+  },
+  "savedPositions": {
+    "message": "Saved button positions"
+  },
+  "savedPositionsHint": {
+    "message": "Sites where Prism remembers where you moved the video button."
+  },
+  "noSavedPositions": {
+    "message": "No saved positions yet."
+  },
+  "removeSelected": {
+    "message": "Remove selected"
+  },
+  "positionOff": {
+    "message": "Off"
   }
 }

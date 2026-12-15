@@ -371,5 +371,26 @@
   },
   "quality": {
     "message": "画質"
+  },
+  "rememberPosition": {
+    "message": "このサイトでボタンの位置を記憶"
+  },
+  "rememberPositionUnavailable": {
+    "message": "このページでは利用できません"
+  },
+  "savedPositions": {
+    "message": "保存したボタンの位置"
+  },
+  "savedPositionsHint": {
+    "message": "動画ボタンを動かした位置を Prism が記憶しているサイトです。"
+  },
+  "noSavedPositions": {
+    "message": "保存された位置はまだありません。"
+  },
+  "removeSelected": {
+    "message": "選択したものを削除"
+  },
+  "positionOff": {
+    "message": "オフ"
   }
 }

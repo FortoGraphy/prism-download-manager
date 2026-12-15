@@ -5,6 +5,7 @@ import { t } from '../shared/i18n';
  * video sites, sniffed streams elsewhere.
  */
 import { sendInternal } from '../shared/api';
+import { type ButtonOffset, clampToViewport, offsetFromPlacement, placementFromOffset, sameOffset } from '../shared/button-position';
 import { icons, prismMark } from '../shared/icons';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
 import { isVideoSite } from '../shared/rules';
@@ -16,6 +17,8 @@ import { VIDEO_BUTTON_CSS } from './styles';
 const MIN_W = 200;
 const MIN_H = 120;
 const HIDE_DELAY = 900;
+/** Pointer travel in px before a press on the button becomes a drag instead of a click. */
+const DRAG_SLOP = 4;
 const IS_YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
 
 function esc(s: string): string {
@@ -167,6 +170,18 @@ export class VideoButton {
   private scanQueued = false;
   /** The video under the last right-click (for the context menu's "Download with Prism"). */
   private contextVideo: { v: HTMLVideoElement; at: number } | null = null;
+  /** Where the user put the button, relative to the video; null = the automatic place. */
+  private offset: ButtonOffset | null = null;
+  /** The offset stored for this site while "remember" is on, as last told by `setSavedOffset`. */
+  private savedOffset: ButtonOffset | null = null;
+  private drag: { id: number; px: number; py: number; x: number; y: number; moved: boolean } | null = null;
+  private dragging = false;
+  private suppressClick = false;
+  /** Where `position()` last put the button (viewport px): the start of a drag. */
+  private placed = { x: 0, y: 0 };
+  private layoutFrame = 0;
+  private layoutSig = '';
+  private committed: ((o: ButtonOffset) => void) | null = null;
 
   setVideoSites(sites: string[]): void {
     this.videoSites = sites;
@@ -176,6 +191,24 @@ export class VideoButton {
   setStyle(style: VideoButtonStyle): void {
     this.compact = style === 'compact';
     this.wrap?.classList.toggle('compact', this.compact);
+  }
+
+  /**
+   * The position stored for this site (null while "remember" is off or nothing is stored). Only a
+   * change of it moves the button, so a drag made while nothing is remembered isn't undone by
+   * unrelated storage events.
+   */
+  setSavedOffset(o: ButtonOffset | null): void {
+    if (sameOffset(o, this.savedOffset)) return;
+    this.savedOffset = o;
+    if (this.dragging) return;
+    this.offset = o;
+    if (this.current) this.position();
+  }
+
+  /** Called with the final offset every time a drag ends (the caller decides whether to store it). */
+  onCommit(cb: (o: ButtonOffset) => void): void {
+    this.committed = cb;
   }
 
   setEnabled(on: boolean): void {
@@ -295,6 +328,7 @@ export class VideoButton {
     this.wrap.inert = true;
     this.wrap.innerHTML = `
       <div class="controls">
+        <span class="grip" aria-hidden="true"></span>
         <button class="pill glass" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="${t('downloadThisVideo')}" title="${t('downloadThisVideo')}">
           ${prismMark(18)}<span class="label">${t('download')}</span><span class="chev">${icons.chevronDown(14)}</span>
         </button>
@@ -323,6 +357,22 @@ export class VideoButton {
       else this.dismissedPlayers.add(this.current);
       this.hide(true);
     });
+    // The click that ends a drag belongs to the drag: it must neither open the menu nor dismiss.
+    this.controls.addEventListener(
+      'click',
+      (e) => {
+        if (!this.suppressClick) return;
+        this.suppressClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
+    this.controls.addEventListener('pointerdown', this.onDragStart);
+    this.controls.addEventListener('pointermove', this.onDragMove);
+    this.controls.addEventListener('pointerup', this.onDragEnd);
+    this.controls.addEventListener('pointercancel', this.onDragEnd);
+    this.controls.addEventListener('lostpointercapture', this.onDragEnd);
     for (const el of [this.controls, this.menu]) {
       el.addEventListener('pointerenter', () => {
         this.overUi = true;
@@ -336,6 +386,79 @@ export class VideoButton {
     }
     this.host = host;
     document.documentElement.append(host);
+  }
+
+  // ---- dragging ------------------------------------------------------------------
+
+  private onDragStart = (e: PointerEvent): void => {
+    // Mouse, touch and pen alike; isTrusted keeps page scripts from moving the button.
+    if (!e.isTrusted || !e.isPrimary || e.button !== 0 || !this.current || this.drag) return;
+    this.drag = { id: e.pointerId, px: e.clientX, py: e.clientY, x: this.placed.x, y: this.placed.y, moved: false };
+  };
+
+  private onDragMove = (e: PointerEvent): void => {
+    const d = this.drag;
+    if (!e.isTrusted || !d || e.pointerId !== d.id) return;
+    const mx = e.clientX - d.px;
+    const my = e.clientY - d.py;
+    if (!d.moved) {
+      if (Math.hypot(mx, my) < DRAG_SLOP) return;
+      d.moved = true;
+      this.dragging = true;
+      clearTimeout(this.hideTimer);
+      this.hideTimer = undefined;
+      this.resetMenu();
+      this.wrap.classList.add('dragging');
+      // Captured only once it is a drag: capturing on press would redirect the click of a plain tap.
+      try {
+        this.controls.setPointerCapture(d.id);
+      } catch {
+        /* the pointer is already gone */
+      }
+    }
+    this.dragTo(d.x + mx, d.y + my);
+  };
+
+  private onDragEnd = (e: PointerEvent): void => {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) return;
+    this.cancelDrag(false);
+    if (!d.moved) return;
+    this.suppressClick = true;
+    setTimeout(() => {
+      this.suppressClick = false;
+    }, 60);
+    if (this.offset) this.committed?.(this.offset);
+  };
+
+  /** Ends a drag without storing it (the capture is released by the browser after pointerup). */
+  private cancelDrag(release = true): void {
+    const d = this.drag;
+    this.drag = null;
+    this.dragging = false;
+    this.wrap?.classList.remove('dragging');
+    if (release && d?.moved) {
+      try {
+        this.controls.releasePointerCapture(d.id);
+      } catch {
+        /* not captured any more */
+      }
+    }
+  }
+
+  /** Moves the button to viewport position x, y (clamped) and keeps it as an offset from the video. */
+  private dragTo(x: number, y: number): void {
+    const v = this.current;
+    const t = v && targetOf(v);
+    if (!v || !t) return;
+    const r = t.getBoundingClientRect();
+    const pw = this.controls.offsetWidth;
+    const ph = this.controls.offsetHeight;
+    const vw = document.documentElement.clientWidth || innerWidth;
+    const vh = document.documentElement.clientHeight || innerHeight;
+    const p = clampToViewport(x, y, pw, ph, vw, vh);
+    this.offset = offsetFromPlacement(p.x, p.y, pw, r);
+    this.position();
   }
 
   // ---- show / hide / position -------------------------------------------------
@@ -357,7 +480,7 @@ export class VideoButton {
   };
 
   private hitTest(): void {
-    if (!this.enabled || this.fullscreen.active || this.menuOpen || this.overUi) return;
+    if (!this.enabled || this.fullscreen.active || this.menuOpen || this.overUi || this.dragging) return;
     const x = this.lastX;
     const y = this.lastY;
     let found: HTMLVideoElement | null = null;
@@ -398,6 +521,7 @@ export class VideoButton {
     // yt-dlp, and a session used outside the browser while merely hovering got accounts locked.
     this.resetPill();
     this.position();
+    this.watchLayout();
   }
 
   private scheduleHide(): void {
@@ -413,6 +537,9 @@ export class VideoButton {
     if (!force && (this.menuOpen || this.overUi)) return;
     clearTimeout(this.hideTimer);
     this.hideTimer = undefined;
+    this.cancelDrag();
+    cancelAnimationFrame(this.layoutFrame);
+    this.layoutFrame = 0;
     this.resetMenu();
     this.wrap.classList.remove('show');
     this.wrap.inert = true;
@@ -420,6 +547,32 @@ export class VideoButton {
     this.currentIdentity = undefined;
     this.contextOnly = false;
     this.overUi = false;
+  }
+
+  /**
+   * Re-places the button whenever the player's box or the viewport changes while it is shown.
+   * Scroll and resize events don't cover a player that changes size or moves on its own, like
+   * YouTube's Cinema Mode, so the box is compared once per frame (a rect read, no layout work
+   * unless something changed).
+   */
+  private watchLayout(): void {
+    if (this.layoutFrame) return;
+    this.layoutSig = '';
+    const tick = (): void => {
+      const v = this.current;
+      if (!v || !this.host) {
+        this.layoutFrame = 0;
+        return;
+      }
+      const r = targetOf(v)?.getBoundingClientRect();
+      const sig = r ? `${r.left}|${r.top}|${r.right}|${r.bottom}|${innerWidth}|${innerHeight}` : '';
+      if (sig !== this.layoutSig) {
+        this.layoutSig = sig;
+        this.position();
+      }
+      this.layoutFrame = this.current ? requestAnimationFrame(tick) : 0;
+    };
+    this.layoutFrame = requestAnimationFrame(tick);
   }
 
   private position(): void {
@@ -435,9 +588,15 @@ export class VideoButton {
     }
     const pw = this.controls.offsetWidth;
     const ph = this.controls.offsetHeight;
-    const x = Math.max(8, Math.min(r.right, vw) - pw - 10);
+    let x = Math.max(8, Math.min(r.right, vw) - pw - 10);
     // Above the player's top-right edge when there is room, else just inside it.
-    const y = r.top >= ph + 14 ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
+    let y = r.top >= ph + 14 ? r.top - ph - 6 : Math.max(r.top, 0) + 10;
+    if (this.offset) {
+      // A moved button keeps its offset from the video's top-right corner, kept inside the viewport.
+      const moved = placementFromOffset(this.offset, pw, r);
+      ({ x, y } = clampToViewport(moved.x, moved.y, pw, ph, vw, vh));
+    }
+    this.placed = { x, y };
     this.wrap.style.setProperty('--x', `${x}px`);
     this.wrap.style.setProperty('--y', `${y}px`);
     const width = Math.max(0, Math.min(300, vw - 16));

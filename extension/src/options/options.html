@@ -75,6 +75,19 @@
           <button class="btn primary" type="submit" data-i18n="save">Save</button>
         </footer>
       </form>
+
+      <section id="saved-sites" class="glass card" aria-labelledby="saved-sites-title">
+        <div class="field">
+          <label id="saved-sites-title" data-i18n="savedPositions">Saved button positions</label>
+          <p class="muted small" data-i18n="savedPositionsHint">Sites where Prism remembers where you moved the video button.</p>
+          <ul id="sites" class="sites"></ul>
+          <p id="sites-empty" class="muted small" data-i18n="noSavedPositions">No saved positions yet.</p>
+        </div>
+        <footer class="actions">
+          <span class="spacer"></span>
+          <button class="btn" type="button" id="sites-remove" data-i18n="removeSelected" disabled>Remove selected</button>
+        </footer>
+      </section>
     </div>
     <script src="options.js"></script>
   </body>
