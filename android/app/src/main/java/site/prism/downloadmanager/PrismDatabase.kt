@@ -59,6 +59,9 @@ interface EngineTransferDao {
     @Query("UPDATE engine_transfers SET state = :state, errorMessage = :errorMessage WHERE id = :id AND state IN ('Queued', 'Downloading', 'Paused')")
     suspend fun updateActiveState(id: Long, state: String, errorMessage: String? = null): Int
 
+    @Query("UPDATE engine_transfers SET state = 'Queued', errorMessage = NULL WHERE id = :id AND state = 'Downloading'")
+    suspend fun requeueInterrupted(id: Long): Int
+
     @Query("DELETE FROM engine_transfers WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
