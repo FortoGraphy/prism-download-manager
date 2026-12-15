@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Foreground owner for Prism's custom HTTP engine.
  *
- * Transfers are persisted in Room and processed by a single-worker FIFO queue. The
+ * Transfers are persisted in Room and processed by a bounded FIFO worker pool. The
  * engine retains incomplete bytes in a sibling .part file for resume after process
  * death. Queue claims and state transitions are conditional to prevent stale actions
  * from restarting cancelled or paused work.
@@ -42,6 +42,7 @@ class PrismDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        synchronized(this) { lastStartId = startId }
         // Android may recreate a START_STICKY service with a null intent after process death.
         if (intent == null) {
             requestRecovery(startId, "Recovering interrupted downloads")
@@ -106,7 +107,7 @@ class PrismDownloadService : Service() {
 
     @Synchronized
     private fun beginRecovery(): Boolean {
-        if (queueWorkerActive || recoveryInProgress) return false
+        if (serviceDestroyed || queueWorkerActive || recoveryInProgress) return false
         recoveryInProgress = true
         return true
     }
@@ -152,6 +153,8 @@ class PrismDownloadService : Service() {
 
     private val queueWorkers = mutableSetOf<Job>()
     @Volatile private var recoveryInProgress = false
+    @Volatile private var serviceDestroyed = false
+    private var lastStartId = 0
 
     private fun enqueueTransfer(id: Long, url: String, fileName: String, destination: File) {
         serviceScope.launch {
@@ -176,7 +179,7 @@ class PrismDownloadService : Service() {
 
     @Synchronized
     private fun ensureQueueWorkers() {
-        if (recoveryInProgress) return
+        if (serviceDestroyed || recoveryInProgress) return
         val limit = configuredConcurrency()
         while (queueWorkers.size < limit) {
             lateinit var worker: Job
@@ -198,18 +201,21 @@ class PrismDownloadService : Service() {
                         queueWorkers.remove(worker)
                         queueWorkerActive = queueWorkers.isNotEmpty()
                     }
-                    val hasMore = runCatching {
+                    val hasMore = !serviceDestroyed && runCatching {
                         database().engineTransferDao().getNextQueued() != null
                     }.getOrDefault(false)
                     if (hasMore) {
                         ensureQueueWorkers()
                     } else {
-                        val idle = synchronized(this@PrismDownloadService) {
-                            queueWorkers.isEmpty() && controls.isEmpty()
+                        // stopSelfResult protects a newly arrived start request: if a
+                        // later onStartCommand has run, the older startId cannot stop
+                        // the service underneath its newly enqueued work.
+                        val idleStartId = synchronized(this@PrismDownloadService) {
+                            if (!serviceDestroyed && queueWorkers.isEmpty() && controls.isEmpty()) lastStartId else 0
                         }
-                        if (idle) {
+                        if (idleStartId > 0) {
                             stopForeground(STOP_FOREGROUND_DETACH)
-                            stopSelf()
+                            if (!stopSelfResult(idleStartId)) ensureQueueWorkers()
                         }
                     }
                 }
@@ -351,6 +357,13 @@ class PrismDownloadService : Service() {
     private fun database() = PrismDatabase.getInstance(applicationContext)
 
     override fun onDestroy() {
+        synchronized(this) {
+            serviceDestroyed = true
+            recoveryInProgress = false
+            queueWorkers.clear()
+            queueWorkerActive = false
+            controls.clear()
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
