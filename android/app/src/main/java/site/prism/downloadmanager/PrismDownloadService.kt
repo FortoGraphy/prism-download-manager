@@ -203,9 +203,14 @@ class PrismDownloadService : Service() {
                     }.getOrDefault(false)
                     if (hasMore) {
                         ensureQueueWorkers()
-                    } else if (queueWorkers.isEmpty() && controls.isEmpty()) {
-                        stopForeground(STOP_FOREGROUND_DETACH)
-                        stopSelf()
+                    } else {
+                        val idle = synchronized(this@PrismDownloadService) {
+                            queueWorkers.isEmpty() && controls.isEmpty()
+                        }
+                        if (idle) {
+                            stopForeground(STOP_FOREGROUND_DETACH)
+                            stopSelf()
+                        }
                     }
                 }
             }
