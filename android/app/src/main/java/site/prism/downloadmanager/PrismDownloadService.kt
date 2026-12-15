@@ -155,25 +155,31 @@ class PrismDownloadService : Service() {
     @Volatile private var recoveryInProgress = false
     @Volatile private var serviceDestroyed = false
     private var lastStartId = 0
+    private var pendingEnqueues = 0
 
     private fun enqueueTransfer(id: Long, url: String, fileName: String, destination: File) {
+        synchronized(this) { pendingEnqueues++ }
         serviceScope.launch {
-            val dao = database().engineTransferDao()
-            val previous = dao.findById(id)
-            dao.upsert(
-                EngineTransfer(
-                    id = id,
-                    sourceUrl = url,
-                    fileName = fileName,
-                    destinationPath = destination.absolutePath,
-                    state = STATE_QUEUED,
-                    downloadedBytes = previous?.downloadedBytes ?: 0L,
-                    totalBytes = previous?.totalBytes,
-                    createdAtEpochMs = previous?.createdAtEpochMs ?: System.currentTimeMillis(),
-                    errorMessage = null
+            try {
+                val dao = database().engineTransferDao()
+                val previous = dao.findById(id)
+                dao.upsert(
+                    EngineTransfer(
+                        id = id,
+                        sourceUrl = url,
+                        fileName = fileName,
+                        destinationPath = destination.absolutePath,
+                        state = STATE_QUEUED,
+                        downloadedBytes = previous?.downloadedBytes ?: 0L,
+                        totalBytes = previous?.totalBytes,
+                        createdAtEpochMs = previous?.createdAtEpochMs ?: System.currentTimeMillis(),
+                        errorMessage = null
+                    )
                 )
-            )
-            ensureQueueWorkers()
+                ensureQueueWorkers()
+            } finally {
+                synchronized(this@PrismDownloadService) { pendingEnqueues-- }
+            }
         }
     }
 
@@ -211,7 +217,7 @@ class PrismDownloadService : Service() {
                         // later onStartCommand has run, the older startId cannot stop
                         // the service underneath its newly enqueued work.
                         val idleStartId = synchronized(this@PrismDownloadService) {
-                            if (!serviceDestroyed && queueWorkers.isEmpty() && controls.isEmpty()) lastStartId else 0
+                            if (!serviceDestroyed && queueWorkers.isEmpty() && controls.isEmpty() && pendingEnqueues == 0) lastStartId else 0
                         }
                         if (idleStartId > 0) {
                             if (stopSelfResult(idleStartId)) {
@@ -364,6 +370,7 @@ class PrismDownloadService : Service() {
             serviceDestroyed = true
             recoveryInProgress = false
             queueWorkers.clear()
+            pendingEnqueues = 0
             queueWorkerActive = false
             controls.clear()
         }
