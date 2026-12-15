@@ -269,20 +269,26 @@ class PrismDownloadService : Service() {
         val id = item.id
         val control = DownloadControl()
         if (controls.putIfAbsent(id, control) != null) return false
-        val dao = database().engineTransferDao()
-        // Cancellation or pause can land after the queue claim but before this
-        // coroutine starts. Re-check persisted state before opening the socket.
-        val claimed = dao.findById(id)
-        if (claimed?.state != STATE_DOWNLOADING) {
-            controls.remove(id, control)
-            return false
-        }
-        val destination = File(item.destinationPath)
-        notificationManager.notify(
-            notificationId(id),
-            buildNotification("Downloading ${item.fileName}", item.downloadedBytes, item.totalBytes ?: 0L, item.totalBytes != null, id)
-        )
+
         try {
+            val dao = database().engineTransferDao()
+            // Cancellation or pause can land after the queue claim but before this
+            // coroutine starts. Re-check persisted state before opening the socket.
+            val claimed = dao.findById(id)
+            if (claimed?.state != STATE_DOWNLOADING) return false
+
+            val destination = File(item.destinationPath)
+            notificationManager.notify(
+                notificationId(id),
+                buildNotification(
+                    "Downloading ${item.fileName}",
+                    item.downloadedBytes,
+                    item.totalBytes ?: 0L,
+                    item.totalBytes != null,
+                    id
+                )
+            )
+
             val result = HttpDownloadEngine().download(item.sourceUrl, destination, control) { progress ->
                 runBlocking {
                     dao.updateProgress(id, progress.downloadedBytes, progress.totalBytes)
@@ -301,30 +307,43 @@ class PrismDownloadService : Service() {
             if (dao.completeTransfer(id, result.downloadedBytes, result.totalBytes) == 1) {
                 notificationManager.notify(
                     notificationId(id),
-                    buildNotification("${item.fileName} complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true, id)
+                    buildNotification(
+                        "${item.fileName} complete",
+                        result.downloadedBytes,
+                        result.totalBytes ?: result.downloadedBytes,
+                        true,
+                        id
+                    )
                 )
             }
+            return true
         } catch (error: Exception) {
             val cancelled = error.message?.contains("cancelled", ignoreCase = true) == true
-            dao.finishTransferWithError(
-                id,
-                if (cancelled) STATE_CANCELLED else STATE_FAILED,
-                error.localizedMessage ?: "Download failed."
-            )
-            notificationManager.notify(
-                notificationId(id),
-                buildNotification(
-                    if (cancelled) "${item.fileName} cancelled" else "${item.fileName} failed",
-                    item.downloadedBytes,
-                    item.totalBytes ?: 0L,
-                    false,
-                    id
+            // Database initialization or a query can itself fail. Keep the worker
+            // cleanup reliable and make the terminal state update best-effort.
+            runCatching {
+                database().engineTransferDao().finishTransferWithError(
+                    id,
+                    if (cancelled) STATE_CANCELLED else STATE_FAILED,
+                    error.localizedMessage ?: "Download failed."
                 )
-            )
+            }
+            runCatching {
+                notificationManager.notify(
+                    notificationId(id),
+                    buildNotification(
+                        if (cancelled) "${item.fileName} cancelled" else "${item.fileName} failed",
+                        item.downloadedBytes,
+                        item.totalBytes ?: 0L,
+                        false,
+                        id
+                    )
+                )
+            }
+            return false
         } finally {
-            controls.remove(id)
+            controls.remove(id, control)
         }
-        return true
     }
 
     private fun buildNotification(
