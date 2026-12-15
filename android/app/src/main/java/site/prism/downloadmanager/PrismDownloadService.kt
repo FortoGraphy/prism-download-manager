@@ -107,6 +107,10 @@ class PrismDownloadService : Service() {
     }
 
     private suspend fun recoverInterruptedTransfers(startId: Int) {
+        // A foreground refresh can arrive while the queue is already processing.
+        // Never reconcile or stop that live service instance in that case.
+        if (queueWorkerActive) return
+
         val dao = database().engineTransferDao()
         // No worker from the previous process can still be alive. Resume from each
         // persisted .part file by returning interrupted transfers to the FIFO queue.
