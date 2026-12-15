@@ -1,0 +1,176 @@
+package site.prism.downloadmanager
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.URLUtil
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+data class DownloadItem(
+    val id: Long,
+    val fileName: String,
+    val status: String,
+    val downloadedBytes: Long,
+    val totalBytes: Long
+) {
+    val progress: Int
+        get() = if (totalBytes > 0) ((downloadedBytes * 100) / totalBytes).toInt() else 0
+}
+
+class MainActivity : ComponentActivity() {
+    private val downloads = mutableStateListOf<DownloadItem>()
+    private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        refreshDownloads()
+        setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    var url by remember { mutableStateOf("") }
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Text("Prism", style = MaterialTheme.typography.headlineLarge)
+                        Text("Android download manager", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(
+                            value = url,
+                            onValueChange = { url = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Download URL") },
+                            placeholder = { Text("https://example.com/file.zip") },
+                            singleLine = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                message = enqueueDownload(url)
+                                if (message.startsWith("Download added")) url = ""
+                                refreshDownloads()
+                            }) { Text("Download") }
+                            Button(onClick = { refreshDownloads() }) { Text("Refresh") }
+                        }
+                        Text(message, style = MaterialTheme.typography.bodySmall)
+                        Text("Downloads", style = MaterialTheme.typography.titleLarge)
+                        if (downloads.isEmpty()) {
+                            Text("No downloads yet.", style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(downloads, key = { it.id }) { item ->
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(item.fileName, style = MaterialTheme.typography.titleSmall)
+                                            Text(item.status, style = MaterialTheme.typography.bodySmall)
+                                            if (item.totalBytes > 0) {
+                                                Text("${item.progress}% • ${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun enqueueDownload(rawUrl: String): String {
+        val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull()
+            ?: return "Enter a valid download URL."
+        if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
+            return "Only valid HTTP and HTTPS URLs are supported."
+        }
+
+        return runCatching {
+            val fileName = URLUtil.guessFileName(uri.toString(), null, null)
+                .ifBlank { "download-${System.currentTimeMillis()}" }
+            val request = DownloadManager.Request(uri)
+                .setTitle(fileName)
+                .setDescription("Downloading with Prism")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
+                .setDestinationInExternalFilesDir(
+                    this,
+                    android.os.Environment.DIRECTORY_DOWNLOADS,
+                    fileName
+                )
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val id = manager.enqueue(request)
+            "Download added (ID $id): $fileName"
+        }.getOrElse { error ->
+            "Could not start download: ${error.localizedMessage ?: "unknown error"}"
+        }
+    }
+
+    private fun refreshDownloads() {
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query())
+        val latest = mutableListOf<DownloadItem>()
+        cursor.use {
+            val idColumn = it.getColumnIndex(DownloadManager.COLUMN_ID)
+            val titleColumn = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+            val statusColumn = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+            val downloadedColumn = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val totalColumn = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            while (it.moveToNext()) {
+                val status = when (it.getInt(statusColumn)) {
+                    DownloadManager.STATUS_PENDING -> "Waiting"
+                    DownloadManager.STATUS_RUNNING -> "Downloading"
+                    DownloadManager.STATUS_PAUSED -> "Paused"
+                    DownloadManager.STATUS_SUCCESSFUL -> "Completed"
+                    DownloadManager.STATUS_FAILED -> "Failed"
+                    else -> "Unknown"
+                }
+                latest += DownloadItem(
+                    id = it.getLong(idColumn),
+                    fileName = it.getString(titleColumn) ?: "Download",
+                    status = status,
+                    downloadedBytes = it.getLong(downloadedColumn),
+                    totalBytes = it.getLong(totalColumn)
+                )
+            }
+        }
+        downloads.clear()
+        downloads.addAll(latest.sortedByDescending { it.id })
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val units = listOf("KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var unit = -1
+        do {
+            value /= 1024.0
+            unit++
+        } while (value >= 1024 && unit < units.lastIndex)
+        return "%.1f %s".format(value, units[unit])
+    }
+}
