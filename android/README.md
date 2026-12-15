@@ -45,7 +45,7 @@ A standalone `HttpDownloadEngine` has been added as the first Prism-owned transf
 - Exposes progress, total bytes, and a bytes-per-second estimate.
 - Provides a thread-safe pause/resume/cancel control gate; cancellation leaves the partial file available for a later resume.
 
-The Compose screen now exposes a separate **Prism Engine (beta)** path. It starts a foreground `dataSync` service, persists transfer metadata/progress in Room, and exposes pause/resume/cancel controls in the app and notification. Completed engine files are opened through AndroidX `FileProvider`. The original Android `DownloadManager` path remains available as the stable option. The engine currently supports one connection per transfer; manual recovery of interrupted transfers is now supported; automatic boot recovery, automatic retry/backoff, authentication headers, segmented downloads, and physical-device validation remain outstanding.
+The Compose screen now exposes a separate **Prism Engine (beta)** path. It starts a foreground `dataSync` service, persists transfer metadata/progress in Room, and exposes pause/resume/cancel controls in the app and notification. Completed engine files are opened through AndroidX `FileProvider`. The original Android `DownloadManager` path remains available as the stable option. The engine currently supports one connection per transfer and a persistent FIFO queue with one active transfer at a time. Stale interrupted transfers are marked Paused on app launch and can be manually resumed from their saved partial file. Automatic boot recovery, configurable concurrency, automatic retry/backoff, authentication headers, segmented downloads, and physical-device validation remain outstanding.
 
 ## Architecture and known limitations
 
@@ -55,7 +55,7 @@ This is not yet feature parity with desktop Prism or a replacement for 1DM. In p
 
 - Android's system DownloadManager does not expose pause/resume controls to third-party apps.
 - This implementation does not yet use Prism's Rust engine or multi-connection acceleration.
-- The beta engine's in-memory pause/resume controls do not survive process death yet; stale transfers are marked Paused on next app launch and can be manually resumed from their persisted partial file.
-- Automatic browser interception, video extraction, torrent support, and queue scheduling remain future work.
+- The beta engine's in-memory pause/resume controls do not survive process death; stale transfers are marked Paused on next app launch and can be manually resumed from their persisted partial file.
+- Automatic browser interception, video extraction, and torrent support remain future work; the beta queue is FIFO and currently serial (one active transfer).
 
-The next milestones are process-death recovery, queue/concurrency controls, retry/backoff, stronger integration tests, and evaluation of a JNI/UniFFI boundary for sharing the Rust engine where its dependencies and platform support permit. This remains an early Android implementation, not full desktop feature parity.
+The next milestones are automatic boot recovery, configurable queue concurrency, retry/backoff, stronger integration tests, and evaluation of a JNI/UniFFI boundary for sharing the Rust engine where its dependencies and platform support permit. This remains an early Android implementation, not full desktop feature parity.
