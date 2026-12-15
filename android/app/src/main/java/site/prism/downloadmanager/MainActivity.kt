@@ -62,6 +62,7 @@ data class DownloadItem(
 class MainActivity : ComponentActivity() {
     private val downloads = mutableStateListOf<DownloadItem>()
     private val metadataById = mutableStateMapOf<Long, DownloadMetadata>()
+    private val engineTransfers = mutableStateListOf<EngineTransfer>()
     private val database by lazy { PrismDatabase.getInstance(this) }
     private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
     private var incomingUrl by mutableStateOf("")
@@ -109,7 +110,15 @@ class MainActivity : ComponentActivity() {
                                 if (message.startsWith("Download added")) url = ""
                                 refreshDownloads()
                             }) { Text("Download") }
-                            Button(onClick = { refreshDownloads() }) { Text("Refresh") }
+                            Button(onClick = {
+                                message = startEngineDownload(url)
+                                if (message.startsWith("Prism engine started")) url = ""
+                                refreshEngineTransfers()
+                            }) { Text("Prism Engine (beta)") }
+                            Button(onClick = {
+                                refreshDownloads()
+                                refreshEngineTransfers()
+                            }) { Text("Refresh") }
                         }
                         Text(message, style = MaterialTheme.typography.bodySmall)
                         deleteTarget?.let { item ->
@@ -223,6 +232,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         loadDownloadMetadata()
+        refreshEngineTransfers()
         handler.removeCallbacks(refreshTask)
         refreshTask.run()
     }
@@ -230,6 +240,30 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         handler.removeCallbacks(refreshTask)
         super.onPause()
+    }
+
+    private fun startEngineDownload(rawUrl: String): String {
+        val validatedUrl = validateDownloadUrl(rawUrl)
+            ?: return "Enter a valid HTTP or HTTPS URL."
+        return runCatching {
+            val suggestedName = sanitizeDownloadFileName(URLUtil.guessFileName(validatedUrl, null, null))
+            val fileName = uniqueDownloadName(suggestedName)
+            val id = System.currentTimeMillis().coerceAtLeast(1L)
+            PrismDownloadService.start(this, id, validatedUrl, fileName)
+            "Prism engine started (ID $id): $fileName"
+        }.getOrElse { error ->
+            "Could not start Prism engine: \${error.localizedMessage ?: "unknown error"}"
+        }
+    }
+
+    private fun refreshEngineTransfers() {
+        lifecycleScope.launch {
+            runCatching { database.engineTransferDao().getAll() }
+                .onSuccess { records ->
+                    engineTransfers.clear()
+                    engineTransfers.addAll(records)
+                }
+        }
     }
 
     private fun enqueueDownload(rawUrl: String): String {
