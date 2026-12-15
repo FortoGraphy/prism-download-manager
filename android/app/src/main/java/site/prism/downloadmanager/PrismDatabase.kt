@@ -38,6 +38,9 @@ interface EngineTransferDao {
     @Query("SELECT * FROM engine_transfers WHERE id = :id LIMIT 1")
     suspend fun findById(id: Long): EngineTransfer?
 
+    @Query("SELECT * FROM engine_transfers WHERE state = 'Queued' ORDER BY createdAtEpochMs ASC LIMIT 1")
+    suspend fun getNextQueued(): EngineTransfer?
+
     @Query("DELETE FROM engine_transfers WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
