@@ -34,7 +34,7 @@ gradle --no-daemon :app:assembleDebug
 
 The repository GitHub Actions workflow builds the debug APK when Android files change and uploads it as an artifact.
 
-## Resumable HTTP engine (under development)
+## Prism HTTP engine (beta)
 
 A standalone `HttpDownloadEngine` has been added as the first Prism-owned transfer primitive. It:
 
@@ -45,17 +45,17 @@ A standalone `HttpDownloadEngine` has been added as the first Prism-owned transf
 - Exposes progress, total bytes, and a bytes-per-second estimate.
 - Provides a thread-safe pause/resume/cancel control gate; cancellation leaves the partial file available for a later resume.
 
-This engine is not yet connected to the Compose UI or a foreground service. The current app continues to use Android `DownloadManager` for user-started transfers until the persistent service and recovery flow are implemented and tested. The engine currently supports a single connection; segmented downloads, retry/backoff, authentication headers, and end-to-end device testing remain outstanding.
+The Compose screen now exposes a separate **Prism Engine (beta)** path. It starts a foreground `dataSync` service, persists transfer metadata/progress in Room, and exposes pause/resume/cancel controls in the app and notification. Completed engine files are opened through AndroidX `FileProvider`. The original Android `DownloadManager` path remains available as the stable option. The engine currently supports one connection per transfer; process-death recovery, automatic retry/backoff, authentication headers, segmented downloads, and physical-device validation remain outstanding.
 
 ## Architecture and known limitations
 
-The Android app is deliberately independent of the Tauri desktop shell. Android's `DownloadManager` owns the transfer lifecycle in this first slice. It keeps transfers running when the UI is closed and delegates connectivity handling and completion notifications to the OS.
+The Android app is deliberately independent of the Tauri desktop shell. The stable path delegates transfers to Android's `DownloadManager`; the beta path uses Prism's own foreground service and HTTP engine.
 
 This is not yet feature parity with desktop Prism or a replacement for 1DM. In particular:
 
 - Android's system DownloadManager does not expose pause/resume controls to third-party apps.
 - This implementation does not yet use Prism's Rust engine or multi-connection acceleration.
-- The visible transfer state and progress still come from Android's system DownloadManager; Room currently supplements it with Prism-owned metadata.
+- The beta engine's in-memory pause/resume controls do not survive process death yet; persisted partial files can be resumed by starting the same URL and destination again, but automatic recovery is not implemented.
 - Automatic browser interception, video extraction, torrent support, and queue scheduling remain future work.
 
-The next architectural milestone is a Prism-owned foreground download service with persistent transfer state, resumable HTTP range requests, and a JNI/UniFFI boundary for sharing the Rust engine where its dependencies and platform support permit. The current Android implementation is an initial native slice, not full desktop feature parity.
+The next milestones are process-death recovery, queue/concurrency controls, retry/backoff, stronger integration tests, and evaluation of a JNI/UniFFI boundary for sharing the Rust engine where its dependencies and platform support permit. This remains an early Android implementation, not full desktop feature parity.
