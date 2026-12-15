@@ -79,9 +79,9 @@ class HttpDownloadEngineTest {
                     }
                     val body = "fresh"
                     val response = buildString {
-                        append("HTTP/1.1 200 OK\\r\\n")
-                        append("Content-Length: ${body.toByteArray().size}\\r\\n")
-                        append("Connection: close\\r\\n\\r\\n")
+                        append("HTTP/1.1 200 OK\r\n")
+                        append("Content-Length: ${body.toByteArray().size}\r\n")
+                        append("Connection: close\r\n\r\n")
                         append(body)
                     }
                     socket.getOutputStream().write(response.toByteArray())
