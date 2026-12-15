@@ -376,7 +376,7 @@ class MainActivity : ComponentActivity() {
         val extension = original.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
         var candidate = safeName
         var suffix = 1
-        while (File(directory, candidate).exists()) {
+        while (File(directory, candidate).exists() || File(directory, "$candidate.part").exists()) {
             candidate = "$baseName ($suffix)$extension"
             suffix++
         }
