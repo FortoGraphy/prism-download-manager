@@ -65,7 +65,7 @@ export const VIDEO_BUTTON_CSS = `
 .item {
   display: flex; align-items: center; gap: 10px; width: 100%;
   padding: 8px; border: 0; border-radius: 9px; background: transparent;
-  color: inherit; font: inherit; text-align: left; cursor: pointer;
+  color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
 .item:hover, .item:focus-visible { background: rgba(255,255,255,.09); outline: none; }
 .item .ic { flex: none; display: inline-flex; color: #a9b6ff; }

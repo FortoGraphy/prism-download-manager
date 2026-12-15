@@ -108,11 +108,12 @@ button { font: inherit; color: inherit; }
   transition: background .18s;
 }
 .switch span::after {
-  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .18s cubic-bezier(.3, .9, .3, 1.2);
 }
 .switch input:checked + span { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
 .switch input:checked + span::after { transform: translateX(16px); }
+[dir="rtl"] .switch input:checked + span::after { transform: translateX(-16px); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--text-2); }
 .small { font-size: 11.5px; }

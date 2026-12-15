@@ -1,5 +1,6 @@
 /** Content script (all frames, document_start): bypass modifier + video button. */
 import { api } from '../shared/api';
+import { setLanguage } from '../shared/i18n';
 import { isExcluded } from '../shared/rules';
 import { STATE_KEY, normalizeState } from '../shared/settings';
 import { initBypass, setBypassKey } from './bypass';
@@ -18,6 +19,8 @@ if (!window.__prismContentLoaded) {
 
   const apply = (raw: unknown) => {
     const st = normalizeState(raw);
+    setLanguage(st.language);
+    button.refreshLanguage();
     setBypassKey(st.settings.bypassKey);
     button.setVideoSites(st.settings.videoSites);
     button.setStyle(st.settings.videoButtonStyle);

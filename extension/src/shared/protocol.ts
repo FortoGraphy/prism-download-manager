@@ -80,6 +80,12 @@ export interface HelloReply extends OkReply {
   protocol?: number;
   /** Partial settings are merged over the defaults. */
   settings?: Partial<CaptureSettings>;
+  /**
+   * The app's UI language setting (`"fa"`, `"de"`, …; `""` = it follows the system). The extension's
+   * own pages and menus use it when they have that language (en, ja, fa), else English. Older apps
+   * send none: the browser's language is used.
+   */
+  language?: string;
 }
 
 // ---- download ------------------------------------------------------------

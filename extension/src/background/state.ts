@@ -32,11 +32,17 @@ export async function updateState(patch: Partial<StoredState>): Promise<StoredSt
   return cached;
 }
 
-/** Settings from the app's hello reply; ignored while the user has local overrides. */
-export async function applyAppSettings(partial: Partial<CaptureSettings> | undefined, appVersion?: string, force = false): Promise<void> {
+/** Settings from the app's hello reply; ignored while the user has local overrides. The app's language always follows. */
+export async function applyAppSettings(
+  partial: Partial<CaptureSettings> | undefined,
+  appVersion?: string,
+  force = false,
+  language?: string,
+): Promise<void> {
   const cur = await getState();
   const patch: Partial<StoredState> = {};
   if (appVersion) patch.appVersion = appVersion;
+  if (typeof language === 'string' && language !== cur.language) patch.language = language;
   if (partial && (cur.settingsSource === 'app' || force)) {
     patch.settings = normalizeSettings(partial);
     patch.settingsSource = 'app';

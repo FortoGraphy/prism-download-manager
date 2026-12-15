@@ -118,6 +118,11 @@ export interface StoredState {
   /** `app`: settings follow the app (refreshed on every hello); `local`: user edited them in Options. */
   settingsSource: 'app' | 'local';
   appVersion?: string;
+  /**
+   * The app's language setting (`"fa"`, `"de"`, …; `""` = it follows the system), told in its `hello`
+   * reply. The extension's own texts follow it; unknown = the browser's language.
+   */
+  language?: string;
 }
 
 export const STATE_KEY = 'prism.state';
@@ -135,5 +140,6 @@ export function normalizeState(raw: unknown): StoredState {
     paused: typeof r.paused === 'boolean' ? r.paused : d.paused,
     settingsSource: r.settingsSource === 'local' ? 'local' : 'app',
     ...(typeof r.appVersion === 'string' ? { appVersion: r.appVersion } : {}),
+    ...(typeof r.language === 'string' ? { language: r.language } : {}),
   };
 }

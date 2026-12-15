@@ -1,4 +1,4 @@
-import { t } from '../shared/i18n';
+import { initLanguage, t } from '../shared/i18n';
 /** Context menu items. Created on install/startup, handled at top level. */
 import { api } from '../shared/api';
 import type { DownloadRequest, VideoRequest } from '../shared/protocol';
@@ -10,7 +10,8 @@ import { native } from './native';
 
 type Ctx = chrome.contextMenus.ContextType;
 
-const ITEMS: Array<{ id: string; title: string; contexts: Ctx[] }> = [
+/** In the app's language, so read when the menus are made (not when the file loads). */
+const items = (): Array<{ id: string; title: string; contexts: Ctx[] }> => [
   { id: 'prism-link', title: t('downloadWithPrism'), contexts: ['link', 'image', 'video', 'audio'] as Ctx[] },
   { id: 'prism-selection', title: t('downloadSelectionWithPrism'), contexts: ['selection'] as Ctx[] },
   { id: 'prism-all-links', title: t('downloadAllLinksWithPrism'), contexts: ['page', 'selection'] as Ctx[] },
@@ -21,8 +22,9 @@ const ITEMS: Array<{ id: string; title: string; contexts: Ctx[] }> = [
 export async function createMenus(): Promise<void> {
   const menus = api.contextMenus;
   if (!menus) return;
+  await initLanguage();
   await menus.removeAll();
-  for (const it of ITEMS) {
+  for (const it of items()) {
     menus.create({ id: it.id, title: it.title, contexts: it.contexts as [Ctx, ...Ctx[]] }, () => void api.runtime.lastError);
   }
 }

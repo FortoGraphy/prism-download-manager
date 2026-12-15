@@ -1605,7 +1605,13 @@ impl Core {
                         *cur_kind = kind;
                     }
                 }
-                serde_json::json!({"ok": true, "app": app, "protocol": 1, "settings": self.capture_rules()})
+                serde_json::json!({
+                    "ok": true,
+                    "app": app,
+                    "protocol": 1,
+                    "language": self.settings().general.language,
+                    "settings": self.capture_rules(),
+                })
             }
             "status" | "ping" => {
                 serde_json::json!({"ok": true, "app": app, "captureEnabled": self.settings().capture.enabled})

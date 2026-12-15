@@ -1,4 +1,4 @@
-import { localizeDocument, t } from '../shared/i18n';
+import { initLanguage, localizeDocument, onLanguageChange, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
 import { prismMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
@@ -79,4 +79,12 @@ $('sync').addEventListener('click', async () => {
   } else setStatus(t('syncFailed', r?.error ?? t('noAnswer')), 'bad');
 });
 
-void load();
+onLanguageChange(() => {
+  localizeDocument();
+  void load();
+});
+
+void initLanguage().then(() => {
+  localizeDocument();
+  return load();
+});

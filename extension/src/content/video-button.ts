@@ -1,4 +1,4 @@
-import { t } from '../shared/i18n';
+import { getLanguage, isRtl, t } from '../shared/i18n';
 /**
  * Floating "Download" pill shown over videos on hover (Shadow DOM isolated).
  * Clicking it lists qualities: app-resolved formats (probeVideo) on known
@@ -178,6 +178,22 @@ export class VideoButton {
     this.wrap?.classList.toggle('compact', this.compact);
   }
 
+  refreshLanguage(): void {
+    if (!this.wrap || !this.pill) return;
+    this.wrap.lang = getLanguage();
+    this.wrap.dir = isRtl() ? 'rtl' : 'ltr';
+    const dl = t('downloadThisVideo');
+    this.pill.setAttribute('aria-label', dl);
+    this.pill.title = dl;
+    const label = this.pill.querySelector('.label');
+    if (label) label.textContent = t('download');
+    const dismiss = this.wrap.querySelector<HTMLButtonElement>('.dismiss');
+    if (dismiss) {
+      dismiss.setAttribute('aria-label', t('hidePrismForVideo'));
+      dismiss.title = t('hidePrismUntilReload');
+    }
+  }
+
   setEnabled(on: boolean): void {
     if (on === this.enabled) return;
     this.enabled = on;
@@ -292,6 +308,8 @@ export class VideoButton {
     }
     this.wrap = document.createElement('div');
     this.wrap.className = this.compact ? 'wrap compact' : 'wrap';
+    this.wrap.lang = getLanguage();
+    this.wrap.dir = isRtl() ? 'rtl' : 'ltr';
     this.wrap.inert = true;
     this.wrap.innerHTML = `
       <div class="controls">

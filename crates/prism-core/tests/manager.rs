@@ -412,6 +412,7 @@ async fn browser_messages_follow_protocol() {
         .await;
     assert_eq!(hello["ok"], true);
     assert_eq!(hello["protocol"], 1);
+    assert_eq!(hello["language"], "");
     assert!(
         hello["settings"]["extensions"]
             .as_array()
@@ -419,6 +420,12 @@ async fn browser_messages_follow_protocol() {
             .iter()
             .any(|e| e == "ZIP")
     );
+    core.update_settings(&serde_json::json!({"general": {"language": "fa"}}))
+        .unwrap();
+    let hello_fa = core
+        .handle(serde_json::json!({"id": "1b", "type": "hello", "protocol": 1, "browser": "chrome"}))
+        .await;
+    assert_eq!(hello_fa["language"], "fa");
 
     let mut rx = core.subscribe();
     let url = server.url("/file/pkg.zip?size=200000&seed=5");
