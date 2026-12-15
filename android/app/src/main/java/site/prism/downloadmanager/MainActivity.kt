@@ -32,9 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -58,6 +61,8 @@ data class DownloadItem(
 
 class MainActivity : ComponentActivity() {
     private val downloads = mutableStateListOf<DownloadItem>()
+    private val metadataById = mutableStateMapOf<Long, DownloadMetadata>()
+    private val database by lazy { PrismDatabase.getInstance(this) }
     private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
     private var incomingUrl by mutableStateOf("")
     private val handler = Handler(Looper.getMainLooper())
@@ -217,6 +222,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        loadDownloadMetadata()
         handler.removeCallbacks(refreshTask)
         refreshTask.run()
     }
@@ -252,6 +258,17 @@ class MainActivity : ComponentActivity() {
                 )
             val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val id = manager.enqueue(request)
+            lifecycleScope.launch {
+                database.downloadMetadataDao().upsert(
+                    DownloadMetadata(
+                        downloadId = id,
+                        sourceUrl = uri.toString(),
+                        fileName = fileName,
+                        createdAtEpochMs = System.currentTimeMillis()
+                    )
+                )
+                metadataById[id] = database.downloadMetadataDao().findById(id)!!
+            }
             "Download added (ID $id): $fileName"
         }.getOrElse { error ->
             "Could not start download: ${error.localizedMessage ?: "unknown error"}"
@@ -271,6 +288,31 @@ class MainActivity : ComponentActivity() {
             suffix++
         }
         return candidate
+    }
+
+    private fun loadDownloadMetadata() {
+        lifecycleScope.launch {
+            runCatching { database.downloadMetadataDao().getAll() }
+                .onSuccess { records ->
+                    metadataById.clear()
+                    records.forEach { metadataById[it.downloadId] = it }
+                }
+                .onFailure { error ->
+                    message = "Could not load download history metadata: " +
+                        (error.localizedMessage ?: "unknown error")
+                }
+        }
+    }
+
+    private fun forgetDownloadMetadata(id: Long) {
+        lifecycleScope.launch {
+            runCatching { database.downloadMetadataDao().deleteById(id) }
+                .onSuccess { metadataById.remove(id) }
+                .onFailure { error ->
+                    message = "Could not update download history: " +
+                        (error.localizedMessage ?: "unknown error")
+                }
+        }
     }
 
     private fun refreshDownloads() {
@@ -308,7 +350,7 @@ class MainActivity : ComponentActivity() {
                         downloadedBytes = it.getLong(downloadedColumn),
                         totalBytes = it.getLong(totalColumn),
                         canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL,
-                        sourceUrl = it.getString(uriColumn).orEmpty(),
+                        sourceUrl = metadataById[id]?.sourceUrl ?: it.getString(uriColumn).orEmpty(),
                         failureReason = if (statusCode == DownloadManager.STATUS_FAILED) {
                             describeFailure(it.getInt(reasonColumn))
                         } else null
@@ -343,6 +385,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val removed = manager.remove(id)
+            if (removed > 0) forgetDownloadMetadata(id)
             message = if (removed > 0) {
                 "Download cancelled."
             } else {
@@ -381,6 +424,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val removed = manager.remove(id)
+            if (removed > 0) forgetDownloadMetadata(id)
             message = if (removed > 0) {
                 "Downloaded file and record deleted."
             } else {
