@@ -191,7 +191,7 @@ class HttpDownloadEngineTest {
             val partial = File(directory, "payload.txt.part")
             partial.writeText("hello ")
             try {
-                HttpDownloadEngine().download(
+                HttpDownloadEngine(maxRetries = 0).download(
                     "http://127.0.0.1:${server.localPort}/payload.txt",
                     destination
                 )
