@@ -59,12 +59,7 @@ class HttpDownloadEngine(
                 retries++
                 val retryAfter = (error as? HttpResponseException)?.retryAfterMs
                 val backoff = retryAfter ?: (retryDelayMs * (1L shl (retries - 1).coerceAtMost(10)))
-                try {
-                    Thread.sleep(backoff.coerceIn(0L, 30_000L))
-                } catch (interrupted: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw InterruptedIOException("Download retry interrupted.")
-                }
+                control.awaitRetryDelay(backoff.coerceIn(0L, 30_000L))
             }
         }
     }
@@ -192,7 +187,10 @@ class DownloadControl {
 
     @Synchronized
     fun pause() {
-        if (state == State.RUNNING) state = State.PAUSED
+        if (state == State.RUNNING) {
+            state = State.PAUSED
+            (this as java.lang.Object).notifyAll()
+        }
     }
 
     @Synchronized
@@ -207,6 +205,33 @@ class DownloadControl {
     fun cancel() {
         state = State.CANCELLED
         (this as java.lang.Object).notifyAll()
+    }
+
+    /** Wait through retry backoff while still honoring pause and cancel immediately. */
+    @Synchronized
+    @Throws(InterruptedIOException::class)
+    fun awaitRetryDelay(delayMs: Long) {
+        val deadline = System.nanoTime() + delayMs.coerceAtLeast(0L) * 1_000_000L
+        while (true) {
+            while (state == State.PAUSED) {
+                try {
+                    (this as java.lang.Object).wait()
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException("Download retry interrupted.")
+                }
+            }
+            if (state == State.CANCELLED) throw InterruptedIOException("Download cancelled.")
+            val remainingNanos = deadline - System.nanoTime()
+            if (remainingNanos <= 0L) return
+            try {
+                val waitMs = (remainingNanos / 1_000_000L).coerceAtLeast(1L).coerceAtMost(250L)
+                (this as java.lang.Object).wait(waitMs)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException("Download retry interrupted.")
+            }
+        }
     }
 
     @Synchronized
