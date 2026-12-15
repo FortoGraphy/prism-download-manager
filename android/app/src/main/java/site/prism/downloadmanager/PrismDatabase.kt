@@ -45,9 +45,15 @@ interface EngineTransferDao {
     suspend fun claimQueued(id: Long): Int
 
     suspend fun claimNextQueued(): EngineTransfer? {
-        val candidate = getNextQueued() ?: return null
-        if (claimQueued(candidate.id) != 1) return null
-        return findById(candidate.id)
+        // Another state transition may win after the candidate read (for example,
+        // a simultaneous pause/cancel). Keep scanning rather than making the worker
+        // exit while later FIFO entries are still runnable.
+        while (true) {
+            val candidate = getNextQueued() ?: return null
+            if (claimQueued(candidate.id) == 1) {
+                return findById(candidate.id)
+            }
+        }
     }
 
     @Query("UPDATE engine_transfers SET state = :state, errorMessage = :errorMessage WHERE id = :id AND state IN ('Queued', 'Downloading', 'Paused')")
