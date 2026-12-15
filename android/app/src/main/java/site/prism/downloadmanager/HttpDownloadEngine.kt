@@ -50,7 +50,11 @@ class HttpDownloadEngine(
             } catch (error: InterruptedIOException) {
                 throw error
             } catch (error: IOException) {
-                val retryable = (error as? HttpResponseException)?.retryable ?: true
+                val retryable = when (error) {
+                    is HttpResponseException -> error.retryable
+                    is InvalidContentRangeException -> false
+                    else -> true
+                }
                 if (!retryable || retries >= maxRetries) throw error
                 retries++
                 val retryAfter = (error as? HttpResponseException)?.retryAfterMs
