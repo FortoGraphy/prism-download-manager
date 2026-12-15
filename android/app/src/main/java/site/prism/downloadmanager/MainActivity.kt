@@ -233,15 +233,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueDownload(rawUrl: String): String {
-        val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull()
-            ?: return "Enter a valid download URL."
-        if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
-            return "Only valid HTTP and HTTPS URLs are supported."
-        }
+        val validatedUrl = validateDownloadUrl(rawUrl)
+            ?: return "Enter a valid HTTP or HTTPS URL."
+        val uri = Uri.parse(validatedUrl)
 
         return runCatching {
-            val suggestedName = URLUtil.guessFileName(uri.toString(), null, null)
-                .ifBlank { "download" }
+            val suggestedName = sanitizeDownloadFileName(
+                URLUtil.guessFileName(uri.toString(), null, null)
+            )
             val fileName = uniqueDownloadName(suggestedName)
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
@@ -277,7 +276,8 @@ class MainActivity : ComponentActivity() {
     private fun uniqueDownloadName(suggestedName: String): String {
         val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
             ?: error("App download storage is unavailable.")
-        val original = File(suggestedName)
+        val safeName = sanitizeDownloadFileName(suggestedName)
+        val original = File(safeName)
         val baseName = original.nameWithoutExtension.ifBlank { "download" }
         val extension = original.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
         var candidate = suggestedName
