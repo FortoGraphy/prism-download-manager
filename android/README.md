@@ -9,6 +9,7 @@ This directory contains the first native Android application slice for issue #20
 - Download list is restored from Android's DownloadManager database when the app is reopened.
 - Progress and byte counts refresh automatically while the app is in the foreground.
 - Active downloads can be cancelled; completed files can be opened with an installed app.
+- Failed downloads show a readable failure reason and can be retried using their original URL.
 - HTTP(S) links can be shared from browsers and other apps into Prism, or opened directly with Prism; the URL is prefilled for review before starting.
 - Files are saved in the app-specific external Downloads directory; no broad storage permission is requested.
 
