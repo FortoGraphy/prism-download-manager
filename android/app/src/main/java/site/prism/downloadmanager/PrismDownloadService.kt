@@ -62,12 +62,12 @@ class PrismDownloadService : Service() {
                 val url = intent.getStringExtra(EXTRA_URL).orEmpty()
                 val fileName = sanitizeDownloadFileName(intent.getStringExtra(EXTRA_FILE_NAME).orEmpty())
                 if (id <= 0L || validateDownloadUrl(url) == null) {
-                    stopSelf(startId)
+                    stopIfIdle(startId)
                     return START_NOT_STICKY
                 }
                 val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
                 if (directory == null) {
-                    stopSelf(startId)
+                    stopIfIdle(startId)
                     return START_NOT_STICKY
                 }
                 val destination = File(directory, fileName)
@@ -115,7 +115,7 @@ class PrismDownloadService : Service() {
                     }
                 }
             }
-            else -> stopSelf(startId)
+            else -> stopIfIdle(startId)
         }
         return START_STICKY
     }
@@ -171,6 +171,14 @@ class PrismDownloadService : Service() {
     @Volatile private var serviceDestroyed = false
     private var lastStartId = 0
     private var pendingOperations = 0
+
+    /** Do not tear down a service that may already own unrelated active work. */
+    private fun stopIfIdle(startId: Int) {
+        val idle = synchronized(this) {
+            !serviceDestroyed && queueWorkers.isEmpty() && controls.isEmpty() && pendingOperations == 0 && !recoveryInProgress
+        }
+        if (idle) stopSelfResult(startId)
+    }
 
     private fun enqueueTransfer(id: Long, url: String, fileName: String, destination: File) {
         synchronized(this) { pendingOperations++ }
