@@ -160,4 +160,53 @@ class HttpDownloadEngineTest {
         }
     }
 
+    @Test
+    fun rejectsTruncatedPartialResponseAndKeepsResumableBytes() {
+        val server = ServerSocket(0)
+        val serverThread = thread {
+            server.use { listener ->
+                listener.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val body = "world"
+                    val response = buildString {
+                        append("HTTP/1.1 206 Partial Content\\r\\n")
+                        append("Content-Length: ${body.toByteArray().size}\\r\\n")
+                        append("Content-Range: bytes 6-10/12\\r\\n")
+                        append("Connection: close\\r\\n\\r\\n")
+                        append(body)
+                    }
+                    socket.getOutputStream().write(response.toByteArray())
+                    socket.getOutputStream().flush()
+                }
+            }
+        }
+
+        val directory = createTempDir(prefix = "prism-truncated-range")
+        try {
+            val destination = File(directory, "payload.txt")
+            val partial = File(directory, "payload.txt.part")
+            partial.writeText("hello ")
+            try {
+                HttpDownloadEngine().download(
+                    "http://127.0.0.1:${server.localPort}/payload.txt",
+                    destination
+                )
+                throw AssertionError("Expected truncated response to be rejected")
+            } catch (error: java.io.IOException) {
+                assertEquals("Download ended early: received 11 of 12 bytes.", error.message)
+            }
+            assertEquals("hello world", partial.readText())
+            assertEquals(false, destination.exists())
+            serverThread.join(2_000)
+            assertEquals(false, serverThread.isAlive)
+        } finally {
+            directory.deleteRecursively()
+            server.close()
+        }
+    }
+
 }
