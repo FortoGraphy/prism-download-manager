@@ -143,8 +143,7 @@ a configurable limit of **1, 2, 3 or 5 simultaneous downloads**. Each active tra
 its own notification and notification actions.
 
 The Android beta is still under development; verify behavior on a physical device before
-relying on it for important downloads. Build and test instructions are maintained in
-`android/README.md` when available.
+relying on it for important downloads.
 
 ## 🛠 Build from source
 
