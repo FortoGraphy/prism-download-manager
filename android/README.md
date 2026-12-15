@@ -7,6 +7,7 @@ This directory contains the first native Android application slice for issue #20
 - Native Jetpack Compose interface for adding direct HTTP(S) downloads.
 - Android's system `DownloadManager` owns background transfers and completion notifications.
 - Download list is restored from Android's DownloadManager database when the app is reopened.
+- Room stores app-owned download metadata (source URL, filename, and creation time) keyed by the system download ID, providing a persistence layer for the future Prism-owned engine.
 - Progress and byte counts refresh automatically while the app is in the foreground.
 - Active downloads can be cancelled; completed files can be opened with an installed app.
 - Download filenames are made unique when a file with the suggested name already exists, preventing accidental overwrites.
