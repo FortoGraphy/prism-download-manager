@@ -432,6 +432,7 @@ class MainActivity : ComponentActivity() {
             }
             downloads.clear()
             downloads.addAll(latest.sortedByDescending { it.id })
+            refreshEngineTransfers()
         }.onFailure { error ->
             message = "Could not refresh downloads: ${error.localizedMessage ?: "unknown error"}"
         }
