@@ -124,10 +124,10 @@ class HttpDownloadEngineTest {
                     }
                     val body = "wrong"
                     val response = buildString {
-                        append("HTTP/1.1 206 Partial Content\\r\\n")
-                        append("Content-Length: ${body.toByteArray().size}\\r\\n")
-                        append("Content-Range: bytes 0-4/11\\r\\n")
-                        append("Connection: close\\r\\n\\r\\n")
+                        append("HTTP/1.1 206 Partial Content\r\n")
+                        append("Content-Length: ${body.toByteArray().size}\r\n")
+                        append("Content-Range: bytes 0-4/11\r\n")
+                        append("Connection: close\r\n\r\n")
                         append(body)
                     }
                     socket.getOutputStream().write(response.toByteArray())
@@ -173,10 +173,10 @@ class HttpDownloadEngineTest {
                     }
                     val body = "world"
                     val response = buildString {
-                        append("HTTP/1.1 206 Partial Content\\r\\n")
-                        append("Content-Length: ${body.toByteArray().size}\\r\\n")
-                        append("Content-Range: bytes 6-10/12\\r\\n")
-                        append("Connection: close\\r\\n\\r\\n")
+                        append("HTTP/1.1 206 Partial Content\r\n")
+                        append("Content-Length: ${body.toByteArray().size}\r\n")
+                        append("Content-Range: bytes 6-10/12\r\n")
+                        append("Connection: close\r\n\r\n")
                         append(body)
                     }
                     socket.getOutputStream().write(response.toByteArray())
