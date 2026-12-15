@@ -259,15 +259,14 @@ class MainActivity : ComponentActivity() {
             val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val id = manager.enqueue(request)
             lifecycleScope.launch {
-                database.downloadMetadataDao().upsert(
-                    DownloadMetadata(
-                        downloadId = id,
-                        sourceUrl = uri.toString(),
-                        fileName = fileName,
-                        createdAtEpochMs = System.currentTimeMillis()
-                    )
+                val metadata = DownloadMetadata(
+                    downloadId = id,
+                    sourceUrl = uri.toString(),
+                    fileName = fileName,
+                    createdAtEpochMs = System.currentTimeMillis()
                 )
-                metadataById[id] = database.downloadMetadataDao().findById(id)!!
+                database.downloadMetadataDao().upsert(metadata)
+                metadataById[id] = metadata
             }
             "Download added (ID $id): $fileName"
         }.getOrElse { error ->
