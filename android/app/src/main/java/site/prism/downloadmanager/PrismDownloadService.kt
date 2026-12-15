@@ -107,19 +107,23 @@ class PrismDownloadService : Service() {
     }
 
     private suspend fun recoverInterruptedTransfers(startId: Int) {
-        // A foreground refresh can arrive while the queue is already processing.
-        // Never reconcile or stop that live service instance in that case.
-        if (queueWorkerActive) return
+        // Serialize recovery against queue startup. Without this gate, a worker could
+        // claim a transfer after the initial active check while recovery is rewriting
+        // its persisted state.
+        synchronized(this) {
+            if (queueWorkerActive || recoveryInProgress) return
+            recoveryInProgress = true
+        }
 
         val dao = database().engineTransferDao()
-        // No worker from the previous process can still be alive. Resume from each
-        // persisted .part file by returning interrupted transfers to the FIFO queue.
-        if (!queueWorkerActive) {
+        try {
+            // The process has no surviving workers for records left Downloading.
+            // Use a conditional update so a concurrent pause/cancel is never undone.
             dao.getAll()
                 .filter { it.state == STATE_DOWNLOADING }
-                .forEach { transfer ->
-                    dao.upsert(transfer.copy(state = STATE_QUEUED))
-                }
+                .forEach { transfer -> dao.requeueInterrupted(transfer.id) }
+        } finally {
+            synchronized(this) { recoveryInProgress = false }
         }
 
         if (dao.getNextQueued() != null) {
@@ -131,6 +135,7 @@ class PrismDownloadService : Service() {
     }
 
     private var queueWorker: Job? = null
+    @Volatile private var recoveryInProgress = false
 
     private fun enqueueTransfer(id: Long, url: String, fileName: String, destination: File) {
         serviceScope.launch {
@@ -155,7 +160,7 @@ class PrismDownloadService : Service() {
 
     @Synchronized
     private fun ensureQueueWorker() {
-        if (queueWorker?.isActive == true) return
+        if (recoveryInProgress || queueWorker?.isActive == true) return
         queueWorkerActive = true
         queueWorker = serviceScope.launch {
             try {
