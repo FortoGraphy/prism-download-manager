@@ -135,6 +135,17 @@ Same files, same machine, every result verified by SHA-256
 
 Deep dive: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## 🤖 Android beta
+
+The Android companion app includes the system DownloadManager and an optional Prism HTTP
+engine beta. The beta supports queued transfers, pause/resume, resumable partial files and
+a configurable limit of **1, 2, 3 or 5 simultaneous downloads**. Each active transfer has
+its own notification and notification actions.
+
+The Android beta is still under development; verify behavior on a physical device before
+relying on it for important downloads. Build and test instructions are maintained in
+`android/README.md` when available.
+
 ## 🛠 Build from source
 
 ```bash
