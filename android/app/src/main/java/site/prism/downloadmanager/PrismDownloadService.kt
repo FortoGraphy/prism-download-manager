@@ -208,11 +208,7 @@ class PrismDownloadService : Service() {
         try {
             val result = HttpDownloadEngine().download(item.sourceUrl, destination, control) { progress ->
                 runBlocking {
-                    val current = dao.findById(id) ?: initial
-                    dao.upsert(current.copy(
-                        downloadedBytes = progress.downloadedBytes,
-                        totalBytes = progress.totalBytes
-                    ))
+                    dao.updateProgress(id, progress.downloadedBytes, progress.totalBytes)
                     notificationManager.notify(
                         NOTIFICATION_ID,
                         buildNotification(
@@ -224,25 +220,19 @@ class PrismDownloadService : Service() {
                     )
                 }
             }
-            dao.findById(id)?.let {
-                dao.upsert(it.copy(
-                    state = STATE_COMPLETED,
-                    downloadedBytes = result.downloadedBytes,
-                    totalBytes = result.totalBytes
-                ))
+            if (dao.completeTransfer(id, result.downloadedBytes, result.totalBytes) == 1) {
+                notificationManager.notify(
+                    NOTIFICATION_ID,
+                    buildNotification("${item.fileName} complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true)
+                )
             }
-            notificationManager.notify(
-                NOTIFICATION_ID,
-                buildNotification("${item.fileName} complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true)
-            )
         } catch (error: Exception) {
             val cancelled = error.message?.contains("cancelled", ignoreCase = true) == true
-            dao.findById(id)?.let {
-                dao.upsert(it.copy(
-                    state = if (cancelled) STATE_CANCELLED else STATE_FAILED,
-                    errorMessage = error.localizedMessage ?: "Download failed."
-                ))
-            }
+            dao.finishTransferWithError(
+                id,
+                if (cancelled) STATE_CANCELLED else STATE_FAILED,
+                error.localizedMessage ?: "Download failed."
+            )
             notificationManager.notify(
                 NOTIFICATION_ID,
                 buildNotification(
