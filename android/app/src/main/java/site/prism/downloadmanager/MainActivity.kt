@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -165,8 +166,10 @@ class MainActivity : ComponentActivity() {
                                                     Button(onClick = { shareDownload(item.id) }) {
                                                         Text("Share")
                                                     }
+                                                }
+                                                if (item.status == "Failed" || item.canOpen) {
                                                     Button(onClick = { deleteTarget = item }) {
-                                                        Text("Delete")
+                                                        Text(if (item.canOpen) "Delete" else "Remove")
                                                     }
                                                 }
                                                 if (item.status == "Waiting" ||
@@ -231,8 +234,9 @@ class MainActivity : ComponentActivity() {
         }
 
         return runCatching {
-            val fileName = URLUtil.guessFileName(uri.toString(), null, null)
-                .ifBlank { "download-${System.currentTimeMillis()}" }
+            val suggestedName = URLUtil.guessFileName(uri.toString(), null, null)
+                .ifBlank { "download" }
+            val fileName = uniqueDownloadName(suggestedName)
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
                 .setDescription("Downloading with Prism")
@@ -252,6 +256,21 @@ class MainActivity : ComponentActivity() {
         }.getOrElse { error ->
             "Could not start download: ${error.localizedMessage ?: "unknown error"}"
         }
+    }
+
+    private fun uniqueDownloadName(suggestedName: String): String {
+        val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+            ?: error("App download storage is unavailable.")
+        val original = File(suggestedName)
+        val baseName = original.nameWithoutExtension.ifBlank { "download" }
+        val extension = original.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
+        var candidate = suggestedName
+        var suffix = 1
+        while (File(directory, candidate).exists()) {
+            candidate = "$baseName ($suffix)$extension"
+            suffix++
+        }
+        return candidate
     }
 
     private fun refreshDownloads() {
