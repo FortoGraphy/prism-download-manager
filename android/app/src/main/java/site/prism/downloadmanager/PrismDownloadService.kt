@@ -212,10 +212,11 @@ class PrismDownloadService : Service() {
         }
     }
 
-    private fun configuredConcurrency(): Int =
-        getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private fun configuredConcurrency(): Int {
+        val selected = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
             .getInt(KEY_MAX_CONCURRENT_DOWNLOADS, DEFAULT_CONCURRENCY)
-            .coerceIn(ALLOWED_CONCURRENCY)
+        return if (selected in ALLOWED_CONCURRENCY) selected else DEFAULT_CONCURRENCY
+    }
 
     private fun buildForegroundNotification(title: String): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
