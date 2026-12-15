@@ -199,7 +199,7 @@ class PrismDownloadService : Service() {
                 } finally {
                     synchronized(this@PrismDownloadService) {
                         queueWorkers.remove(worker)
-                        queueWorkerActive = queueWorkers.isNotEmpty()
+                        if (!serviceDestroyed) queueWorkerActive = queueWorkers.isNotEmpty()
                     }
                     val hasMore = !serviceDestroyed && runCatching {
                         database().engineTransferDao().getNextQueued() != null
@@ -214,8 +214,11 @@ class PrismDownloadService : Service() {
                             if (!serviceDestroyed && queueWorkers.isEmpty() && controls.isEmpty()) lastStartId else 0
                         }
                         if (idleStartId > 0) {
-                            stopForeground(STOP_FOREGROUND_DETACH)
-                            if (!stopSelfResult(idleStartId)) ensureQueueWorkers()
+                            if (stopSelfResult(idleStartId)) {
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                            } else {
+                                ensureQueueWorkers()
+                            }
                         }
                     }
                 }
