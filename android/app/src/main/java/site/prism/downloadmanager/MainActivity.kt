@@ -280,7 +280,7 @@ class MainActivity : ComponentActivity() {
         val original = File(safeName)
         val baseName = original.nameWithoutExtension.ifBlank { "download" }
         val extension = original.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
-        var candidate = suggestedName
+        var candidate = safeName
         var suffix = 1
         while (File(directory, candidate).exists()) {
             candidate = "$baseName ($suffix)$extension"
