@@ -121,6 +121,46 @@ class MainActivity : ComponentActivity() {
                             }) { Text("Refresh") }
                         }
                         Text(message, style = MaterialTheme.typography.bodySmall)
+                        if (engineTransfers.isNotEmpty()) {
+                            Text("Prism Engine transfers", style = MaterialTheme.typography.titleMedium)
+                            engineTransfers.forEach { transfer ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(transfer.fileName, style = MaterialTheme.typography.titleSmall)
+                                        Text(transfer.state, style = MaterialTheme.typography.bodySmall)
+                                        if ((transfer.totalBytes ?: 0L) > 0L) {
+                                            val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
+                                            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                                            Text("\${percent}% • \${formatBytes(transfer.downloadedBytes)} / \${formatBytes(transfer.totalBytes ?: 0L)}")
+                                        } else if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
+                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                            Text(formatBytes(transfer.downloadedBytes))
+                                        }
+                                        transfer.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
+                                                Button(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
+                                            }
+                                            if (transfer.state == PrismDownloadService.STATE_PAUSED) {
+                                                Button(onClick = { PrismDownloadService.resume(this@MainActivity, transfer.id) }) { Text("Resume") }
+                                            }
+                                            if (transfer.state == PrismDownloadService.STATE_DOWNLOADING ||
+                                                transfer.state == PrismDownloadService.STATE_PAUSED ||
+                                                transfer.state == PrismDownloadService.STATE_QUEUED
+                                            ) {
+                                                Button(onClick = {
+                                                    PrismDownloadService.cancel(this@MainActivity, transfer.id)
+                                                    refreshEngineTransfers()
+                                                }) { Text("Cancel") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         deleteTarget?.let { item ->
                             AlertDialog(
                                 onDismissRequest = { deleteTarget = null },
