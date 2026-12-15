@@ -9,6 +9,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Query
 
 
@@ -76,6 +78,22 @@ abstract class PrismDatabase : RoomDatabase() {
     abstract fun engineTransferDao(): EngineTransferDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""CREATE TABLE IF NOT EXISTS engine_transfers (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    sourceUrl TEXT NOT NULL,
+                    fileName TEXT NOT NULL,
+                    destinationPath TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    downloadedBytes INTEGER NOT NULL,
+                    totalBytes INTEGER,
+                    createdAtEpochMs INTEGER NOT NULL,
+                    errorMessage TEXT
+                )""")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PrismDatabase? = null
 
@@ -85,7 +103,7 @@ abstract class PrismDatabase : RoomDatabase() {
                     context.applicationContext,
                     PrismDatabase::class.java,
                     "prism-downloads.db"
-                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
             }
     }
 }
