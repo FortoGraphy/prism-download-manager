@@ -66,12 +66,6 @@ class HttpDownloadEngine(
         control: DownloadControl,
         onProgress: (Progress) -> Unit
     ): Result {
-    fun download(
-        sourceUrl: String,
-        destination: File,
-        control: DownloadControl = DownloadControl(),
-        onProgress: (Progress) -> Unit = {}
-    ): Result {
         require(validateDownloadUrl(sourceUrl) != null) { "Only valid HTTP and HTTPS URLs are supported." }
         require(bufferSize > 0)
         destination.parentFile?.let {
