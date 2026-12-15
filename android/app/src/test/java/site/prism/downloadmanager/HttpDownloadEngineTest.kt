@@ -110,7 +110,6 @@ class HttpDownloadEngineTest {
         }
     }
 
-}
 
     @Test
     fun rejectsPartialResponseWithWrongRangeStartAndPreservesExistingPartialFile() {
@@ -161,3 +160,4 @@ class HttpDownloadEngineTest {
         }
     }
 
+}
