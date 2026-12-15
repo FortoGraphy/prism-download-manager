@@ -4,8 +4,10 @@ import {
   clampToViewport,
   effectiveOffset,
   hostOfUrl,
+  isRemembered,
   normalizeOffset,
   normalizePositions,
+  offsetToKeepOnEnable,
   offsetFromPlacement,
   placementFromOffset,
   sameOffset,
@@ -66,6 +68,26 @@ describe('saved positions', () => {
     const next = withoutSites(map, new Set(['a.test', 'c.test']));
     expect(Object.keys(next)).toEqual(['b.test']);
     expect(Object.keys(map)).toHaveLength(3);
+  });
+});
+
+describe('switching "remember" on after the button was moved', () => {
+  const moved = { dx: -30, dy: 12 };
+  const on = withRemember({}, 'a.test', true);
+  it('keeps the position the button already has', () => {
+    expect(offsetToKeepOnEnable(false, on, 'a.test', moved)).toEqual(moved);
+  });
+  it('keeps nothing when it was on already, is still off, or the button was never moved', () => {
+    expect(offsetToKeepOnEnable(true, on, 'a.test', moved)).toBeNull();
+    expect(offsetToKeepOnEnable(false, withRemember({}, 'a.test', false), 'a.test', moved)).toBeNull();
+    expect(offsetToKeepOnEnable(false, on, 'a.test', null)).toBeNull();
+    expect(offsetToKeepOnEnable(false, on, 'b.test', moved)).toBeNull();
+  });
+  it('replaces an older stored position, and the stored one wins only if nothing was moved', () => {
+    const old = withOffset(on, 'a.test', { dx: 1, dy: 1 });
+    expect(offsetToKeepOnEnable(false, old, 'a.test', moved)).toEqual(moved);
+    expect(offsetToKeepOnEnable(false, old, 'a.test', null)).toBeNull();
+    expect(isRemembered(old, 'a.test')).toBe(true);
   });
 });
 

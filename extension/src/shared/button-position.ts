@@ -68,6 +68,19 @@ export function effectiveOffset(map: SavedPositions, host: string): ButtonOffset
   return e?.remember && e.offset ? e.offset : null;
 }
 
+export function isRemembered(map: SavedPositions, host: string): boolean {
+  return !!own(map, host)?.remember;
+}
+
+/**
+ * "Remember" was just switched on: the position the user had already given the button on this
+ * page is stored, over an older stored one. Nothing is kept when it was on before or the button
+ * was never moved.
+ */
+export function offsetToKeepOnEnable(wasOn: boolean, map: SavedPositions, host: string, moved: ButtonOffset | null): ButtonOffset | null {
+  return !wasOn && isRemembered(map, host) && moved ? moved : null;
+}
+
 export function withRemember(map: SavedPositions, host: string, on: boolean): SavedPositions {
   if (!usable(host)) return map;
   const cur = own(map, host);

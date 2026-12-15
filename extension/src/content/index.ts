@@ -1,6 +1,6 @@
 /** Content script (all frames, document_start): bypass modifier + video button. */
 import { api } from '../shared/api';
-import { POSITIONS_KEY, effectiveOffset, normalizePositions, siteHost, withOffset } from '../shared/button-position';
+import { type ButtonOffset, POSITIONS_KEY, effectiveOffset, isRemembered, normalizePositions, offsetToKeepOnEnable, siteHost, withOffset } from '../shared/button-position';
 import { isExcluded } from '../shared/rules';
 import { STATE_KEY, normalizeState } from '../shared/settings';
 import { initBypass, setBypassKey } from './bypass';
@@ -29,8 +29,7 @@ if (!window.__prismContentLoaded) {
 
   // The saved position of this site (the top-level page's host, also inside an embedded player).
   const site = siteHost(location);
-  const applyPositions = (raw: unknown) => button.setSavedOffset(site ? effectiveOffset(normalizePositions(raw), site) : null);
-  button.onCommit((offset) => {
+  const save = (offset: ButtonOffset) => {
     if (!site) return;
     // Read right before writing, so a change made to another site meanwhile is not overwritten.
     api.storage.local
@@ -41,7 +40,18 @@ if (!window.__prismContentLoaded) {
         return next === cur ? undefined : api.storage.local.set({ [POSITIONS_KEY]: next });
       })
       .catch(() => {});
-  });
+  };
+  button.onCommit(save);
+  let wasRemembered = false;
+  const applyPositions = (raw: unknown) => {
+    const map = normalizePositions(raw);
+    // Switched on after the button was already moved: that position is kept. Only the tab the user
+    // is looking at answers, so a background tab with an old drag can't overwrite it.
+    const keep = site && document.visibilityState === 'visible' ? offsetToKeepOnEnable(wasRemembered, map, site, button.getOffset()) : null;
+    wasRemembered = !!site && isRemembered(map, site);
+    button.setSavedOffset(site ? effectiveOffset(map, site) : null);
+    if (keep) save(keep);
+  };
 
   api.storage.local
     .get([STATE_KEY, POSITIONS_KEY])

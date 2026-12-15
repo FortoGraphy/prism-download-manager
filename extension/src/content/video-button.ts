@@ -206,6 +206,11 @@ export class VideoButton {
     if (this.current) this.position();
   }
 
+  /** Where the user has put the button on this page (null = the automatic place). */
+  getOffset(): ButtonOffset | null {
+    return this.offset;
+  }
+
   /** Called with the final offset every time a drag ends (the caller decides whether to store it). */
   onCommit(cb: (o: ButtonOffset) => void): void {
     this.committed = cb;
