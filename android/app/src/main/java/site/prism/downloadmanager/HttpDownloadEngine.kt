@@ -79,7 +79,11 @@ class HttpDownloadEngine(
 
             val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 .takeIf { it >= 0L }
-            val total = if (responseLength == null) null else offset + responseLength
+            val rangeTotal = if (append) {
+                Regex("/(\\d+)$").find(connection.getHeaderField("Content-Range").orEmpty())
+                    ?.groupValues?.get(1)?.toLongOrNull()
+            } else null
+            val total = rangeTotal ?: responseLength?.let { offset + it }
             val startedAt = System.nanoTime()
             var downloaded = offset
             connection.inputStream.use { input ->
