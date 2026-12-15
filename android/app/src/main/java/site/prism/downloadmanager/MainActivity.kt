@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
                                                 Button(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
                                             }
                                             if (transfer.state == PrismDownloadService.STATE_PAUSED) {
-                                                Button(onClick = { PrismDownloadService.resume(this@MainActivity, transfer.id) }) { Text("Resume") }
+                                                Button(onClick = { resumeEngineTransfer(transfer) }) { Text("Resume") }
                                             }
                                             if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
                                                 Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
@@ -310,12 +310,31 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshEngineTransfers() {
         lifecycleScope.launch {
-            runCatching { database.engineTransferDao().getAll() }
-                .onSuccess { records ->
-                    engineTransfers.clear()
-                    engineTransfers.addAll(records)
+            runCatching {
+                val dao = database.engineTransferDao()
+                val records = dao.getAll()
+                records.filter {
+                    it.state == PrismDownloadService.STATE_DOWNLOADING &&
+                        !PrismDownloadService.isActive(it.id)
+                }.forEach { stale ->
+                    dao.upsert(stale.copy(state = PrismDownloadService.STATE_PAUSED))
                 }
+                dao.getAll()
+            }.onSuccess { records ->
+                engineTransfers.clear()
+                engineTransfers.addAll(records)
+            }
         }
+    }
+
+    private fun resumeEngineTransfer(transfer: EngineTransfer) {
+        runCatching {
+            PrismDownloadService.start(this, transfer.id, transfer.sourceUrl, transfer.fileName)
+            message = "Resuming saved partial download."
+        }.onFailure {
+            message = "Could not resume download."
+        }
+        refreshEngineTransfers()
     }
 
     private fun openEngineTransfer(transfer: EngineTransfer) {
