@@ -9,6 +9,8 @@ This directory contains the first native Android application slice for issue #20
 - Download list is restored from Android's DownloadManager database when the app is reopened.
 - Progress and byte counts refresh automatically while the app is in the foreground.
 - Active downloads can be cancelled; completed files can be opened with an installed app.
+- Download filenames are made unique when a file with the suggested name already exists, preventing accidental overwrites.
+- Failed download records can be removed from the list without retrying them.
 - Failed downloads show a readable failure reason and can be retried using their original URL.
 - Completed files can be shared with other Android apps through the system share sheet.
 - Completed downloads can be deleted with an explicit confirmation; Android removes the downloaded file and its system record.
