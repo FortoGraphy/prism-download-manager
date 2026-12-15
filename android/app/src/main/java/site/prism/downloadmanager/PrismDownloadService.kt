@@ -54,7 +54,6 @@ class PrismDownloadService : Service() {
                     return START_NOT_STICKY
                 }
                 val destination = File(directory, fileName)
-                currentNotificationTransferId = id
                 startForeground(NOTIFICATION_ID, buildNotification("Preparing $fileName", 0, 0, true))
                 enqueueTransfer(id, url, fileName, destination)
             }
@@ -113,17 +112,27 @@ class PrismDownloadService : Service() {
         }
     }
 
+    @Synchronized
     private fun ensureQueueWorker() {
         if (queueWorker?.isActive == true) return
+        queueWorkerActive = true
         queueWorker = serviceScope.launch {
-            val dao = database().engineTransferDao()
-            while (true) {
-                val next = dao.getNextQueued() ?: break
-                if (!runTransfer(next)) continue
-            }
-            if (controls.isEmpty()) {
-                stopForeground(STOP_FOREGROUND_DETACH)
-                stopSelf()
+            try {
+                val dao = database().engineTransferDao()
+                while (true) {
+                    val next = dao.getNextQueued() ?: break
+                    if (!runTransfer(next)) continue
+                }
+            } finally {
+                queueWorkerActive = false
+                synchronized(this@PrismDownloadService) { queueWorker = null }
+                val hasMore = database().engineTransferDao().getNextQueued() != null
+                if (hasMore) {
+                    ensureQueueWorker()
+                } else if (controls.isEmpty()) {
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopSelf()
+                }
             }
         }
     }
@@ -266,6 +275,9 @@ class PrismDownloadService : Service() {
         const val STATE_CANCELLED = "Cancelled"
 
         private val controls = ConcurrentHashMap<Long, DownloadControl>()
+        @Volatile private var queueWorkerActive = false
+
+        fun isQueueActive(): Boolean = queueWorkerActive
 
         fun start(context: Context, id: Long, url: String, fileName: String) {
             val intent = Intent(context, PrismDownloadService::class.java).apply {
