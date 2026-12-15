@@ -2,8 +2,12 @@ package site.prism.downloadmanager
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -34,19 +39,31 @@ data class DownloadItem(
     val fileName: String,
     val status: String,
     val downloadedBytes: Long,
-    val totalBytes: Long
+    val totalBytes: Long,
+    val canOpen: Boolean
 ) {
     val progress: Int
-        get() = if (totalBytes > 0) ((downloadedBytes * 100) / totalBytes).toInt() else 0
+        get() = if (totalBytes > 0) {
+            ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
+        } else {
+            0
+        }
 }
 
 class MainActivity : ComponentActivity() {
     private val downloads = mutableStateListOf<DownloadItem>()
     private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val refreshTask = object : Runnable {
+        override fun run() {
+            refreshDownloads()
+            handler.postDelayed(this, REFRESH_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        refreshDownloads()
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -83,12 +100,39 @@ class MainActivity : ComponentActivity() {
                                     Card(modifier = Modifier.fillMaxWidth()) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text(item.fileName, style = MaterialTheme.typography.titleSmall)
                                             Text(item.status, style = MaterialTheme.typography.bodySmall)
                                             if (item.totalBytes > 0) {
-                                                Text("${item.progress}% • ${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}")
+                                                LinearProgressIndicator(
+                                                    progress = { item.progress / 100f },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                Text(
+                                                    "${item.progress}% • ${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}",
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            } else if (item.status == "Downloading") {
+                                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (item.canOpen) {
+                                                    Button(onClick = { openDownload(item.id) }) {
+                                                        Text("Open")
+                                                    }
+                                                }
+                                                if (item.status == "Waiting" ||
+                                                    item.status == "Downloading" ||
+                                                    item.status == "Paused"
+                                                ) {
+                                                    Button(onClick = {
+                                                        cancelDownload(item.id)
+                                                        refreshDownloads()
+                                                    }) {
+                                                        Text("Cancel")
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -99,6 +143,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.removeCallbacks(refreshTask)
+        refreshTask.run()
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refreshTask)
+        super.onPause()
     }
 
     private fun enqueueDownload(rawUrl: String): String {
@@ -114,7 +169,9 @@ class MainActivity : ComponentActivity() {
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
                 .setDescription("Downloading with Prism")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                )
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(false)
                 .setDestinationInExternalFilesDir(
@@ -131,35 +188,84 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshDownloads() {
-        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val cursor = manager.query(DownloadManager.Query())
-        val latest = mutableListOf<DownloadItem>()
-        cursor.use {
-            val idColumn = it.getColumnIndex(DownloadManager.COLUMN_ID)
-            val titleColumn = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
-            val statusColumn = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
-            val downloadedColumn = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-            val totalColumn = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-            while (it.moveToNext()) {
-                val status = when (it.getInt(statusColumn)) {
-                    DownloadManager.STATUS_PENDING -> "Waiting"
-                    DownloadManager.STATUS_RUNNING -> "Downloading"
-                    DownloadManager.STATUS_PAUSED -> "Paused"
-                    DownloadManager.STATUS_SUCCESSFUL -> "Completed"
-                    DownloadManager.STATUS_FAILED -> "Failed"
-                    else -> "Unknown"
-                }
-                latest += DownloadItem(
-                    id = it.getLong(idColumn),
-                    fileName = it.getString(titleColumn) ?: "Download",
-                    status = status,
-                    downloadedBytes = it.getLong(downloadedColumn),
-                    totalBytes = it.getLong(totalColumn)
+        runCatching {
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val cursor = manager.query(DownloadManager.Query())
+            val latest = mutableListOf<DownloadItem>()
+            cursor.use {
+                val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                val titleColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+                val statusColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                val downloadedColumn = it.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
                 )
+                val totalColumn = it.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES
+                )
+                while (it.moveToNext()) {
+                    val id = it.getLong(idColumn)
+                    val statusCode = it.getInt(statusColumn)
+                    val status = when (statusCode) {
+                        DownloadManager.STATUS_PENDING -> "Waiting"
+                        DownloadManager.STATUS_RUNNING -> "Downloading"
+                        DownloadManager.STATUS_PAUSED -> "Paused"
+                        DownloadManager.STATUS_SUCCESSFUL -> "Completed"
+                        DownloadManager.STATUS_FAILED -> "Failed"
+                        else -> "Unknown"
+                    }
+                    latest += DownloadItem(
+                        id = id,
+                        fileName = it.getString(titleColumn) ?: "Download",
+                        status = status,
+                        downloadedBytes = it.getLong(downloadedColumn),
+                        totalBytes = it.getLong(totalColumn),
+                        canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL
+                    )
+                }
+            }
+            downloads.clear()
+            downloads.addAll(latest.sortedByDescending { it.id })
+        }.onFailure { error ->
+            message = "Could not refresh downloads: ${error.localizedMessage ?: "unknown error"}"
+        }
+    }
+
+    private fun cancelDownload(id: Long) {
+        runCatching {
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val removed = manager.remove(id)
+            message = if (removed > 0) {
+                "Download cancelled."
+            } else {
+                "Download is no longer active."
+            }
+        }.onFailure { error ->
+            message = "Could not cancel download: ${error.localizedMessage ?: "unknown error"}"
+        }
+    }
+
+    private fun openDownload(id: Long) {
+        runCatching {
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val uri = manager.getUriForDownloadedFile(id)
+                ?: error("The downloaded file is not available.")
+            val mimeType = manager.getMimeTypeForDownloadedFile(id)
+                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                    MimeTypeMap.getFileExtensionFromUrl(uri.toString())
+                )
+                ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        }.onFailure { error ->
+            message = if (error is android.content.ActivityNotFoundException) {
+                "No app is installed to open this file."
+            } else {
+                "Could not open file: ${error.localizedMessage ?: "unknown error"}"
             }
         }
-        downloads.clear()
-        downloads.addAll(latest.sortedByDescending { it.id })
     }
 
     private fun formatBytes(bytes: Long): String {
@@ -172,5 +278,9 @@ class MainActivity : ComponentActivity() {
             unit++
         } while (value >= 1024 && unit < units.lastIndex)
         return "%.1f %s".format(value, units[unit])
+    }
+
+    companion object {
+        private const val REFRESH_INTERVAL_MS = 1_000L
     }
 }
