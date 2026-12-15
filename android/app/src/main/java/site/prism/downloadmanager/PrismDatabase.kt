@@ -41,6 +41,18 @@ interface EngineTransferDao {
     @Query("SELECT * FROM engine_transfers WHERE state = 'Queued' ORDER BY createdAtEpochMs ASC, id ASC LIMIT 1")
     suspend fun getNextQueued(): EngineTransfer?
 
+    @Query("UPDATE engine_transfers SET state = 'Downloading', errorMessage = NULL WHERE id = :id AND state = 'Queued'")
+    suspend fun claimQueued(id: Long): Int
+
+    suspend fun claimNextQueued(): EngineTransfer? {
+        val candidate = getNextQueued() ?: return null
+        if (claimQueued(candidate.id) != 1) return null
+        return findById(candidate.id)
+    }
+
+    @Query("UPDATE engine_transfers SET state = :state, errorMessage = :errorMessage WHERE id = :id AND state IN ('Queued', 'Downloading', 'Paused')")
+    suspend fun updateActiveState(id: Long, state: String, errorMessage: String? = null): Int
+
     @Query("DELETE FROM engine_transfers WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
