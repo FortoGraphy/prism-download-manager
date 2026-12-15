@@ -7,12 +7,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -50,6 +52,7 @@ class PrismDownloadService : Service() {
             ACTION_RECOVER -> {
                 requestRecovery(startId, "Checking saved downloads")
             }
+            ACTION_CONFIG_CHANGED -> ensureQueueWorkers()
             ACTION_START -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 val url = intent.getStringExtra(EXTRA_URL).orEmpty()
@@ -64,7 +67,7 @@ class PrismDownloadService : Service() {
                     return START_NOT_STICKY
                 }
                 val destination = File(directory, fileName)
-                startForeground(NOTIFICATION_ID, buildNotification("Preparing $fileName", 0, 0, true))
+                startForeground(NOTIFICATION_ID, buildForegroundNotification("Preparing $fileName"))
                 enqueueTransfer(id, url, fileName, destination)
             }
             ACTION_PAUSE -> {
@@ -82,7 +85,7 @@ class PrismDownloadService : Service() {
                     val dao = database().engineTransferDao()
                     val nextState = if (activeControl != null) STATE_DOWNLOADING else STATE_QUEUED
                     if (dao.updateActiveState(id, nextState) > 0 && nextState == STATE_QUEUED) {
-                        ensureQueueWorker()
+                        ensureQueueWorkers()
                     }
                 }
             }
@@ -137,14 +140,14 @@ class PrismDownloadService : Service() {
         }
 
         if (hasQueuedWork) {
-            ensureQueueWorker()
+            ensureQueueWorkers()
         } else {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         }
     }
 
-    private var queueWorker: Job? = null
+    private val queueWorkers = mutableSetOf<Job>()
     @Volatile private var recoveryInProgress = false
 
     private fun enqueueTransfer(id: Long, url: String, fileName: String, destination: File) {
@@ -164,34 +167,64 @@ class PrismDownloadService : Service() {
                     errorMessage = null
                 )
             )
-            ensureQueueWorker()
+            ensureQueueWorkers()
         }
     }
 
     @Synchronized
-    private fun ensureQueueWorker() {
-        if (recoveryInProgress || queueWorker?.isActive == true) return
-        queueWorkerActive = true
-        queueWorker = serviceScope.launch {
-            try {
-                val dao = database().engineTransferDao()
-                while (true) {
-                    val next = dao.claimNextQueued() ?: break
-                    if (!runTransfer(next)) continue
-                }
-            } finally {
-                queueWorkerActive = false
-                synchronized(this@PrismDownloadService) { queueWorker = null }
-                val hasMore = database().engineTransferDao().getNextQueued() != null
-                if (hasMore) {
-                    ensureQueueWorker()
-                } else if (controls.isEmpty()) {
-                    stopForeground(STOP_FOREGROUND_DETACH)
-                    stopSelf()
+    private fun ensureQueueWorkers() {
+        if (recoveryInProgress) return
+        val limit = configuredConcurrency()
+        while (queueWorkers.size < limit) {
+            lateinit var worker: Job
+            worker = serviceScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val dao = database().engineTransferDao()
+                    while (true) {
+                        // If the user lowers the limit, let already-running transfers
+                        // finish but retire excess workers before claiming more work.
+                        val shouldRetire = synchronized(this@PrismDownloadService) {
+                            queueWorkers.size > configuredConcurrency()
+                        }
+                        if (shouldRetire) break
+                        val next = dao.claimNextQueued() ?: break
+                        runTransfer(next)
+                    }
+                } finally {
+                    synchronized(this@PrismDownloadService) {
+                        queueWorkers.remove(worker)
+                        queueWorkerActive = queueWorkers.isNotEmpty()
+                    }
+                    val hasMore = runCatching {
+                        database().engineTransferDao().getNextQueued() != null
+                    }.getOrDefault(false)
+                    if (hasMore) {
+                        ensureQueueWorkers()
+                    } else if (queueWorkers.isEmpty() && controls.isEmpty()) {
+                        stopForeground(STOP_FOREGROUND_DETACH)
+                        stopSelf()
+                    }
                 }
             }
+            queueWorkers.add(worker)
+            queueWorkerActive = true
+            worker.start()
         }
     }
+
+    private fun configuredConcurrency(): Int =
+        getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_MAX_CONCURRENT_DOWNLOADS, DEFAULT_CONCURRENCY)
+            .coerceIn(ALLOWED_CONCURRENCY)
+
+    private fun buildForegroundNotification(title: String): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Prism Download Manager")
+            .setContentText(title)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build()
 
     private suspend fun runTransfer(item: EngineTransfer): Boolean {
         val id = item.id
@@ -206,30 +239,30 @@ class PrismDownloadService : Service() {
             return false
         }
         val destination = File(item.destinationPath)
-        currentNotificationTransferId = id
         notificationManager.notify(
-            NOTIFICATION_ID,
-            buildNotification("Downloading ${item.fileName}", item.downloadedBytes, item.totalBytes ?: 0L, item.totalBytes != null)
+            notificationId(id),
+            buildNotification("Downloading ${item.fileName}", item.downloadedBytes, item.totalBytes ?: 0L, item.totalBytes != null, id)
         )
         try {
             val result = HttpDownloadEngine().download(item.sourceUrl, destination, control) { progress ->
                 runBlocking {
                     dao.updateProgress(id, progress.downloadedBytes, progress.totalBytes)
                     notificationManager.notify(
-                        NOTIFICATION_ID,
+                        notificationId(id),
                         buildNotification(
                             item.fileName,
                             progress.downloadedBytes,
                             progress.totalBytes ?: 0L,
-                            progress.totalBytes != null
+                            progress.totalBytes != null,
+                            id
                         )
                     )
                 }
             }
             if (dao.completeTransfer(id, result.downloadedBytes, result.totalBytes) == 1) {
                 notificationManager.notify(
-                    NOTIFICATION_ID,
-                    buildNotification("${item.fileName} complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true)
+                    notificationId(id),
+                    buildNotification("${item.fileName} complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true, id)
                 )
             }
         } catch (error: Exception) {
@@ -240,12 +273,13 @@ class PrismDownloadService : Service() {
                 error.localizedMessage ?: "Download failed."
             )
             notificationManager.notify(
-                NOTIFICATION_ID,
+                notificationId(id),
                 buildNotification(
                     if (cancelled) "${item.fileName} cancelled" else "${item.fileName} failed",
                     item.downloadedBytes,
                     item.totalBytes ?: 0L,
-                    false
+                    false,
+                    id
                 )
             )
         } finally {
@@ -254,10 +288,13 @@ class PrismDownloadService : Service() {
         return true
     }
 
-    private fun buildNotification(title: String, downloaded: Long, total: Long, determinate: Boolean): Notification {
-        val pauseIntent = servicePendingIntent(ACTION_PAUSE, 1)
-        val resumeIntent = servicePendingIntent(ACTION_RESUME, 2)
-        val cancelIntent = servicePendingIntent(ACTION_CANCEL, 3)
+    private fun buildNotification(
+        title: String,
+        downloaded: Long,
+        total: Long,
+        determinate: Boolean,
+        transferId: Long
+    ): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Prism Download Manager")
@@ -269,26 +306,30 @@ class PrismDownloadService : Service() {
                 if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0,
                 !determinate
             )
-            .addAction(0, "Pause", pauseIntent)
-            .addAction(0, "Resume", resumeIntent)
-            .addAction(0, "Cancel", cancelIntent)
+            .addAction(0, "Pause", servicePendingIntent(ACTION_PAUSE, transferId))
+            .addAction(0, "Resume", servicePendingIntent(ACTION_RESUME, transferId))
+            .addAction(0, "Cancel", servicePendingIntent(ACTION_CANCEL, transferId))
         return builder.build()
     }
 
-    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
+    private fun notificationId(transferId: Long): Int {
+        val candidate = (transferId xor (transferId ushr 32)).toInt()
+        return if (candidate == NOTIFICATION_ID) candidate + 1 else candidate
+    }
+
+    private fun servicePendingIntent(action: String, transferId: Long): PendingIntent {
         val intent = Intent(this, PrismDownloadService::class.java).apply {
             this.action = action
-            putExtra(EXTRA_ID, currentNotificationTransferId)
+            data = Uri.parse("prism-download://transfer/$transferId/$action")
+            putExtra(EXTRA_ID, transferId)
         }
         return PendingIntent.getService(
             this,
-            requestCode,
+            notificationId(transferId) xor action.hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
-
-    private var currentNotificationTransferId: Long = 0L
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -312,12 +353,17 @@ class PrismDownloadService : Service() {
         private const val NOTIFICATION_ID = 2091
         private const val ACTION_START = "site.prism.downloadmanager.START"
         private const val ACTION_RECOVER = "site.prism.downloadmanager.RECOVER"
+        private const val ACTION_CONFIG_CHANGED = "site.prism.downloadmanager.CONFIG_CHANGED"
         private const val ACTION_PAUSE = "site.prism.downloadmanager.PAUSE"
         private const val ACTION_RESUME = "site.prism.downloadmanager.RESUME"
         private const val ACTION_CANCEL = "site.prism.downloadmanager.CANCEL"
         private const val EXTRA_ID = "transfer_id"
         private const val EXTRA_URL = "source_url"
         private const val EXTRA_FILE_NAME = "file_name"
+        private const val PREFERENCES_NAME = "prism_download_preferences"
+        private const val KEY_MAX_CONCURRENT_DOWNLOADS = "max_concurrent_downloads"
+        private const val DEFAULT_CONCURRENCY = 1
+        private val ALLOWED_CONCURRENCY = intArrayOf(1, 2, 3, 5)
 
         const val STATE_QUEUED = "Queued"
         const val STATE_DOWNLOADING = "Downloading"
@@ -330,6 +376,17 @@ class PrismDownloadService : Service() {
         @Volatile private var queueWorkerActive = false
 
         fun isQueueActive(): Boolean = queueWorkerActive
+
+        fun setMaxConcurrentDownloads(context: Context, count: Int) {
+            require(count in ALLOWED_CONCURRENCY) { "Concurrency must be one of 1, 2, 3 or 5." }
+            context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_MAX_CONCURRENT_DOWNLOADS, count)
+                .apply()
+            context.startService(Intent(context, PrismDownloadService::class.java).apply {
+                action = ACTION_CONFIG_CHANGED
+            })
+        }
 
         fun recover(context: Context) {
             val intent = Intent(context, PrismDownloadService::class.java).apply {
