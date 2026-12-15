@@ -42,7 +42,7 @@ json.dump(
     {
         "version": version,
         "notes": whats_new.split("\n", 1)[-1].strip(),
-        "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "pub_date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "platforms": platforms,
     },
     sys.stdout,

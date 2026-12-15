@@ -358,3 +358,41 @@ async fn the_piece_map_shows_the_pieces_on_disk() {
     assert!(engine.pieces("0123", 10).is_none());
     engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_files_of_an_added_torrent_can_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let a = contents(3, 2 * PIECE);
+    let b = contents(4, 2 * PIECE);
+    let source = TorrentSource::File(torrent(
+        "pick",
+        &[(&["a.bin"], a.clone()), (&["b.bin"], b.clone())],
+    ));
+    write(&out.join("pick").join("a.bin"), &a);
+    write(&out.join("pick").join("b.bin"), &b);
+    let engine = TorrentEngine::start_offline(out.clone()).await.unwrap();
+    let hash = engine
+        .add(&source, &out, Some(vec![0]), false)
+        .await
+        .unwrap();
+    let total = async |want: u64| {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(30) {
+            if let Some(p) = engine.progress(&hash)
+                && p.state != prism_torrent::TorrentState::Initializing
+                && p.total == want
+            {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    };
+    assert!(total(a.len() as u64).await, "only a.bin was asked for");
+    engine.set_only_files(&hash, &[0, 1]).await.unwrap();
+    assert!(total((a.len() + b.len()) as u64).await, "b.bin was added");
+    assert!(engine.set_only_files(&hash, &[5]).await.is_err());
+    assert!(engine.set_only_files("0123", &[0]).await.is_err());
+    engine.shutdown().await;
+}

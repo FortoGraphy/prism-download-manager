@@ -20,6 +20,35 @@ type Change = { since: string; icon: IconName; title: string; body: string; cred
  */
 const CHANGES: Change[] = [
   {
+    since: "1.3.4",
+    icon: "torrent",
+    title: tk("Choose the files again"),
+    body: tk("A torrent's menu has Choose files… to change what it downloads."),
+    credit: "limburatorul",
+  },
+  {
+    since: "1.3.4",
+    icon: "download",
+    title: tk("Second button in download windows"),
+    body: tk("Download later, pick a queue, or always one queue: Settings › General."),
+    credit: "mmchokor",
+  },
+  {
+    since: "1.3.4",
+    icon: "proxy",
+    title: tk("Torrents through the proxy"),
+    body: tk("A SOCKS5 proxy can carry the torrents too."),
+  },
+  {
+    since: "1.3.4",
+    icon: "globe",
+    title: tk("Bangla"),
+    body: tk("Prism speaks Bangla."),
+    credit: "abid112",
+    action: "language",
+  },
+  // 1.3.3
+  {
     since: "1.3.3",
     icon: "music",
     title: tk("Audio in more formats"),
@@ -61,42 +90,6 @@ const CHANGES: Change[] = [
     title: tk("Persian"),
     body: tk("Prism speaks Persian."),
     credit: "EbiDevSharp",
-    action: "language",
-  },
-  // 1.3.2
-  {
-    since: "1.3.2",
-    icon: "columns",
-    title: tk("Arrange the columns"),
-    body: tk("Drag a column header to put the column where you want it."),
-    credit: "JlassiRafet",
-  },
-  {
-    since: "1.3.2",
-    icon: "sidebar",
-    title: tk("Narrow sidebar"),
-    body: tk("The button next to the Prism logo narrows the sidebar to its icons."),
-    credit: "JlassiRafet",
-  },
-  {
-    since: "1.3.2",
-    icon: "tag",
-    title: tk("Move to category"),
-    body: tk("Right-click downloads to move them to another category."),
-    credit: "limburatorul",
-  },
-  {
-    since: "1.3.2",
-    icon: "subtitle",
-    title: tk("Auto-generated subtitles"),
-    body: tk("When a video has no subtitles in your languages, Prism can save the ones the site made automatically."),
-  },
-  {
-    since: "1.3.2",
-    icon: "globe",
-    title: tk("Greek"),
-    body: tk("Prism speaks Greek."),
-    credit: "Camthalion77",
     action: "language",
   },
 ];

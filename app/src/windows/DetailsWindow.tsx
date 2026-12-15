@@ -8,7 +8,7 @@ import { Icon } from "../design/icons";
 import { api, inTauri } from "../lib/api";
 import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
-import { canPause, formatPct, progressOf, statusView } from "../lib/present";
+import { canPause, formatPct, progressOf, statusView, toggledSpeedLimit } from "../lib/present";
 import { useApp } from "../lib/store";
 import { attempt } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
@@ -206,7 +206,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
           <Icon name={fewer ? "chevron-down" : "chevron-up"} size={14} /> {fewer ? t("More details") : t("Fewer details")}
         </button>
         <label className="opt" data-tip={limit === 0 && settings?.downloads.speedLimiterEnabled ? t("Also shares the global {speed} limit (Settings → Speed & queues)", { speed: formatSpeed(settings.downloads.speedLimit) }) : undefined}>
-          <Switch checked={limit > 0} label={t("Limit speed")} onChange={(on) => setLimit(on ? limit || 2 * 1024 * 1024 : 0)} />
+          <Switch checked={limit > 0} label={t("Limit speed")} onChange={(on) => setLimit(toggledSpeedLimit(on, settings?.downloads.speedLimit))} />
           {t("Limit")}
           {limit === 0 && settings?.downloads.speedLimiterEnabled && <span className="text-tertiary"> {t("(global {speed} applies)", { speed: formatSpeed(settings.downloads.speedLimit) })}</span>}
         </label>

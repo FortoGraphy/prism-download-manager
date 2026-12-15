@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns, toggleColumn } from "./columns";
-import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView } from "./present";
+import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView, toggledSpeedLimit } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
 import { clickSelect, dragSelect, moveSelect } from "./selection";
@@ -142,6 +142,14 @@ describe("columns", () => {
 });
 
 describe("present", () => {
+  it("starts the per-download limit at the saved rate and clears it when switched off (#346)", () => {
+    expect(toggledSpeedLimit(true, 800 * 1024)).toBe(800 * 1024);
+    expect(toggledSpeedLimit(false, 800 * 1024)).toBe(0);
+  });
+  it("falls back to 2 MB/s when the saved rate is unlimited or unavailable", () => {
+    expect(toggledSpeedLimit(true, 0)).toBe(2 * 1024 * 1024);
+    expect(toggledSpeedLimit(true, undefined)).toBe(2 * 1024 * 1024);
+  });
   it("status and progress", () => {
     expect(statusView(item({ status: "failed", error: "403 Forbidden" })).detail).toBe("403 Forbidden");
     expect(statusView(item(), { id: "a", status: "paused", downloaded: 1, speed: 0, connections: 0 }).label).toBe("Paused");

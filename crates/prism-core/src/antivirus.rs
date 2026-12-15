@@ -146,6 +146,8 @@ pub async fn scan(cfg: &Antivirus, file: &Path) -> ScanResult {
         .collect();
     let mut cmd = Command::new(&exe);
     cmd.args(&args);
+    // From the AppImage, clamscan loaded the AppImage's OpenSSL and failed (#343).
+    prism_engine::util::use_system_env_async(&mut cmd);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     match cmd.output().await {

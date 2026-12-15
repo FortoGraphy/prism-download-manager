@@ -1222,6 +1222,10 @@ td.num { text-align: right; }
 }
 .next-card b { color: var(--text-primary); }
 .next-card code { overflow-wrap: anywhere; }
+.next-star { margin: 1rem 0 0; padding: 0.9rem 0 0; border-top: 1px solid var(--card-border-strong); display: grid; gap: 0.65rem; }
+.next-star p { margin: 0; font-size: 0.88rem; }
+.next-star-btn { justify-self: start; padding: 0.5rem 0.95rem; font-size: 0.88rem; }
+.next-star-btn .i { color: #f2b705; }
 .next-foot { margin: 0.9rem 0 0; font-size: 0.85rem; }
 .next-foot a { color: var(--accent); }
 .next-close {

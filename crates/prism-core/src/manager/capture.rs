@@ -234,6 +234,18 @@ pub(crate) fn name_from_url(url: &str) -> String {
     }
 }
 
+/// The stream kind of a link added as a plain file whose server sent a playlist's type.
+fn stream_kind(kind: ItemKind, mime: Option<&str>) -> Option<ItemKind> {
+    if kind != ItemKind::Http {
+        return None;
+    }
+    match prism_engine::filename::extension_for_mime(mime?)?.as_str() {
+        "m3u8" => Some(ItemKind::Hls),
+        "mpd" => Some(ItemKind::Dash),
+        _ => None,
+    }
+}
+
 /// Extensions of the media files pages play and the video window saves.
 const MEDIA_EXTS: &[&str] = &[
     "mp4", "m4v", "webm", "mkv", "mov", "avi", "flv", "ts", "3gp", "ogv", "mp3", "m4a", "aac",
@@ -613,6 +625,19 @@ impl Core {
                     } else {
                         false
                     };
+                    // A playlist whose address doesn't end in .m3u8 or .mpd (#313): the server's
+                    // type says it is a stream, so it is downloaded as one instead of saving the
+                    // playlist's text.
+                    if let Some(kind) = stream_kind(p.info.kind, probe.mime.as_deref()) {
+                        p.info.kind = kind;
+                        p.item.kind = Some(kind);
+                        if !user_named {
+                            p.info.file_name = std::path::Path::new(&p.info.file_name)
+                                .with_extension("mp4")
+                                .to_string_lossy()
+                                .into_owned();
+                        }
+                    }
                     if renamed {
                         let cat = categories::classify(&categories_list, &p.info.file_name);
                         if cat != p.info.category {
@@ -663,23 +688,41 @@ impl Core {
         tokio::spawn(async move { core.probe_capture(&id).await });
     }
 
-    /// Whether a captured file falls into a category other than Other, by its name: the one the
-    /// browser gave, else the server's (the link was just tried), else the address's (#183).
-    fn has_category(
+    /// A skipped dialog (#183) still has to ask about an existing file (#340).
+    async fn show_browser_dialog(
         &self,
+        settings: &Settings,
         n: &NewItem,
-        probed: Option<&std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>>,
+        probe: Option<&jobs::ProbeResult>,
     ) -> bool {
-        let name = n
-            .file_name
-            .clone()
-            .or_else(|| match probed {
-                Some(Ok(p)) if !p.file_name.is_empty() => Some(p.file_name.clone()),
-                _ => None,
-            })
-            .unwrap_or_else(|| name_from_url(&n.url));
-        let st = self.0.state.lock();
-        categories::classify(&st.categories, &name) != categories::OTHER
+        let show = settings.general.show_capture_dialog;
+        let ask = settings.downloads.conflict == ConflictAction::Ask;
+        if show && !settings.general.skip_dialog_for_categorized {
+            return true;
+        }
+        if !show && !ask {
+            return false;
+        }
+        // Use the browser's name first, then the server's, then the address, as in the dialog.
+        let name = match (&n.file_name, probe) {
+            (Some(name), _) => {
+                let name = super::sanitize_name(name);
+                prism_engine::filename::with_mime_extension(
+                    &name,
+                    probe.and_then(|p| p.mime.as_deref()),
+                )
+                .unwrap_or(name)
+            }
+            (None, Some(p)) if !p.file_name.is_empty() => super::sanitize_name(&p.file_name),
+            _ => name_from_url(&n.url),
+        };
+        let category = categories::classify(&self.0.state.lock().categories, &name);
+        if show && category == categories::OTHER {
+            return true;
+        }
+        ask && tokio::fs::try_exists(self.resolve_save_dir(settings, &category).join(name))
+            .await
+            .unwrap_or(false)
     }
 
     pub fn pending_capture(&self, id: &str) -> Option<CaptureInfo> {
@@ -1255,6 +1298,78 @@ impl Core {
         engine.inspect(&source).await
     }
 
+    /// An added torrent's files and the indexes of the ones it downloads (#314).
+    pub async fn torrent_files(
+        &self,
+        id: &str,
+    ) -> Result<(prism_torrent::TorrentMeta, Vec<usize>)> {
+        let item = self.item(id).ok_or_else(|| anyhow!("unknown download"))?;
+        if item.kind != ItemKind::Torrent {
+            return Err(anyhow!("not a torrent"));
+        }
+        let engine = self.torrent_engine().await?;
+        let meta = match jobs::torrent_hash(&item).and_then(|h| engine.meta(&h)) {
+            Some(meta) => meta,
+            None => engine.layout(&jobs::torrent_source(&item)?).await?,
+        };
+        let selected = item
+            .request
+            .as_ref()
+            .and_then(|r| r.get("onlyFiles"))
+            .cloned()
+            .and_then(|v| serde_json::from_value::<Vec<usize>>(v).ok())
+            .unwrap_or_else(|| meta.files.iter().map(|f| f.index).collect());
+        Ok((meta, selected))
+    }
+
+    /// Downloads `files` of an added torrent from now on. A finished torrent given more files
+    /// starts again for them; the ones it has are checked, not downloaded again.
+    pub async fn set_torrent_files(&self, id: &str, mut files: Vec<usize>) -> Result<()> {
+        files.sort_unstable();
+        files.dedup();
+        if files.is_empty() {
+            return Err(anyhow!("Pick at least one file"));
+        }
+        let (meta, before) = self.torrent_files(id).await?;
+        if files
+            .iter()
+            .any(|f| !meta.files.iter().any(|m| m.index == *f))
+        {
+            return Err(anyhow!("not a file of this torrent"));
+        }
+        let size = meta
+            .files
+            .iter()
+            .filter(|f| files.contains(&f.index))
+            .map(|f| f.size)
+            .sum::<u64>();
+        let item = self.item(id).ok_or_else(|| anyhow!("unknown download"))?;
+        let engine = self.torrent_engine().await?;
+        if let Some(hash) = jobs::torrent_hash(&item).filter(|h| engine.is_managed(h))
+            && let Err(e) = engine.set_only_files(&hash, &files).await
+        {
+            // Still checking its data, say: the running job applies the saved choice.
+            tracing::info!(id, "torrent files saved, applied when it runs: {e:#}");
+        }
+        let again = item.status == Status::Completed && files.iter().any(|f| !before.contains(f));
+        let only = (files.len() < meta.files.len()).then_some(files);
+        self.with_item(id, |i| {
+            if let Some(r) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                r.insert("onlyFiles".into(), serde_json::json!(only));
+            }
+            i.size = Some(size);
+            i.downloaded = i.downloaded.min(size);
+            if again {
+                i.status = Status::Idle;
+                i.finished_at = None;
+            }
+        });
+        if again {
+            self.start_items(&[id.to_string()]);
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn add_torrent(
         &self,
@@ -1566,6 +1681,10 @@ impl Core {
                     self.emit(CoreEvent::LeftToBrowser { host });
                     return serde_json::json!({"ok": true, "accepted": false, "reason": "browserOnly"});
                 }
+                // Check the destination before the deadline check: a network folder can be slow.
+                let torrent = is_get(&n) && is_torrent_link(&n.url);
+                let probe = probed.as_ref().and_then(|p| p.as_ref().ok());
+                let show_dialog = !torrent && self.show_browser_dialog(&settings, &n, probe).await;
                 // The extension stops waiting at its deadline and lets the browser download the
                 // file: past it, a dialog would start the same download a second time (#130, #98).
                 if msg
@@ -1578,7 +1697,7 @@ impl Core {
                 }
                 // A link to a .torrent file: "Add torrent" opens (with the dialog off, the torrent
                 // goes straight into the list) instead of downloading the .torrent file (#20).
-                if is_get(&n) && is_torrent_link(&n.url) {
+                if torrent {
                     let start = if settings.downloads.auto_start {
                         StartMode::Now
                     } else {
@@ -1588,10 +1707,7 @@ impl Core {
                     self.open_torrent_link(n, CaptureSource::Browser, mode);
                     return serde_json::json!({"ok": true, "accepted": true});
                 }
-                if settings.general.show_capture_dialog
-                    && !(settings.general.skip_dialog_for_categorized
-                        && self.has_category(&n, probed.as_ref()))
-                {
+                if show_dialog {
                     let info = self.capture_probed(n, CaptureSource::Browser, probed, None);
                     serde_json::json!({"ok": true, "accepted": true, "downloadId": info.id})
                 } else {
@@ -1950,6 +2066,7 @@ const VIDEO_SITES: &[&str] = &[
     "twitter.com",
     "instagram.com",
     "tiktok.com",
+    "douyin.com",
     "facebook.com",
     "fb.watch",
     "reddit.com",
@@ -2633,6 +2750,49 @@ mod file_name_tests {
         ));
     }
 
+    // #313: a playlist at an address without .m3u8 was saved as the playlist's text.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_link_the_server_calls_a_playlist_is_downloaded_as_a_stream() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let url = "https://cdn.example.invalid/playlist/803491?token=t&lang=it";
+        let probe = |mime: &str| {
+            Ok(jobs::ProbeResult {
+                final_url: url.into(),
+                file_name: "803491.m3u8".into(),
+                size: Some(3380),
+                mime: Some(mime.into()),
+                resumable: false,
+            })
+        };
+        let add = |mime: &str| {
+            let info = core.capture(
+                NewItem {
+                    url: url.into(),
+                    ..Default::default()
+                },
+                CaptureSource::Browser,
+            );
+            core.apply_probe(&info.id, probe(mime), &core.settings());
+            core.confirm_capture(CaptureDecision {
+                id: info.id,
+                mode: StartMode::Later,
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let hls = add("application/vnd.apple.mpegurl");
+        assert_eq!(hls.kind, ItemKind::Hls);
+        assert_eq!(hls.file_name, "803491.mp4");
+        let dash = add("application/dash+xml; charset=utf-8");
+        assert_eq!(dash.kind, ItemKind::Dash);
+        // Any other type stays a file.
+        let text = add("text/plain");
+        assert_eq!(text.kind, ItemKind::Http);
+        assert_eq!(text.file_name, "803491.m3u8");
+        core.shutdown().await;
+    }
+
     async fn core_in(dir: &Path) -> Core {
         let core = Core::start(CoreOptions {
             data_dir: dir.join("data"),
@@ -2648,6 +2808,64 @@ mod file_name_tests {
         }))
         .unwrap();
         core
+    }
+
+    #[tokio::test]
+    async fn secondary_queue_preference_persists_and_uses_normal_queue_admission() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let main = core.queues().into_iter().find(|q| q.builtin).unwrap();
+        let mut custom = main.clone();
+        custom.id = "night".into();
+        custom.name = "Night downloads".into();
+        custom.builtin = false;
+        core.upsert_queue(custom.clone()).unwrap();
+
+        for (id, running) in [(&main.id, false), (&custom.id, true)] {
+            core.0
+                .state
+                .lock()
+                .queues
+                .iter_mut()
+                .find(|q| &q.id == id)
+                .unwrap()
+                .running = running;
+            core.update_settings(&json!({
+                "downloads": {"secondaryAction": {"type": "queue", "queueId": id}},
+            }))
+            .unwrap();
+            let db = crate::db::Db::open(&tmp.path().join("data/prism.db")).unwrap();
+            let stored: Settings =
+                serde_json::from_str(&db.get_setting("settings").unwrap().unwrap()).unwrap();
+            let crate::settings::SecondaryDownloadAction::Queue {
+                queue_id: preferred,
+            } = stored.downloads.secondary_action
+            else {
+                panic!("expected a persisted queue preference");
+            };
+            assert_eq!(&preferred, id);
+            let item = core
+                .add_items(
+                    vec![NewItem {
+                        url: "https://example.test/file.bin".into(),
+                        ..Default::default()
+                    }],
+                    StartMode::Queue(preferred),
+                )
+                .unwrap()
+                .remove(0);
+            let item = core.item(&item.id).unwrap();
+            assert_eq!(item.queue_id.as_ref(), Some(id));
+            assert_eq!(
+                item.status,
+                if running {
+                    Status::Queued
+                } else {
+                    Status::Idle
+                }
+            );
+            assert_eq!(core.queue_running(id), running);
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2884,6 +3102,62 @@ mod file_name_tests {
         )
         .await;
         assert_eq!(core.0.state.lock().captures.len(), 2);
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn skipped_browser_dialog_still_asks_about_existing_files() {
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&json!({
+            "downloads": {"conflict": "ask", "useCategoryFolders": true},
+        }))
+        .unwrap();
+        let dir = core.resolve_save_dir(&core.settings(), "compressed");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("saved.zip"), b"original").unwrap();
+        let download = |name: &str| {
+            core.handle_message(json!({
+                "type": "download", "url": server.url("/file/a.zip?size=1000"), "filename": name,
+            }))
+        };
+        // The dialog is off entirely, or skipped only for files with a category (#340).
+        for show in [false, true] {
+            core.update_settings(&json!({
+                "general": {"showCaptureDialog": show, "skipDialogForCategorized": true},
+            }))
+            .unwrap();
+            let reply = download("saved.zip").await;
+            let id = reply["downloadId"].as_str().unwrap();
+            let info = core.pending_capture(id).expect("ask before renaming");
+            assert!(info.exists);
+            assert_eq!(info.save_dir, dir);
+            assert_eq!(info.file_name, "saved.zip");
+            assert!(core.item(id).is_none());
+            core.cancel_capture(id);
+        }
+        // Without a browser filename, check the name from Content-Disposition.
+        let url = server.url("/file/a.zip?size=1000&cd=attachment%3B%20filename%3Dsaved.zip");
+        let reply = core
+            .handle_message(json!({"type": "download", "url": url}))
+            .await;
+        let id = reply["downloadId"].as_str().unwrap();
+        let info = core
+            .pending_capture(id)
+            .expect("ask about the server's name");
+        assert_eq!(info.file_name, "saved.zip");
+        assert!(info.exists);
+        core.cancel_capture(id);
+
+        let fresh = download("new.zip").await;
+        assert!(core.item(fresh["downloadId"].as_str().unwrap()).is_some());
+        core.update_settings(&json!({"downloads": {"conflict": "rename"}}))
+            .unwrap();
+        let rename = download("saved.zip").await;
+        assert!(core.item(rename["downloadId"].as_str().unwrap()).is_some());
         core.shutdown().await;
     }
 

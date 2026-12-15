@@ -16,6 +16,7 @@ pub(crate) fn ffmpeg_path(configured: Option<&Path>) -> PathBuf {
 fn command(ffmpeg: &Path) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(ffmpeg);
     cmd.stdin(Stdio::null()).kill_on_drop(true);
+    crate::util::use_system_env_async(&mut cmd);
     #[cfg(windows)]
     {
         // CREATE_NO_WINDOW: no console window flashing up from a GUI app.

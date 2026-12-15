@@ -1,7 +1,44 @@
-# Prism 1.3.3 — One beam. Many rays.
+# Prism 1.3.4 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.3.4
+
+* **Choose a torrent's files again** ([#314](https://github.com/FortoGraphy/prism-download-manager/issues/314)). Right-click a torrent → *Choose files…*
+  shows its files with the ones it downloads ticked; *Save* changes them, also while it runs. A
+  finished torrent given more files starts again for them, and the data it already has is
+  checked, not downloaded again. Thanks to limburatorul ([PR #329](https://github.com/FortoGraphy/prism-download-manager/pull/329))!
+* **The second button in download windows.** Settings → *General* → *Second button in download
+  windows*: *Download later* (as before), *Add to queue* (pick the queue each time) or always one
+  queue. Thanks to mmchokor ([PR #322](https://github.com/FortoGraphy/prism-download-manager/pull/322))!
+* **Torrents through the proxy** ([#363](https://github.com/FortoGraphy/prism-download-manager/issues/363)). With a SOCKS5 proxy, Settings → *Proxy* →
+  *Use it for torrents too* sends the torrents' connections to peers and the trackers' web
+  requests through it. Off by default; it takes effect after a restart.
+* **Bangla** for the app, thanks to abid112 ([PR #347](https://github.com/FortoGraphy/prism-download-manager/pull/347))! The browser extension gets Bangla
+  with its next update.
+* **Mark of the Web for videos, streams and torrents too**, and a switch for it ([#348](https://github.com/FortoGraphy/prism-download-manager/issues/348)):
+  Settings → *Security & antivirus* → *Mark files as downloaded from the internet* (Windows, on by default).
+  Thanks to limburatorul ([PR #326](https://github.com/FortoGraphy/prism-download-manager/pull/326))!
+* **Add URL with a stream link** ([#313](https://github.com/FortoGraphy/prism-download-manager/issues/313)): a link whose server says it is an HLS or DASH
+  playlist downloads as a video, not as the playlist file. Thanks to limburatorul ([PR #325](https://github.com/FortoGraphy/prism-download-manager/pull/325))!
+* **Douyin** is a video site for Prism. Thanks to limburatorul ([PR #328](https://github.com/FortoGraphy/prism-download-manager/pull/328))!
+
+### Fixes
+
+* **ClamAV in the AppImage** ([#343](https://github.com/FortoGraphy/prism-download-manager/issues/343)). Started from the AppImage, Prism gave the programs
+  it runs (the antivirus scan, ffmpeg, yt-dlp, the sound players, the browsers) the AppImage's
+  own libraries, and ClamAV stopped with an OpenSSL error. They now run with the system's.
+* **"Start minimized" with the tray icon hidden** ([#353](https://github.com/FortoGraphy/prism-download-manager/issues/353), [#342](https://github.com/FortoGraphy/prism-download-manager/issues/342)): Prism starts without
+  its window, as asked. Thanks to karayelxyz ([PR #354](https://github.com/FortoGraphy/prism-download-manager/pull/354))!
+* **An existing file is never renamed without asking** ([#340](https://github.com/FortoGraphy/prism-download-manager/issues/340)) when a browser download
+  skips the dialog: Prism asks what to do, as set in Settings. Thanks to La2o ([PR #357](https://github.com/FortoGraphy/prism-download-manager/pull/357))!
+* **A per-download speed limit** starts at the speed saved in Settings → *Speed & queues*
+  ([#346](https://github.com/FortoGraphy/prism-download-manager/issues/346)), even while the global limiter is off. Thanks to La2o ([PR #356](https://github.com/FortoGraphy/prism-download-manager/pull/356))!
+* **yt-dlp** is checked for an update once a day while Prism runs, not only at start. Thanks to
+  limburatorul ([PR #330](https://github.com/FortoGraphy/prism-download-manager/pull/330))!
+* **System title bar**: the smaller windows no longer show their title twice. Thanks to
+  limburatorul ([PR #327](https://github.com/FortoGraphy/prism-download-manager/pull/327))!
 
 ## What's new in 1.3.3
 

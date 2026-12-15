@@ -152,12 +152,14 @@ pub fn play(kind: &str, complete_sound: &str, volume: f32, custom: Option<PathBu
 /// sound starts (`turn` is no longer the latest) is stopped too.
 fn play_file(path: &Path, volume: f32, turn: u64, cap: Option<Duration>) -> bool {
     for (exe, args) in players(path, volume) {
-        let child = Command::new(exe)
-            .args(&args)
+        let mut cmd = Command::new(exe);
+        cmd.args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+            .stderr(Stdio::null());
+        // The system's player with the system's libraries, not the AppImage's (#343).
+        prism_core::platform::use_system_env(&mut cmd);
+        let child = cmd.spawn();
         let Ok(mut child) = child else {
             continue; // not installed
         };

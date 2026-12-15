@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Prism video backend: managed yt-dlp / ffmpeg / deno, probing, quality choices, download planning and ffmpeg post-processing."
 
 [dependencies]
+prism-engine = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 futures-util = { workspace = true }
