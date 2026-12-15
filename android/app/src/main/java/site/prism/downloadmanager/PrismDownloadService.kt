@@ -24,8 +24,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Foreground owner for Prism's custom HTTP engine.
  *
  * Transfers are persisted in Room and processed by a single-worker FIFO queue. The
- * engine retains incomplete bytes in a sibling .part file for manual resume after
- * process death. A single worker keeps notification actions tied to one active item.
+ * engine retains incomplete bytes in a sibling .part file for resume after process
+ * death. Queue claims and state transitions are conditional to prevent stale actions
+ * from restarting cancelled or paused work.
  */
 class PrismDownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
