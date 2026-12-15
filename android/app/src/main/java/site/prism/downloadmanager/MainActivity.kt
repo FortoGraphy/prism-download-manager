@@ -41,7 +41,9 @@ data class DownloadItem(
     val status: String,
     val downloadedBytes: Long,
     val totalBytes: Long,
-    val canOpen: Boolean
+    val canOpen: Boolean,
+    val sourceUrl: String,
+    val failureReason: String?
 ) {
     val progress: Int
         get() = if (totalBytes > 0) {
@@ -114,6 +116,9 @@ class MainActivity : ComponentActivity() {
                                         ) {
                                             Text(item.fileName, style = MaterialTheme.typography.titleSmall)
                                             Text(item.status, style = MaterialTheme.typography.bodySmall)
+                                            if (!item.failureReason.isNullOrBlank()) {
+                                                Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
+                                            }
                                             if (item.totalBytes > 0) {
                                                 LinearProgressIndicator(
                                                     progress = { item.progress / 100f },
@@ -127,6 +132,12 @@ class MainActivity : ComponentActivity() {
                                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (item.status == "Failed" && item.sourceUrl.isNotBlank()) {
+                                                    Button(onClick = {
+                                                        message = enqueueDownload(item.sourceUrl)
+                                                        refreshDownloads()
+                                                    }) { Text("Retry") }
+                                                }
                                                 if (item.canOpen) {
                                                     Button(onClick = { openDownload(item.id) }) {
                                                         Text("Open")
@@ -232,6 +243,8 @@ class MainActivity : ComponentActivity() {
                 val totalColumn = it.getColumnIndexOrThrow(
                     DownloadManager.COLUMN_TOTAL_SIZE_BYTES
                 )
+                val uriColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
+                val reasonColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
                 while (it.moveToNext()) {
                     val id = it.getLong(idColumn)
                     val statusCode = it.getInt(statusColumn)
@@ -249,7 +262,11 @@ class MainActivity : ComponentActivity() {
                         status = status,
                         downloadedBytes = it.getLong(downloadedColumn),
                         totalBytes = it.getLong(totalColumn),
-                        canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL
+                        canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL,
+                        sourceUrl = it.getString(uriColumn).orEmpty(),
+                        failureReason = if (statusCode == DownloadManager.STATUS_FAILED) {
+                            describeFailure(it.getInt(reasonColumn))
+                        } else null
                     )
                 }
             }
@@ -257,6 +274,23 @@ class MainActivity : ComponentActivity() {
             downloads.addAll(latest.sortedByDescending { it.id })
         }.onFailure { error ->
             message = "Could not refresh downloads: ${error.localizedMessage ?: "unknown error"}"
+        }
+    }
+
+    private fun describeFailure(reason: Int): String = when (reason) {
+        DownloadManager.ERROR_CANNOT_RESUME -> "The server or connection could not resume this download."
+        DownloadManager.ERROR_DEVICE_NOT_FOUND -> "The destination storage is unavailable."
+        DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "A file with this name already exists."
+        DownloadManager.ERROR_FILE_ERROR -> "A storage error interrupted the download."
+        DownloadManager.ERROR_HTTP_DATA_ERROR -> "A network data error interrupted the download."
+        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough free storage space."
+        DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "The link redirected too many times."
+        DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "The server returned an unsupported HTTP response."
+        DownloadManager.ERROR_UNKNOWN -> "An unknown error interrupted the download."
+        else -> if (reason >= 400 && reason < 600) {
+            "Server returned HTTP $reason."
+        } else {
+            "Download failed (reason $reason)."
         }
     }
 
