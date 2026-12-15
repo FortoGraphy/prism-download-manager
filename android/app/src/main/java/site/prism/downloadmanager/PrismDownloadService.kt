@@ -22,9 +22,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Foreground owner for Prism's custom HTTP engine.
  *
- * This first service slice supports start/pause/resume/cancel while the process is alive.
- * Room retains the last known transfer state; automatic process-death recovery is a
- * separate follow-up because the engine's in-memory control objects cannot survive death.
+ * Room retains transfer metadata and the engine retains incomplete bytes in a sibling
+ * .part file. On a later app launch, stale Downloading records are surfaced as Paused
+ * and can be explicitly restarted with the same ID and destination.
  */
 class PrismDownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -91,18 +91,20 @@ class PrismDownloadService : Service() {
 
     private fun beginTransfer(id: Long, url: String, fileName: String, destination: File) {
         val control = DownloadControl()
-        controls[id] = control
+        if (controls.putIfAbsent(id, control) != null) return
         serviceScope.launch {
             val dao = database().engineTransferDao()
+            val previous = dao.findById(id)
             val initial = EngineTransfer(
                 id = id,
                 sourceUrl = url,
                 fileName = fileName,
                 destinationPath = destination.absolutePath,
                 state = STATE_DOWNLOADING,
-                downloadedBytes = 0L,
-                totalBytes = null,
-                createdAtEpochMs = System.currentTimeMillis()
+                downloadedBytes = previous?.downloadedBytes ?: 0L,
+                totalBytes = previous?.totalBytes,
+                createdAtEpochMs = previous?.createdAtEpochMs ?: System.currentTimeMillis(),
+                errorMessage = null
             )
             dao.upsert(initial)
             try {
@@ -250,6 +252,8 @@ class PrismDownloadService : Service() {
                 context.startService(intent)
             }
         }
+
+        fun isActive(id: Long): Boolean = controls.containsKey(id)
 
         fun pause(context: Context, id: Long) = sendControl(context, ACTION_PAUSE, id)
         fun resume(context: Context, id: Long) = sendControl(context, ACTION_RESUME, id)
