@@ -50,6 +50,13 @@ class PrismDownloadService : Service() {
         }
 
         when (intent.action) {
+            ACTION_RECOVER -> {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification("Checking saved downloads", 0, 0, false)
+                )
+                serviceScope.launch { recoverInterruptedTransfers(startId) }
+            }
             ACTION_START -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 val url = intent.getStringExtra(EXTRA_URL).orEmpty()
@@ -288,6 +295,7 @@ class PrismDownloadService : Service() {
         private const val CHANNEL_ID = "prism_downloads"
         private const val NOTIFICATION_ID = 2091
         private const val ACTION_START = "site.prism.downloadmanager.START"
+        private const val ACTION_RECOVER = "site.prism.downloadmanager.RECOVER"
         private const val ACTION_PAUSE = "site.prism.downloadmanager.PAUSE"
         private const val ACTION_RESUME = "site.prism.downloadmanager.RESUME"
         private const val ACTION_CANCEL = "site.prism.downloadmanager.CANCEL"
@@ -306,6 +314,17 @@ class PrismDownloadService : Service() {
         @Volatile private var queueWorkerActive = false
 
         fun isQueueActive(): Boolean = queueWorkerActive
+
+        fun recover(context: Context) {
+            val intent = Intent(context, PrismDownloadService::class.java).apply {
+                action = ACTION_RECOVER
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
 
         fun start(context: Context, id: Long, url: String, fileName: String) {
             val intent = Intent(context, PrismDownloadService::class.java).apply {
