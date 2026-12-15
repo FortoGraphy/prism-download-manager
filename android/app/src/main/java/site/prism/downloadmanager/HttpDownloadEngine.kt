@@ -18,7 +18,9 @@ import java.nio.file.StandardCopyOption
 class HttpDownloadEngine(
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 15_000,
-    private val bufferSize: Int = 64 * 1024
+    private val bufferSize: Int = 64 * 1024,
+    private val maxRetries: Int = 2,
+    private val retryDelayMs: Long = 1_000L
 ) {
     data class Progress(
         val downloadedBytes: Long,
@@ -32,6 +34,38 @@ class HttpDownloadEngine(
         val totalBytes: Long?
     )
 
+    fun download(
+        sourceUrl: String,
+        destination: File,
+        control: DownloadControl = DownloadControl(),
+        onProgress: (Progress) -> Unit = {}
+    ): Result {
+        require(maxRetries >= 0) { "maxRetries cannot be negative." }
+        require(retryDelayMs >= 0L) { "retryDelayMs cannot be negative." }
+        var retries = 0
+        while (true) {
+            control.awaitIfRunning()
+            try {
+                return downloadOnce(sourceUrl, destination, control, onProgress)
+            } catch (error: InterruptedIOException) {
+                throw error
+            } catch (error: IOException) {
+                val retryable = (error as? HttpResponseException)?.retryable ?: true
+                if (!retryable || retries >= maxRetries) throw error
+                retries++
+                val retryAfter = (error as? HttpResponseException)?.retryAfterMs
+                val backoff = retryAfter ?: (retryDelayMs * (1L shl (retries - 1).coerceAtMost(10)))
+                Thread.sleep(backoff.coerceIn(0L, 30_000L))
+            }
+        }
+    }
+
+    private fun downloadOnce(
+        sourceUrl: String,
+        destination: File,
+        control: DownloadControl,
+        onProgress: (Progress) -> Unit
+    ): Result {
     fun download(
         sourceUrl: String,
         destination: File,
@@ -60,7 +94,17 @@ class HttpDownloadEngine(
 
             val code = connection.responseCode
             if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                throw IOException("Server returned HTTP $code.")
+                val retryable = code == 408 || code == 425 || code == 429 ||
+                    code == 500 || code == 502 || code == 503 || code == 504
+                val retryAfterMs = connection.getHeaderField("Retry-After")
+                    ?.toLongOrNull()
+                    ?.takeIf { it >= 0L }
+                    ?.times(1_000L)
+                throw HttpResponseException(
+                    "Server returned HTTP $code.",
+                    retryable = retryable,
+                    retryAfterMs = retryAfterMs
+                )
             }
 
             val append = offset > 0 && code == HttpURLConnection.HTTP_PARTIAL
@@ -70,7 +114,7 @@ class HttpDownloadEngine(
                 val rangeStart = Regex("^bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE)
                     .find(range)?.groupValues?.get(1)?.toLongOrNull()
                 if (rangeStart != offset) {
-                    throw IOException("Server returned an invalid byte range; expected $offset.")
+                    throw InvalidContentRangeException("Server returned an invalid byte range; expected $offset.")
                 }
             } else {
                 // A server that ignores Range (HTTP 200) cannot safely append.
@@ -128,6 +172,14 @@ class HttpDownloadEngine(
             connection?.disconnect()
         }
     }
+
+    private class HttpResponseException(
+        message: String,
+        val retryable: Boolean,
+        val retryAfterMs: Long? = null
+    ) : IOException(message)
+
+    private class InvalidContentRangeException(message: String) : IOException(message)
 }
 
 /** Thread-safe pause/resume/cancel gate for a running download. */
