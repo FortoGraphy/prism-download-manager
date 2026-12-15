@@ -322,7 +322,7 @@ class MainActivity : ComponentActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
         }.onFailure { error ->
-            message = "Could not open file: \${error.localizedMessage ?: "unknown error"}"
+            message = "Could not open file: ${error.localizedMessage ?: "unknown error"}"
         }
     }
 
