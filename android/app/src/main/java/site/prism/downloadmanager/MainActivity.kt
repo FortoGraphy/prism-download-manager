@@ -284,6 +284,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         loadDownloadMetadata()
+        // The Activity is foreground here, so it can safely ask the foreground
+        // service to reconcile persisted queue state after process death or force-stop.
+        PrismDownloadService.recover(this)
         refreshEngineTransfers()
         handler.removeCallbacks(refreshTask)
         refreshTask.run()
@@ -313,15 +316,9 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 val dao = database.engineTransferDao()
                 val records = dao.getAll()
-                records.filter { stale ->
-                    (stale.state == PrismDownloadService.STATE_DOWNLOADING &&
-                        !PrismDownloadService.isActive(stale.id)) ||
-                        (stale.state == PrismDownloadService.STATE_QUEUED &&
-                            !PrismDownloadService.isQueueActive())
-                }.forEach { stale ->
-                    dao.upsert(stale.copy(state = PrismDownloadService.STATE_PAUSED))
-                }
-                dao.getAll()
+                // Keep queued work intact while the foreground service starts.
+                // The service, not a UI refresh, owns queue recovery.
+                records
             }.onSuccess { records ->
                 engineTransfers.clear()
                 engineTransfers.addAll(records)
