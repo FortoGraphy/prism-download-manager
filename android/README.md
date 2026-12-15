@@ -34,6 +34,19 @@ gradle --no-daemon :app:assembleDebug
 
 The repository GitHub Actions workflow builds the debug APK when Android files change and uploads it as an artifact.
 
+## Resumable HTTP engine (under development)
+
+A standalone `HttpDownloadEngine` has been added as the first Prism-owned transfer primitive. It:
+
+- Uses HTTP Range requests when a sibling `.part` file already exists.
+- Verifies the server's `Content-Range` start offset before appending.
+- Restarts from byte zero if a server ignores Range and returns HTTP 200.
+- Keeps incomplete data separate from the final destination and moves it into place only after the response length is verified.
+- Exposes progress, total bytes, and a bytes-per-second estimate.
+- Provides a thread-safe pause/resume/cancel control gate; cancellation leaves the partial file available for a later resume.
+
+This engine is not yet connected to the Compose UI or a foreground service. The current app continues to use Android `DownloadManager` for user-started transfers until the persistent service and recovery flow are implemented and tested. The engine currently supports a single connection; segmented downloads, retry/backoff, authentication headers, and end-to-end device testing remain outstanding.
+
 ## Architecture and known limitations
 
 The Android app is deliberately independent of the Tauri desktop shell. Android's `DownloadManager` owns the transfer lifecycle in this first slice. It keeps transfers running when the UI is closed and delegates connectivity handling and completion notifications to the OS.
