@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
                                         if ((transfer.totalBytes ?: 0L) > 0L) {
                                             val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
                                             LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-                                            Text("\${percent}% • \${formatBytes(transfer.downloadedBytes)} / \${formatBytes(transfer.totalBytes ?: 0L)}")
+                                            Text("${percent}% • ${formatBytes(transfer.downloadedBytes)} / ${formatBytes(transfer.totalBytes ?: 0L)}")
                                         } else if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
                                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                             Text(formatBytes(transfer.downloadedBytes))
@@ -292,7 +292,7 @@ class MainActivity : ComponentActivity() {
             PrismDownloadService.start(this, id, validatedUrl, fileName)
             "Prism engine started (ID $id): $fileName"
         }.getOrElse { error ->
-            "Could not start Prism engine: \${error.localizedMessage ?: "unknown error"}"
+            "Could not start Prism engine: ${error.localizedMessage ?: "unknown error"}"
         }
     }
 
