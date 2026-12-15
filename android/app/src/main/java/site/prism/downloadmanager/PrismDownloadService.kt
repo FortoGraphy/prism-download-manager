@@ -53,11 +53,28 @@ class PrismDownloadService : Service() {
                     return START_NOT_STICKY
                 }
                 val destination = File(directory, fileName)
+                currentNotificationTransferId = id
                 startForeground(NOTIFICATION_ID, buildNotification("Preparing $fileName", 0, 0, true))
                 beginTransfer(id, url, fileName, destination)
             }
-            ACTION_PAUSE -> controls[intent.getLongExtra(EXTRA_ID, 0L)]?.pause()
-            ACTION_RESUME -> controls[intent.getLongExtra(EXTRA_ID, 0L)]?.resume()
+            ACTION_PAUSE -> {
+                val id = intent.getLongExtra(EXTRA_ID, 0L)
+                controls[id]?.pause()
+                serviceScope.launch {
+                    database().engineTransferDao().findById(id)?.let {
+                        database().engineTransferDao().upsert(it.copy(state = STATE_PAUSED))
+                    }
+                }
+            }
+            ACTION_RESUME -> {
+                val id = intent.getLongExtra(EXTRA_ID, 0L)
+                controls[id]?.resume()
+                serviceScope.launch {
+                    database().engineTransferDao().findById(id)?.let {
+                        database().engineTransferDao().upsert(it.copy(state = STATE_DOWNLOADING))
+                    }
+                }
+            }
             ACTION_CANCEL -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 controls[id]?.cancel()
@@ -140,7 +157,10 @@ class PrismDownloadService : Service() {
                 )
             } finally {
                 controls.remove(id)
-                if (controls.isEmpty()) stopForeground(STOP_FOREGROUND_DETACH)
+                if (controls.isEmpty()) {
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopSelf()
+                }
             }
         }
     }
