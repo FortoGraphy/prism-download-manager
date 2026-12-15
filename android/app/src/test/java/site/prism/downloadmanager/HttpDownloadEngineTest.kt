@@ -1,0 +1,59 @@
+package site.prism.downloadmanager
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.net.ServerSocket
+import kotlin.concurrent.thread
+
+class HttpDownloadEngineTest {
+    @Test
+    fun resumesPartialFileUsingRangeRequest() {
+        val server = ServerSocket(0)
+        val serverThread = thread {
+            server.use { listener ->
+                listener.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    var range: String? = null
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Range:", ignoreCase = true)) {
+                            range = line.substringAfter(':').trim()
+                        }
+                    }
+                    val body = "world"
+                    val response = buildString {
+                        append("HTTP/1.1 206 Partial Content\r\n")
+                        append("Content-Length: ${body.toByteArray().size}\r\n")
+                        append("Content-Range: bytes 6-10/11\r\n")
+                        append("Connection: close\r\n\r\n")
+                        append(body)
+                    }
+                    socket.getOutputStream().write(response.toByteArray())
+                    socket.getOutputStream().flush()
+                    assertEquals("bytes=6-", range)
+                }
+            }
+        }
+
+        val directory = createTempDir(prefix = "prism-range-test")
+        try {
+            val destination = File(directory, "payload.txt")
+            File(destination.parentFile, destination.name + ".part").writeText("hello ")
+            val result = HttpDownloadEngine().download(
+                "http://127.0.0.1:${server.localPort}/payload.txt",
+                destination
+            )
+            assertEquals("hello world", destination.readText())
+            assertEquals(11L, result.downloadedBytes)
+            serverThread.join(2_000)
+            assertEquals(false, serverThread.isAlive)
+        } finally {
+            directory.deleteRecursively()
+            server.close()
+        }
+    }
+}
