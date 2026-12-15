@@ -29,7 +29,7 @@ internal fun sanitizeDownloadFileName(suggestedName: String): String {
 /** Extracts a safe filename from an HTTP Content-Disposition header. */
 internal fun fileNameFromContentDisposition(header: String?): String? {
     if (header.isNullOrBlank()) return null
-    val encoded = Regex("""(?:^|;)\s*filename\\*\s*=\s*UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
+    val encoded = Regex("""(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
         .find(header)?.groupValues?.get(1)
     val extended = encoded?.let {
         runCatching {
