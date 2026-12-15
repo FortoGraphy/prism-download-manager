@@ -80,10 +80,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         acceptIncomingIntent(intent)
-        maxConcurrentDownloads = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
-            .getInt("max_concurrent_downloads", 1)
-            .coerceIn(1, 5)
-            .let { if (it in listOf(1, 2, 3, 5)) it else 1 }
+        maxConcurrentDownloads = DownloadSettings.normalizeConcurrency(
+            getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+                .getInt("max_concurrent_downloads", 1)
+        )
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
