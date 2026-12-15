@@ -140,7 +140,10 @@ Deep dive: [ARCHITECTURE.md](ARCHITECTURE.md).
 The Android companion app includes the system DownloadManager and an optional Prism HTTP
 engine beta. The beta supports queued transfers, pause/resume, resumable partial files and
 a configurable limit of **1, 2, 3 or 5 simultaneous downloads**. Each active transfer has
-its own notification and notification actions.
+its own notification and notification actions. The HTTP engine retries transient network failures
+and retryable server responses (including 408, 429 and selected 5xx responses) with bounded
+exponential backoff; permanent client errors are not retried. Partial bytes remain available for
+subsequent range-resume attempts.
 
 The Android beta is still under development; verify behavior on a physical device before
 relying on it for important downloads.
