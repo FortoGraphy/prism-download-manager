@@ -151,6 +151,14 @@ class MainActivity : ComponentActivity() {
                                             if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
                                                 Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
                                             }
+                                            if (transfer.state == PrismDownloadService.STATE_FAILED ||
+                                                transfer.state == PrismDownloadService.STATE_CANCELLED
+                                            ) {
+                                                Button(onClick = {
+                                                    message = startEngineDownload(transfer.sourceUrl)
+                                                    refreshEngineTransfers()
+                                                }) { Text("Retry") }
+                                            }
                                             if (transfer.state == PrismDownloadService.STATE_DOWNLOADING ||
                                                 transfer.state == PrismDownloadService.STATE_PAUSED ||
                                                 transfer.state == PrismDownloadService.STATE_QUEUED
