@@ -42,21 +42,13 @@ class PrismDownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Android may recreate a START_STICKY service with a null intent after process death.
         if (intent == null) {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification("Recovering interrupted downloads", 0, 0, false)
-            )
-            serviceScope.launch { recoverInterruptedTransfers(startId) }
+            requestRecovery(startId, "Recovering interrupted downloads")
             return START_STICKY
         }
 
         when (intent.action) {
             ACTION_RECOVER -> {
-                startForeground(
-                    NOTIFICATION_ID,
-                    buildNotification("Checking saved downloads", 0, 0, false)
-                )
-                serviceScope.launch { recoverInterruptedTransfers(startId) }
+                requestRecovery(startId, "Checking saved downloads")
             }
             ACTION_START -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
@@ -106,15 +98,30 @@ class PrismDownloadService : Service() {
         return START_STICKY
     }
 
-    private suspend fun recoverInterruptedTransfers(startId: Int) {
-        // Serialize recovery against queue startup. Without this gate, a worker could
-        // claim a transfer after the initial active check while recovery is rewriting
-        // its persisted state.
-        synchronized(this) {
-            if (queueWorkerActive || recoveryInProgress) return
-            recoveryInProgress = true
-        }
+    @Synchronized
+    private fun beginRecovery(): Boolean {
+        if (queueWorkerActive || recoveryInProgress) return false
+        recoveryInProgress = true
+        return true
+    }
 
+    private fun requestRecovery(startId: Int, title: String) {
+        // Acquire the gate on the service's main thread before launching the coroutine.
+        // Otherwise a queue worker could start in the gap before recovery begins.
+        if (!beginRecovery()) return
+        try {
+            startForeground(
+                NOTIFICATION_ID,
+                buildNotification(title, 0, 0, false)
+            )
+        } catch (error: Throwable) {
+            synchronized(this) { recoveryInProgress = false }
+            throw error
+        }
+        serviceScope.launch { recoverInterruptedTransfers(startId) }
+    }
+
+    private suspend fun recoverInterruptedTransfers(startId: Int) {
         val hasQueuedWork = try {
             // Acquire the database inside the guarded block too: initialization can
             // fail, and the recovery gate must still be released in that case.
@@ -200,7 +207,6 @@ class PrismDownloadService : Service() {
         }
         val destination = File(item.destinationPath)
         currentNotificationTransferId = id
-        val initial = claimed.copy(errorMessage = null)
         notificationManager.notify(
             NOTIFICATION_ID,
             buildNotification("Downloading ${item.fileName}", item.downloadedBytes, item.totalBytes ?: 0L, item.totalBytes != null)
