@@ -28,6 +28,22 @@ class DownloadInputTest {
     }
 
     @Test
+    fun parsesQuotedContentDispositionFilename() {
+        assertEquals("report final.pdf", fileNameFromContentDisposition("attachment; filename=\"report final.pdf\""))
+    }
+
+    @Test
+    fun prefersUtf8ExtendedFilenameAndSanitizesIt() {
+        assertEquals("café report.pdf", fileNameFromContentDisposition("attachment; filename=old.pdf; filename*=UTF-8''caf%C3%A9%20report.pdf"))
+    }
+
+    @Test
+    fun rejectsEmptyContentDispositionFilename() {
+        assertNull(fileNameFromContentDisposition("attachment; filename=\"\""))
+        assertNull(fileNameFromContentDisposition(null))
+    }
+
+    @Test
     fun suppliesFallbackForEmptyFilename() {
         assertEquals("download", sanitizeDownloadFileName("../../"))
     }
