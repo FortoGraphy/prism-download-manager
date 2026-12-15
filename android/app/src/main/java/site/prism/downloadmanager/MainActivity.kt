@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ data class DownloadItem(
 class MainActivity : ComponentActivity() {
     private val downloads = mutableStateListOf<DownloadItem>()
     private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
+    private var incomingUrl by mutableStateOf("")
     private val handler = Handler(Looper.getMainLooper())
 
     private val refreshTask = object : Runnable {
@@ -64,10 +66,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptIncomingIntent(intent)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    var url by remember { mutableStateOf("") }
+                    var url by remember { mutableStateOf(incomingUrl) }
+                    LaunchedEffect(incomingUrl) {
+                        if (incomingUrl.isNotBlank()) {
+                            url = incomingUrl
+                            message = "Link received. Review it, then tap Download."
+                            incomingUrl = ""
+                        }
+                    }
                     Column(
                         modifier = Modifier.fillMaxSize().padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -142,6 +152,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptIncomingIntent(intent)
+    }
+
+    private fun acceptIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+        val candidate = intent.dataString ?: Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+            .find(sharedText)?.value
+        val cleaned = candidate?.trim()?.trimEnd('.', ',', ')', ']', '}')
+        val parsed = runCatching { Uri.parse(cleaned) }.getOrNull()
+        if (parsed != null && parsed.scheme in setOf("http", "https") && !parsed.host.isNullOrBlank()) {
+            incomingUrl = parsed.toString()
+        } else if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_VIEW) {
+            message = "No valid HTTP or HTTPS link was found in the shared content."
         }
     }
 
