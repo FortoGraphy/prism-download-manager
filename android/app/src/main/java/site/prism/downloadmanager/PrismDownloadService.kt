@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -22,9 +23,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Foreground owner for Prism's custom HTTP engine.
  *
- * Room retains transfer metadata and the engine retains incomplete bytes in a sibling
- * .part file. On a later app launch, stale Downloading records are surfaced as Paused
- * and can be explicitly restarted with the same ID and destination.
+ * Transfers are persisted in Room and processed by a single-worker FIFO queue. The
+ * engine retains incomplete bytes in a sibling .part file for manual resume after
+ * process death. A single worker keeps notification actions tied to one active item.
  */
 class PrismDownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -55,7 +56,7 @@ class PrismDownloadService : Service() {
                 val destination = File(directory, fileName)
                 currentNotificationTransferId = id
                 startForeground(NOTIFICATION_ID, buildNotification("Preparing $fileName", 0, 0, true))
-                beginTransfer(id, url, fileName, destination)
+                enqueueTransfer(id, url, fileName, destination)
             }
             ACTION_PAUSE -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
@@ -89,81 +90,108 @@ class PrismDownloadService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun beginTransfer(id: Long, url: String, fileName: String, destination: File) {
-        val control = DownloadControl()
-        if (controls.putIfAbsent(id, control) != null) return
+    private var queueWorker: Job? = null
+
+    private fun enqueueTransfer(id: Long, url: String, fileName: String, destination: File) {
         serviceScope.launch {
             val dao = database().engineTransferDao()
             val previous = dao.findById(id)
-            val initial = EngineTransfer(
-                id = id,
-                sourceUrl = url,
-                fileName = fileName,
-                destinationPath = destination.absolutePath,
-                state = STATE_DOWNLOADING,
-                downloadedBytes = previous?.downloadedBytes ?: 0L,
-                totalBytes = previous?.totalBytes,
-                createdAtEpochMs = previous?.createdAtEpochMs ?: System.currentTimeMillis(),
-                errorMessage = null
+            dao.upsert(
+                EngineTransfer(
+                    id = id,
+                    sourceUrl = url,
+                    fileName = fileName,
+                    destinationPath = destination.absolutePath,
+                    state = STATE_QUEUED,
+                    downloadedBytes = previous?.downloadedBytes ?: 0L,
+                    totalBytes = previous?.totalBytes,
+                    createdAtEpochMs = previous?.createdAtEpochMs ?: System.currentTimeMillis(),
+                    errorMessage = null
+                )
             )
-            dao.upsert(initial)
-            try {
-                val result = HttpDownloadEngine().download(url, destination, control) { progress ->
-                    runBlocking {
-                        val current = dao.findById(id) ?: initial
-                        dao.upsert(
-                            current.copy(
-                                downloadedBytes = progress.downloadedBytes,
-                                totalBytes = progress.totalBytes
-                            )
-                        )
-                        notificationManager.notify(
-                            NOTIFICATION_ID,
-                            buildNotification(
-                                fileName,
-                                progress.downloadedBytes,
-                                progress.totalBytes ?: 0L,
-                                progress.totalBytes != null
-                            )
-                        )
-                    }
-                }
-                dao.findById(id)?.let {
-                    dao.upsert(it.copy(
-                        state = STATE_COMPLETED,
-                        downloadedBytes = result.downloadedBytes,
-                        totalBytes = result.totalBytes
-                    ))
-                }
-                notificationManager.notify(
-                    NOTIFICATION_ID,
-                    buildNotification("$fileName complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true)
-                )
-            } catch (error: Exception) {
-                val cancelled = error.message?.contains("cancelled", ignoreCase = true) == true
-                dao.findById(id)?.let {
-                    dao.upsert(it.copy(
-                        state = if (cancelled) STATE_CANCELLED else STATE_FAILED,
-                        errorMessage = error.localizedMessage ?: "Download failed."
-                    ))
-                }
-                notificationManager.notify(
-                    NOTIFICATION_ID,
-                    buildNotification(
-                        if (cancelled) "$fileName cancelled" else "$fileName failed",
-                        0,
-                        0,
-                        false
-                    )
-                )
-            } finally {
-                controls.remove(id)
-                if (controls.isEmpty()) {
-                    stopForeground(STOP_FOREGROUND_DETACH)
-                    stopSelf()
-                }
+            ensureQueueWorker()
+        }
+    }
+
+    private fun ensureQueueWorker() {
+        if (queueWorker?.isActive == true) return
+        queueWorker = serviceScope.launch {
+            val dao = database().engineTransferDao()
+            while (true) {
+                val next = dao.getNextQueued() ?: break
+                if (!runTransfer(next)) continue
+            }
+            if (controls.isEmpty()) {
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelf()
             }
         }
+    }
+
+    private suspend fun runTransfer(item: EngineTransfer): Boolean {
+        val id = item.id
+        val control = DownloadControl()
+        if (controls.putIfAbsent(id, control) != null) return false
+        val dao = database().engineTransferDao()
+        val destination = File(item.destinationPath)
+        currentNotificationTransferId = id
+        val initial = item.copy(state = STATE_DOWNLOADING, errorMessage = null)
+        dao.upsert(initial)
+        notificationManager.notify(
+            NOTIFICATION_ID,
+            buildNotification("Downloading ${item.fileName}", item.downloadedBytes, item.totalBytes ?: 0L, item.totalBytes != null)
+        )
+        try {
+            val result = HttpDownloadEngine().download(item.sourceUrl, destination, control) { progress ->
+                runBlocking {
+                    val current = dao.findById(id) ?: initial
+                    dao.upsert(current.copy(
+                        downloadedBytes = progress.downloadedBytes,
+                        totalBytes = progress.totalBytes
+                    ))
+                    notificationManager.notify(
+                        NOTIFICATION_ID,
+                        buildNotification(
+                            item.fileName,
+                            progress.downloadedBytes,
+                            progress.totalBytes ?: 0L,
+                            progress.totalBytes != null
+                        )
+                    )
+                }
+            }
+            dao.findById(id)?.let {
+                dao.upsert(it.copy(
+                    state = STATE_COMPLETED,
+                    downloadedBytes = result.downloadedBytes,
+                    totalBytes = result.totalBytes
+                ))
+            }
+            notificationManager.notify(
+                NOTIFICATION_ID,
+                buildNotification("${item.fileName} complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true)
+            )
+        } catch (error: Exception) {
+            val cancelled = error.message?.contains("cancelled", ignoreCase = true) == true
+            dao.findById(id)?.let {
+                dao.upsert(it.copy(
+                    state = if (cancelled) STATE_CANCELLED else STATE_FAILED,
+                    errorMessage = error.localizedMessage ?: "Download failed."
+                ))
+            }
+            notificationManager.notify(
+                NOTIFICATION_ID,
+                buildNotification(
+                    if (cancelled) "${item.fileName} cancelled" else "${item.fileName} failed",
+                    item.downloadedBytes,
+                    item.totalBytes ?: 0L,
+                    false
+                )
+            )
+        } finally {
+            controls.remove(id)
+        }
+        return true
     }
 
     private fun buildNotification(title: String, downloaded: Long, total: Long, determinate: Boolean): Notification {
