@@ -1,0 +1,246 @@
+package site.prism.downloadmanager
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Foreground owner for Prism's custom HTTP engine.
+ *
+ * This first service slice supports start/pause/resume/cancel while the process is alive.
+ * Room retains the last known transfer state; automatic process-death recovery is a
+ * separate follow-up because the engine's in-memory control objects cannot survive death.
+ */
+class PrismDownloadService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val notificationManager by lazy {
+        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val id = intent.getLongExtra(EXTRA_ID, 0L)
+                val url = intent.getStringExtra(EXTRA_URL).orEmpty()
+                val fileName = sanitizeDownloadFileName(intent.getStringExtra(EXTRA_FILE_NAME).orEmpty())
+                if (id <= 0L || validateDownloadUrl(url) == null) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                if (directory == null) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                val destination = File(directory, fileName)
+                startForeground(NOTIFICATION_ID, buildNotification("Preparing $fileName", 0, 0, true))
+                beginTransfer(id, url, fileName, destination)
+            }
+            ACTION_PAUSE -> controls[intent.getLongExtra(EXTRA_ID, 0L)]?.pause()
+            ACTION_RESUME -> controls[intent.getLongExtra(EXTRA_ID, 0L)]?.resume()
+            ACTION_CANCEL -> {
+                val id = intent.getLongExtra(EXTRA_ID, 0L)
+                controls[id]?.cancel()
+                serviceScope.launch {
+                    database().engineTransferDao().findById(id)?.let {
+                        database().engineTransferDao().upsert(it.copy(state = STATE_CANCELLED))
+                    }
+                }
+            }
+            else -> stopSelf(startId)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun beginTransfer(id: Long, url: String, fileName: String, destination: File) {
+        val control = DownloadControl()
+        controls[id] = control
+        serviceScope.launch {
+            val dao = database().engineTransferDao()
+            val initial = EngineTransfer(
+                id = id,
+                sourceUrl = url,
+                fileName = fileName,
+                destinationPath = destination.absolutePath,
+                state = STATE_DOWNLOADING,
+                downloadedBytes = 0L,
+                totalBytes = null,
+                createdAtEpochMs = System.currentTimeMillis()
+            )
+            dao.upsert(initial)
+            try {
+                val result = HttpDownloadEngine().download(url, destination, control) { progress ->
+                    serviceScope.launch {
+                        val current = dao.findById(id) ?: initial
+                        dao.upsert(
+                            current.copy(
+                                state = if (controls[id] == null) STATE_FAILED else current.state,
+                                downloadedBytes = progress.downloadedBytes,
+                                totalBytes = progress.totalBytes
+                            )
+                        )
+                        notificationManager.notify(
+                            NOTIFICATION_ID,
+                            buildNotification(
+                                fileName,
+                                progress.downloadedBytes,
+                                progress.totalBytes ?: 0L,
+                                progress.totalBytes != null
+                            )
+                        )
+                    }
+                }
+                dao.findById(id)?.let {
+                    dao.upsert(it.copy(
+                        state = STATE_COMPLETED,
+                        downloadedBytes = result.downloadedBytes,
+                        totalBytes = result.totalBytes
+                    ))
+                }
+                notificationManager.notify(
+                    NOTIFICATION_ID,
+                    buildNotification("$fileName complete", result.downloadedBytes, result.totalBytes ?: result.downloadedBytes, true)
+                )
+            } catch (error: Exception) {
+                val cancelled = error.message?.contains("cancelled", ignoreCase = true) == true
+                dao.findById(id)?.let {
+                    dao.upsert(it.copy(
+                        state = if (cancelled) STATE_CANCELLED else STATE_FAILED,
+                        errorMessage = error.localizedMessage ?: "Download failed."
+                    ))
+                }
+                notificationManager.notify(
+                    NOTIFICATION_ID,
+                    buildNotification(
+                        if (cancelled) "$fileName cancelled" else "$fileName failed",
+                        0,
+                        0,
+                        false
+                    )
+                )
+            } finally {
+                controls.remove(id)
+                if (controls.isEmpty()) stopForeground(STOP_FOREGROUND_DETACH)
+            }
+        }
+    }
+
+    private fun buildNotification(title: String, downloaded: Long, total: Long, determinate: Boolean): Notification {
+        val pauseIntent = servicePendingIntent(ACTION_PAUSE, 1)
+        val resumeIntent = servicePendingIntent(ACTION_RESUME, 2)
+        val cancelIntent = servicePendingIntent(ACTION_CANCEL, 3)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Prism Download Manager")
+            .setContentText(title)
+            .setOnlyAlertOnce(true)
+            .setOngoing(determinate && total > 0 && downloaded < total)
+            .setProgress(
+                100,
+                if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0,
+                !determinate
+            )
+            .addAction(0, "Pause", pauseIntent)
+            .addAction(0, "Resume", resumeIntent)
+            .addAction(0, "Cancel", cancelIntent)
+        return builder.build()
+    }
+
+    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, PrismDownloadService::class.java).apply {
+            this.action = action
+            putExtra(EXTRA_ID, currentNotificationTransferId)
+        }
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private var currentNotificationTransferId: Long = 0L
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Prism downloads", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun database() = PrismDatabase.getInstance(applicationContext)
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL_ID = "prism_downloads"
+        private const val NOTIFICATION_ID = 2091
+        private const val ACTION_START = "site.prism.downloadmanager.START"
+        private const val ACTION_PAUSE = "site.prism.downloadmanager.PAUSE"
+        private const val ACTION_RESUME = "site.prism.downloadmanager.RESUME"
+        private const val ACTION_CANCEL = "site.prism.downloadmanager.CANCEL"
+        private const val EXTRA_ID = "transfer_id"
+        private const val EXTRA_URL = "source_url"
+        private const val EXTRA_FILE_NAME = "file_name"
+
+        const val STATE_QUEUED = "Queued"
+        const val STATE_DOWNLOADING = "Downloading"
+        const val STATE_PAUSED = "Paused"
+        const val STATE_COMPLETED = "Completed"
+        const val STATE_FAILED = "Failed"
+        const val STATE_CANCELLED = "Cancelled"
+
+        private val controls = ConcurrentHashMap<Long, DownloadControl>()
+
+        fun start(context: Context, id: Long, url: String, fileName: String) {
+            val intent = Intent(context, PrismDownloadService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_ID, id)
+                putExtra(EXTRA_URL, url)
+                putExtra(EXTRA_FILE_NAME, fileName)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun pause(context: Context, id: Long) = sendControl(context, ACTION_PAUSE, id)
+        fun resume(context: Context, id: Long) = sendControl(context, ACTION_RESUME, id)
+        fun cancel(context: Context, id: Long) = sendControl(context, ACTION_CANCEL, id)
+
+        private fun sendControl(context: Context, action: String, id: Long) {
+            context.startService(Intent(context, PrismDownloadService::class.java).apply {
+                this.action = action
+                putExtra(EXTRA_ID, id)
+            })
+        }
+    }
+}
