@@ -83,8 +83,7 @@ class HttpDownloadEngine(
             val startedAt = System.nanoTime()
             var downloaded = offset
             connection.inputStream.use { input ->
-                val output = java.io.FileOutputStream(partial, append)
-                output.buffered(bufferSize).use { sink ->
+                java.io.FileOutputStream(partial, append).use { sink ->
                     val buffer = ByteArray(bufferSize)
                     while (true) {
                         control.awaitIfRunning()
