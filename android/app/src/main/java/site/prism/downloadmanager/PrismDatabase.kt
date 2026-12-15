@@ -59,6 +59,15 @@ interface EngineTransferDao {
     @Query("UPDATE engine_transfers SET state = :state, errorMessage = :errorMessage WHERE id = :id AND state IN ('Queued', 'Downloading', 'Paused')")
     suspend fun updateActiveState(id: Long, state: String, errorMessage: String? = null): Int
 
+    @Query("UPDATE engine_transfers SET downloadedBytes = :downloadedBytes, totalBytes = :totalBytes WHERE id = :id AND state = 'Downloading'")
+    suspend fun updateProgress(id: Long, downloadedBytes: Long, totalBytes: Long?): Int
+
+    @Query("UPDATE engine_transfers SET state = 'Completed', downloadedBytes = :downloadedBytes, totalBytes = :totalBytes, errorMessage = NULL WHERE id = :id AND state = 'Downloading'")
+    suspend fun completeTransfer(id: Long, downloadedBytes: Long, totalBytes: Long?): Int
+
+    @Query("UPDATE engine_transfers SET state = :state, errorMessage = :errorMessage WHERE id = :id AND state = 'Downloading'")
+    suspend fun finishTransferWithError(id: Long, state: String, errorMessage: String): Int
+
     @Query("UPDATE engine_transfers SET state = 'Queued', errorMessage = NULL WHERE id = :id AND state = 'Downloading'")
     suspend fun requeueInterrupted(id: Long): Int
 
