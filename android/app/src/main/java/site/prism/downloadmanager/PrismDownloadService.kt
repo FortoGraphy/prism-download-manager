@@ -77,27 +77,42 @@ class PrismDownloadService : Service() {
             ACTION_PAUSE -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 controls[id]?.pause()
+                synchronized(this) { pendingOperations++ }
                 serviceScope.launch {
-                    database().engineTransferDao().updateActiveState(id, STATE_PAUSED)
+                    try {
+                        database().engineTransferDao().updateActiveState(id, STATE_PAUSED)
+                    } finally {
+                        synchronized(this@PrismDownloadService) { pendingOperations-- }
+                    }
                 }
             }
             ACTION_RESUME -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 val activeControl = controls[id]
                 activeControl?.resume()
+                synchronized(this) { pendingOperations++ }
                 serviceScope.launch {
-                    val dao = database().engineTransferDao()
-                    val nextState = if (activeControl != null) STATE_DOWNLOADING else STATE_QUEUED
-                    if (dao.updateActiveState(id, nextState) > 0 && nextState == STATE_QUEUED) {
-                        ensureQueueWorkers()
+                    try {
+                        val dao = database().engineTransferDao()
+                        val nextState = if (activeControl != null) STATE_DOWNLOADING else STATE_QUEUED
+                        if (dao.updateActiveState(id, nextState) > 0 && nextState == STATE_QUEUED) {
+                            ensureQueueWorkers()
+                        }
+                    } finally {
+                        synchronized(this@PrismDownloadService) { pendingOperations-- }
                     }
                 }
             }
             ACTION_CANCEL -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 controls[id]?.cancel()
+                synchronized(this) { pendingOperations++ }
                 serviceScope.launch {
-                    database().engineTransferDao().updateActiveState(id, STATE_CANCELLED)
+                    try {
+                        database().engineTransferDao().updateActiveState(id, STATE_CANCELLED)
+                    } finally {
+                        synchronized(this@PrismDownloadService) { pendingOperations-- }
+                    }
                 }
             }
             else -> stopSelf(startId)
@@ -155,10 +170,10 @@ class PrismDownloadService : Service() {
     @Volatile private var recoveryInProgress = false
     @Volatile private var serviceDestroyed = false
     private var lastStartId = 0
-    private var pendingEnqueues = 0
+    private var pendingOperations = 0
 
     private fun enqueueTransfer(id: Long, url: String, fileName: String, destination: File) {
-        synchronized(this) { pendingEnqueues++ }
+        synchronized(this) { pendingOperations++ }
         serviceScope.launch {
             try {
                 val dao = database().engineTransferDao()
@@ -178,7 +193,7 @@ class PrismDownloadService : Service() {
                 )
                 ensureQueueWorkers()
             } finally {
-                synchronized(this@PrismDownloadService) { pendingEnqueues-- }
+                synchronized(this@PrismDownloadService) { pendingOperations-- }
             }
         }
     }
@@ -217,7 +232,7 @@ class PrismDownloadService : Service() {
                         // later onStartCommand has run, the older startId cannot stop
                         // the service underneath its newly enqueued work.
                         val idleStartId = synchronized(this@PrismDownloadService) {
-                            if (!serviceDestroyed && queueWorkers.isEmpty() && controls.isEmpty() && pendingEnqueues == 0) lastStartId else 0
+                            if (!serviceDestroyed && queueWorkers.isEmpty() && controls.isEmpty() && pendingOperations == 0) lastStartId else 0
                         }
                         if (idleStartId > 0) {
                             if (stopSelfResult(idleStartId)) {
@@ -370,7 +385,7 @@ class PrismDownloadService : Service() {
             serviceDestroyed = true
             recoveryInProgress = false
             queueWorkers.clear()
-            pendingEnqueues = 0
+            pendingOperations = 0
             queueWorkerActive = false
             controls.clear()
         }
