@@ -127,6 +127,27 @@ class EngineTransferDaoTest {
         assertEquals(PrismDownloadService.PRIORITY_NORMAL, dao.findById(62L)?.priority)
     }
 
+
+    @Test
+    fun interruptedTransferRecoveryPreservesPartialProgressAndPriority() = runBlocking {
+        dao.upsert(
+            transfer(id = 71L, state = "Downloading").copy(
+                downloadedBytes = 2_000_000_000L,
+                totalBytes = 5_000_000_000L,
+                priority = PrismDownloadService.PRIORITY_HIGH,
+                errorMessage = "process stopped"
+            )
+        )
+
+        assertEquals(1, dao.requeueInterrupted(71L))
+        val recovered = dao.findById(71L)
+        assertEquals("Queued", recovered?.state)
+        assertEquals(2_000_000_000L, recovered?.downloadedBytes)
+        assertEquals(5_000_000_000L, recovered?.totalBytes)
+        assertEquals(PrismDownloadService.PRIORITY_HIGH, recovered?.priority)
+        assertEquals(null, recovered?.errorMessage)
+    }
+
     private fun transfer(
         id: Long,
         createdAt: Long = id,
