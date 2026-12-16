@@ -912,14 +912,16 @@ private fun StatusBadge(status: String) {
         if (isDuplicateActiveDownload(validatedUrl, activeUrls)) {
             return "This URL is already active in download history."
         }
-        return runCatching {
-            val suggestedName = sanitizeDownloadFileName(URLUtil.guessFileName(validatedUrl, null, null))
-            val fileName = uniqueDownloadName(suggestedName)
-            val id = System.currentTimeMillis().coerceAtLeast(1L)
-            PrismDownloadService.start(this, id, validatedUrl, fileName)
-            "Prism engine started (ID $id): $fileName"
-        }.getOrElse { error ->
-            "Could not start Prism engine: ${error.localizedMessage ?: "unknown error"}"
+        return DownloadNameAllocationLock.withLock {
+            runCatching {
+                val suggestedName = sanitizeDownloadFileName(URLUtil.guessFileName(validatedUrl, null, null))
+                val fileName = uniqueDownloadName(suggestedName)
+                val id = System.currentTimeMillis().coerceAtLeast(1L)
+                PrismDownloadService.start(this, id, validatedUrl, fileName)
+                "Prism engine started (ID $id): $fileName"
+            }.getOrElse { error ->
+                "Could not start Prism engine: ${error.localizedMessage ?: "unknown error"}"
+            }
         }
     }
 
@@ -1081,7 +1083,8 @@ private fun StatusBadge(status: String) {
         if (isDuplicateActiveDownload(validatedUrl, activeUrls)) {
             return "This URL is already active in download history."
         }
-        return runCatching {
+        return DownloadNameAllocationLock.withLock {
+            runCatching {
             val suggestedName = sanitizeDownloadFileName(
                 URLUtil.guessFileName(uri.toString(), null, null)
             )
@@ -1121,8 +1124,9 @@ private fun StatusBadge(status: String) {
                 metadataById[id] = metadata
             }
             "Download added (ID $id): $fileName"
-        }.getOrElse { error ->
-            "Could not start download: ${error.localizedMessage ?: "unknown error"}"
+            }.getOrElse { error ->
+                "Could not start download: ${error.localizedMessage ?: "unknown error"}"
+            }
         }
     }
 
