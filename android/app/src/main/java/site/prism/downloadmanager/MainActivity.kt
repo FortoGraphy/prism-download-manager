@@ -25,6 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -84,10 +87,14 @@ class MainActivity : ComponentActivity() {
             getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
                 .getInt("max_concurrent_downloads", 1)
         )
+        val preferences = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
         setContent {
-            MaterialTheme {
+            var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", false)) }
+            MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var url by remember { mutableStateOf(incomingUrl) }
+                    var searchQuery by remember { mutableStateOf("") }
+                    var selectedFilter by remember { mutableStateOf("All") }
                     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     LaunchedEffect(incomingUrl) {
                         if (incomingUrl.isNotBlank()) {
@@ -100,8 +107,35 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize().padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text("Prism", style = MaterialTheme.typography.headlineLarge)
-                        Text("Android download manager", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Prism", style = MaterialTheme.typography.headlineLarge)
+                                Text("Downloads", style = MaterialTheme.typography.titleMedium)
+                            }
+                            Button(onClick = {
+                                darkMode = !darkMode
+                                preferences.edit().putBoolean("dark_mode", darkMode).apply()
+                            }) { Text(if (darkMode) "Light mode" else "Dark mode") }
+                        }
+                        val completedCount = downloads.count { it.status == "Completed" } +
+                            engineTransfers.count { it.state == PrismDownloadService.STATE_COMPLETED }
+                        val activeCount = downloads.count { it.status == "Downloading" || it.status == "Waiting" } +
+                            engineTransfers.count { it.state == PrismDownloadService.STATE_DOWNLOADING || it.state == PrismDownloadService.STATE_QUEUED }
+                        val failedCount = downloads.count { it.status == "Failed" } +
+                            engineTransfers.count { it.state == PrismDownloadService.STATE_FAILED }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Active" to activeCount, "Completed" to completedCount, "Failed" to failedCount).forEach { (label, count) ->
+                                Card(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(count.toString(), style = MaterialTheme.typography.headlineSmall)
+                                        Text(label, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
                         Text("Maximum parallel downloads", style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(1, 2, 3, 5).forEach { count ->
@@ -205,12 +239,47 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
-                        Text("Downloads", style = MaterialTheme.typography.titleLarge)
-                        if (downloads.isEmpty()) {
-                            Text("No downloads yet.", style = MaterialTheme.typography.bodyMedium)
+                        Text("Download history", style = MaterialTheme.typography.titleLarge)
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Search downloads") },
+                            singleLine = true
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("All", "Active", "Completed", "Failed", "Paused").forEach { filter ->
+                                FilterChip(
+                                    selected = selectedFilter == filter,
+                                    onClick = { selectedFilter = filter },
+                                    label = { Text(filter) }
+                                )
+                            }
+                        }
+                        val visibleDownloads = downloads.filter { item ->
+                            val matchesSearch = item.fileName.contains(searchQuery, ignoreCase = true) ||
+                                item.sourceUrl.contains(searchQuery, ignoreCase = true)
+                            val matchesFilter = when (selectedFilter) {
+                                "Active" -> item.status == "Downloading" || item.status == "Waiting"
+                                "Completed" -> item.status == "Completed"
+                                "Failed" -> item.status == "Failed"
+                                "Paused" -> item.status == "Paused"
+                                else -> true
+                            }
+                            matchesSearch && matchesFilter
+                        }
+                        if (visibleDownloads.isEmpty()) {
+                            Text(
+                                if (downloads.isEmpty()) "No downloads yet. Paste a link above to get started."
+                                else "No downloads match this search or filter.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                         } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(downloads, key = { it.id }) { item ->
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(visibleDownloads, key = { it.id }) { item ->
                                     Card(modifier = Modifier.fillMaxWidth()) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
