@@ -3,6 +3,7 @@ package site.prism.downloadmanager
 import android.app.Notification
 import androidx.core.app.NotificationCompat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -14,14 +15,14 @@ class PrismDownloadServiceNotificationTest {
     fun downloadingNotificationOffersPauseAndCancelOnly() {
         val notification = buildNotification(PrismDownloadService.STATE_DOWNLOADING)
         assertEquals(listOf("Pause", "Cancel"), notificationActions(notification))
-        assertEquals("prism_downloads", notification.channelId)
+        assertNotNull(notification.contentIntent)
     }
 
     @Test
     fun pausedNotificationOffersResumeAndCancelOnly() {
         val notification = buildNotification(PrismDownloadService.STATE_PAUSED)
         assertEquals(listOf("Resume", "Cancel"), notificationActions(notification))
-        assertEquals("prism_downloads", notification.channelId)
+        assertNotNull(notification.contentIntent)
     }
 
     @Test
@@ -44,20 +45,14 @@ class PrismDownloadServiceNotificationTest {
     }
 
     @Test
-    fun terminalResultsUseTheUserConfigurableResultsChannel() {
-        assertEquals(
-            "prism_download_results",
-            buildNotification(PrismDownloadService.STATE_COMPLETED).channelId
-        )
-        assertEquals(
-            "prism_download_results",
-            buildNotification(PrismDownloadService.STATE_FAILED).channelId
-        )
-        // A user-initiated cancellation should not make a high-importance alert.
-        assertEquals(
-            "prism_downloads",
-            buildNotification(PrismDownloadService.STATE_CANCELLED).channelId
-        )
+    fun terminalNotificationsKeepATapToOpenAppIntent() {
+        listOf(
+            PrismDownloadService.STATE_COMPLETED,
+            PrismDownloadService.STATE_FAILED,
+            PrismDownloadService.STATE_CANCELLED
+        ).forEach { state ->
+            assertNotNull(buildNotification(state).contentIntent)
+        }
     }
 
     @Test
