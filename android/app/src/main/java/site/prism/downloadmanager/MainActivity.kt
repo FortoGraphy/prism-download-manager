@@ -211,34 +211,53 @@ class MainActivity : ComponentActivity() {
                         ) {
                             item(key = "dashboard") {
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(24.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surface
+                                        ),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                                     ) {
-                                    Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                                    ) {
-                                    Image(
-                                    painter = painterResource(id = R.drawable.prism_logo),
-                                    contentDescription = "Prism app icon",
-                                    modifier = Modifier.size(54.dp),
-                                    contentScale = ContentScale.Fit
-                                    )
-                                    Column {
-                                    Text("Prism", style = MaterialTheme.typography.headlineLarge)
-                                    Text("Downloads", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                    "One beam. Many rays.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    }
-                                    }
-                                    Button(onClick = {
-                                    darkMode = !darkMode
-                                    preferences.edit().putBoolean("dark_mode", darkMode).apply()
-                                    }) { Text(if (darkMode) "Light mode" else "Dark mode") }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.prism_logo),
+                                                    contentDescription = "Prism logo",
+                                                    modifier = Modifier.size(58.dp),
+                                                    contentScale = ContentScale.Fit
+                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text("Prism", style = MaterialTheme.typography.headlineMedium)
+                                                    Text(
+                                                        "DOWNLOAD MANAGER",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    Text(
+                                                        "One beam. Many rays.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            FilterChip(
+                                                selected = darkMode,
+                                                onClick = {
+                                                    darkMode = !darkMode
+                                                    preferences.edit().putBoolean("dark_mode", darkMode).apply()
+                                                },
+                                                label = { Text(if (darkMode) "Dark" else "Light") }
+                                            )
+                                        }
                                     }
                                     val completedCount = downloads.count { it.status == "Completed" } +
                                     engineTransfers.count { it.state == PrismDownloadService.STATE_COMPLETED }
@@ -246,15 +265,40 @@ class MainActivity : ComponentActivity() {
                                     engineTransfers.count { it.state == PrismDownloadService.STATE_DOWNLOADING || it.state == PrismDownloadService.STATE_QUEUED }
                                     val failedCount = downloads.count { it.status == "Failed" } +
                                     engineTransfers.count { it.state == PrismDownloadService.STATE_FAILED }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("Active" to activeCount, "Completed" to completedCount, "Failed" to failedCount).forEach { (label, count) ->
-                                    Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(count.toString(), style = MaterialTheme.typography.headlineSmall)
-                                    Text(label, style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    }
-                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        listOf(
+                                            Triple("Active", activeCount, MaterialTheme.colorScheme.primary),
+                                            Triple("Completed", completedCount, Color(0xFF23865A)),
+                                            Triple("Failed", failedCount, MaterialTheme.colorScheme.error)
+                                        ).forEach { (label, count, accent) ->
+                                            Card(
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(18.dp),
+                                                colors = CardDefaults.cardColors(
+                                                    containerColor = MaterialTheme.colorScheme.surface
+                                                ),
+                                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Text(
+                                                        count.toString(),
+                                                        style = MaterialTheme.typography.headlineMedium,
+                                                        color = accent
+                                                    )
+                                                    Text(
+                                                        label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                     Text("Prism Engine parallel downloads", style = MaterialTheme.typography.titleSmall)
                                     Row(
