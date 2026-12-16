@@ -346,7 +346,7 @@ class MainActivity : ComponentActivity() {
                             "Largest" -> filteredDownloads.sortedByDescending { it.totalBytes }
                             else -> filteredDownloads.sortedByDescending { it.id }
                         }
-                        if (visibleDownloads.isEmpty()) {
+                        if (visibleDownloads.isEmpty() && visibleEngineTransfers.isEmpty()) {
                             Text(
                                 if (downloads.isEmpty() && engineTransfers.isEmpty()) "No downloads yet. Paste a link above to get started."
                                 else "No downloads match this search or filter.",
