@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
                     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     var engineDeleteTarget by remember { mutableStateOf<EngineTransfer?>(null) }
                     var showClearCompleted by remember { mutableStateOf(false) }
+                    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
                     val selectedDownloadKeys = remember { mutableStateListOf<String>() }
                     var detailsText by remember { mutableStateOf<String?>(null) }
                     var renameTarget by remember { mutableStateOf<EngineTransfer?>(null) }
@@ -603,8 +604,7 @@ class MainActivity : ComponentActivity() {
                                                 selectedDownloadKeys.clear()
                                             }) { Text("Retry failed") }
                                             androidx.compose.material3.OutlinedButton(onClick = {
-                                                bulkDelete(selectedDownloadKeys.toList())
-                                                selectedDownloadKeys.clear()
+                                                showBulkDeleteConfirm = true
                                             }) { Text("Delete selected") }
                                             androidx.compose.material3.TextButton(onClick = { selectedDownloadKeys.clear() }) { Text("Clear") }
                                         }
@@ -773,6 +773,21 @@ class MainActivity : ComponentActivity() {
                         Button(onClick = { deleteTarget = null }) { Text("Keep") }
                         }
                         )
+                        }
+                        if (showBulkDeleteConfirm) {
+                            AlertDialog(
+                                onDismissRequest = { showBulkDeleteConfirm = false },
+                                title = { Text("Delete selected downloads?") },
+                                text = { Text("Selected files and history records will be removed. Active Prism Engine transfers will be cancelled and kept in history.") },
+                                confirmButton = {
+                                    Button(onClick = {
+                                        showBulkDeleteConfirm = false
+                                        bulkDelete(selectedDownloadKeys.toList())
+                                        selectedDownloadKeys.clear()
+                                    }) { Text("Delete") }
+                                },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Cancel") } }
+                            )
                         }
                         detailsText?.let { detail ->
                             AlertDialog(
