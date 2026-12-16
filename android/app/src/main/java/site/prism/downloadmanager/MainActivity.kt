@@ -952,7 +952,7 @@ private fun StatusBadge(status: String) {
                 pendingReservation = null
                 "Prism engine started (ID $id): $fileName"
             }.getOrElse { error ->
-                pendingReservation?.let(DownloadNameAllocationLock::release)
+                pendingReservation?.let { DownloadNameAllocationLock.release(it) }
                 "Could not start Prism engine: ${error.localizedMessage ?: "unknown error"}"
             }
         }
@@ -1163,7 +1163,7 @@ private fun StatusBadge(status: String) {
             }
             "Download added (ID $id): $fileName"
             }.getOrElse { error ->
-                pendingReservation?.let(DownloadNameAllocationLock::release)
+                pendingReservation?.let { DownloadNameAllocationLock.release(it) }
                 "Could not start download: ${error.localizedMessage ?: "unknown error"}"
             }
         }
