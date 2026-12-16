@@ -222,11 +222,18 @@ class MainActivity : ComponentActivity() {
                                 }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
                             }
                         }
-                        val downloadDirectory = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
-                        val storageStats = downloadDirectory?.let { StatFs(it.path) }
-                        if (storageStats != null) {
-                            val freeBytes = storageStats.availableBlocksLong * storageStats.blockSizeLong
-                            val totalBytes = storageStats.blockCountLong * storageStats.blockSizeLong
+                        var storageCapacity by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+                        LaunchedEffect(Unit) {
+                            storageCapacity = withContext(Dispatchers.IO) {
+                                getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.let { directory ->
+                                    val stats = StatFs(directory.path)
+                                    val freeBytes = stats.availableBlocksLong * stats.blockSizeLong
+                                    val totalBytes = stats.blockCountLong * stats.blockSizeLong
+                                    freeBytes to totalBytes
+                                }
+                            }
+                        }
+                        storageCapacity?.let { (freeBytes, totalBytes) ->
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("Download storage", style = MaterialTheme.typography.titleSmall)
