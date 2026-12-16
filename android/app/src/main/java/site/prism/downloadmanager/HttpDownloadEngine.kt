@@ -108,13 +108,24 @@ class HttpDownloadEngine(
             }
 
             val append = offset > 0 && code == HttpURLConnection.HTTP_PARTIAL
+            var rangeTotal: Long? = null
             if (append) {
                 val range = connection.getHeaderField("Content-Range")
                     ?: throw InvalidContentRangeException("Server returned partial content without Content-Range.")
-                val rangeStart = Regex("^bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE)
-                    .find(range)?.groupValues?.get(1)?.toLongOrNull()
-                if (rangeStart != offset) {
+                val match = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)
+                    .matchEntire(range.trim())
+                    ?: throw InvalidContentRangeException("Server returned a malformed Content-Range.")
+                val rangeStart = match.groupValues[1].toLongOrNull()
+                val rangeEnd = match.groupValues[2].toLongOrNull()
+                rangeTotal = match.groupValues[3].toLongOrNull()
+                if (rangeStart != offset || rangeEnd == null || rangeEnd < offset ||
+                    (rangeTotal != null && rangeEnd >= rangeTotal)
+                ) {
                     throw InvalidContentRangeException("Server returned an invalid byte range; expected $offset.")
+                }
+                val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
+                if (responseLength >= 0L && responseLength != rangeEnd - offset + 1L) {
+                    throw InvalidContentRangeException("Content-Length does not match Content-Range.")
                 }
             } else {
                 // A server that ignores Range (HTTP 200) cannot safely append.
@@ -123,10 +134,6 @@ class HttpDownloadEngine(
 
             val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 .takeIf { it >= 0L }
-            val rangeTotal = if (append) {
-                Regex("/(\\d+)$").find(connection.getHeaderField("Content-Range").orEmpty())
-                    ?.groupValues?.get(1)?.toLongOrNull()
-            } else null
             val total = rangeTotal ?: responseLength?.let { offset + it }
             val startedAt = System.nanoTime()
             var downloaded = offset
