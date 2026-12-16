@@ -58,7 +58,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -810,52 +812,63 @@ private fun StatusBadge(status: String) {
     }
 
     private fun refreshDownloads() {
-        runCatching {
-            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val cursor = manager.query(DownloadManager.Query())
-            val latest = mutableListOf<DownloadItem>()
-            cursor.use {
-                val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
-                val titleColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
-                val statusColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
-                val downloadedColumn = it.getColumnIndexOrThrow(
-                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
-                )
-                val totalColumn = it.getColumnIndexOrThrow(
-                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES
-                )
-                val uriColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
-                val reasonColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
-                while (it.moveToNext()) {
-                    val id = it.getLong(idColumn)
-                    val statusCode = it.getInt(statusColumn)
-                    val status = when (statusCode) {
-                        DownloadManager.STATUS_PENDING -> "Waiting"
-                        DownloadManager.STATUS_RUNNING -> "Downloading"
-                        DownloadManager.STATUS_PAUSED -> "Paused"
-                        DownloadManager.STATUS_SUCCESSFUL -> "Completed"
-                        DownloadManager.STATUS_FAILED -> "Failed"
-                        else -> "Unknown"
+        // DownloadManager queries and cursor iteration can involve binder and disk I/O.
+        // Keep that work off the main thread so periodic refreshes do not block scrolling.
+        val metadataSnapshot = metadataById.toMap()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    val cursor = manager.query(DownloadManager.Query())
+                    val latest = mutableListOf<DownloadItem>()
+                    cursor.use {
+                        val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                        val titleColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+                        val statusColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                        val downloadedColumn = it.getColumnIndexOrThrow(
+                            DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
+                        )
+                        val totalColumn = it.getColumnIndexOrThrow(
+                            DownloadManager.COLUMN_TOTAL_SIZE_BYTES
+                        )
+                        val uriColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
+                        val reasonColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+                        while (it.moveToNext()) {
+                            val id = it.getLong(idColumn)
+                            val statusCode = it.getInt(statusColumn)
+                            val status = when (statusCode) {
+                                DownloadManager.STATUS_PENDING -> "Waiting"
+                                DownloadManager.STATUS_RUNNING -> "Downloading"
+                                DownloadManager.STATUS_PAUSED -> "Paused"
+                                DownloadManager.STATUS_SUCCESSFUL -> "Completed"
+                                DownloadManager.STATUS_FAILED -> "Failed"
+                                else -> "Unknown"
+                            }
+                            latest += DownloadItem(
+                                id = id,
+                                fileName = it.getString(titleColumn) ?: "Download",
+                                status = status,
+                                downloadedBytes = it.getLong(downloadedColumn),
+                                totalBytes = it.getLong(totalColumn),
+                                canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL,
+                                sourceUrl = metadataSnapshot[id]?.sourceUrl
+                                    ?: it.getString(uriColumn).orEmpty(),
+                                failureReason = if (statusCode == DownloadManager.STATUS_FAILED) {
+                                    describeFailure(it.getInt(reasonColumn))
+                                } else null
+                            )
+                        }
                     }
-                    latest += DownloadItem(
-                        id = id,
-                        fileName = it.getString(titleColumn) ?: "Download",
-                        status = status,
-                        downloadedBytes = it.getLong(downloadedColumn),
-                        totalBytes = it.getLong(totalColumn),
-                        canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL,
-                        sourceUrl = metadataById[id]?.sourceUrl ?: it.getString(uriColumn).orEmpty(),
-                        failureReason = if (statusCode == DownloadManager.STATUS_FAILED) {
-                            describeFailure(it.getInt(reasonColumn))
-                        } else null
-                    )
+                    latest.sortedByDescending { it.id }
                 }
             }
-            downloads.clear()
-            downloads.addAll(latest.sortedByDescending { it.id })
-            refreshEngineTransfers()
-        }.onFailure { error ->
-            message = "Could not refresh downloads: ${error.localizedMessage ?: "unknown error"}"
+            result.onSuccess { latest ->
+                downloads.clear()
+                downloads.addAll(latest)
+                refreshEngineTransfers()
+            }.onFailure { error ->
+                message = "Could not refresh downloads: ${error.localizedMessage ?: "unknown error"}"
+            }
         }
     }
 
