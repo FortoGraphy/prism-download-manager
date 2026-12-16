@@ -311,6 +311,7 @@ class PrismDownloadService : Service() {
             .setContentText(title)
             .setContentIntent(openAppPendingIntent())
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
@@ -440,22 +441,27 @@ class PrismDownloadService : Service() {
         val active = state == STATE_DOWNLOADING
         val resumable = state == STATE_PAUSED || state == STATE_QUEUED
         val terminal = state == STATE_COMPLETED || state == STATE_FAILED || state == STATE_CANCELLED
+        val resultAlert = state == STATE_COMPLETED || state == STATE_FAILED
         val progress = if (total > 0L) {
             ((downloaded.toDouble() / total.toDouble()) * 100.0).toInt().coerceIn(0, 100)
         } else {
             0
         }
-        val builder = NotificationCompat.Builder(this, if (terminal) RESULT_CHANNEL_ID else CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, if (resultAlert) RESULT_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(
-                if (state == STATE_COMPLETED) android.R.drawable.stat_sys_download_done
-                else android.R.drawable.stat_sys_download
+                when (state) {
+                    STATE_COMPLETED -> android.R.drawable.stat_sys_download_done
+                    STATE_FAILED -> android.R.drawable.stat_notify_error
+                    else -> android.R.drawable.stat_sys_download
+                }
             )
             .setContentTitle("Prism Download Manager")
             .setContentText(title)
             .setContentIntent(openAppPendingIntent())
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setCategory(if (state == STATE_FAILED) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
+            .setSilent(state == STATE_CANCELLED)
             .setAutoCancel(terminal)
             .setOngoing(!terminal && (active || resumable))
             .setProgress(100, progress, !determinate && !terminal)
