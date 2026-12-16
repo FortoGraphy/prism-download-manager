@@ -477,6 +477,25 @@ class PrismDownloadService : Service() {
         super.onDestroy()
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15 limits dataSync foreground services to a six-hour budget.
+        // Persist active transfers as paused before stopping so their .part files can
+        // be resumed when the user next opens Prism. Marking state first prevents the
+        // worker's cancellation handler from overwriting this intentional pause.
+        runCatching {
+            runBlocking(Dispatchers.IO) {
+                val dao = database().engineTransferDao()
+                dao.getAll()
+                    .filter { it.state == STATE_DOWNLOADING }
+                    .forEach { dao.updateActiveState(it.id, STATE_PAUSED) }
+            }
+        }
+        controls.values.forEach { it.cancel() }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
