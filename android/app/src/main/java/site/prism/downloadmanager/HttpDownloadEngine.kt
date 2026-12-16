@@ -5,6 +5,11 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Duration
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -94,10 +99,7 @@ class HttpDownloadEngine(
             if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                 val retryable = code == 408 || code == 425 || code == 429 ||
                     code == 500 || code == 502 || code == 503 || code == 504
-                val retryAfterMs = connection.getHeaderField("Retry-After")
-                    ?.toLongOrNull()
-                    ?.takeIf { it >= 0L }
-                    ?.times(1_000L)
+                val retryAfterMs = parseRetryAfter(connection.getHeaderField("Retry-After"))
                 throw HttpResponseException(
                     "Server returned HTTP $code.",
                     retryable = retryable,
@@ -168,6 +170,19 @@ class HttpDownloadEngine(
             throw cancelled
         } finally {
             connection?.disconnect()
+        }
+    }
+
+    private fun parseRetryAfter(value: String?): Long? {
+        if (value.isNullOrBlank()) return null
+        value.trim().toLongOrNull()?.let { seconds ->
+            if (seconds >= 0L) return seconds.coerceAtMost(30L) * 1_000L
+        }
+        return try {
+            val retryAt = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+            Duration.between(Instant.now(), retryAt).toMillis().coerceIn(0L, 30_000L)
+        } catch (_: DateTimeParseException) {
+            null
         }
     }
 
