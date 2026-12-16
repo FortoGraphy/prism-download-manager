@@ -41,10 +41,10 @@ class HttpDownloadEngineTest {
                         val line = reader.readLine() ?: break
                         if (line.isEmpty()) break
                     }
-                    val response = "HTTP/1.1 206 Partial Content\\r\\n" +
-                        "Content-Length: 9223372036854775807\\r\\n" +
-                        "Content-Range: bytes 1-9223372036854775807/*\\r\\n" +
-                        "Connection: close\\r\\n\\r\\n"
+                    val response = "HTTP/1.1 206 Partial Content\r\n" +
+                        "Content-Length: 9223372036854775807\r\n" +
+                        "Content-Range: bytes 1-9223372036854775807/*\r\n" +
+                        "Connection: close\r\n\r\n"
                     socket.getOutputStream().write(response.toByteArray())
                     socket.getOutputStream().flush()
                 }
