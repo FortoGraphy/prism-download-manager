@@ -47,6 +47,16 @@ class DownloadInputTest {
     }
 
     @Test
+    fun acceptsOnlySafeRelativeDownloadFolders() {
+        assertEquals("", sanitizeDownloadSubfolder(""))
+        assertEquals("Movies/Anime", sanitizeDownloadSubfolder("Movies/Anime"))
+        assertNull(sanitizeDownloadSubfolder("../private"))
+        assertNull(sanitizeDownloadSubfolder("/storage/emulated/0"))
+        assertNull(sanitizeDownloadSubfolder("C:/Downloads"))
+        assertNull(sanitizeDownloadSubfolder("Movies//Anime"))
+    }
+
+    @Test
     fun suppliesFallbackForEmptyFilename() {
         assertEquals("download", sanitizeDownloadFileName("../../"))
     }
