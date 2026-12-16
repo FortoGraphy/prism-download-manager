@@ -435,8 +435,8 @@ class MainActivity : ComponentActivity() {
                                 ) { transfer ->
                                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                     Column(
-                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
                                     Text(
                                     transfer.fileName,
@@ -564,8 +564,8 @@ class MainActivity : ComponentActivity() {
                             ) { item ->
                                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                 Column(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
                                 Text(
                                 item.fileName,
@@ -687,7 +687,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun StatusBadge(status: String) {
     val container = when (status.lowercase()) {
-        "completed" -> Color(0xFF1F8A5B).copy(alpha = 0.14f)
+        "completed" -> MaterialTheme.colorScheme.tertiaryContainer
         "failed", "cancelled" -> MaterialTheme.colorScheme.errorContainer
         "downloading", "active" -> MaterialTheme.colorScheme.primaryContainer
         "paused" -> MaterialTheme.colorScheme.tertiaryContainer
@@ -695,7 +695,7 @@ private fun StatusBadge(status: String) {
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val content = when (status.lowercase()) {
-        "completed" -> Color(0xFF18734B)
+        "completed" -> MaterialTheme.colorScheme.onTertiaryContainer
         "failed", "cancelled" -> MaterialTheme.colorScheme.onErrorContainer
         "downloading", "active" -> MaterialTheme.colorScheme.onPrimaryContainer
         "paused" -> MaterialTheme.colorScheme.onTertiaryContainer
