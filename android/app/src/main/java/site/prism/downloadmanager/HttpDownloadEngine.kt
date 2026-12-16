@@ -62,7 +62,7 @@ class HttpDownloadEngine(
             } catch (error: IOException) {
                 val retryable = when (error) {
                     is HttpResponseException -> error.retryable
-                    is InvalidContentRangeException -> false
+                    is InvalidContentRangeException, is NonRetryableDownloadException -> false
                     else -> true
                 }
                 if (!retryable || retries >= maxRetries) throw error
@@ -143,7 +143,7 @@ class HttpDownloadEngine(
             val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 .takeIf { it >= 0L }
             if (responseLength != null && offset > Long.MAX_VALUE - responseLength) {
-                throw IOException("Download size exceeds the supported file size.")
+                throw NonRetryableDownloadException("Download size exceeds the supported file size.")
             }
             val total = rangeTotal ?: responseLength?.let { offset + it }
             val requiredRemainingBytes = total?.minus(offset)?.coerceAtLeast(0L) ?: responseLength
@@ -152,7 +152,7 @@ class HttpDownloadEngine(
             if (usableSpace != null && requiredRemainingBytes != null &&
                 !hasSufficientDownloadSpace(usableSpace, requiredRemainingBytes)
             ) {
-                throw IOException("Not enough free storage space to complete this download.")
+                throw NonRetryableDownloadException("Not enough free storage space to complete this download.")
             }
             var downloaded = offset
             val speedTracker = DownloadSpeedTracker(initialBytes = offset)
@@ -256,6 +256,7 @@ class HttpDownloadEngine(
     ) : IOException(message)
 
     private class InvalidContentRangeException(message: String) : IOException(message)
+    private class NonRetryableDownloadException(message: String) : IOException(message)
 }
 
 /** Thread-safe pause/resume/cancel gate for a running download. */
