@@ -459,10 +459,10 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                     if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
-                                    Button(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
+                                    androidx.compose.material3.FilledTonalButton(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
                                     }
                                     if (transfer.state == PrismDownloadService.STATE_PAUSED) {
-                                    Button(onClick = { resumeEngineTransfer(transfer) }) { Text("Resume") }
+                                    androidx.compose.material3.FilledTonalButton(onClick = { resumeEngineTransfer(transfer) }) { Text("Resume") }
                                     }
                                     if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
                                     Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
@@ -470,7 +470,7 @@ class MainActivity : ComponentActivity() {
                                     if (transfer.state == PrismDownloadService.STATE_FAILED ||
                                     transfer.state == PrismDownloadService.STATE_CANCELLED
                                     ) {
-                                    Button(onClick = {
+                                    androidx.compose.material3.FilledTonalButton(onClick = {
                                     message = startEngineDownload(transfer.sourceUrl)
                                     refreshEngineTransfers()
                                     }) { Text("Retry") }
@@ -479,7 +479,7 @@ class MainActivity : ComponentActivity() {
                                     transfer.state == PrismDownloadService.STATE_FAILED ||
                                     transfer.state == PrismDownloadService.STATE_CANCELLED
                                     ) {
-                                    Button(onClick = { engineDeleteTarget = transfer }) {
+                                    androidx.compose.material3.OutlinedButton(onClick = { engineDeleteTarget = transfer }) {
                                     Text("Delete")
                                     }
                                     }
@@ -487,7 +487,7 @@ class MainActivity : ComponentActivity() {
                                     transfer.state == PrismDownloadService.STATE_PAUSED ||
                                     transfer.state == PrismDownloadService.STATE_QUEUED
                                     ) {
-                                    Button(onClick = {
+                                    androidx.compose.material3.FilledTonalButton(onClick = {
                                     PrismDownloadService.cancel(this@MainActivity, transfer.id)
                                     refreshEngineTransfers()
                                     }) { Text("Cancel") }
@@ -603,7 +603,7 @@ class MainActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                 if (item.status == "Failed" && item.sourceUrl.isNotBlank()) {
-                                Button(onClick = {
+                                androidx.compose.material3.FilledTonalButton(onClick = {
                                 message = enqueueDownload(item.sourceUrl)
                                 refreshDownloads()
                                 }) { Text("Retry") }
@@ -612,12 +612,12 @@ class MainActivity : ComponentActivity() {
                                 Button(onClick = { openDownload(item.id) }) {
                                 Text("Open")
                                 }
-                                Button(onClick = { shareDownload(item.id) }) {
+                                androidx.compose.material3.FilledTonalButton(onClick = { shareDownload(item.id) }) {
                                 Text("Share")
                                 }
                                 }
                                 if (item.status == "Failed" || item.canOpen) {
-                                Button(onClick = { deleteTarget = item }) {
+                                androidx.compose.material3.OutlinedButton(onClick = { deleteTarget = item }) {
                                 Text(if (item.canOpen) "Delete" else "Remove")
                                 }
                                 }
@@ -625,7 +625,7 @@ class MainActivity : ComponentActivity() {
                                 item.status == "Downloading" ||
                                 item.status == "Paused"
                                 ) {
-                                Button(onClick = {
+                                androidx.compose.material3.FilledTonalButton(onClick = {
                                 cancelDownload(item.id)
                                 refreshDownloads()
                                 }) {
