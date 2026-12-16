@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -153,8 +154,8 @@ class MainActivity : ComponentActivity() {
                                 .widthIn(max = 760.dp)
                                 .fillMaxSize()
                                 .align(Alignment.TopCenter)
-                                .verticalScroll(rememberScrollState())
                                 .imePadding()
+                                .verticalScroll(rememberScrollState())
                                 .padding(horizontal = horizontalPadding, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
@@ -314,7 +315,11 @@ class MainActivity : ComponentActivity() {
                         }
                         if (visibleEngineTransfers.isNotEmpty()) {
                             Text("Prism Engine transfers", style = MaterialTheme.typography.titleMedium)
-                            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyColumn(
+                                state = rememberLazyListState(),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 520.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(visibleEngineTransfers, key = { it.id }) { transfer ->
                                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                     Column(
@@ -504,7 +509,11 @@ class MainActivity : ComponentActivity() {
                             }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyColumn(
+                                    state = rememberLazyListState(),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 640.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                 items(visibleDownloads, key = { it.id }) { item ->
                                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                         Column(
