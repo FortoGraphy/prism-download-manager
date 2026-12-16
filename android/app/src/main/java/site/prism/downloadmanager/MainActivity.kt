@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", false)) }
             var wifiOnly by remember { mutableStateOf(preferences.getBoolean("wifi_only_download_manager", false)) }
+            var downloadSubfolder by remember { mutableStateOf(preferences.getString("download_subfolder", "") ?: "") }
             MaterialTheme(
                 colorScheme = if (darkMode) {
                     darkColorScheme(
@@ -352,6 +353,29 @@ class MainActivity : ComponentActivity() {
                                     }
                                     }
                                     }
+                                    Text("Save location", style = MaterialTheme.typography.titleSmall)
+                                    OutlinedTextField(
+                                        value = downloadSubfolder,
+                                        onValueChange = { downloadSubfolder = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Folder inside Prism Downloads") },
+                                        placeholder = { Text("e.g. Movies or Documents/Work") },
+                                        singleLine = true,
+                                        supportingText = { Text("Leave blank for the default folder. Applies to new downloads.") }
+                                    )
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            val safe = sanitizeDownloadSubfolder(downloadSubfolder)
+                                            if (safe == null) {
+                                                message = "Enter a relative folder path. '..' and absolute paths are not allowed."
+                                            } else {
+                                                downloadSubfolder = safe
+                                                preferences.edit().putString("download_subfolder", safe).apply()
+                                                message = if (safe.isBlank()) "Default Prism Downloads folder selected." else "New downloads will be saved in $safe."
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Save download location") }
                                     Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -853,7 +877,13 @@ private fun StatusBadge(status: String) {
     private fun startEngineDownload(rawUrl: String): String {
         val validatedUrl = validateDownloadUrl(rawUrl)
             ?: return "Enter a valid HTTP or HTTPS URL."
-        engineTransfers.firstOrNull { it.sourceUrl == validatedUrl && it.state != PrismDownloadService.STATE_CANCELLED }?.let {
+        engineTransfers.firstOrNull {
+            it.sourceUrl == validatedUrl && it.state in setOf(
+                PrismDownloadService.STATE_QUEUED,
+                PrismDownloadService.STATE_DOWNLOADING,
+                PrismDownloadService.STATE_PAUSED
+            )
+        }?.let {
             return "This URL is already in Prism Engine history (ID ${it.id})."
         }
         return runCatching {
@@ -997,6 +1027,9 @@ private fun StatusBadge(status: String) {
         val validatedUrl = validateDownloadUrl(rawUrl)
             ?: return "Enter a valid HTTP or HTTPS URL."
         val uri = Uri.parse(validatedUrl)
+        downloads.firstOrNull {
+            it.sourceUrl == uri.toString() && it.status in setOf("Waiting", "Downloading", "Paused")
+        }?.let { return "This URL is already downloading (ID ${it.id})." }
         metadataById.values.firstOrNull { it.sourceUrl == uri.toString() }?.let {
             return "This URL is already in your download list (ID ${it.downloadId})."
         }
@@ -1020,7 +1053,13 @@ private fun StatusBadge(status: String) {
                 .setDestinationInExternalFilesDir(
                     this,
                     android.os.Environment.DIRECTORY_DOWNLOADS,
-                    fileName
+                    listOfNotNull(
+                        sanitizeDownloadSubfolder(
+                            getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+                                .getString("download_subfolder", "").orEmpty()
+                        )?.takeIf { it.isNotBlank() },
+                        fileName
+                    ).joinToString("/")
                 )
             val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val id = manager.enqueue(request)
@@ -1041,8 +1080,15 @@ private fun StatusBadge(status: String) {
     }
 
     private fun uniqueDownloadName(suggestedName: String): String {
-        val directory = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+        val root = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
             ?: error("App download storage is unavailable.")
+        val folder = sanitizeDownloadSubfolder(
+            getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+                .getString("download_subfolder", "").orEmpty()
+        ) ?: error("Invalid download folder.")
+        val directory = if (folder.isBlank()) root else File(root, folder).apply {
+            if (!exists() && !mkdirs()) error("Could not create download folder.")
+        }
         val safeName = sanitizeDownloadFileName(suggestedName)
         val original = File(safeName)
         val baseName = original.nameWithoutExtension.ifBlank { "download" }
