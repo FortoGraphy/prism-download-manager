@@ -98,14 +98,14 @@ class DownloadInputTest {
         try {
             assertEquals(
                 "shared (1).zip",
-                uniqueDownloadFileName("shared.zip", DownloadNameAllocationLock::isReserved)
+                uniqueDownloadFileName("shared.zip") { DownloadNameAllocationLock.isReserved(it) }
             )
         } finally {
             DownloadNameAllocationLock.release("shared.zip")
         }
         assertEquals(
             "shared.zip",
-            uniqueDownloadFileName("shared.zip", DownloadNameAllocationLock::isReserved)
+            uniqueDownloadFileName("shared.zip") { DownloadNameAllocationLock.isReserved(it) }
         )
     }
 
