@@ -1120,17 +1120,24 @@ private fun StatusBadge(status: String) {
         val directory = if (folder.isBlank()) root else File(root, folder).apply {
             if (!exists() && !mkdirs()) error("Could not create download folder.")
         }
-        val safeName = sanitizeDownloadFileName(suggestedName)
-        val original = File(safeName)
-        val baseName = original.nameWithoutExtension.ifBlank { "download" }
-        val extension = original.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
-        var candidate = safeName
-        var suffix = 1
-        while (File(directory, candidate).exists() || File(directory, "$candidate.part").exists()) {
-            candidate = "$baseName ($suffix)$extension"
-            suffix++
+        val activeSystemNames = downloads
+            .filter { it.status in setOf("Waiting", "Downloading", "Paused") }
+            .map { it.fileName }
+        val activeEngineNames = engineTransfers
+            .filter {
+                it.state in setOf(
+                    PrismDownloadService.STATE_QUEUED,
+                    PrismDownloadService.STATE_DOWNLOADING,
+                    PrismDownloadService.STATE_PAUSED
+                )
+            }
+            .map { it.fileName }
+        val activeNames = (activeSystemNames + activeEngineNames).toSet()
+        return uniqueDownloadFileName(suggestedName) { candidate ->
+            File(directory, candidate).exists() ||
+                File(directory, "$candidate.part").exists() ||
+                activeNames.any { it.equals(candidate, ignoreCase = true) }
         }
-        return candidate
     }
 
     private fun loadDownloadMetadata() {
