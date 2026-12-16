@@ -499,6 +499,7 @@ class MainActivity : ComponentActivity() {
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                     )
+                                    }
                                     StatusBadge(transfer.state)
                                     if ((transfer.totalBytes ?: 0L) > 0L) {
                                     val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
@@ -681,6 +682,7 @@ class MainActivity : ComponentActivity() {
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                                 )
+                                }
                                 StatusBadge(item.status)
                                 if (!item.failureReason.isNullOrBlank()) {
                                 Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
