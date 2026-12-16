@@ -129,6 +129,26 @@ class EngineTransferDaoTest {
 
 
     @Test
+    fun foregroundServiceTimeoutPauseCannotBeOverwrittenByWorkerCancellation() = runBlocking {
+        dao.upsert(
+            transfer(id = 70L, state = "Downloading").copy(
+                downloadedBytes = 256L,
+                totalBytes = 1024L
+            )
+        )
+
+        // Android 15 dataSync timeout first persists the transfer as Paused.
+        assertEquals(1, dao.updateActiveState(70L, "Paused"))
+        // The worker may observe cancellation after the service has paused the row.
+        assertEquals(0, dao.finishTransferWithError(70L, "Cancelled", "Download cancelled."))
+
+        val saved = dao.findById(70L)
+        assertEquals("Paused", saved?.state)
+        assertEquals(256L, saved?.downloadedBytes)
+        assertEquals(1024L, saved?.totalBytes)
+    }
+
+    @Test
     fun interruptedTransferRecoveryPreservesPartialProgressAndPriority() = runBlocking {
         dao.upsert(
             transfer(id = 71L, state = "Downloading").copy(
