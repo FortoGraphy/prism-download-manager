@@ -941,13 +941,18 @@ private fun StatusBadge(status: String) {
             return "This URL is already active in download history."
         }
         return DownloadNameAllocationLock.withLock {
+            var pendingReservation: String? = null
             runCatching {
                 val suggestedName = sanitizeDownloadFileName(URLUtil.guessFileName(validatedUrl, null, null))
                 val fileName = uniqueDownloadName(suggestedName)
+                DownloadNameAllocationLock.reserve(fileName)
+                pendingReservation = fileName
                 val id = System.currentTimeMillis().coerceAtLeast(1L)
                 PrismDownloadService.start(this, id, validatedUrl, fileName)
+                pendingReservation = null
                 "Prism engine started (ID $id): $fileName"
             }.getOrElse { error ->
+                pendingReservation?.let(DownloadNameAllocationLock::release)
                 "Could not start Prism engine: ${error.localizedMessage ?: "unknown error"}"
             }
         }
@@ -968,6 +973,7 @@ private fun StatusBadge(status: String) {
                 }.onSuccess { records ->
                     engineTransfers.clear()
                     engineTransfers.addAll(records)
+                    DownloadNameAllocationLock.releaseAll(records.map { it.fileName })
                 }
             } finally {
                 engineRefreshJob = null
@@ -1117,6 +1123,7 @@ private fun StatusBadge(status: String) {
                 URLUtil.guessFileName(uri.toString(), null, null)
             )
             val fileName = uniqueDownloadName(suggestedName)
+            DownloadNameAllocationLock.reserve(fileName)
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
                 .setDescription("Downloading with Prism")
@@ -1150,6 +1157,7 @@ private fun StatusBadge(status: String) {
                 )
                 database.downloadMetadataDao().upsert(metadata)
                 metadataById[id] = metadata
+                DownloadNameAllocationLock.release(fileName)
             }
             "Download added (ID $id): $fileName"
             }.getOrElse { error ->
@@ -1180,10 +1188,11 @@ private fun StatusBadge(status: String) {
                 )
             }
             .map { it.fileName }
-        val activeNames = (activeSystemNames + activeEngineNames).toSet()
+        val activeNames = (activeSystemNames + activeEngineNames + engineTransfers.map { it.fileName }).toSet()
         return uniqueDownloadFileName(suggestedName) { candidate ->
             File(directory, candidate).exists() ||
                 File(directory, "$candidate.part").exists() ||
+                DownloadNameAllocationLock.isReserved(candidate) ||
                 activeNames.any { it.equals(candidate, ignoreCase = true) }
         }
     }
@@ -1194,6 +1203,7 @@ private fun StatusBadge(status: String) {
                 .onSuccess { records ->
                     metadataById.clear()
                     records.forEach { metadataById[it.downloadId] = it }
+                    DownloadNameAllocationLock.releaseAll(records.map { it.fileName })
                 }
                 .onFailure { error ->
                     message = "Could not load download history metadata: " +
