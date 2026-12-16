@@ -19,6 +19,9 @@ class DownloadInputTest {
         assertNull(validateDownloadUrl("file:///sdcard/file.zip"))
         assertNull(validateDownloadUrl("https:///missing-host"))
         assertNull(validateDownloadUrl("https://example.com/a file.zip"))
+        assertNull(validateDownloadUrl("https://example.com:0/file.zip"))
+        assertNull(validateDownloadUrl("https://example.com:65536/file.zip"))
+        assertNull(validateDownloadUrl("https://example.com:/file.zip"))
     }
 
     @Test
