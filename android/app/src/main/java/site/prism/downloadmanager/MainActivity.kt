@@ -16,12 +16,14 @@ import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
@@ -137,10 +140,18 @@ class MainActivity : ComponentActivity() {
                             incomingUrl = ""
                         }
                     }
-                    Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val horizontalPadding = if (maxWidth < 600.dp) 18.dp else 28.dp
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxSize()
+                                .align(Alignment.TopCenter)
+                                .verticalScroll(rememberScrollState())
+                                .imePadding()
+                                .padding(horizontal = horizontalPadding, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -540,6 +551,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        }
+                    }
                     }
                 }
             }
