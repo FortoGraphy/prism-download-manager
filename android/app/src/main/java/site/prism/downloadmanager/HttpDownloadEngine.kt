@@ -138,7 +138,18 @@ class HttpDownloadEngine(
 
             val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 .takeIf { it >= 0L }
+            if (responseLength != null && offset > Long.MAX_VALUE - responseLength) {
+                throw IOException("Download size exceeds the supported file size.")
+            }
             val total = rangeTotal ?: responseLength?.let { offset + it }
+            val requiredRemainingBytes = total?.minus(offset)?.coerceAtLeast(0L) ?: responseLength
+            val usableSpace = destination.parentFile?.usableSpace
+                ?: destination.absoluteFile.parentFile?.usableSpace
+            if (usableSpace != null && requiredRemainingBytes != null &&
+                !hasSufficientDownloadSpace(usableSpace, requiredRemainingBytes)
+            ) {
+                throw IOException("Not enough free storage space to complete this download.")
+            }
             var downloaded = offset
             val speedTracker = DownloadSpeedTracker(initialBytes = offset)
             connection.inputStream.use { input ->
