@@ -498,7 +498,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             item(key = "history-controls") {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
                                     Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -554,6 +562,7 @@ class MainActivity : ComponentActivity() {
                                         Text(if (downloads.isEmpty() && engineTransfers.isEmpty()) "Paste a direct HTTP or HTTPS link above to start your first download." else "Try another search term or switch the selected history filter.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         }
+                                    }
                                     }
                                 }
                             }
