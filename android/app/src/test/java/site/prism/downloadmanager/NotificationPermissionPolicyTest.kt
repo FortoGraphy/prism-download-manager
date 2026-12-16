@@ -68,7 +68,7 @@ class NotificationPermissionPolicyTest {
         val progressOff = NotificationPermissionPolicy.status(
             35, true, true, false, true
         )
-        assertTrue(progressOff.message.contains("Progress notifications are disabled"))
+        assertTrue(progressOff.message.contains("Download progress notifications are disabled"))
 
         val resultsOff = NotificationPermissionPolicy.status(
             35, true, true, true, false
