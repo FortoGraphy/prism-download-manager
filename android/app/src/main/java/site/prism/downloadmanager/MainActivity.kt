@@ -947,7 +947,10 @@ private fun StatusBadge(status: String) {
                 check(oldFile.isFile) { "The completed file is missing." }
                 check(oldFile.renameTo(newFile)) { "Could not rename the downloaded file." }
                 val changed = database.engineTransferDao().renameCompleted(transfer.id, safeName, newFile.absolutePath)
-                check(changed == 1) { "The download is no longer eligible for renaming." }
+                if (changed != 1) {
+                    newFile.renameTo(oldFile)
+                    error("The download is no longer eligible for renaming.")
+                }
             }.onSuccess {
                 message = "Download renamed to $safeName."
                 refreshEngineTransfers()
@@ -1034,10 +1037,6 @@ private fun StatusBadge(status: String) {
         downloads.firstOrNull {
             it.sourceUrl == uri.toString() && it.status in setOf("Waiting", "Downloading", "Paused")
         }?.let { return "This URL is already downloading (ID ${it.id})." }
-        metadataById.values.firstOrNull { it.sourceUrl == uri.toString() }?.let {
-            return "This URL is already in your download list (ID ${it.downloadId})."
-        }
-
         return runCatching {
             val suggestedName = sanitizeDownloadFileName(
                 URLUtil.guessFileName(uri.toString(), null, null)
