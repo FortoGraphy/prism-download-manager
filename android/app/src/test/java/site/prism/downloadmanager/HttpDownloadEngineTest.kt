@@ -11,6 +11,52 @@ import kotlin.concurrent.thread
 
 class HttpDownloadEngineTest {
     @Test
+    fun rejectsPartialResponseWhenNoResumeWasRequested() {
+        val server = ServerSocket(0)
+        val serverThread = thread {
+            server.use { listener ->
+                listener.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val response = "HTTP/1.1 206 Partial Content\\r\\n" +
+                        "Content-Length: 5\\r\\n" +
+                        "Content-Range: bytes 0-4/10\\r\\n" +
+                        "Connection: close\\r\\n\\r\\nhello"
+                    socket.getOutputStream().write(response.toByteArray())
+                    socket.getOutputStream().flush()
+                }
+            }
+        }
+
+        val directory = createTempDir(prefix = "prism-unsolicited-range")
+        try {
+            val destination = File(directory, "payload.txt")
+            try {
+                HttpDownloadEngine(maxRetries = 0).download(
+                    "http://127.0.0.1:${server.localPort}/payload.txt",
+                    destination
+                )
+                throw AssertionError("Expected unsolicited partial content to be rejected")
+            } catch (error: java.io.IOException) {
+                assertEquals(
+                    "Server returned partial content without a resume request.",
+                    error.message
+                )
+            }
+            assertEquals(false, destination.exists())
+            assertEquals(false, File(directory, "payload.txt.part").exists())
+            serverThread.join(2_000)
+            assertEquals(false, serverThread.isAlive)
+        } finally {
+            directory.deleteRecursively()
+            server.close()
+        }
+    }
+
+    @Test
     fun resumesPartialFileUsingRangeRequest() {
         val server = ServerSocket(0)
         val receivedRange = AtomicReference<String?>()
