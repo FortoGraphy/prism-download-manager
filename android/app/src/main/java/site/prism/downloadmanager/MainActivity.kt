@@ -262,11 +262,15 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                     listOf(1, 2, 3, 5).forEach { count ->
-                                    Button(onClick = {
-                                    maxConcurrentDownloads = count
-                                    PrismDownloadService.setMaxConcurrentDownloads(this@MainActivity, count)
-                                    message = "Maximum parallel downloads set to $count."
-                                    }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
+                                    FilterChip(
+                                        selected = maxConcurrentDownloads == count,
+                                        onClick = {
+                                            maxConcurrentDownloads = count
+                                            PrismDownloadService.setMaxConcurrentDownloads(this@MainActivity, count)
+                                            message = "Prism Engine concurrency set to $count."
+                                        },
+                                        label = { Text("$count") }
+                                    )
                                     }
                                     }
                                     Text(
