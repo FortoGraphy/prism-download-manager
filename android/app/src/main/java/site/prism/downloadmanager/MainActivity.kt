@@ -435,7 +435,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Download history (${visibleDownloads.size + visibleEngineTransfers.size})", style = MaterialTheme.typography.titleLarge)
+                            Text("Download history (${downloads.size + engineTransfers.size})", style = MaterialTheme.typography.titleLarge)
                             Button(
                                 onClick = { showClearCompleted = true },
                                 enabled = downloads.any { it.status == "Completed" } ||
