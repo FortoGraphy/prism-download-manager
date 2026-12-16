@@ -27,6 +27,10 @@ class HttpDownloadEngine(
     private val maxRetries: Int = 2,
     private val retryDelayMs: Long = 1_000L
 ) {
+    private companion object {
+        const val PROGRESS_CALLBACK_INTERVAL_NANOS = 500_000_000L
+    }
+
     data class Progress(
         val downloadedBytes: Long,
         val totalBytes: Long?,
@@ -152,6 +156,8 @@ class HttpDownloadEngine(
             }
             var downloaded = offset
             val speedTracker = DownloadSpeedTracker(initialBytes = offset)
+            var lastProgressCallbackNanos = 0L
+            var lastReportedBytes = offset
             connection.inputStream.use { input ->
                 java.io.FileOutputStream(partial, append).use { sink ->
                     val buffer = ByteArray(bufferSize)
@@ -161,7 +167,8 @@ class HttpDownloadEngine(
                         if (count < 0) break
                         sink.write(buffer, 0, count)
                         downloaded += count
-                        val bytesPerSecond = speedTracker.update(downloaded, System.nanoTime())
+                        val nowNanos = System.nanoTime()
+                        val bytesPerSecond = speedTracker.update(downloaded, nowNanos)
                         val remainingSeconds = total?.let { totalBytes ->
                             if (bytesPerSecond > 0L) {
                                 ((totalBytes - downloaded).coerceAtLeast(0L) / bytesPerSecond.toDouble())
@@ -170,19 +177,44 @@ class HttpDownloadEngine(
                                 null
                             }
                         }
-                        onProgress(
-                            Progress(
-                                downloadedBytes = downloaded,
-                                totalBytes = total,
-                                bytesPerSecond = bytesPerSecond,
-                                estimatedRemainingSeconds = remainingSeconds
+                        // Avoid a database write and notification for every 64 KiB
+                        // buffer. The partial file itself remains the resume source.
+                        if (lastProgressCallbackNanos == 0L ||
+                            nowNanos - lastProgressCallbackNanos >= PROGRESS_CALLBACK_INTERVAL_NANOS ||
+                            (total != null && downloaded >= total)
+                        ) {
+                            onProgress(
+                                Progress(
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total,
+                                    bytesPerSecond = bytesPerSecond,
+                                    estimatedRemainingSeconds = remainingSeconds
+                                )
                             )
-                        )
+                            lastProgressCallbackNanos = nowNanos
+                            lastReportedBytes = downloaded
+                        }
                     }
                 }
             }
 
             control.awaitIfRunning()
+            if (lastReportedBytes != downloaded) {
+                val bytesPerSecond = speedTracker.update(downloaded, System.nanoTime())
+                val remainingSeconds = total?.let { totalBytes ->
+                    if (bytesPerSecond > 0L) {
+                        ((totalBytes - downloaded).coerceAtLeast(0L) / bytesPerSecond.toDouble()).toLong()
+                    } else null
+                }
+                onProgress(
+                    Progress(
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                        bytesPerSecond = bytesPerSecond,
+                        estimatedRemainingSeconds = remainingSeconds
+                    )
+                )
+            }
             if (total != null && downloaded != total) {
                 throw IOException("Download ended early: received $downloaded of $total bytes.")
             }
