@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                     var searchQuery by remember { mutableStateOf("") }
                     var selectedFilter by remember { mutableStateOf("All") }
                     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
+                    var showClearCompleted by remember { mutableStateOf(false) }
                     LaunchedEffect(incomingUrl) {
                         if (incomingUrl.isNotBlank()) {
                             url = incomingUrl
@@ -239,7 +240,33 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
-                        Text("Download history", style = MaterialTheme.typography.titleLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Download history", style = MaterialTheme.typography.titleLarge)
+                            Button(
+                                onClick = { showClearCompleted = true },
+                                enabled = downloads.any { it.status == "Completed" } ||
+                                    engineTransfers.any { it.state == PrismDownloadService.STATE_COMPLETED }
+                            ) { Text("Clear completed") }
+                        }
+                        if (showClearCompleted) {
+                            AlertDialog(
+                                onDismissRequest = { showClearCompleted = false },
+                                title = { Text("Clear completed downloads?") },
+                                text = { Text("Completed download files and their history records will be deleted. Active and failed downloads will be kept.") },
+                                confirmButton = {
+                                    Button(onClick = {
+                                        showClearCompleted = false
+                                        clearCompletedDownloads()
+                                    }) { Text("Clear") }
+                                },
+                                dismissButton = {
+                                    Button(onClick = { showClearCompleted = false }) { Text("Cancel") }
+                                }
+                            )
+                        }
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
@@ -582,6 +609,50 @@ class MainActivity : ComponentActivity() {
             "Server returned HTTP $reason."
         } else {
             "Download failed (reason $reason)."
+        }
+    }
+
+    private fun clearCompletedDownloads() {
+        lifecycleScope.launch {
+            var removedSystem = 0
+            var removedEngine = 0
+            runCatching {
+                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val cursor = manager.query(
+                    DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL)
+                )
+                val completedIds = mutableListOf<Long>()
+                cursor.use {
+                    val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                    while (it.moveToNext()) completedIds += it.getLong(idColumn)
+                }
+                if (completedIds.isNotEmpty()) {
+                    removedSystem = manager.remove(*completedIds.toLongArray())
+                    completedIds.forEach { id ->
+                        database.downloadMetadataDao().deleteById(id)
+                        metadataById.remove(id)
+                    }
+                }
+
+                val completedEngine = database.engineTransferDao().getAll()
+                    .filter { it.state == PrismDownloadService.STATE_COMPLETED }
+                completedEngine.forEach { transfer ->
+                    runCatching {
+                        val file = File(transfer.destinationPath)
+                        if (file.isFile) file.delete()
+                    }
+                    database.engineTransferDao().deleteById(transfer.id)
+                    removedEngine++
+                }
+            }.onSuccess {
+                message = "Cleared $removedSystem system downloads and $removedEngine Prism Engine downloads."
+                refreshDownloads()
+                refreshEngineTransfers()
+            }.onFailure { error ->
+                message = "Could not clear completed downloads: ${error.localizedMessage ?: "unknown error"}"
+                refreshDownloads()
+                refreshEngineTransfers()
+            }
         }
     }
 
