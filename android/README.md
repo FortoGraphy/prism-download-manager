@@ -55,7 +55,7 @@ If Android recreates the sticky foreground service after process death, interrup
 
 ## Architecture and known limitations
 
-The Android app is deliberately independent of the Tauri desktop shell. The stable path delegates transfers to Android's `DownloadManager`; the beta path uses Prism's own foreground service and HTTP engine.
+The Android app is deliberately independent of the Tauri desktop shell. The stable path delegates transfers to Android's `DownloadManager`; the beta path uses Prism's own foreground service and HTTP engine. Prism Engine posts an ongoing, low-importance progress notification with a tap-to-open action and state-appropriate Pause/Resume and Cancel controls. Completed and failed transfers move to a separate, user-configurable results notification channel; user-initiated cancellations are silent. Resuming from a notification starts/promotes the service as a `dataSync` foreground service before database or network work. Android 13+ notification permission is requested once; if denied, transfers continue but drawer notifications may be hidden. Android's system `DownloadManager` owns its own notifications and does not expose third-party pause/resume controls.
 
 This is not yet feature parity with desktop Prism or a replacement for 1DM. In particular:
 
