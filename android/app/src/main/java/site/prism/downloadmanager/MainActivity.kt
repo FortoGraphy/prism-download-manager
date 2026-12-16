@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
                             engineTransfers.count { it.state == PrismDownloadService.STATE_FAILED }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Active" to activeCount, "Completed" to completedCount, "Failed" to failedCount).forEach { (label, count) ->
-                                Card(modifier = Modifier.weight(1f)) {
+                                Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                     Column(modifier = Modifier.padding(10.dp)) {
                                         Text(count.toString(), style = MaterialTheme.typography.headlineSmall)
                                         Text(label, style = MaterialTheme.typography.labelMedium)
@@ -295,7 +295,7 @@ class MainActivity : ComponentActivity() {
                         if (visibleEngineTransfers.isNotEmpty()) {
                             Text("Prism Engine transfers", style = MaterialTheme.typography.titleMedium)
                             visibleEngineTransfers.forEach { transfer ->
-                                Card(modifier = Modifier.fillMaxWidth()) {
+                                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -478,7 +478,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 visibleDownloads.forEach { item ->
-                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
