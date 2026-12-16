@@ -10,8 +10,15 @@ internal fun validateDownloadUrl(rawUrl: String): String? {
     return runCatching {
         val uri = URI(candidate)
         val scheme = uri.scheme?.lowercase()
-        if (scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) null
-        else uri.toASCIIString()
+        val port = uri.port
+        val hasEmptyPort = uri.rawAuthority?.endsWith(':') == true
+        if (
+            scheme !in setOf("http", "https") ||
+            uri.host.isNullOrBlank() ||
+            port == 0 ||
+            port > 65535 ||
+            hasEmptyPort
+        ) null else uri.toASCIIString()
     }.getOrNull()
 }
 
