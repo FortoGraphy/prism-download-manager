@@ -191,9 +191,27 @@ class MainActivity : ComponentActivity() {
                             }) { Text("Refresh") }
                         }
                         Text(message, style = MaterialTheme.typography.bodySmall)
-                        if (engineTransfers.isNotEmpty()) {
+                        val filteredEngineTransfers = engineTransfers.filter { transfer ->
+                            val matchesSearch = transfer.fileName.contains(searchQuery, ignoreCase = true) ||
+                                transfer.sourceUrl.contains(searchQuery, ignoreCase = true)
+                            val matchesFilter = when (selectedFilter) {
+                                "Active" -> transfer.state == PrismDownloadService.STATE_DOWNLOADING ||
+                                    transfer.state == PrismDownloadService.STATE_QUEUED
+                                "Completed" -> transfer.state == PrismDownloadService.STATE_COMPLETED
+                                "Failed" -> transfer.state == PrismDownloadService.STATE_FAILED
+                                "Paused" -> transfer.state == PrismDownloadService.STATE_PAUSED
+                                else -> true
+                            }
+                            matchesSearch && matchesFilter
+                        }
+                        val visibleEngineTransfers = when (selectedSort) {
+                            "Name" -> filteredEngineTransfers.sortedBy { it.fileName.lowercase() }
+                            "Largest" -> filteredEngineTransfers.sortedByDescending { it.totalBytes ?: 0L }
+                            else -> filteredEngineTransfers.sortedByDescending { it.createdAtEpochMs }
+                        }
+                        if (visibleEngineTransfers.isNotEmpty()) {
                             Text("Prism Engine transfers", style = MaterialTheme.typography.titleMedium)
-                            engineTransfers.forEach { transfer ->
+                            visibleEngineTransfers.forEach { transfer ->
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -330,7 +348,7 @@ class MainActivity : ComponentActivity() {
                         }
                         if (visibleDownloads.isEmpty()) {
                             Text(
-                                if (downloads.isEmpty()) "No downloads yet. Paste a link above to get started."
+                                if (downloads.isEmpty() && engineTransfers.isEmpty()) "No downloads yet. Paste a link above to get started."
                                 else "No downloads match this search or filter.",
                                 style = MaterialTheme.typography.bodyMedium
                             )
