@@ -300,7 +300,17 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                    Text("Prism Engine parallel downloads", style = MaterialTheme.typography.titleSmall)
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(22.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Text("Download settings", style = MaterialTheme.typography.titleLarge)
+                                            Text("Prism Engine parallel downloads", style = MaterialTheme.typography.titleSmall)
                                     Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -361,6 +371,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                     }
                                     )
+                                    }
+                                        }
                                     }
                                     Card(
                                         modifier = Modifier.fillMaxWidth(),
