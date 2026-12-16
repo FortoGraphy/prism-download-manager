@@ -145,6 +145,10 @@ class MainActivity : ComponentActivity() {
                     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     var engineDeleteTarget by remember { mutableStateOf<EngineTransfer?>(null) }
                     var showClearCompleted by remember { mutableStateOf(false) }
+                    val selectedDownloadKeys = remember { mutableStateListOf<String>() }
+                    var detailsText by remember { mutableStateOf<String?>(null) }
+                    var renameTarget by remember { mutableStateOf<EngineTransfer?>(null) }
+                    var renameValue by remember { mutableStateOf("") }
                     LaunchedEffect(incomingUrl) {
                         if (incomingUrl.isNotBlank()) {
                             url = incomingUrl
@@ -457,6 +461,14 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    androidx.compose.material3.Checkbox(
+                                        checked = "e:${transfer.id}" in selectedDownloadKeys,
+                                        onCheckedChange = { checked ->
+                                            val key = "e:${transfer.id}"
+                                            if (checked) { if (key !in selectedDownloadKeys) selectedDownloadKeys.add(key) } else selectedDownloadKeys.remove(key)
+                                        }
+                                    )
                                     Text(
                                     transfer.fileName,
                                     style = MaterialTheme.typography.titleSmall,
@@ -483,8 +495,15 @@ class MainActivity : ComponentActivity() {
                                     if (transfer.state == PrismDownloadService.STATE_PAUSED) {
                                     androidx.compose.material3.FilledTonalButton(onClick = { resumeEngineTransfer(transfer) }) { Text("Resume") }
                                     }
+                                    androidx.compose.material3.OutlinedButton(onClick = {
+                                        detailsText = "File: ${transfer.fileName}\nStatus: ${transfer.state}\nURL: ${transfer.sourceUrl}\nSaved at: ${transfer.destinationPath}\nDownloaded: ${formatBytes(transfer.downloadedBytes)}\nTotal: ${transfer.totalBytes?.let { formatBytes(it) } ?: "Unknown"}\nCreated: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(transfer.createdAtEpochMs))}\nError: ${transfer.errorMessage ?: "None"}"
+                                    }) { Text("Details") }
                                     if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
                                     Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
+                                    androidx.compose.material3.OutlinedButton(onClick = {
+                                        renameTarget = transfer
+                                        renameValue = transfer.fileName
+                                    }) { Text("Rename") }
                                     }
                                     if (transfer.state == PrismDownloadService.STATE_FAILED ||
                                     transfer.state == PrismDownloadService.STATE_CANCELLED
@@ -542,6 +561,24 @@ class MainActivity : ComponentActivity() {
                                     enabled = downloads.any { it.status == "Completed" } ||
                                     engineTransfers.any { it.state == PrismDownloadService.STATE_COMPLETED }
                                     ) { Text("Clear completed") }
+                                    }
+                                    if (selectedDownloadKeys.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("${selectedDownloadKeys.size} selected", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                            androidx.compose.material3.TextButton(onClick = {
+                                                bulkRetry(selectedDownloadKeys.toList())
+                                                selectedDownloadKeys.clear()
+                                            }) { Text("Retry failed") }
+                                            androidx.compose.material3.OutlinedButton(onClick = {
+                                                bulkDelete(selectedDownloadKeys.toList())
+                                                selectedDownloadKeys.clear()
+                                            }) { Text("Delete selected") }
+                                            androidx.compose.material3.TextButton(onClick = { selectedDownloadKeys.clear() }) { Text("Clear") }
+                                        }
                                     }
                                     OutlinedTextField(
                                     value = searchQuery,
@@ -602,6 +639,14 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = "s:${item.id}" in selectedDownloadKeys,
+                                    onCheckedChange = { checked ->
+                                        val key = "s:${item.id}"
+                                        if (checked) { if (key !in selectedDownloadKeys) selectedDownloadKeys.add(key) } else selectedDownloadKeys.remove(key)
+                                    }
+                                )
                                 Text(
                                 item.fileName,
                                 style = MaterialTheme.typography.titleSmall,
@@ -628,6 +673,9 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                androidx.compose.material3.OutlinedButton(onClick = {
+                                    detailsText = "File: ${item.fileName}\nStatus: ${item.status}\nURL: ${item.sourceUrl}\nDownloaded: ${formatBytes(item.downloadedBytes)}\nTotal: ${if (item.totalBytes > 0) formatBytes(item.totalBytes) else "Unknown"}\nProgress: ${item.progress}%\nFailure: ${item.failureReason ?: "None"}\nDownload ID: ${item.id}"
+                                }) { Text("Details") }
                                 if (item.status == "Failed" && item.sourceUrl.isNotBlank()) {
                                 androidx.compose.material3.FilledTonalButton(onClick = {
                                 message = enqueueDownload(item.sourceUrl)
@@ -695,6 +743,30 @@ class MainActivity : ComponentActivity() {
                         Button(onClick = { deleteTarget = null }) { Text("Keep") }
                         }
                         )
+                        }
+                        detailsText?.let { detail ->
+                            AlertDialog(
+                                onDismissRequest = { detailsText = null },
+                                title = { Text("Download details") },
+                                text = { Text(detail) },
+                                confirmButton = { Button(onClick = { detailsText = null }) { Text("Close") } }
+                            )
+                        }
+                        renameTarget?.let { transfer ->
+                            AlertDialog(
+                                onDismissRequest = { renameTarget = null },
+                                title = { Text("Rename downloaded file") },
+                                text = {
+                                    OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, label = { Text("File name") }, singleLine = true)
+                                },
+                                confirmButton = {
+                                    Button(onClick = {
+                                        renameEngineTransfer(transfer, renameValue)
+                                        renameTarget = null
+                                    }, enabled = renameValue.isNotBlank()) { Text("Save") }
+                                },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
+                            )
                         }
                         if (showClearCompleted) {
                         AlertDialog(
@@ -781,6 +853,9 @@ private fun StatusBadge(status: String) {
     private fun startEngineDownload(rawUrl: String): String {
         val validatedUrl = validateDownloadUrl(rawUrl)
             ?: return "Enter a valid HTTP or HTTPS URL."
+        engineTransfers.firstOrNull { it.sourceUrl == validatedUrl && it.state != PrismDownloadService.STATE_CANCELLED }?.let {
+            return "This URL is already in Prism Engine history (ID ${it.id})."
+        }
         return runCatching {
             val suggestedName = sanitizeDownloadFileName(URLUtil.guessFileName(validatedUrl, null, null))
             val fileName = uniqueDownloadName(suggestedName)
@@ -824,6 +899,67 @@ private fun StatusBadge(status: String) {
         refreshEngineTransfers()
     }
 
+    private fun renameEngineTransfer(transfer: EngineTransfer, requestedName: String) {
+        val safeName = sanitizeDownloadFileName(requestedName)
+        if (safeName.isBlank() || safeName != requestedName.trim()) {
+            message = "Enter a valid file name without path separators."
+            return
+        }
+        lifecycleScope.launch {
+            runCatching {
+                val oldFile = File(transfer.destinationPath)
+                val newFile = File(oldFile.parentFile ?: error("Download folder is unavailable."), safeName)
+                check(!newFile.exists()) { "A file with that name already exists." }
+                check(oldFile.isFile) { "The completed file is missing." }
+                check(oldFile.renameTo(newFile)) { "Could not rename the downloaded file." }
+                val changed = database.engineTransferDao().renameCompleted(transfer.id, safeName, newFile.absolutePath)
+                check(changed == 1) { "The download is no longer eligible for renaming." }
+            }.onSuccess {
+                message = "Download renamed to $safeName."
+                refreshEngineTransfers()
+            }.onFailure { error ->
+                message = "Could not rename download: ${error.localizedMessage ?: "unknown error"}"
+            }
+        }
+    }
+
+    private fun bulkRetry(keys: List<String>) {
+        val selected = keys.toSet()
+        val system = downloads.filter { "s:${it.id}" in selected && it.status == "Failed" && it.sourceUrl.isNotBlank() }
+        val engine = engineTransfers.filter { "e:${it.id}" in selected && it.state == PrismDownloadService.STATE_FAILED }
+        system.forEach { enqueueDownload(it.sourceUrl) }
+        engine.forEach { startEngineDownload(it.sourceUrl) }
+        message = "Retried ${system.size + engine.size} failed download(s)."
+        refreshDownloads()
+        refreshEngineTransfers()
+    }
+
+    private fun bulkDelete(keys: List<String>) {
+        val selected = keys.toSet()
+        val systemIds = downloads.filter { "s:${it.id}" in selected }.map { it.id }
+        val engineItems = engineTransfers.filter { "e:${it.id}" in selected }
+        lifecycleScope.launch {
+            var removed = 0
+            var failed = 0
+            withContext(Dispatchers.IO) {
+                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                if (systemIds.isNotEmpty()) removed += manager.remove(*systemIds.toLongArray())
+                val dao = database.engineTransferDao()
+                engineItems.forEach { transfer ->
+                    val file = File(transfer.destinationPath)
+                    if (!file.exists() || file.delete()) {
+                        dao.deleteById(transfer.id)
+                        removed++
+                    } else failed++
+                }
+            }
+            systemIds.forEach { forgetDownloadMetadata(it) }
+            message = "Deleted $removed selected download(s)." + if (failed > 0) " $failed file(s) could not be deleted; records were kept." else ""
+            refreshDownloads()
+            refreshEngineTransfers()
+        }
+    }
+
     private fun deleteEngineTransfer(transfer: EngineTransfer) {
         lifecycleScope.launch {
             runCatching {
@@ -861,6 +997,9 @@ private fun StatusBadge(status: String) {
         val validatedUrl = validateDownloadUrl(rawUrl)
             ?: return "Enter a valid HTTP or HTTPS URL."
         val uri = Uri.parse(validatedUrl)
+        metadataById.values.firstOrNull { it.sourceUrl == uri.toString() }?.let {
+            return "This URL is already in your download list (ID ${it.downloadId})."
+        }
 
         return runCatching {
             val suggestedName = sanitizeDownloadFileName(
