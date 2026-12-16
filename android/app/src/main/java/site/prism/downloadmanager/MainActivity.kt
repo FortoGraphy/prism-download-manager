@@ -362,39 +362,65 @@ class MainActivity : ComponentActivity() {
                                     }
                                     )
                                     }
-                                    OutlinedTextField(
-                                    value = url,
-                                    onValueChange = { url = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Download URL") },
-                                    placeholder = { Text("https://example.com/file.zip") },
-                                    singleLine = true
-                                    )
-                                    Row(
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                    Button(onClick = {
-                                    message = enqueueDownload(url)
-                                    if (message.startsWith("Download added")) url = ""
-                                    refreshDownloads()
-                                    }) { Text("Download") }
-                                    Button(onClick = {
-                                    message = startEngineDownload(url)
-                                    if (message.startsWith("Prism engine started")) url = ""
-                                    refreshEngineTransfers()
-                                    }) { Text("Prism Engine (beta)") }
-                                    Button(onClick = {
-                                    refreshDownloads()
-                                    refreshEngineTransfers()
-                                    }) { Text("Refresh") }
-                                    }
                                     Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                    shape = RoundedCornerShape(14.dp)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(22.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                                     ) {
-                                    Text(message, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text("Start a download", style = MaterialTheme.typography.titleLarge)
+                                                Text(
+                                                    "Paste a direct HTTP or HTTPS link.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            OutlinedTextField(
+                                                value = url,
+                                                onValueChange = { url = it },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                label = { Text("Download URL") },
+                                                placeholder = { Text("https://example.com/file.zip") },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Button(onClick = {
+                                                    message = enqueueDownload(url)
+                                                    if (message.startsWith("Download added")) url = ""
+                                                    refreshDownloads()
+                                                }) { Text("Download") }
+                                                androidx.compose.material3.FilledTonalButton(onClick = {
+                                                    message = startEngineDownload(url)
+                                                    if (message.startsWith("Prism engine started")) url = ""
+                                                    refreshEngineTransfers()
+                                                }) { Text("Prism Engine · beta") }
+                                                androidx.compose.material3.OutlinedButton(onClick = {
+                                                    refreshDownloads()
+                                                    refreshEngineTransfers()
+                                                }) { Text("Refresh") }
+                                            }
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                shape = RoundedCornerShape(14.dp)
+                                            ) {
+                                                Text(
+                                                    message,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
