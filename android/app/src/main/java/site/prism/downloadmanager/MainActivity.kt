@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 
 data class DownloadItem(
     val id: Long,
@@ -315,7 +316,12 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(transfer.fileName, style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            transfer.fileName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         StatusBadge(transfer.state)
                                         if ((transfer.totalBytes ?: 0L) > 0L) {
                                             val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
@@ -500,7 +506,12 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(item.fileName, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                item.fileName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                             StatusBadge(item.status)
                                             if (!item.failureReason.isNullOrBlank()) {
                                                 Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
