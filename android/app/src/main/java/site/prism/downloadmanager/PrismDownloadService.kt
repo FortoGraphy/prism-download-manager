@@ -315,7 +315,7 @@ class PrismDownloadService : Service() {
                     notificationManager.notify(
                         notificationId(id),
                         buildNotification(
-                            item.fileName,
+                            buildProgressNotificationText(item.fileName, progress),
                             progress.downloadedBytes,
                             progress.totalBytes ?: 0L,
                             progress.totalBytes != null,
@@ -364,6 +364,35 @@ class PrismDownloadService : Service() {
         } finally {
             controls.remove(id, control)
         }
+    }
+
+    private fun buildProgressNotificationText(
+        fileName: String,
+        progress: HttpDownloadEngine.Progress
+    ): String {
+        val speed = if (progress.bytesPerSecond > 0L) {
+            "${formatBytes(progress.bytesPerSecond)}/s"
+        } else {
+            "Calculating speed…"
+        }
+        val eta = progress.estimatedRemainingSeconds?.let { seconds ->
+            val minutes = seconds / 60L
+            val remainingSeconds = seconds % 60L
+            if (minutes > 0L) "${minutes}m ${remainingSeconds}s left" else "${remainingSeconds}s left"
+        }
+        return listOfNotNull(fileName, speed, eta).joinToString(" • ")
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val units = listOf("KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var unit = -1
+        do {
+            value /= 1024.0
+            unit++
+        } while (value >= 1024.0 && unit < units.lastIndex)
+        return "%.1f %s".format(value, units[unit])
     }
 
     private fun buildNotification(
