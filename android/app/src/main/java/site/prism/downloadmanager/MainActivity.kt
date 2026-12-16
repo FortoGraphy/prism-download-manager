@@ -21,8 +21,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,7 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
 data class DownloadItem(
     val id: Long,
@@ -93,7 +98,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", false)) }
             var wifiOnly by remember { mutableStateOf(preferences.getBoolean("wifi_only_download_manager", false)) }
-            MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
+            MaterialTheme(
+                colorScheme = if (darkMode) {
+                    darkColorScheme(
+                        primary = Color(0xFFB4A5FF),
+                        secondary = Color(0xFF8DD8FF),
+                        background = Color(0xFF0B0D14),
+                        surface = Color(0xFF171A25),
+                        surfaceVariant = Color(0xFF252938)
+                    )
+                } else {
+                    lightColorScheme(
+                        primary = Color(0xFF5B4BC4),
+                        secondary = Color(0xFF176D91),
+                        background = Color(0xFFF5F4FA),
+                        surface = Color(0xFFFFFFFF),
+                        surfaceVariant = Color(0xFFECEAF5)
+                    )
+                }
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var url by remember { mutableStateOf(incomingUrl) }
                     var searchQuery by remember { mutableStateOf("") }
@@ -110,16 +133,27 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(20.dp),
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
-                                Text("Prism", style = MaterialTheme.typography.headlineLarge)
-                                Text("Downloads", style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.prism_logo),
+                                    contentDescription = "Prism app icon",
+                                    modifier = Modifier.size(54.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                                Column {
+                                    Text("Prism", style = MaterialTheme.typography.headlineLarge)
+                                    Text("Downloads", style = MaterialTheme.typography.titleMedium)
+                                }
                             }
                             Button(onClick = {
                                 darkMode = !darkMode
@@ -143,7 +177,10 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Text("Maximum parallel downloads", style = MaterialTheme.typography.titleSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             listOf(1, 2, 3, 5).forEach { count ->
                                 Button(onClick = {
                                     maxConcurrentDownloads = count
@@ -201,7 +238,10 @@ class MainActivity : ComponentActivity() {
                             placeholder = { Text("https://example.com/file.zip") },
                             singleLine = true
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Button(onClick = {
                                 message = enqueueDownload(url)
                                 if (message.startsWith("Download added")) url = ""
@@ -255,7 +295,10 @@ class MainActivity : ComponentActivity() {
                                             Text(formatBytes(transfer.downloadedBytes))
                                         }
                                         transfer.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
                                             if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
                                                 Button(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
                                             }
@@ -362,7 +405,10 @@ class MainActivity : ComponentActivity() {
                             label = { Text("Search downloads") },
                             singleLine = true
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             listOf("All", "Active", "Completed", "Failed", "Paused").forEach { filter ->
                                 FilterChip(
                                     selected = selectedFilter == filter,
@@ -374,7 +420,10 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             listOf("Newest", "Name", "Largest").forEach { sort ->
                                 FilterChip(
                                     selected = selectedSort == sort,
@@ -410,11 +459,8 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(visibleDownloads, key = { it.id }) { item ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                visibleDownloads.forEach { item ->
                                     Card(modifier = Modifier.fillMaxWidth()) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -437,7 +483,10 @@ class MainActivity : ComponentActivity() {
                                             } else if (item.status == "Downloading") {
                                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                             }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
                                                 if (item.status == "Failed" && item.sourceUrl.isNotBlank()) {
                                                     Button(onClick = {
                                                         message = enqueueDownload(item.sourceUrl)
