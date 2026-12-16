@@ -451,23 +451,18 @@ async fn random_connection_drops_are_survived() {
     let srv = default_server().await;
     let dir = tempfile::tempdir().unwrap();
     let size = 32 * MIB;
-    let h = engine().start(
-        request(
-            &srv.url(&format!("/file/d.bin?size={size}&seed=15&drop_prob=0.01")),
-            dir.path(),
-            8,
-        ),
-        None,
-        vec![],
-    );
-    let events = collect_events(&h);
+    // Keep random drops, but force a drop after 1 MiB if none occurred. Otherwise a
+    // successful transfer can legitimately finish without a single retry. Throttle so
+    // the client receives data before the server resets the connection.
+    let url = srv.url(&format!(
+        "/file/d.bin?size={size}&seed=15&drop_prob=0.01&drop_after=1M&throttle=8M"
+    ));
+    let h = engine().start(request(&url, dir.path(), 8), None, vec![]);
+    let mut events = h.events();
     let done = wait(&h, 120).await.unwrap();
     assert_eq!(sha256_file(&done.path), expected_sha256(15, size));
     assert!(
-        events
-            .lock()
-            .unwrap()
-            .iter()
+        std::iter::from_fn(|| events.try_recv().ok())
             .any(|e| matches!(e, DownloadEvent::Retrying { .. })),
         "drops should cause retries"
     );
