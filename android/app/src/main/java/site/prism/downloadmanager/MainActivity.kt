@@ -523,8 +523,14 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                    Text("Download history (${downloads.size + engineTransfers.size})", style = MaterialTheme.typography.titleLarge)
-                                    Button(
+                                    Text(
+                                        "Download history (${downloads.size + engineTransfers.size})",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    androidx.compose.material3.OutlinedButton(
                                     onClick = { showClearCompleted = true },
                                     enabled = downloads.any { it.status == "Completed" } ||
                                     engineTransfers.any { it.state == PrismDownloadService.STATE_COMPLETED }
@@ -535,7 +541,8 @@ class MainActivity : ComponentActivity() {
                                     onValueChange = { searchQuery = it },
                                     modifier = Modifier.fillMaxWidth(),
                                     label = { Text("Search downloads") },
-                                    singleLine = true
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp)
                                     )
                                     Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
