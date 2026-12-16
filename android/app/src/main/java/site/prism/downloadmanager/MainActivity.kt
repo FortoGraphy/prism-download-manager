@@ -309,7 +309,7 @@ class MainActivity : ComponentActivity() {
                         if (visibleEngineTransfers.isNotEmpty()) {
                             Text("Prism Engine transfers", style = MaterialTheme.typography.titleMedium)
                             LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(visibleEngineTransfers, key = { it.id }) { transfer -> transfer ->
+                                items(visibleEngineTransfers, key = { it.id }) { transfer ->
                                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -494,7 +494,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(visibleDownloads, key = { it.id }) { item -> item ->
+                                items(visibleDownloads, key = { it.id }) { item ->
                                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
