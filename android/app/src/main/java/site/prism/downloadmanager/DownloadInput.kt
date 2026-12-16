@@ -68,3 +68,26 @@ internal fun sanitizeDownloadSubfolder(rawFolder: String): String? {
     }
     return safe.takeIf { it.isNotEmpty() && it.none(String::isBlank) }?.joinToString("/")
 }
+
+/**
+ * Returns a collision-free filename while preserving its extension.
+ * The caller supplies filesystem and in-flight reservations through [isUnavailable].
+ */
+internal fun uniqueDownloadFileName(
+    suggestedName: String,
+    isUnavailable: (String) -> Boolean
+): String {
+    val safeName = sanitizeDownloadFileName(suggestedName)
+    if (!isUnavailable(safeName)) return safeName
+
+    val original = java.io.File(safeName)
+    val baseName = original.nameWithoutExtension.ifBlank { "download" }
+    val extension = original.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
+    var suffix = 1
+    while (true) {
+        val candidate = "$baseName ($suffix)$extension"
+        if (!isUnavailable(candidate)) return candidate
+        check(suffix < Int.MAX_VALUE) { "Could not find an available download filename." }
+        suffix++
+    }
+}
