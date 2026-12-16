@@ -570,10 +570,7 @@ class PrismDownloadService : Service() {
         // worker's cancellation handler from overwriting this intentional pause.
         runCatching {
             runBlocking(Dispatchers.IO) {
-                val dao = database().engineTransferDao()
-                dao.getAll()
-                    .filter { it.state == STATE_DOWNLOADING }
-                    .forEach { dao.updateActiveState(it.id, STATE_PAUSED) }
+                database().engineTransferDao().pauseAllDownloading()
             }
         }
         controls.values.forEach { it.cancel() }
