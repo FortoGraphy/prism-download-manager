@@ -136,3 +136,13 @@ internal object DownloadNameAllocationLock {
         reservations.entries.removeAll { it.value <= now }
     }
 }
+
+
+/** Generates unique positive IDs even when several downloads are enqueued in one millisecond. */
+internal object DownloadTransferIds {
+    private val lastId = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis().coerceAtLeast(1L))
+
+    fun next(): Long = lastId.updateAndGet { previous ->
+        maxOf(System.currentTimeMillis().coerceAtLeast(1L), previous + 1L)
+    }
+}
