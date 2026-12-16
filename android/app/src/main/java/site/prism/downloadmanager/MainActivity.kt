@@ -947,7 +947,7 @@ private fun StatusBadge(status: String) {
                 val fileName = uniqueDownloadName(suggestedName)
                 DownloadNameAllocationLock.reserve(fileName)
                 pendingReservation = fileName
-                val id = System.currentTimeMillis().coerceAtLeast(1L)
+                val id = DownloadTransferIds.next()
                 PrismDownloadService.start(this, id, validatedUrl, fileName)
                 pendingReservation = null
                 "Prism engine started (ID $id): $fileName"
