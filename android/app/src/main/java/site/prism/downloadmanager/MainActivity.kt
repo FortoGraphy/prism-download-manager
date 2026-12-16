@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             ) {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var url by remember { mutableStateOf(incomingUrl) }
                     var searchQuery by remember { mutableStateOf("") }
                     var selectedFilter by remember { mutableStateOf(preferences.getString("history_filter", "All") ?: "All") }
@@ -155,6 +155,11 @@ class MainActivity : ComponentActivity() {
                                 Column {
                                     Text("Prism", style = MaterialTheme.typography.headlineLarge)
                                     Text("Downloads", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "One beam. Many rays.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                             Button(onClick = {
