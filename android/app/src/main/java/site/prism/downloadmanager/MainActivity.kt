@@ -1,10 +1,13 @@
 package site.prism.downloadmanager
 
+import android.Manifest
 import android.app.DownloadManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +16,8 @@ import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import java.io.File
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -100,6 +105,16 @@ class MainActivity : ComponentActivity() {
     private var downloadsRefreshJob: Job? = null
     private var engineRefreshJob: Job? = null
 
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        message = if (granted) {
+            "Notifications enabled. Download progress and controls will appear in the notification shade."
+        } else {
+            "Notifications are disabled. Downloads still work, but progress and notification controls may be hidden."
+        }
+    }
+
     private val refreshTask = object : Runnable {
         override fun run() {
             refreshDownloads()
@@ -115,6 +130,13 @@ class MainActivity : ComponentActivity() {
                 .getInt("max_concurrent_downloads", 1)
         )
         val preferences = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean("notification_permission_requested", false)
+        ) {
+            preferences.edit().putBoolean("notification_permission_requested", true).apply()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", false)) }
             var wifiOnly by remember { mutableStateOf(preferences.getBoolean("wifi_only_download_manager", false)) }
