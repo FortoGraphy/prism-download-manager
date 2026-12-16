@@ -898,14 +898,19 @@ private fun StatusBadge(status: String) {
     private fun startEngineDownload(rawUrl: String): String {
         val validatedUrl = validateDownloadUrl(rawUrl)
             ?: return "Enter a valid HTTP or HTTPS URL."
-        engineTransfers.firstOrNull {
-            it.sourceUrl == validatedUrl && it.state in setOf(
-                PrismDownloadService.STATE_QUEUED,
-                PrismDownloadService.STATE_DOWNLOADING,
-                PrismDownloadService.STATE_PAUSED
-            )
-        }?.let {
-            return "This URL is already in Prism Engine history (ID ${it.id})."
+        val activeUrls = downloads
+            .filter { it.status in setOf("Waiting", "Downloading", "Paused") }
+            .map { it.sourceUrl } + engineTransfers
+            .filter {
+                it.state in setOf(
+                    PrismDownloadService.STATE_QUEUED,
+                    PrismDownloadService.STATE_DOWNLOADING,
+                    PrismDownloadService.STATE_PAUSED
+                )
+            }
+            .map { it.sourceUrl }
+        if (isDuplicateActiveDownload(validatedUrl, activeUrls)) {
+            return "This URL is already active in download history."
         }
         return runCatching {
             val suggestedName = sanitizeDownloadFileName(URLUtil.guessFileName(validatedUrl, null, null))
@@ -1062,9 +1067,20 @@ private fun StatusBadge(status: String) {
         val validatedUrl = validateDownloadUrl(rawUrl)
             ?: return "Enter a valid HTTP or HTTPS URL."
         val uri = Uri.parse(validatedUrl)
-        downloads.firstOrNull {
-            it.sourceUrl == uri.toString() && it.status in setOf("Waiting", "Downloading", "Paused")
-        }?.let { return "This URL is already downloading (ID ${it.id})." }
+        val activeUrls = downloads
+            .filter { it.status in setOf("Waiting", "Downloading", "Paused") }
+            .map { it.sourceUrl } + engineTransfers
+            .filter {
+                it.state in setOf(
+                    PrismDownloadService.STATE_QUEUED,
+                    PrismDownloadService.STATE_DOWNLOADING,
+                    PrismDownloadService.STATE_PAUSED
+                )
+            }
+            .map { it.sourceUrl }
+        if (isDuplicateActiveDownload(validatedUrl, activeUrls)) {
+            return "This URL is already active in download history."
+        }
         return runCatching {
             val suggestedName = sanitizeDownloadFileName(
                 URLUtil.guessFileName(uri.toString(), null, null)
