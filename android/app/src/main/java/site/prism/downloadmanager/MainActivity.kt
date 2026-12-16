@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -42,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -52,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
 data class DownloadItem(
@@ -264,7 +267,13 @@ class MainActivity : ComponentActivity() {
                                 refreshEngineTransfers()
                             }) { Text("Refresh") }
                         }
-                        Text(message, style = MaterialTheme.typography.bodySmall)
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(message, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         val filteredEngineTransfers = engineTransfers.filter { transfer ->
                             val matchesSearch = transfer.fileName.contains(searchQuery, ignoreCase = true) ||
                                 transfer.sourceUrl.contains(searchQuery, ignoreCase = true)
@@ -292,7 +301,7 @@ class MainActivity : ComponentActivity() {
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(transfer.fileName, style = MaterialTheme.typography.titleSmall)
-                                        Text(transfer.state, style = MaterialTheme.typography.bodySmall)
+                                        StatusBadge(transfer.state)
                                         if ((transfer.totalBytes ?: 0L) > 0L) {
                                             val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
                                             LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
@@ -460,11 +469,12 @@ class MainActivity : ComponentActivity() {
                             else -> filteredDownloads.sortedByDescending { it.id }
                         }
                         if (visibleDownloads.isEmpty() && visibleEngineTransfers.isEmpty()) {
-                            Text(
-                                if (downloads.isEmpty() && engineTransfers.isEmpty()) "No downloads yet. Paste a link above to get started."
-                                else "No downloads match this search or filter.",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(if (downloads.isEmpty() && engineTransfers.isEmpty()) "Your download space is ready" else "No matching downloads", style = MaterialTheme.typography.titleMedium)
+                                    Text(if (downloads.isEmpty() && engineTransfers.isEmpty()) "Paste a direct HTTP or HTTPS link above to start your first download." else "Try another search term or switch the selected history filter.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 visibleDownloads.forEach { item ->
@@ -474,7 +484,7 @@ class MainActivity : ComponentActivity() {
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text(item.fileName, style = MaterialTheme.typography.titleSmall)
-                                            Text(item.status, style = MaterialTheme.typography.bodySmall)
+                                            StatusBadge(item.status)
                                             if (!item.failureReason.isNullOrBlank()) {
                                                 Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
                                             }
@@ -535,6 +545,30 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+
+@Composable
+private fun StatusBadge(status: String) {
+    val container = when (status.lowercase()) {
+        "completed" -> Color(0xFF1F8A5B).copy(alpha = 0.14f)
+        "failed", "cancelled" -> MaterialTheme.colorScheme.errorContainer
+        "downloading", "active" -> MaterialTheme.colorScheme.primaryContainer
+        "paused" -> MaterialTheme.colorScheme.tertiaryContainer
+        "waiting", "queued" -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val content = when (status.lowercase()) {
+        "completed" -> Color(0xFF18734B)
+        "failed", "cancelled" -> MaterialTheme.colorScheme.onErrorContainer
+        "downloading", "active" -> MaterialTheme.colorScheme.onPrimaryContainer
+        "paused" -> MaterialTheme.colorScheme.onTertiaryContainer
+        "waiting", "queued" -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(color = container, contentColor = content, shape = RoundedCornerShape(50)) {
+        Text(status, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+    }
+}
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
