@@ -21,17 +21,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -154,160 +151,7 @@ class MainActivity : ComponentActivity() {
                     }
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val horizontalPadding = if (maxWidth < 600.dp) 18.dp else 28.dp
-                        Column(
-                            modifier = Modifier
-                                .widthIn(max = 760.dp)
-                                .fillMaxSize()
-                                .align(Alignment.TopCenter)
-                                .imePadding()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = horizontalPadding, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.prism_logo),
-                                    contentDescription = "Prism app icon",
-                                    modifier = Modifier.size(54.dp),
-                                    contentScale = ContentScale.Fit
-                                )
-                                Column {
-                                    Text("Prism", style = MaterialTheme.typography.headlineLarge)
-                                    Text("Downloads", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "One beam. Many rays.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Button(onClick = {
-                                darkMode = !darkMode
-                                preferences.edit().putBoolean("dark_mode", darkMode).apply()
-                            }) { Text(if (darkMode) "Light mode" else "Dark mode") }
-                        }
-                        val completedCount = downloads.count { it.status == "Completed" } +
-                            engineTransfers.count { it.state == PrismDownloadService.STATE_COMPLETED }
-                        val activeCount = downloads.count { it.status == "Downloading" || it.status == "Waiting" } +
-                            engineTransfers.count { it.state == PrismDownloadService.STATE_DOWNLOADING || it.state == PrismDownloadService.STATE_QUEUED }
-                        val failedCount = downloads.count { it.status == "Failed" } +
-                            engineTransfers.count { it.state == PrismDownloadService.STATE_FAILED }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Active" to activeCount, "Completed" to completedCount, "Failed" to failedCount).forEach { (label, count) ->
-                                Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(count.toString(), style = MaterialTheme.typography.headlineSmall)
-                                        Text(label, style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                            }
-                        }
-                        Text("Maximum parallel downloads", style = MaterialTheme.typography.titleSmall)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(1, 2, 3, 5).forEach { count ->
-                                Button(onClick = {
-                                    maxConcurrentDownloads = count
-                                    PrismDownloadService.setMaxConcurrentDownloads(this@MainActivity, count)
-                                    message = "Maximum parallel downloads set to $count."
-                                }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
-                            }
-                        }
-                        var storageCapacity by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-                        LaunchedEffect(Unit) {
-                            storageCapacity = withContext(Dispatchers.IO) {
-                                getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.let { directory ->
-                                    val stats = StatFs(directory.path)
-                                    val freeBytes = stats.availableBlocksLong * stats.blockSizeLong
-                                    val totalBytes = stats.blockCountLong * stats.blockSizeLong
-                                    freeBytes to totalBytes
-                                }
-                            }
-                        }
-                        storageCapacity?.let { (freeBytes, totalBytes) ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Download storage", style = MaterialTheme.typography.titleSmall)
-                                    Text("${formatBytes(freeBytes)} available of ${formatBytes(totalBytes)}")
-                                    LinearProgressIndicator(
-                                        progress = { if (totalBytes > 0L) (1f - freeBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Text("Files are stored in Prism's app-specific Downloads folder.", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Wi-Fi only", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Restrict Android DownloadManager transfers to unmetered networks.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Switch(
-                                modifier = Modifier.semantics {
-                                    contentDescription = "Wi-Fi only for Android DownloadManager"
-                                },
-                                checked = wifiOnly,
-                                onCheckedChange = { enabled ->
-                                    wifiOnly = enabled
-                                    preferences.edit().putBoolean("wifi_only_download_manager", enabled).apply()
-                                    message = if (enabled) {
-                                        "Wi-Fi only enabled for Android DownloadManager. Prism Engine is unaffected."
-                                    } else {
-                                        "Wi-Fi only disabled."
-                                    }
-                                }
-                            )
-                        }
-                        OutlinedTextField(
-                            value = url,
-                            onValueChange = { url = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Download URL") },
-                            placeholder = { Text("https://example.com/file.zip") },
-                            singleLine = true
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(onClick = {
-                                message = enqueueDownload(url)
-                                if (message.startsWith("Download added")) url = ""
-                                refreshDownloads()
-                            }) { Text("Download") }
-                            Button(onClick = {
-                                message = startEngineDownload(url)
-                                if (message.startsWith("Prism engine started")) url = ""
-                                refreshEngineTransfers()
-                            }) { Text("Prism Engine (beta)") }
-                            Button(onClick = {
-                                refreshDownloads()
-                                refreshEngineTransfers()
-                            }) { Text("Refresh") }
-                        }
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text(message, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        val filteredEngineTransfers = engineTransfers.filter { transfer ->
+                                                val filteredEngineTransfers = engineTransfers.filter { transfer ->
                             val matchesSearch = transfer.fileName.contains(searchQuery, ignoreCase = true) ||
                                 transfer.sourceUrl.contains(searchQuery, ignoreCase = true)
                             val matchesFilter = when (selectedFilter) {
@@ -324,176 +168,6 @@ class MainActivity : ComponentActivity() {
                             "Name" -> filteredEngineTransfers.sortedBy { it.fileName.lowercase() }
                             "Largest" -> filteredEngineTransfers.sortedByDescending { it.totalBytes ?: 0L }
                             else -> filteredEngineTransfers.sortedByDescending { it.createdAtEpochMs }
-                        }
-                        if (visibleEngineTransfers.isNotEmpty()) {
-                            Text("Prism Engine transfers (${visibleEngineTransfers.size})", style = MaterialTheme.typography.titleMedium)
-                            LazyColumn(
-                                state = rememberLazyListState(),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 520.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(visibleEngineTransfers, key = { it.id }, contentType = { "engine-transfer" }) { transfer ->
-                                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            transfer.fileName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        StatusBadge(transfer.state)
-                                        if ((transfer.totalBytes ?: 0L) > 0L) {
-                                            val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
-                                            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-                                            Text("${percent}% • ${formatBytes(transfer.downloadedBytes)} / ${formatBytes(transfer.totalBytes ?: 0L)}")
-                                        } else if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
-                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                            Text(formatBytes(transfer.downloadedBytes))
-                                        }
-                                        transfer.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
-                                                Button(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
-                                            }
-                                            if (transfer.state == PrismDownloadService.STATE_PAUSED) {
-                                                Button(onClick = { resumeEngineTransfer(transfer) }) { Text("Resume") }
-                                            }
-                                            if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
-                                                Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
-                                            }
-                                            if (transfer.state == PrismDownloadService.STATE_FAILED ||
-                                                transfer.state == PrismDownloadService.STATE_CANCELLED
-                                            ) {
-                                                Button(onClick = {
-                                                    message = startEngineDownload(transfer.sourceUrl)
-                                                    refreshEngineTransfers()
-                                                }) { Text("Retry") }
-                                            }
-                                            if (transfer.state == PrismDownloadService.STATE_COMPLETED ||
-                                                transfer.state == PrismDownloadService.STATE_FAILED ||
-                                                transfer.state == PrismDownloadService.STATE_CANCELLED
-                                            ) {
-                                                Button(onClick = { engineDeleteTarget = transfer }) {
-                                                    Text("Delete")
-                                                }
-                                            }
-                                            if (transfer.state == PrismDownloadService.STATE_DOWNLOADING ||
-                                                transfer.state == PrismDownloadService.STATE_PAUSED ||
-                                                transfer.state == PrismDownloadService.STATE_QUEUED
-                                            ) {
-                                                Button(onClick = {
-                                                    PrismDownloadService.cancel(this@MainActivity, transfer.id)
-                                                    refreshEngineTransfers()
-                                                }) { Text("Cancel") }
-                                            }
-                                        }
-                                    }
-                                }
-                            
-                            }
-                        }
-                        engineDeleteTarget?.let { transfer ->
-                            AlertDialog(
-                                onDismissRequest = { engineDeleteTarget = null },
-                                title = { Text("Remove Prism Engine download?") },
-                                text = { Text("This deletes ${transfer.fileName} and its saved history record from this device.") },
-                                confirmButton = {
-                                    Button(onClick = {
-                                        deleteEngineTransfer(transfer)
-                                        engineDeleteTarget = null
-                                    }) { Text("Delete") }
-                                },
-                                dismissButton = {
-                                    Button(onClick = { engineDeleteTarget = null }) { Text("Keep") }
-                                }
-                            )
-                        }
-                        deleteTarget?.let { item ->
-                            AlertDialog(
-                                onDismissRequest = { deleteTarget = null },
-                                title = { Text("Delete downloaded file?") },
-                                text = { Text("This removes ${item.fileName} and its download record from this device.") },
-                                confirmButton = {
-                                    Button(onClick = {
-                                        removeDownload(item.id)
-                                        deleteTarget = null
-                                        refreshDownloads()
-                                    }) { Text("Delete") }
-                                },
-                                dismissButton = {
-                                    Button(onClick = { deleteTarget = null }) { Text("Keep") }
-                                }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Download history (${downloads.size + engineTransfers.size})", style = MaterialTheme.typography.titleLarge)
-                            Button(
-                                onClick = { showClearCompleted = true },
-                                enabled = downloads.any { it.status == "Completed" } ||
-                                    engineTransfers.any { it.state == PrismDownloadService.STATE_COMPLETED }
-                            ) { Text("Clear completed") }
-                        }
-                        if (showClearCompleted) {
-                            AlertDialog(
-                                onDismissRequest = { showClearCompleted = false },
-                                title = { Text("Clear completed downloads?") },
-                                text = { Text("Completed download files and their history records will be deleted. Active and failed downloads will be kept.") },
-                                confirmButton = {
-                                    Button(onClick = {
-                                        showClearCompleted = false
-                                        clearCompletedDownloads()
-                                    }) { Text("Clear") }
-                                },
-                                dismissButton = {
-                                    Button(onClick = { showClearCompleted = false }) { Text("Cancel") }
-                                }
-                            )
-                        }
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Search downloads") },
-                            singleLine = true
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("All", "Active", "Completed", "Failed", "Paused").forEach { filter ->
-                                FilterChip(
-                                    selected = selectedFilter == filter,
-                                    onClick = {
-                                        selectedFilter = filter
-                                        preferences.edit().putString("history_filter", filter).apply()
-                                    },
-                                    label = { Text(filter) }
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("Newest", "Name", "Largest").forEach { sort ->
-                                FilterChip(
-                                    selected = selectedSort == sort,
-                                    onClick = {
-                                        selectedSort = sort
-                                        preferences.edit().putString("history_sort", sort).apply()
-                                    },
-                                    label = { Text(sort) }
-                                )
-                            }
                         }
                         val filteredDownloads = downloads.filter { item ->
                             val matchesSearch = item.fileName.contains(searchQuery, ignoreCase = true) ||
@@ -512,91 +186,449 @@ class MainActivity : ComponentActivity() {
                             "Largest" -> filteredDownloads.sortedByDescending { it.totalBytes }
                             else -> filteredDownloads.sortedByDescending { it.id }
                         }
-                        if (visibleDownloads.isEmpty() && visibleEngineTransfers.isEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(if (downloads.isEmpty() && engineTransfers.isEmpty()) "Your download space is ready" else "No matching downloads", style = MaterialTheme.typography.titleMedium)
-                                    Text(if (downloads.isEmpty() && engineTransfers.isEmpty()) "Paste a direct HTTP or HTTPS link above to start your first download." else "Try another search term or switch the selected history filter.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        LazyColumn(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxSize()
+                                .align(Alignment.TopCenter)
+                                .imePadding()
+                                .padding(horizontal = horizontalPadding, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            item(key = "dashboard") {
+                                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                    Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                    ) {
+                                    Image(
+                                    painter = painterResource(id = R.drawable.prism_logo),
+                                    contentDescription = "Prism app icon",
+                                    modifier = Modifier.size(54.dp),
+                                    contentScale = ContentScale.Fit
+                                    )
+                                    Column {
+                                    Text("Prism", style = MaterialTheme.typography.headlineLarge)
+                                    Text("Downloads", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                    "One beam. Many rays.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    }
+                                    }
+                                    Button(onClick = {
+                                    darkMode = !darkMode
+                                    preferences.edit().putBoolean("dark_mode", darkMode).apply()
+                                    }) { Text(if (darkMode) "Light mode" else "Dark mode") }
+                                    }
+                                    val completedCount = downloads.count { it.status == "Completed" } +
+                                    engineTransfers.count { it.state == PrismDownloadService.STATE_COMPLETED }
+                                    val activeCount = downloads.count { it.status == "Downloading" || it.status == "Waiting" } +
+                                    engineTransfers.count { it.state == PrismDownloadService.STATE_DOWNLOADING || it.state == PrismDownloadService.STATE_QUEUED }
+                                    val failedCount = downloads.count { it.status == "Failed" } +
+                                    engineTransfers.count { it.state == PrismDownloadService.STATE_FAILED }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("Active" to activeCount, "Completed" to completedCount, "Failed" to failedCount).forEach { (label, count) ->
+                                    Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(count.toString(), style = MaterialTheme.typography.headlineSmall)
+                                    Text(label, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    }
+                                    }
+                                    }
+                                    Text("Maximum parallel downloads", style = MaterialTheme.typography.titleSmall)
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                    listOf(1, 2, 3, 5).forEach { count ->
+                                    Button(onClick = {
+                                    maxConcurrentDownloads = count
+                                    PrismDownloadService.setMaxConcurrentDownloads(this@MainActivity, count)
+                                    message = "Maximum parallel downloads set to $count."
+                                    }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
+                                    }
+                                    }
+                                    var storageCapacity by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+                                    LaunchedEffect(Unit) {
+                                    storageCapacity = withContext(Dispatchers.IO) {
+                                    getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.let { directory ->
+                                    val stats = StatFs(directory.path)
+                                    val freeBytes = stats.availableBlocksLong * stats.blockSizeLong
+                                    val totalBytes = stats.blockCountLong * stats.blockSizeLong
+                                    freeBytes to totalBytes
+                                    }
+                                    }
+                                    }
+                                    storageCapacity?.let { (freeBytes, totalBytes) ->
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Download storage", style = MaterialTheme.typography.titleSmall)
+                                    Text("${formatBytes(freeBytes)} available of ${formatBytes(totalBytes)}")
+                                    LinearProgressIndicator(
+                                    progress = { if (totalBytes > 0L) (1f - freeBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f },
+                                    modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text("Files are stored in Prism's app-specific Downloads folder.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    }
+                                    }
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                    Text("Wi-Fi only", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                    "Restrict Android DownloadManager transfers to unmetered networks.",
+                                    style = MaterialTheme.typography.bodySmall
+                                    )
+                                    }
+                                    Switch(
+                                    modifier = Modifier.semantics {
+                                    contentDescription = "Wi-Fi only for Android DownloadManager"
+                                    },
+                                    checked = wifiOnly,
+                                    onCheckedChange = { enabled ->
+                                    wifiOnly = enabled
+                                    preferences.edit().putBoolean("wifi_only_download_manager", enabled).apply()
+                                    message = if (enabled) {
+                                    "Wi-Fi only enabled for Android DownloadManager. Prism Engine is unaffected."
+                                    } else {
+                                    "Wi-Fi only disabled."
+                                    }
+                                    }
+                                    )
+                                    }
+                                    OutlinedTextField(
+                                    value = url,
+                                    onValueChange = { url = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Download URL") },
+                                    placeholder = { Text("https://example.com/file.zip") },
+                                    singleLine = true
+                                    )
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                    Button(onClick = {
+                                    message = enqueueDownload(url)
+                                    if (message.startsWith("Download added")) url = ""
+                                    refreshDownloads()
+                                    }) { Text("Download") }
+                                    Button(onClick = {
+                                    message = startEngineDownload(url)
+                                    if (message.startsWith("Prism engine started")) url = ""
+                                    refreshEngineTransfers()
+                                    }) { Text("Prism Engine (beta)") }
+                                    Button(onClick = {
+                                    refreshDownloads()
+                                    refreshEngineTransfers()
+                                    }) { Text("Refresh") }
+                                    }
+                                    Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                    Text(message, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LazyColumn(
-                                    state = rememberLazyListState(),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 640.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                items(visibleDownloads, key = { it.id }, contentType = { "download-history" }) { item ->
+                            if (visibleEngineTransfers.isNotEmpty()) {
+                                item(key = "engine-heading") {
+                                    Text("Prism Engine transfers (${visibleEngineTransfers.size})", style = MaterialTheme.typography.titleMedium)
+                                }
+                                items(
+                                    items = visibleEngineTransfers,
+                                    key = { "engine-${it.id}" },
+                                    contentType = { "engine-transfer" }
+                                ) { transfer ->
                                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                item.fileName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            StatusBadge(item.status)
-                                            if (!item.failureReason.isNullOrBlank()) {
-                                                Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
-                                            }
-                                            if (item.totalBytes > 0) {
-                                                LinearProgressIndicator(
-                                                    progress = { item.progress / 100f },
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                                Text(
-                                                    "${item.progress}% • ${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                            } else if (item.status == "Downloading") {
-                                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                if (item.status == "Failed" && item.sourceUrl.isNotBlank()) {
-                                                    Button(onClick = {
-                                                        message = enqueueDownload(item.sourceUrl)
-                                                        refreshDownloads()
-                                                    }) { Text("Retry") }
-                                                }
-                                                if (item.canOpen) {
-                                                    Button(onClick = { openDownload(item.id) }) {
-                                                        Text("Open")
-                                                    }
-                                                    Button(onClick = { shareDownload(item.id) }) {
-                                                        Text("Share")
-                                                    }
-                                                }
-                                                if (item.status == "Failed" || item.canOpen) {
-                                                    Button(onClick = { deleteTarget = item }) {
-                                                        Text(if (item.canOpen) "Delete" else "Remove")
-                                                    }
-                                                }
-                                                if (item.status == "Waiting" ||
-                                                    item.status == "Downloading" ||
-                                                    item.status == "Paused"
-                                                ) {
-                                                    Button(onClick = {
-                                                        cancelDownload(item.id)
-                                                        refreshDownloads()
-                                                    }) {
-                                                        Text("Cancel")
-                                                    }
-                                                }
-                                            }
+                                    Column(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                    Text(
+                                    transfer.fileName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                    )
+                                    StatusBadge(transfer.state)
+                                    if ((transfer.totalBytes ?: 0L) > 0L) {
+                                    val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
+                                    LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                                    Text("${percent}% • ${formatBytes(transfer.downloadedBytes)} / ${formatBytes(transfer.totalBytes ?: 0L)}")
+                                    } else if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text(formatBytes(transfer.downloadedBytes))
+                                    }
+                                    transfer.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                    if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
+                                    Button(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
+                                    }
+                                    if (transfer.state == PrismDownloadService.STATE_PAUSED) {
+                                    Button(onClick = { resumeEngineTransfer(transfer) }) { Text("Resume") }
+                                    }
+                                    if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
+                                    Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
+                                    }
+                                    if (transfer.state == PrismDownloadService.STATE_FAILED ||
+                                    transfer.state == PrismDownloadService.STATE_CANCELLED
+                                    ) {
+                                    Button(onClick = {
+                                    message = startEngineDownload(transfer.sourceUrl)
+                                    refreshEngineTransfers()
+                                    }) { Text("Retry") }
+                                    }
+                                    if (transfer.state == PrismDownloadService.STATE_COMPLETED ||
+                                    transfer.state == PrismDownloadService.STATE_FAILED ||
+                                    transfer.state == PrismDownloadService.STATE_CANCELLED
+                                    ) {
+                                    Button(onClick = { engineDeleteTarget = transfer }) {
+                                    Text("Delete")
+                                    }
+                                    }
+                                    if (transfer.state == PrismDownloadService.STATE_DOWNLOADING ||
+                                    transfer.state == PrismDownloadService.STATE_PAUSED ||
+                                    transfer.state == PrismDownloadService.STATE_QUEUED
+                                    ) {
+                                    Button(onClick = {
+                                    PrismDownloadService.cancel(this@MainActivity, transfer.id)
+                                    refreshEngineTransfers()
+                                    }) { Text("Cancel") }
+                                    }
+                                    }
+                                    }
+                                    }
+                                }
+                            }
+                            item(key = "history-controls") {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                    Text("Download history (${downloads.size + engineTransfers.size})", style = MaterialTheme.typography.titleLarge)
+                                    Button(
+                                    onClick = { showClearCompleted = true },
+                                    enabled = downloads.any { it.status == "Completed" } ||
+                                    engineTransfers.any { it.state == PrismDownloadService.STATE_COMPLETED }
+                                    ) { Text("Clear completed") }
+                                    }
+                                    if (showClearCompleted) {
+                                    AlertDialog(
+                                    onDismissRequest = { showClearCompleted = false },
+                                    title = { Text("Clear completed downloads?") },
+                                    text = { Text("Completed download files and their history records will be deleted. Active and failed downloads will be kept.") },
+                                    confirmButton = {
+                                    Button(onClick = {
+                                    showClearCompleted = false
+                                    clearCompletedDownloads()
+                                    }) { Text("Clear") }
+                                    },
+                                    dismissButton = {
+                                    Button(onClick = { showClearCompleted = false }) { Text("Cancel") }
+                                    }
+                                    )
+                                    }
+                                    OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Search downloads") },
+                                    singleLine = true
+                                    )
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                    listOf("All", "Active", "Completed", "Failed", "Paused").forEach { filter ->
+                                    FilterChip(
+                                    selected = selectedFilter == filter,
+                                    onClick = {
+                                    selectedFilter = filter
+                                    preferences.edit().putString("history_filter", filter).apply()
+                                    },
+                                    label = { Text(filter) }
+                                    )
+                                    }
+                                    }
+                                    Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                    listOf("Newest", "Name", "Largest").forEach { sort ->
+                                    FilterChip(
+                                    selected = selectedSort == sort,
+                                    onClick = {
+                                    selectedSort = sort
+                                    preferences.edit().putString("history_sort", sort).apply()
+                                    },
+                                    label = { Text(sort) }
+                                    )
+                                    }
+                                    }
+                                    if (visibleDownloads.isEmpty() && visibleEngineTransfers.isEmpty()) {
+                                        if (visibleDownloads.isEmpty() && visibleEngineTransfers.isEmpty()) {
+                                        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(if (downloads.isEmpty() && engineTransfers.isEmpty()) "Your download space is ready" else "No matching downloads", style = MaterialTheme.typography.titleMedium)
+                                        Text(if (downloads.isEmpty() && engineTransfers.isEmpty()) "Paste a direct HTTP or HTTPS link above to start your first download." else "Try another search term or switch the selected history filter.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                         }
                                     }
-                                
+                                }
                             }
+                            items(
+                                items = visibleDownloads,
+                                key = { "download-${it.id}" },
+                                contentType = { "download-history" }
+                            ) { item ->
+                                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                                Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                Text(
+                                item.fileName,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                                )
+                                StatusBadge(item.status)
+                                if (!item.failureReason.isNullOrBlank()) {
+                                Text(item.failureReason, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (item.totalBytes > 0) {
+                                LinearProgressIndicator(
+                                progress = { item.progress / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                "${item.progress}% • ${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}",
+                                style = MaterialTheme.typography.bodySmall
+                                )
+                                } else if (item.status == "Downloading") {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                                Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                if (item.status == "Failed" && item.sourceUrl.isNotBlank()) {
+                                Button(onClick = {
+                                message = enqueueDownload(item.sourceUrl)
+                                refreshDownloads()
+                                }) { Text("Retry") }
+                                }
+                                if (item.canOpen) {
+                                Button(onClick = { openDownload(item.id) }) {
+                                Text("Open")
+                                }
+                                Button(onClick = { shareDownload(item.id) }) {
+                                Text("Share")
+                                }
+                                }
+                                if (item.status == "Failed" || item.canOpen) {
+                                Button(onClick = { deleteTarget = item }) {
+                                Text(if (item.canOpen) "Delete" else "Remove")
+                                }
+                                }
+                                if (item.status == "Waiting" ||
+                                item.status == "Downloading" ||
+                                item.status == "Paused"
+                                ) {
+                                Button(onClick = {
+                                cancelDownload(item.id)
+                                refreshDownloads()
+                                }) {
+                                Text("Cancel")
+                                }
+                                }
+                                }
+                                }
+                                }
                             }
                         }
+                        engineDeleteTarget?.let { transfer ->
+                        AlertDialog(
+                        onDismissRequest = { engineDeleteTarget = null },
+                        title = { Text("Remove Prism Engine download?") },
+                        text = { Text("This deletes ${transfer.fileName} and its saved history record from this device.") },
+                        confirmButton = {
+                        Button(onClick = {
+                        deleteEngineTransfer(transfer)
+                        engineDeleteTarget = null
+                        }) { Text("Delete") }
+                        },
+                        dismissButton = {
+                        Button(onClick = { engineDeleteTarget = null }) { Text("Keep") }
                         }
-                    }
+                        )
+                        }
+                        deleteTarget?.let { item ->
+                        AlertDialog(
+                        onDismissRequest = { deleteTarget = null },
+                        title = { Text("Delete downloaded file?") },
+                        text = { Text("This removes ${item.fileName} and its download record from this device.") },
+                        confirmButton = {
+                        Button(onClick = {
+                        removeDownload(item.id)
+                        deleteTarget = null
+                        refreshDownloads()
+                        }) { Text("Delete") }
+                        },
+                        dismissButton = {
+                        Button(onClick = { deleteTarget = null }) { Text("Keep") }
+                        }
+                        )
+                        }
+                        deleteTarget?.let { item ->
+                        AlertDialog(
+                        onDismissRequest = { deleteTarget = null },
+                        title = { Text("Delete downloaded file?") },
+                        text = { Text("This removes ${item.fileName} and its download record from this device.") },
+                        confirmButton = {
+                        Button(onClick = {
+                        removeDownload(item.id)
+                        deleteTarget = null
+                        refreshDownloads()
+                        }) { Text("Delete") }
+                        },
+                        dismissButton = {
+                        Button(onClick = { deleteTarget = null }) { Text("Keep") }
+                        }
+                        )
+                        }
+                        if (showClearCompleted) {
+                        AlertDialog(
+                        onDismissRequest = { showClearCompleted = false },
+                        title = { Text("Clear completed downloads?") },
+                        text = { Text("Completed download files and their history records will be deleted. Active and failed downloads will be kept.") },
+                        confirmButton = {
+                        Button(onClick = {
+                        showClearCompleted = false
+                        clearCompletedDownloads()
+                        }) { Text("Clear") }
+                        },
+                        dismissButton = {
+                        Button(onClick = { showClearCompleted = false }) { Text("Cancel") }
+                        }
+                        )
+                        }
                     }
                 }
             }
