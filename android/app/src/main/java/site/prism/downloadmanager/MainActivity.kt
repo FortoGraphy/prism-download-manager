@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
                     val selectedDownloadKeys = remember { mutableStateListOf<String>() }
                     var detailsText by remember { mutableStateOf<String?>(null) }
                     var renameTarget by remember { mutableStateOf<EngineTransfer?>(null) }
+                    var systemRenameTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     var renameValue by remember { mutableStateOf("") }
                     LaunchedEffect(incomingUrl) {
                         if (incomingUrl.isNotBlank()) {
@@ -713,6 +714,10 @@ class MainActivity : ComponentActivity() {
                                 }) { Text("Retry") }
                                 }
                                 if (item.canOpen) {
+                                androidx.compose.material3.OutlinedButton(onClick = {
+                                    systemRenameTarget = item
+                                    renameValue = item.fileName
+                                }) { Text("Rename") }
                                 Button(onClick = { openDownload(item.id) }) {
                                 Text("Open")
                                 }
@@ -780,6 +785,20 @@ class MainActivity : ComponentActivity() {
                                 title = { Text("Download details") },
                                 text = { Text(detail) },
                                 confirmButton = { Button(onClick = { detailsText = null }) { Text("Close") } }
+                            )
+                        }
+                        systemRenameTarget?.let { item ->
+                            AlertDialog(
+                                onDismissRequest = { systemRenameTarget = null },
+                                title = { Text("Rename downloaded file") },
+                                text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, label = { Text("File name") }, singleLine = true) },
+                                confirmButton = {
+                                    Button(onClick = {
+                                        renameSystemDownload(item, renameValue)
+                                        systemRenameTarget = null
+                                    }, enabled = renameValue.isNotBlank()) { Text("Save") }
+                                },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { systemRenameTarget = null }) { Text("Cancel") } }
                             )
                         }
                         renameTarget?.let { transfer ->
@@ -933,6 +952,40 @@ private fun StatusBadge(status: String) {
             message = "Could not resume download."
         }
         refreshEngineTransfers()
+    }
+
+    private fun renameSystemDownload(item: DownloadItem, requestedName: String) {
+        val safeName = sanitizeDownloadFileName(requestedName)
+        if (safeName.isBlank() || safeName != requestedName.trim()) {
+            message = "Enter a valid file name without path separators."
+            return
+        }
+        lifecycleScope.launch {
+            runCatching {
+                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val cursor = manager.query(DownloadManager.Query().setFilterById(item.id))
+                val source = cursor.use {
+                    check(it.moveToFirst()) { "The download record is no longer available." }
+                    val column = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_FILENAME)
+                    check(column >= 0) { "Android did not expose the saved file path." }
+                    File(it.getString(column))
+                }
+                val target = File(source.parentFile ?: error("Download folder is unavailable."), safeName)
+                check(!target.exists()) { "A file with that name already exists." }
+                check(source.isFile) { "The completed file is missing." }
+                check(source.renameTo(target)) { "Could not rename the downloaded file." }
+                val metadata = metadataById[item.id]
+                if (metadata != null) {
+                    database.downloadMetadataDao().renameFile(item.id, safeName)
+                    metadataById[item.id] = metadata.copy(fileName = safeName)
+                }
+            }.onSuccess {
+                message = "Download renamed to $safeName."
+                refreshDownloads()
+            }.onFailure { error ->
+                message = "Could not rename download: ${error.localizedMessage ?: "unknown error"}"
+            }
+        }
     }
 
     private fun renameEngineTransfer(transfer: EngineTransfer, requestedName: String) {
@@ -1170,7 +1223,7 @@ private fun StatusBadge(status: String) {
                                 }
                                 latest += DownloadItem(
                                     id = id,
-                                    fileName = it.getString(titleColumn) ?: "Download",
+                                    fileName = metadataSnapshot[id]?.fileName ?: (it.getString(titleColumn) ?: "Download"),
                                     status = status,
                                     downloadedBytes = it.getLong(downloadedColumn),
                                     totalBytes = it.getLong(totalColumn),
