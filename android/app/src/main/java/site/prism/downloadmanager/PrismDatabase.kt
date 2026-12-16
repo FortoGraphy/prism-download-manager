@@ -3,6 +3,7 @@ package site.prism.downloadmanager
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -24,6 +25,7 @@ data class EngineTransfer(
     val downloadedBytes: Long,
     val totalBytes: Long?,
     val createdAtEpochMs: Long,
+    @ColumnInfo(defaultValue = "1") val priority: Int = 1,
     val errorMessage: String? = null
 )
 
@@ -38,7 +40,7 @@ interface EngineTransferDao {
     @Query("SELECT * FROM engine_transfers WHERE id = :id LIMIT 1")
     suspend fun findById(id: Long): EngineTransfer?
 
-    @Query("SELECT * FROM engine_transfers WHERE state = 'Queued' ORDER BY createdAtEpochMs ASC, id ASC LIMIT 1")
+    @Query("SELECT * FROM engine_transfers WHERE state = 'Queued' ORDER BY priority DESC, createdAtEpochMs ASC, id ASC LIMIT 1")
     suspend fun getNextQueued(): EngineTransfer?
 
     @Query("UPDATE engine_transfers SET state = 'Downloading', errorMessage = NULL WHERE id = :id AND state = 'Queued'")
@@ -58,6 +60,9 @@ interface EngineTransferDao {
 
     @Query("UPDATE engine_transfers SET state = :state, errorMessage = :errorMessage WHERE id = :id AND state IN ('Queued', 'Downloading', 'Paused')")
     suspend fun updateActiveState(id: Long, state: String, errorMessage: String? = null): Int
+
+    @Query("UPDATE engine_transfers SET priority = :priority WHERE id = :id AND state = 'Queued'")
+    suspend fun updatePriority(id: Long, priority: Int): Int
 
     @Query("UPDATE engine_transfers SET downloadedBytes = :downloadedBytes, totalBytes = :totalBytes WHERE id = :id AND state = 'Downloading'")
     suspend fun updateProgress(id: Long, downloadedBytes: Long, totalBytes: Long?): Int
@@ -109,7 +114,7 @@ interface DownloadMetadataDao {
 
 @Database(
     entities = [DownloadMetadata::class, EngineTransfer::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PrismDatabase : RoomDatabase() {
@@ -133,6 +138,12 @@ abstract class PrismDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE engine_transfers ADD COLUMN priority INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PrismDatabase? = null
 
@@ -142,7 +153,7 @@ abstract class PrismDatabase : RoomDatabase() {
                     context.applicationContext,
                     PrismDatabase::class.java,
                     "prism-downloads.db"
-                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
             }
     }
 }
