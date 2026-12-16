@@ -63,6 +63,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 data class DownloadItem(
     val id: Long,
@@ -243,6 +245,9 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             Switch(
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Wi-Fi only for Android DownloadManager"
+                                },
                                 checked = wifiOnly,
                                 onCheckedChange = { enabled ->
                                     wifiOnly = enabled
