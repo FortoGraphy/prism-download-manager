@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import java.io.File
@@ -146,6 +147,23 @@ class MainActivity : ComponentActivity() {
                                     PrismDownloadService.setMaxConcurrentDownloads(this@MainActivity, count)
                                     message = "Maximum parallel downloads set to $count."
                                 }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
+                            }
+                        }
+                        val downloadDirectory = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                        val storageStats = downloadDirectory?.let { StatFs(it.path) }
+                        if (storageStats != null) {
+                            val freeBytes = storageStats.availableBlocksLong * storageStats.blockSizeLong
+                            val totalBytes = storageStats.blockCountLong * storageStats.blockSizeLong
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Download storage", style = MaterialTheme.typography.titleSmall)
+                                    Text("${formatBytes(freeBytes)} available of ${formatBytes(totalBytes)}")
+                                    LinearProgressIndicator(
+                                        progress = { if (totalBytes > 0L) (1f - freeBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text("Files are stored in Prism's app-specific Downloads folder.", style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                         OutlinedTextField(
@@ -631,40 +649,53 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             var removedSystem = 0
             var removedEngine = 0
+            var failedEngine = 0
             runCatching {
                 val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 val cursor = manager.query(
                     DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL)
                 )
-                val completedIds = mutableListOf<Long>()
+                val completedIds = mutableSetOf<Long>()
                 cursor.use {
                     val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
                     while (it.moveToNext()) completedIds += it.getLong(idColumn)
                 }
                 if (completedIds.isNotEmpty()) {
-                    removedSystem = manager.remove(*completedIds.toLongArray())
-                    completedIds.forEach { id ->
+                    manager.remove(*completedIds.toLongArray())
+                    val remainingCursor = manager.query(DownloadManager.Query())
+                    val remainingIds = mutableSetOf<Long>()
+                    remainingCursor.use {
+                        val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                        while (it.moveToNext()) remainingIds += it.getLong(idColumn)
+                    }
+                    val actuallyRemoved = completedIds.filterNot { it in remainingIds }
+                    actuallyRemoved.forEach { id ->
                         database.downloadMetadataDao().deleteById(id)
                         metadataById.remove(id)
                     }
+                    removedSystem = actuallyRemoved.size
                 }
 
                 val completedEngine = database.engineTransferDao().getAll()
                     .filter { it.state == PrismDownloadService.STATE_COMPLETED }
                 completedEngine.forEach { transfer ->
-                    runCatching {
-                        val file = File(transfer.destinationPath)
-                        if (file.isFile) file.delete()
+                    val file = File(transfer.destinationPath)
+                    if (file.exists() && !file.delete()) {
+                        failedEngine++
+                    } else {
+                        database.engineTransferDao().deleteById(transfer.id)
+                        removedEngine++
                     }
-                    database.engineTransferDao().deleteById(transfer.id)
-                    removedEngine++
                 }
             }.onSuccess {
-                message = "Cleared $removedSystem system downloads and $removedEngine Prism Engine downloads."
+                message = buildString {
+                    append("Cleared $removedSystem system downloads and $removedEngine Prism Engine downloads.")
+                    if (failedEngine > 0) append(" $failedEngine engine file(s) could not be deleted; their records were kept.")
+                }
                 refreshDownloads()
                 refreshEngineTransfers()
             }.onFailure { error ->
-                message = "Could not clear completed downloads: ${error.localizedMessage ?: "unknown error"}"
+                message = "Could not finish clearing completed downloads: ${error.localizedMessage ?: "unknown error"}"
                 refreshDownloads()
                 refreshEngineTransfers()
             }
