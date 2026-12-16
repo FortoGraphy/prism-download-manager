@@ -1347,8 +1347,14 @@ private fun StatusBadge(status: String) {
     private fun updateNotificationDeliveryState() {
         val runtimePermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        notificationDeliveryEnabled = runtimePermissionGranted &&
-            NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val appNotificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val progressChannelEnabled = manager.getNotificationChannel("prism_downloads")?.importance
+            ?.let { it != android.app.NotificationManager.IMPORTANCE_NONE } ?: true
+        val resultsChannelEnabled = manager.getNotificationChannel("prism_download_results")?.importance
+            ?.let { it != android.app.NotificationManager.IMPORTANCE_NONE } ?: true
+        notificationDeliveryEnabled = runtimePermissionGranted && appNotificationsEnabled &&
+            progressChannelEnabled && resultsChannelEnabled
     }
 
     private fun openNotificationSettings() {
