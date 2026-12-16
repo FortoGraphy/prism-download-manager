@@ -102,6 +102,31 @@ class EngineTransferDaoTest {
         assertEquals("/tmp/finished-renamed.bin", dao.findById(42L)?.destinationPath)
     }
 
+
+    @Test
+    fun queuedTransfersAreClaimedByPriorityThenFifoOrder() = runBlocking {
+        dao.upsert(transfer(id = 51L, createdAt = 1L))
+        dao.upsert(transfer(id = 52L, createdAt = 2L))
+        dao.upsert(transfer(id = 53L, createdAt = 3L).copy(priority = PrismDownloadService.PRIORITY_HIGH))
+        dao.upsert(transfer(id = 54L, createdAt = 4L).copy(priority = PrismDownloadService.PRIORITY_LOW))
+
+        assertEquals(53L, dao.claimNextQueued()?.id)
+        assertEquals(51L, dao.claimNextQueued()?.id)
+        assertEquals(52L, dao.claimNextQueued()?.id)
+        assertEquals(54L, dao.claimNextQueued()?.id)
+    }
+
+    @Test
+    fun priorityCanOnlyChangeWhileTransferIsQueued() = runBlocking {
+        dao.upsert(transfer(id = 61L, state = "Queued"))
+        dao.upsert(transfer(id = 62L, state = "Downloading"))
+
+        assertEquals(1, dao.updatePriority(61L, PrismDownloadService.PRIORITY_HIGH))
+        assertEquals(0, dao.updatePriority(62L, PrismDownloadService.PRIORITY_HIGH))
+        assertEquals(PrismDownloadService.PRIORITY_HIGH, dao.findById(61L)?.priority)
+        assertEquals(PrismDownloadService.PRIORITY_NORMAL, dao.findById(62L)?.priority)
+    }
+
     private fun transfer(
         id: Long,
         createdAt: Long = id,
