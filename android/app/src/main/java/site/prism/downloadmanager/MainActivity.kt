@@ -149,7 +149,6 @@ class MainActivity : ComponentActivity() {
                     val selectedDownloadKeys = remember { mutableStateListOf<String>() }
                     var detailsText by remember { mutableStateOf<String?>(null) }
                     var renameTarget by remember { mutableStateOf<EngineTransfer?>(null) }
-                    var systemRenameTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     var renameValue by remember { mutableStateOf("") }
                     LaunchedEffect(incomingUrl) {
                         if (incomingUrl.isNotBlank()) {
@@ -714,10 +713,6 @@ class MainActivity : ComponentActivity() {
                                 }) { Text("Retry") }
                                 }
                                 if (item.canOpen) {
-                                androidx.compose.material3.OutlinedButton(onClick = {
-                                    systemRenameTarget = item
-                                    renameValue = item.fileName
-                                }) { Text("Rename") }
                                 Button(onClick = { openDownload(item.id) }) {
                                 Text("Open")
                                 }
@@ -785,20 +780,6 @@ class MainActivity : ComponentActivity() {
                                 title = { Text("Download details") },
                                 text = { Text(detail) },
                                 confirmButton = { Button(onClick = { detailsText = null }) { Text("Close") } }
-                            )
-                        }
-                        systemRenameTarget?.let { item ->
-                            AlertDialog(
-                                onDismissRequest = { systemRenameTarget = null },
-                                title = { Text("Rename downloaded file") },
-                                text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, label = { Text("File name") }, singleLine = true) },
-                                confirmButton = {
-                                    Button(onClick = {
-                                        renameSystemDownload(item, renameValue)
-                                        systemRenameTarget = null
-                                    }, enabled = renameValue.isNotBlank()) { Text("Save") }
-                                },
-                                dismissButton = { androidx.compose.material3.TextButton(onClick = { systemRenameTarget = null }) { Text("Cancel") } }
                             )
                         }
                         renameTarget?.let { transfer ->
@@ -954,40 +935,6 @@ private fun StatusBadge(status: String) {
         refreshEngineTransfers()
     }
 
-    private fun renameSystemDownload(item: DownloadItem, requestedName: String) {
-        val safeName = sanitizeDownloadFileName(requestedName)
-        if (safeName.isBlank() || safeName != requestedName.trim()) {
-            message = "Enter a valid file name without path separators."
-            return
-        }
-        lifecycleScope.launch {
-            runCatching {
-                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val cursor = manager.query(DownloadManager.Query().setFilterById(item.id))
-                val source = cursor.use {
-                    check(it.moveToFirst()) { "The download record is no longer available." }
-                    val column = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_FILENAME)
-                    check(column >= 0) { "Android did not expose the saved file path." }
-                    File(it.getString(column))
-                }
-                val target = File(source.parentFile ?: error("Download folder is unavailable."), safeName)
-                check(!target.exists()) { "A file with that name already exists." }
-                check(source.isFile) { "The completed file is missing." }
-                check(source.renameTo(target)) { "Could not rename the downloaded file." }
-                val metadata = metadataById[item.id]
-                if (metadata != null) {
-                    database.downloadMetadataDao().renameFile(item.id, safeName)
-                    metadataById[item.id] = metadata.copy(fileName = safeName)
-                }
-            }.onSuccess {
-                message = "Download renamed to $safeName."
-                refreshDownloads()
-            }.onFailure { error ->
-                message = "Could not rename download: ${error.localizedMessage ?: "unknown error"}"
-            }
-        }
-    }
-
     private fun renameEngineTransfer(transfer: EngineTransfer, requestedName: String) {
         val safeName = sanitizeDownloadFileName(requestedName)
         if (safeName.isBlank() || safeName != requestedName.trim()) {
@@ -1030,6 +977,13 @@ private fun StatusBadge(status: String) {
         val selected = keys.toSet()
         val systemIds = downloads.filter { "s:${it.id}" in selected }.map { it.id }
         val engineItems = engineTransfers.filter { "e:${it.id}" in selected }
+        val activeEngine = engineItems.filter {
+            it.state == PrismDownloadService.STATE_QUEUED ||
+                it.state == PrismDownloadService.STATE_DOWNLOADING ||
+                it.state == PrismDownloadService.STATE_PAUSED
+        }
+        activeEngine.forEach { PrismDownloadService.cancel(this, it.id) }
+        val removableEngine = engineItems - activeEngine.toSet()
         lifecycleScope.launch {
             var removed = 0
             var failed = 0
@@ -1037,7 +991,7 @@ private fun StatusBadge(status: String) {
                 val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 if (systemIds.isNotEmpty()) removed += manager.remove(*systemIds.toLongArray())
                 val dao = database.engineTransferDao()
-                engineItems.forEach { transfer ->
+                removableEngine.forEach { transfer ->
                     val file = File(transfer.destinationPath)
                     if (!file.exists() || file.delete()) {
                         dao.deleteById(transfer.id)
@@ -1046,7 +1000,9 @@ private fun StatusBadge(status: String) {
                 }
             }
             systemIds.forEach { forgetDownloadMetadata(it) }
-            message = "Deleted $removed selected download(s)." + if (failed > 0) " $failed file(s) could not be deleted; records were kept." else ""
+            message = "Deleted $removed selected download(s)." +
+                if (activeEngine.isNotEmpty()) " Cancelled \${activeEngine.size} active Prism Engine transfer(s); their records were kept." else "" +
+                if (failed > 0) " \${failed} file(s) could not be deleted; records were kept." else ""
             refreshDownloads()
             refreshEngineTransfers()
         }
