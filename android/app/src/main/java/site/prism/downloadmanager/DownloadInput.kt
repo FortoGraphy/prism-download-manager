@@ -106,5 +106,33 @@ internal fun hasSufficientDownloadSpace(usableSpaceBytes: Long, requiredBytes: L
 
 /** Serializes filename selection and enqueue/start across both download backends. */
 internal object DownloadNameAllocationLock {
+    private const val RESERVATION_TIMEOUT_MS = 30L * 60L * 1_000L
+    private val reservations = mutableMapOf<String, Long>()
+
     fun <T> withLock(action: () -> T): T = synchronized(this, action)
+
+    fun reserve(fileName: String) = synchronized(this) {
+        pruneExpiredReservations()
+        reservations[key(fileName)] = System.currentTimeMillis() + RESERVATION_TIMEOUT_MS
+    }
+
+    fun isReserved(fileName: String): Boolean = synchronized(this) {
+        pruneExpiredReservations()
+        key(fileName) in reservations
+    }
+
+    fun release(fileName: String) = synchronized(this) {
+        reservations.remove(key(fileName))
+    }
+
+    fun releaseAll(fileNames: Iterable<String>) = synchronized(this) {
+        fileNames.forEach { reservations.remove(key(it)) }
+    }
+
+    private fun key(fileName: String) = fileName.lowercase(java.util.Locale.ROOT)
+
+    private fun pruneExpiredReservations() {
+        val now = System.currentTimeMillis()
+        reservations.entries.removeAll { it.value <= now }
+    }
 }
