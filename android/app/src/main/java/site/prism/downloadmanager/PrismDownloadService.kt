@@ -260,7 +260,7 @@ class PrismDownloadService : Service() {
                         // If the user lowers the limit, let already-running transfers
                         // finish but retire excess workers before claiming more work.
                         val shouldRetire = synchronized(this@PrismDownloadService) {
-                            queueWorkers.size > configuredConcurrency()
+                            serviceDestroyed || queueWorkers.size > configuredConcurrency()
                         }
                         if (shouldRetire) break
                         val next = dao.claimNextQueued() ?: break
@@ -585,25 +585,25 @@ class PrismDownloadService : Service() {
         // Persist active transfers as paused before stopping so their .part files can
         // be resumed when the user next opens Prism. Marking state first prevents the
         // worker's cancellation handler from overwriting this intentional pause.
+        synchronized(this) { serviceDestroyed = true }
         runCatching {
             runBlocking(Dispatchers.IO) {
                 val dao = database().engineTransferDao()
+                val activeTransfers = dao.getDownloading()
                 dao.pauseAllDownloading()
-                dao.getAll()
-                    .filter { it.state == STATE_PAUSED }
-                    .forEach { transfer ->
-                        notificationManager.notify(
-                            notificationId(transfer.id),
-                            buildNotification(
-                                "${transfer.fileName} paused",
-                                transfer.downloadedBytes,
-                                transfer.totalBytes ?: 0L,
-                                transfer.totalBytes != null,
-                                transfer.id,
-                                STATE_PAUSED
-                            )
+                activeTransfers.forEach { transfer ->
+                    notificationManager.notify(
+                        notificationId(transfer.id),
+                        buildNotification(
+                            "${transfer.fileName} paused",
+                            transfer.downloadedBytes,
+                            transfer.totalBytes ?: 0L,
+                            transfer.totalBytes != null,
+                            transfer.id,
+                            STATE_PAUSED
                         )
-                    }
+                    )
+                }
             }
         }
         controls.values.forEach { it.cancel() }
