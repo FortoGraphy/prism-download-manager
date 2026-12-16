@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
     private var maxConcurrentDownloads by mutableStateOf(1)
     private var incomingUrl by mutableStateOf("")
     private val handler = Handler(Looper.getMainLooper())
+    private var downloadsRefreshJob: Job? = null
+    private var engineRefreshJob: Job? = null
 
     private val refreshTask = object : Runnable {
         override fun run() {
@@ -669,16 +672,23 @@ private fun StatusBadge(status: String) {
     }
 
     private fun refreshEngineTransfers() {
-        lifecycleScope.launch {
-            runCatching {
-                val dao = database.engineTransferDao()
-                val records = dao.getAll()
-                // Keep queued work intact while the foreground service starts.
-                // The service, not a UI refresh, owns queue recovery.
-                records
-            }.onSuccess { records ->
-                engineTransfers.clear()
-                engineTransfers.addAll(records)
+        // The one-second UI refresh can otherwise queue multiple Room reads when
+        // the database is busy. Keep at most one refresh in flight.
+        if (engineRefreshJob?.isActive == true) return
+        engineRefreshJob = lifecycleScope.launch {
+            try {
+                runCatching {
+                    val dao = database.engineTransferDao()
+                    val records = dao.getAll()
+                    // Keep queued work intact while the foreground service starts.
+                    // The service, not a UI refresh, owns queue recovery.
+                    records
+                }.onSuccess { records ->
+                    engineTransfers.clear()
+                    engineTransfers.addAll(records)
+                }
+            } finally {
+                engineRefreshJob = null
             }
         }
     }
@@ -814,60 +824,66 @@ private fun StatusBadge(status: String) {
     private fun refreshDownloads() {
         // DownloadManager queries and cursor iteration can involve binder and disk I/O.
         // Keep that work off the main thread so periodic refreshes do not block scrolling.
+        // Coalesce timer/manual refresh requests instead of queueing stale snapshots.
+        if (downloadsRefreshJob?.isActive == true) return
         val metadataSnapshot = metadataById.toMap()
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                    val cursor = manager.query(DownloadManager.Query())
-                    val latest = mutableListOf<DownloadItem>()
-                    cursor.use {
-                        val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
-                        val titleColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
-                        val statusColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
-                        val downloadedColumn = it.getColumnIndexOrThrow(
-                            DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
-                        )
-                        val totalColumn = it.getColumnIndexOrThrow(
-                            DownloadManager.COLUMN_TOTAL_SIZE_BYTES
-                        )
-                        val uriColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
-                        val reasonColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
-                        while (it.moveToNext()) {
-                            val id = it.getLong(idColumn)
-                            val statusCode = it.getInt(statusColumn)
-                            val status = when (statusCode) {
-                                DownloadManager.STATUS_PENDING -> "Waiting"
-                                DownloadManager.STATUS_RUNNING -> "Downloading"
-                                DownloadManager.STATUS_PAUSED -> "Paused"
-                                DownloadManager.STATUS_SUCCESSFUL -> "Completed"
-                                DownloadManager.STATUS_FAILED -> "Failed"
-                                else -> "Unknown"
-                            }
-                            latest += DownloadItem(
-                                id = id,
-                                fileName = it.getString(titleColumn) ?: "Download",
-                                status = status,
-                                downloadedBytes = it.getLong(downloadedColumn),
-                                totalBytes = it.getLong(totalColumn),
-                                canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL,
-                                sourceUrl = metadataSnapshot[id]?.sourceUrl
-                                    ?: it.getString(uriColumn).orEmpty(),
-                                failureReason = if (statusCode == DownloadManager.STATUS_FAILED) {
-                                    describeFailure(it.getInt(reasonColumn))
-                                } else null
+        downloadsRefreshJob = lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                        val cursor = manager.query(DownloadManager.Query())
+                        val latest = mutableListOf<DownloadItem>()
+                        cursor.use {
+                            val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                            val titleColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+                            val statusColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                            val downloadedColumn = it.getColumnIndexOrThrow(
+                                DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
                             )
+                            val totalColumn = it.getColumnIndexOrThrow(
+                                DownloadManager.COLUMN_TOTAL_SIZE_BYTES
+                            )
+                            val uriColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
+                            val reasonColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+                            while (it.moveToNext()) {
+                                val id = it.getLong(idColumn)
+                                val statusCode = it.getInt(statusColumn)
+                                val status = when (statusCode) {
+                                    DownloadManager.STATUS_PENDING -> "Waiting"
+                                    DownloadManager.STATUS_RUNNING -> "Downloading"
+                                    DownloadManager.STATUS_PAUSED -> "Paused"
+                                    DownloadManager.STATUS_SUCCESSFUL -> "Completed"
+                                    DownloadManager.STATUS_FAILED -> "Failed"
+                                    else -> "Unknown"
+                                }
+                                latest += DownloadItem(
+                                    id = id,
+                                    fileName = it.getString(titleColumn) ?: "Download",
+                                    status = status,
+                                    downloadedBytes = it.getLong(downloadedColumn),
+                                    totalBytes = it.getLong(totalColumn),
+                                    canOpen = statusCode == DownloadManager.STATUS_SUCCESSFUL,
+                                    sourceUrl = metadataSnapshot[id]?.sourceUrl
+                                        ?: it.getString(uriColumn).orEmpty(),
+                                    failureReason = if (statusCode == DownloadManager.STATUS_FAILED) {
+                                        describeFailure(it.getInt(reasonColumn))
+                                    } else null
+                                )
+                            }
                         }
+                        latest.sortedByDescending { it.id }
                     }
-                    latest.sortedByDescending { it.id }
                 }
-            }
-            result.onSuccess { latest ->
-                downloads.clear()
-                downloads.addAll(latest)
-                refreshEngineTransfers()
-            }.onFailure { error ->
-                message = "Could not refresh downloads: ${error.localizedMessage ?: "unknown error"}"
+                result.onSuccess { latest ->
+                    downloads.clear()
+                    downloads.addAll(latest)
+                    refreshEngineTransfers()
+                }.onFailure { error ->
+                    message = "Could not refresh downloads: ${error.localizedMessage ?: "unknown error"}"
+                }
+            } finally {
+                downloadsRefreshJob = null
             }
         }
     }
