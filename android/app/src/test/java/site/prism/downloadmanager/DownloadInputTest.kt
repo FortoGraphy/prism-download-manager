@@ -90,8 +90,6 @@ class DownloadInputTest {
     fun sanitizesFilenameBeforeCheckingCollisions() {
         assertEquals("bad_name_ (1).zip", uniqueDownloadFileName("bad:name?.zip") { it == "bad_name_.zip" })
     }
-}
-
 
     @Test
     fun storageCheckSupportsLargeFilesWithoutIntegerOverflow() {
@@ -100,3 +98,4 @@ class DownloadInputTest {
         assertEquals(false, hasSufficientDownloadSpace(twoAndAHalfGiB - 1L, twoAndAHalfGiB))
         assertEquals(false, hasSufficientDownloadSpace(Long.MAX_VALUE, -1L))
     }
+}
