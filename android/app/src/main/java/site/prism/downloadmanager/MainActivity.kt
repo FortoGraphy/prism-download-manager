@@ -1118,12 +1118,14 @@ private fun StatusBadge(status: String) {
             return "This URL is already active in download history."
         }
         return DownloadNameAllocationLock.withLock {
+            var pendingReservation: String? = null
             runCatching {
             val suggestedName = sanitizeDownloadFileName(
                 URLUtil.guessFileName(uri.toString(), null, null)
             )
             val fileName = uniqueDownloadName(suggestedName)
             DownloadNameAllocationLock.reserve(fileName)
+            pendingReservation = fileName
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
                 .setDescription("Downloading with Prism")
@@ -1161,6 +1163,7 @@ private fun StatusBadge(status: String) {
             }
             "Download added (ID $id): $fileName"
             }.getOrElse { error ->
+                pendingReservation?.let(DownloadNameAllocationLock::release)
                 "Could not start download: ${error.localizedMessage ?: "unknown error"}"
             }
         }
@@ -1178,7 +1181,7 @@ private fun StatusBadge(status: String) {
         }
         val activeSystemNames = downloads
             .filter { it.status in setOf("Waiting", "Downloading", "Paused") }
-            .map { it.fileName }
+            .map { it.fileName } + metadataById.values.map { it.fileName }
         val activeEngineNames = engineTransfers
             .filter {
                 it.state in setOf(
