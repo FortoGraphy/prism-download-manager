@@ -570,7 +570,23 @@ class PrismDownloadService : Service() {
         // worker's cancellation handler from overwriting this intentional pause.
         runCatching {
             runBlocking(Dispatchers.IO) {
-                database().engineTransferDao().pauseAllDownloading()
+                val dao = database().engineTransferDao()
+                dao.pauseAllDownloading()
+                dao.getAll()
+                    .filter { it.state == STATE_PAUSED }
+                    .forEach { transfer ->
+                        notificationManager.notify(
+                            notificationId(transfer.id),
+                            buildNotification(
+                                "${transfer.fileName} paused",
+                                transfer.downloadedBytes,
+                                transfer.totalBytes ?: 0L,
+                                transfer.totalBytes != null,
+                                transfer.id,
+                                STATE_PAUSED
+                            )
+                        )
+                    }
             }
         }
         controls.values.forEach { it.cancel() }
