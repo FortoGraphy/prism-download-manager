@@ -102,3 +102,9 @@ internal fun isDuplicateActiveDownload(rawUrl: String, activeUrls: Iterable<Stri
 /** Returns whether the known remaining download size fits in available storage. */
 internal fun hasSufficientDownloadSpace(usableSpaceBytes: Long, requiredBytes: Long): Boolean =
     usableSpaceBytes >= 0L && requiredBytes >= 0L && usableSpaceBytes >= requiredBytes
+
+
+/** Serializes filename selection and enqueue/start across both download backends. */
+internal object DownloadNameAllocationLock {
+    fun <T> withLock(action: () -> T): T = synchronized(this, action)
+}
