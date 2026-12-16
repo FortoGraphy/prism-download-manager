@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
                     var selectedFilter by remember { mutableStateOf(preferences.getString("history_filter", "All") ?: "All") }
                     var selectedSort by remember { mutableStateOf(preferences.getString("history_sort", "Newest") ?: "Newest") }
                     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
+                    var engineDeleteTarget by remember { mutableStateOf<EngineTransfer?>(null) }
                     var showClearCompleted by remember { mutableStateOf(false) }
                     LaunchedEffect(incomingUrl) {
                         if (incomingUrl.isNotBlank()) {
@@ -272,6 +273,14 @@ class MainActivity : ComponentActivity() {
                                                     refreshEngineTransfers()
                                                 }) { Text("Retry") }
                                             }
+                                            if (transfer.state == PrismDownloadService.STATE_COMPLETED ||
+                                                transfer.state == PrismDownloadService.STATE_FAILED ||
+                                                transfer.state == PrismDownloadService.STATE_CANCELLED
+                                            ) {
+                                                Button(onClick = { engineDeleteTarget = transfer }) {
+                                                    Text("Delete")
+                                                }
+                                            }
                                             if (transfer.state == PrismDownloadService.STATE_DOWNLOADING ||
                                                 transfer.state == PrismDownloadService.STATE_PAUSED ||
                                                 transfer.state == PrismDownloadService.STATE_QUEUED
@@ -285,6 +294,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                        }
+                        engineDeleteTarget?.let { transfer ->
+                            AlertDialog(
+                                onDismissRequest = { engineDeleteTarget = null },
+                                title = { Text("Remove Prism Engine download?") },
+                                text = { Text("This deletes ${transfer.fileName} and its saved history record from this device.") },
+                                confirmButton = {
+                                    Button(onClick = {
+                                        deleteEngineTransfer(transfer)
+                                        engineDeleteTarget = null
+                                    }) { Text("Delete") }
+                                },
+                                dismissButton = {
+                                    Button(onClick = { engineDeleteTarget = null }) { Text("Keep") }
+                                }
+                            )
                         }
                         deleteTarget?.let { item ->
                             AlertDialog(
@@ -528,6 +553,23 @@ class MainActivity : ComponentActivity() {
             message = "Could not resume download."
         }
         refreshEngineTransfers()
+    }
+
+    private fun deleteEngineTransfer(transfer: EngineTransfer) {
+        lifecycleScope.launch {
+            runCatching {
+                val file = File(transfer.destinationPath)
+                check(!file.exists() || file.delete()) {
+                    "The downloaded file could not be deleted; its history record was kept."
+                }
+                database.engineTransferDao().deleteById(transfer.id)
+            }.onSuccess {
+                message = "Prism Engine download and history record deleted."
+                refreshEngineTransfers()
+            }.onFailure { error ->
+                message = "Could not delete Prism Engine download: ${error.localizedMessage ?: "unknown error"}"
+            }
+        }
     }
 
     private fun openEngineTransfer(transfer: EngineTransfer) {
