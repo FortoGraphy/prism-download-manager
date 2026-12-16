@@ -60,4 +60,22 @@ class DownloadInputTest {
     fun suppliesFallbackForEmptyFilename() {
         assertEquals("download", sanitizeDownloadFileName("../../"))
     }
+
+    @Test
+    fun choosesCollisionFreeNamesAndPreservesCompoundExtensions() {
+        val unavailable = setOf("archive.tar.gz", "archive.tar (1).gz", "archive.tar (2).gz")
+        val selected = uniqueDownloadFileName("archive.tar.gz") { it in unavailable }
+        assertEquals("archive.tar (3).gz", selected)
+    }
+
+    @Test
+    fun keepsAvailableNameAndAddsSuffixForExtensionlessFiles() {
+        assertEquals("report", uniqueDownloadFileName("report") { false })
+        assertEquals("report (1)", uniqueDownloadFileName("report") { it == "report" })
+    }
+
+    @Test
+    fun sanitizesFilenameBeforeCheckingCollisions() {
+        assertEquals("bad_name_ (1).zip", uniqueDownloadFileName("bad:name?.zip") { it == "bad_name_.zip" })
+    }
 }
