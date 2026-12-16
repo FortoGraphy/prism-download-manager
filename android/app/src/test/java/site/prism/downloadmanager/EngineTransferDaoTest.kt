@@ -91,6 +91,17 @@ class EngineTransferDaoTest {
         assertNotEquals("Failed", dao.findById(31L)?.state)
     }
 
+    @Test
+    fun renameOnlyChangesCompletedTransfers() = runBlocking {
+        dao.upsert(transfer(id = 41L, state = "Queued"))
+        dao.upsert(transfer(id = 42L, state = "Completed"))
+
+        assertEquals(0, dao.renameCompleted(41L, "queued-renamed.bin", "/tmp/queued-renamed.bin"))
+        assertEquals(1, dao.renameCompleted(42L, "finished-renamed.bin", "/tmp/finished-renamed.bin"))
+        assertEquals("finished-renamed.bin", dao.findById(42L)?.fileName)
+        assertEquals("/tmp/finished-renamed.bin", dao.findById(42L)?.destinationPath)
+    }
+
     private fun transfer(
         id: Long,
         createdAt: Long = id,
