@@ -55,7 +55,7 @@ class PrismDownloadService : Service() {
             }
             ACTION_CONFIG_CHANGED -> {
                 ensureQueueWorkers()
-                if (synchronized(this) { queueWorkers.isEmpty() }) stopSelf(startId)
+                if (synchronized(this) { queueWorkers.isEmpty() }) stopIfIdle(startId)
             }
             ACTION_START -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
