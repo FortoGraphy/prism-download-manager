@@ -256,7 +256,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     }
                                     }
-                                    Text("Maximum parallel downloads", style = MaterialTheme.typography.titleSmall)
+                                    Text("Prism Engine parallel downloads", style = MaterialTheme.typography.titleSmall)
                                     Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -269,6 +269,11 @@ class MainActivity : ComponentActivity() {
                                     }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
                                     }
                                     }
+                                    Text(
+                                        "Applies to Prism Engine (beta) only. Android DownloadManager uses its own scheduling.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     storageCapacity?.let { (freeBytes, totalBytes) ->
                                     Card(modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
