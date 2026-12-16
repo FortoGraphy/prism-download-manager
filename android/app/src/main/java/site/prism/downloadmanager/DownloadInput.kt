@@ -55,11 +55,12 @@ internal fun fileNameFromContentDisposition(header: String?): String? {
 
 /** Validates a relative folder below Prism's app-specific Downloads directory. */
 internal fun sanitizeDownloadSubfolder(rawFolder: String): String? {
-    val candidate = rawFolder.trim().replace('\\', '/').trim('/')
+    val normalized = rawFolder.trim().replace('\\', '/')
+    if (normalized.startsWith('/') || Regex("^[A-Za-z]:").containsMatchIn(normalized)) return null
+    val candidate = normalized.trim('/')
     if (candidate.isBlank()) return ""
     val segments = candidate.split('/')
     if (segments.any { it.isBlank() || it == "." || it == ".." || it.any { ch -> ch.isISOControl() } }) return null
-    if (candidate.startsWith('/') || Regex("^[A-Za-z]:").containsMatchIn(candidate)) return null
     val safe = segments.map { segment ->
         segment.replace("<", "_").replace(">", "_").replace(":", "_")
             .replace("\"", "_").replace("|", "_").replace("?", "_").replace("*", "_")
