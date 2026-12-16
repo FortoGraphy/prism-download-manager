@@ -97,6 +97,9 @@ interface DownloadMetadataDao {
     @Query("SELECT * FROM download_metadata WHERE downloadId = :downloadId LIMIT 1")
     suspend fun findById(downloadId: Long): DownloadMetadata?
 
+    @Query("UPDATE download_metadata SET fileName = :fileName WHERE downloadId = :downloadId")
+    suspend fun renameFile(downloadId: Long, fileName: String): Int
+
     @Query("DELETE FROM download_metadata WHERE downloadId = :downloadId")
     suspend fun deleteById(downloadId: Long)
 
