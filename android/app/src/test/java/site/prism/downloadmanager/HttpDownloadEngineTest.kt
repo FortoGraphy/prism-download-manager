@@ -161,6 +161,55 @@ class HttpDownloadEngineTest {
     }
 
     @Test
+    fun rejectsPartialResponseWhenContentLengthDisagreesWithContentRange() {
+        val server = ServerSocket(0)
+        val serverThread = thread {
+            server.use { listener ->
+                listener.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val body = "worl"
+                    val response = buildString {
+                        append("HTTP/1.1 206 Partial Content\\r\\n")
+                        append("Content-Length: 4\\r\\n")
+                        append("Content-Range: bytes 6-10/11\\r\\n")
+                        append("Connection: close\\r\\n\\r\\n")
+                        append(body)
+                    }
+                    socket.getOutputStream().write(response.toByteArray())
+                    socket.getOutputStream().flush()
+                }
+            }
+        }
+
+        val directory = createTempDir(prefix = "prism-range-length")
+        try {
+            val destination = File(directory, "payload.txt")
+            val partial = File(directory, "payload.txt.part")
+            partial.writeText("hello ")
+            try {
+                HttpDownloadEngine(maxRetries = 0).download(
+                    "http://127.0.0.1:${server.localPort}/payload.txt",
+                    destination
+                )
+                throw AssertionError("Expected inconsistent range metadata to be rejected")
+            } catch (error: java.io.IOException) {
+                assertEquals("Content-Length does not match Content-Range.", error.message)
+            }
+            assertEquals("hello ", partial.readText())
+            assertEquals(false, destination.exists())
+            serverThread.join(2_000)
+            assertEquals(false, serverThread.isAlive)
+        } finally {
+            directory.deleteRecursively()
+            server.close()
+        }
+    }
+
+    @Test
     fun rejectsTruncatedPartialResponseAndKeepsResumableBytes() {
         val server = ServerSocket(0)
         val serverThread = thread {
