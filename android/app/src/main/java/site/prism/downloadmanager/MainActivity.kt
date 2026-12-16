@@ -502,6 +502,17 @@ class MainActivity : ComponentActivity() {
                                     )
                                     }
                                     StatusBadge(transfer.state)
+                                    if (transfer.state == PrismDownloadService.STATE_QUEUED) {
+                                        Text(
+                                            "Priority: " + when (transfer.priority) {
+                                                PrismDownloadService.PRIORITY_HIGH -> "High"
+                                                PrismDownloadService.PRIORITY_LOW -> "Low"
+                                                else -> "Normal"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     if ((transfer.totalBytes ?: 0L) > 0L) {
                                     val percent = ((transfer.downloadedBytes * 100) / (transfer.totalBytes ?: 1L)).toInt().coerceIn(0, 100)
                                     LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
@@ -515,6 +526,23 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
+                                    if (transfer.state == PrismDownloadService.STATE_QUEUED) {
+                                        androidx.compose.material3.OutlinedButton(onClick = {
+                                            PrismDownloadService.setPriority(this@MainActivity, transfer.id, PrismDownloadService.PRIORITY_LOW)
+                                            message = "Queue priority set to Low."
+                                            refreshEngineTransfers()
+                                        }) { Text("Low") }
+                                        androidx.compose.material3.OutlinedButton(onClick = {
+                                            PrismDownloadService.setPriority(this@MainActivity, transfer.id, PrismDownloadService.PRIORITY_NORMAL)
+                                            message = "Queue priority set to Normal."
+                                            refreshEngineTransfers()
+                                        }) { Text("Normal") }
+                                        androidx.compose.material3.OutlinedButton(onClick = {
+                                            PrismDownloadService.setPriority(this@MainActivity, transfer.id, PrismDownloadService.PRIORITY_HIGH)
+                                            message = "Queue priority set to High."
+                                            refreshEngineTransfers()
+                                        }) { Text("High") }
+                                    }
                                     if (transfer.state == PrismDownloadService.STATE_DOWNLOADING) {
                                     androidx.compose.material3.FilledTonalButton(onClick = { PrismDownloadService.pause(this@MainActivity, transfer.id) }) { Text("Pause") }
                                     }
@@ -522,7 +550,7 @@ class MainActivity : ComponentActivity() {
                                     androidx.compose.material3.FilledTonalButton(onClick = { resumeEngineTransfer(transfer) }) { Text("Resume") }
                                     }
                                     androidx.compose.material3.OutlinedButton(onClick = {
-                                        detailsText = "File: ${transfer.fileName}\nStatus: ${transfer.state}\nURL: ${transfer.sourceUrl}\nSaved at: ${transfer.destinationPath}\nDownloaded: ${formatBytes(transfer.downloadedBytes)}\nTotal: ${transfer.totalBytes?.let { formatBytes(it) } ?: "Unknown"}\nCreated: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(transfer.createdAtEpochMs))}\nError: ${transfer.errorMessage ?: "None"}"
+                                        detailsText = "File: ${transfer.fileName}\nStatus: ${transfer.state}\nPriority: ${transfer.priority}\nURL: ${transfer.sourceUrl}\nSaved at: ${transfer.destinationPath}\nDownloaded: ${formatBytes(transfer.downloadedBytes)}\nTotal: ${transfer.totalBytes?.let { formatBytes(it) } ?: "Unknown"}\nCreated: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(transfer.createdAtEpochMs))}\nError: ${transfer.errorMessage ?: "None"}"
                                     }) { Text("Details") }
                                     if (transfer.state == PrismDownloadService.STATE_COMPLETED) {
                                     Button(onClick = { openEngineTransfer(transfer) }) { Text("Open") }
