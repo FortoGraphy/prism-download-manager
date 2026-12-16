@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     var url by remember { mutableStateOf(incomingUrl) }
                     var searchQuery by remember { mutableStateOf("") }
                     var selectedFilter by remember { mutableStateOf("All") }
+                    var selectedSort by remember { mutableStateOf("Newest") }
                     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     var showClearCompleted by remember { mutableStateOf(false) }
                     LaunchedEffect(incomingUrl) {
@@ -283,7 +284,16 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        val visibleDownloads = downloads.filter { item ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("Newest", "Name", "Largest").forEach { sort ->
+                                FilterChip(
+                                    selected = selectedSort == sort,
+                                    onClick = { selectedSort = sort },
+                                    label = { Text(sort) }
+                                )
+                            }
+                        }
+                        val filteredDownloads = downloads.filter { item ->
                             val matchesSearch = item.fileName.contains(searchQuery, ignoreCase = true) ||
                                 item.sourceUrl.contains(searchQuery, ignoreCase = true)
                             val matchesFilter = when (selectedFilter) {
@@ -294,6 +304,11 @@ class MainActivity : ComponentActivity() {
                                 else -> true
                             }
                             matchesSearch && matchesFilter
+                        }
+                        val visibleDownloads = when (selectedSort) {
+                            "Name" -> filteredDownloads.sortedBy { it.fileName.lowercase() }
+                            "Largest" -> filteredDownloads.sortedByDescending { it.totalBytes }
+                            else -> filteredDownloads.sortedByDescending { it.id }
                         }
                         if (visibleDownloads.isEmpty()) {
                             Text(
