@@ -30,7 +30,8 @@ class HttpDownloadEngine(
     data class Progress(
         val downloadedBytes: Long,
         val totalBytes: Long?,
-        val bytesPerSecond: Long
+        val bytesPerSecond: Long,
+        val estimatedRemainingSeconds: Long?
     )
 
     data class Result(
@@ -138,8 +139,8 @@ class HttpDownloadEngine(
             val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
                 .takeIf { it >= 0L }
             val total = rangeTotal ?: responseLength?.let { offset + it }
-            val startedAt = System.nanoTime()
             var downloaded = offset
+            val speedTracker = DownloadSpeedTracker(initialBytes = offset)
             connection.inputStream.use { input ->
                 java.io.FileOutputStream(partial, append).use { sink ->
                     val buffer = ByteArray(bufferSize)
@@ -149,12 +150,21 @@ class HttpDownloadEngine(
                         if (count < 0) break
                         sink.write(buffer, 0, count)
                         downloaded += count
-                        val elapsed = (System.nanoTime() - startedAt).coerceAtLeast(1L) / 1_000_000_000.0
+                        val bytesPerSecond = speedTracker.update(downloaded, System.nanoTime())
+                        val remainingSeconds = total?.let { totalBytes ->
+                            if (bytesPerSecond > 0L) {
+                                ((totalBytes - downloaded).coerceAtLeast(0L) / bytesPerSecond.toDouble())
+                                    .toLong()
+                            } else {
+                                null
+                            }
+                        }
                         onProgress(
                             Progress(
                                 downloadedBytes = downloaded,
                                 totalBytes = total,
-                                bytesPerSecond = ((downloaded - offset) / elapsed).toLong()
+                                bytesPerSecond = bytesPerSecond,
+                                estimatedRemainingSeconds = remainingSeconds
                             )
                         )
                     }
@@ -274,3 +284,47 @@ class DownloadControl {
     }
 }
 
+
+
+/**
+ * Samples transfer throughput over a rolling time window instead of averaging from
+ * the beginning of the request. The first sample establishes a baseline; later
+ * samples update a smoothed rate, avoiding noisy per-buffer speed/ETA estimates.
+ */
+internal class DownloadSpeedTracker(
+    private val initialBytes: Long = 0L,
+    private val sampleIntervalNanos: Long = 500_000_000L,
+    private val smoothing: Double = 0.35
+) {
+    private var lastSampleBytes = initialBytes
+    private var lastSampleNanos: Long? = null
+    private var smoothedBytesPerSecond = 0.0
+
+    init {
+        require(sampleIntervalNanos > 0L)
+        require(smoothing in 0.0..1.0)
+    }
+
+    fun update(downloadedBytes: Long, nowNanos: Long): Long {
+        val previousTime = lastSampleNanos
+        if (previousTime == null) {
+            lastSampleNanos = nowNanos
+            lastSampleBytes = downloadedBytes
+            return 0L
+        }
+        val elapsedNanos = nowNanos - previousTime
+        if (elapsedNanos < sampleIntervalNanos || elapsedNanos <= 0L) {
+            return smoothedBytesPerSecond.toLong()
+        }
+        val byteDelta = (downloadedBytes - lastSampleBytes).coerceAtLeast(0L)
+        val measuredRate = byteDelta.toDouble() * 1_000_000_000.0 / elapsedNanos.toDouble()
+        smoothedBytesPerSecond = if (smoothedBytesPerSecond == 0.0) {
+            measuredRate
+        } else {
+            smoothing * measuredRate + (1.0 - smoothing) * smoothedBytesPerSecond
+        }
+        lastSampleBytes = downloadedBytes
+        lastSampleNanos = nowNanos
+        return smoothedBytesPerSecond.toLong().coerceAtLeast(0L)
+    }
+}
