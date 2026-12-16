@@ -1000,9 +1000,11 @@ private fun StatusBadge(status: String) {
                 }
             }
             systemIds.forEach { forgetDownloadMetadata(it) }
-            message = "Deleted $removed selected download(s)." +
-                if (activeEngine.isNotEmpty()) " Cancelled \${activeEngine.size} active Prism Engine transfer(s); their records were kept." else "" +
-                if (failed > 0) " \${failed} file(s) could not be deleted; records were kept." else ""
+            message = buildString {
+                append("Deleted $removed selected download(s).")
+                if (activeEngine.isNotEmpty()) append(" Cancelled ${activeEngine.size} active Prism Engine transfer(s); their records were kept.")
+                if (failed > 0) append(" $failed file(s) could not be deleted; records were kept.")
+            }
             refreshDownloads()
             refreshEngineTransfers()
         }
