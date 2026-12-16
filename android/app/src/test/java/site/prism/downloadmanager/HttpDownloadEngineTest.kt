@@ -19,7 +19,7 @@ class HttpDownloadEngineTest {
         assertEquals(1_000L, tracker.update(1_100L, 2_000_000_000L))
         // A faster second interval is blended with the previous rate, not reported
         // as a single noisy instantaneous spike.
-        assertEquals(1_350L, tracker.update(2_100L, 3_000_000_000L))
+        assertEquals(1_350L, tracker.update(3_100L, 3_000_000_000L))
     }
 
     @Test
