@@ -97,8 +97,8 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var url by remember { mutableStateOf(incomingUrl) }
                     var searchQuery by remember { mutableStateOf("") }
-                    var selectedFilter by remember { mutableStateOf("All") }
-                    var selectedSort by remember { mutableStateOf("Newest") }
+                    var selectedFilter by remember { mutableStateOf(preferences.getString("history_filter", "All") ?: "All") }
+                    var selectedSort by remember { mutableStateOf(preferences.getString("history_sort", "Newest") ?: "Newest") }
                     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
                     var showClearCompleted by remember { mutableStateOf(false) }
                     LaunchedEffect(incomingUrl) {
@@ -341,7 +341,10 @@ class MainActivity : ComponentActivity() {
                             listOf("All", "Active", "Completed", "Failed", "Paused").forEach { filter ->
                                 FilterChip(
                                     selected = selectedFilter == filter,
-                                    onClick = { selectedFilter = filter },
+                                    onClick = {
+                                        selectedFilter = filter
+                                        preferences.edit().putString("history_filter", filter).apply()
+                                    },
                                     label = { Text(filter) }
                                 )
                             }
@@ -350,7 +353,10 @@ class MainActivity : ComponentActivity() {
                             listOf("Newest", "Name", "Largest").forEach { sort ->
                                 FilterChip(
                                     selected = selectedSort == sort,
-                                    onClick = { selectedSort = sort },
+                                    onClick = {
+                                        selectedSort = sort
+                                        preferences.edit().putString("history_sort", sort).apply()
+                                    },
                                     label = { Text(sort) }
                                 )
                             }
