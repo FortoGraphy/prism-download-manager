@@ -149,6 +149,20 @@ class EngineTransferDaoTest {
     }
 
     @Test
+    fun foregroundServiceTimeoutAtomicallyPausesOnlyDownloadingTransfers() = runBlocking {
+        dao.upsert(transfer(id = 81L, state = "Downloading"))
+        dao.upsert(transfer(id = 82L, state = "Downloading"))
+        dao.upsert(transfer(id = 83L, state = "Queued"))
+        dao.upsert(transfer(id = 84L, state = "Completed"))
+
+        assertEquals(2, dao.pauseAllDownloading())
+        assertEquals("Paused", dao.findById(81L)?.state)
+        assertEquals("Paused", dao.findById(82L)?.state)
+        assertEquals("Queued", dao.findById(83L)?.state)
+        assertEquals("Completed", dao.findById(84L)?.state)
+    }
+
+    @Test
     fun interruptedTransferRecoveryPreservesPartialProgressAndPriority() = runBlocking {
         dao.upsert(
             transfer(id = 71L, state = "Downloading").copy(
