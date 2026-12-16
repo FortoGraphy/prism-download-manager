@@ -25,6 +25,18 @@ class DownloadInputTest {
     }
 
     @Test
+    fun detectsDuplicateUrlsAcrossDownloadSources() {
+        val activeUrls = listOf(
+            "https://example.com/engine.zip",
+            "http://example.com/system.apk"
+        )
+        assertEquals(true, isDuplicateActiveDownload(" https://example.com/engine.zip ", activeUrls))
+        assertEquals(true, isDuplicateActiveDownload("http://example.com/system.apk", activeUrls))
+        assertEquals(false, isDuplicateActiveDownload("https://example.com/new.zip", activeUrls))
+        assertEquals(false, isDuplicateActiveDownload("ftp://example.com/file", activeUrls))
+    }
+
+    @Test
     fun stripsPathTraversalAndUnsafeFilenameCharacters() {
         assertEquals("payload.zip", sanitizeDownloadFileName("../../payload.zip"))
         assertEquals("bad_name_.zip", sanitizeDownloadFileName("C:\\temp\\bad:name?.zip"))
