@@ -30,6 +30,21 @@ import java.util.concurrent.ConcurrentHashMap
  * death. Queue claims and state transitions are conditional to prevent stale actions
  * from restarting cancelled or paused work.
  */
+internal fun resolveTransferNotificationState(
+    persistedState: String?,
+    cancellationObserved: Boolean
+): String = when (persistedState) {
+    PrismDownloadService.STATE_PAUSED -> PrismDownloadService.STATE_PAUSED
+    PrismDownloadService.STATE_CANCELLED -> PrismDownloadService.STATE_CANCELLED
+    PrismDownloadService.STATE_COMPLETED -> PrismDownloadService.STATE_COMPLETED
+    PrismDownloadService.STATE_FAILED -> PrismDownloadService.STATE_FAILED
+    else -> if (cancellationObserved) {
+        PrismDownloadService.STATE_CANCELLED
+    } else {
+        PrismDownloadService.STATE_FAILED
+    }
+}
+
 class PrismDownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val notificationManager by lazy {
@@ -386,13 +401,7 @@ class PrismDownloadService : Service() {
                 )
                 dao.findById(id)
             }.getOrNull()
-            val notificationState = when (savedTransfer?.state) {
-                STATE_PAUSED -> STATE_PAUSED
-                STATE_CANCELLED -> STATE_CANCELLED
-                STATE_COMPLETED -> STATE_COMPLETED
-                STATE_FAILED -> STATE_FAILED
-                else -> if (cancelled) STATE_CANCELLED else STATE_FAILED
-            }
+            val notificationState = resolveTransferNotificationState(savedTransfer?.state, cancelled)
             val notificationTitle = when (notificationState) {
                 STATE_PAUSED -> "${item.fileName} paused"
                 STATE_CANCELLED -> "${item.fileName} cancelled"
