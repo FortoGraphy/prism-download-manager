@@ -88,11 +88,14 @@ class PrismDownloadService : Service() {
             }
             ACTION_PAUSE -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
-                controls[id]?.pause()
                 synchronized(this) { pendingOperations++ }
                 serviceScope.launch {
                     try {
-                        database().engineTransferDao().updateActiveState(id, STATE_PAUSED)
+                        val dao = database().engineTransferDao()
+                        if (dao.updateActiveState(id, STATE_PAUSED) > 0) {
+                            controls[id]?.pause()
+                            postTransferNotification(id, STATE_PAUSED)
+                        }
                     } finally {
                         synchronized(this@PrismDownloadService) { pendingOperations-- }
                     }
@@ -101,14 +104,15 @@ class PrismDownloadService : Service() {
             ACTION_RESUME -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
                 val activeControl = controls[id]
-                activeControl?.resume()
                 synchronized(this) { pendingOperations++ }
                 serviceScope.launch {
                     try {
                         val dao = database().engineTransferDao()
                         val nextState = if (activeControl != null) STATE_DOWNLOADING else STATE_QUEUED
-                        if (dao.updateActiveState(id, nextState) > 0 && nextState == STATE_QUEUED) {
-                            ensureQueueWorkers()
+                        if (dao.updateActiveState(id, nextState) > 0) {
+                            activeControl?.resume()
+                            if (nextState == STATE_QUEUED) ensureQueueWorkers()
+                            postTransferNotification(id, nextState)
                         }
                     } finally {
                         synchronized(this@PrismDownloadService) { pendingOperations-- }
@@ -117,11 +121,14 @@ class PrismDownloadService : Service() {
             }
             ACTION_CANCEL -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
-                controls[id]?.cancel()
                 synchronized(this) { pendingOperations++ }
                 serviceScope.launch {
                     try {
-                        database().engineTransferDao().updateActiveState(id, STATE_CANCELLED)
+                        val dao = database().engineTransferDao()
+                        if (dao.updateActiveState(id, STATE_CANCELLED) > 0) {
+                            controls[id]?.cancel()
+                            postTransferNotification(id, STATE_CANCELLED)
+                        }
                     } finally {
                         synchronized(this@PrismDownloadService) { pendingOperations-- }
                     }
@@ -297,6 +304,10 @@ class PrismDownloadService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Prism Download Manager")
             .setContentText(title)
+            .setContentIntent(openAppPendingIntent())
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
@@ -348,7 +359,8 @@ class PrismDownloadService : Service() {
                         result.downloadedBytes,
                         result.totalBytes ?: result.downloadedBytes,
                         true,
-                        id
+                        id,
+                        STATE_COMPLETED
                     )
                 )
             }
@@ -372,7 +384,8 @@ class PrismDownloadService : Service() {
                         item.downloadedBytes,
                         item.totalBytes ?: 0L,
                         false,
-                        id
+                        id,
+                        if (cancelled) STATE_CANCELLED else STATE_FAILED
                     )
                 )
             }
@@ -416,23 +429,75 @@ class PrismDownloadService : Service() {
         downloaded: Long,
         total: Long,
         determinate: Boolean,
-        transferId: Long
+        transferId: Long,
+        state: String = STATE_DOWNLOADING
     ): Notification {
+        val active = state == STATE_DOWNLOADING
+        val resumable = state == STATE_PAUSED || state == STATE_QUEUED
+        val terminal = state == STATE_COMPLETED || state == STATE_FAILED || state == STATE_CANCELLED
+        val progress = if (total > 0L) {
+            ((downloaded.toDouble() / total.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        } else {
+            0
+        }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(
+                if (state == STATE_COMPLETED) android.R.drawable.stat_sys_download_done
+                else android.R.drawable.stat_sys_download
+            )
             .setContentTitle("Prism Download Manager")
             .setContentText(title)
+            .setContentIntent(openAppPendingIntent())
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
-            .setOngoing(determinate && total > 0 && downloaded < total)
-            .setProgress(
-                100,
-                if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0,
-                !determinate
-            )
-            .addAction(0, "Pause", servicePendingIntent(ACTION_PAUSE, transferId))
-            .addAction(0, "Resume", servicePendingIntent(ACTION_RESUME, transferId))
-            .addAction(0, "Cancel", servicePendingIntent(ACTION_CANCEL, transferId))
+            .setAutoCancel(terminal)
+            .setOngoing(!terminal && (active || resumable))
+            .setProgress(100, progress, !determinate && !terminal)
+        if (active) {
+            builder.addAction(android.R.drawable.ic_media_pause, "Pause", servicePendingIntent(ACTION_PAUSE, transferId))
+        } else if (resumable) {
+            builder.addAction(android.R.drawable.ic_media_play, "Resume", servicePendingIntent(ACTION_RESUME, transferId))
+        }
+        if (!terminal) {
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", servicePendingIntent(ACTION_CANCEL, transferId))
+        }
         return builder.build()
+    }
+
+    private fun openAppPendingIntent(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private suspend fun postTransferNotification(transferId: Long, state: String) {
+        val transfer = database().engineTransferDao().findById(transferId) ?: return
+        val title = when (state) {
+            STATE_PAUSED -> "${transfer.fileName} paused"
+            STATE_QUEUED -> "${transfer.fileName} queued"
+            STATE_CANCELLED -> "${transfer.fileName} cancelled"
+            STATE_COMPLETED -> "${transfer.fileName} complete"
+            STATE_FAILED -> "${transfer.fileName} failed"
+            else -> "Downloading ${transfer.fileName}"
+        }
+        notificationManager.notify(
+            notificationId(transferId),
+            buildNotification(
+                title,
+                transfer.downloadedBytes,
+                transfer.totalBytes ?: 0L,
+                transfer.totalBytes != null,
+                transferId,
+                state
+            )
+        )
     }
 
     private fun notificationId(transferId: Long): Int {
