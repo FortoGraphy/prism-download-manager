@@ -280,6 +280,38 @@ class HttpDownloadEngineTest {
     }
 
     @Test
+    fun pauseAndResumeAreRespectedDuringRetryBackoff() {
+        val control = DownloadControl()
+        control.pause()
+        val started = java.util.concurrent.CountDownLatch(1)
+        val completed = java.util.concurrent.CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+        val worker = thread {
+            started.countDown()
+            try {
+                control.awaitRetryDelay(100L)
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                completed.countDown()
+            }
+        }
+        try {
+            assertEquals(true, started.await(1, java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep(150L)
+            assertEquals(1L, completed.count)
+            control.resume()
+            assertEquals(true, completed.await(1, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(null, failure.get())
+            worker.join(1_000L)
+            assertEquals(false, worker.isAlive)
+        } finally {
+            control.cancel()
+            worker.join(1_000L)
+        }
+    }
+
+    @Test
     fun doesNotRetryNonTransientClientErrors() {
         val server = ServerSocket(0)
         val requests = java.util.concurrent.atomic.AtomicInteger()
