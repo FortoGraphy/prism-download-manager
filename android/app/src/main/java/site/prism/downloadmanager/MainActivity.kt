@@ -12,12 +12,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private val engineTransfers = mutableStateListOf<EngineTransfer>()
     private val database by lazy { PrismDatabase.getInstance(this) }
     private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
+    private var notificationDeliveryEnabled by mutableStateOf(true)
     private var maxConcurrentDownloads by mutableStateOf(1)
     private var incomingUrl by mutableStateOf("")
     private val handler = Handler(Looper.getMainLooper())
@@ -108,10 +111,11 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        updateNotificationDeliveryState()
         message = if (granted) {
             "Notifications enabled. Download progress and controls will appear in the notification shade."
         } else {
-            "Notifications are disabled. Downloads still work, but progress and notification controls may be hidden."
+            "Notifications are disabled. Downloads still work, but progress and notification controls may be hidden. You can enable them in Android settings."
         }
     }
 
@@ -130,6 +134,7 @@ class MainActivity : ComponentActivity() {
                 .getInt("max_concurrent_downloads", 1)
         )
         val preferences = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+        updateNotificationDeliveryState()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             !preferences.getBoolean("notification_permission_requested", false)
@@ -425,6 +430,29 @@ class MainActivity : ComponentActivity() {
                                     }
                                     }
                                     )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Download notifications", style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                if (notificationDeliveryEnabled) {
+                                                    "Progress controls and completion alerts are enabled."
+                                                } else {
+                                                    "Notifications are off. Downloads continue, but alerts may be hidden."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        androidx.compose.material3.OutlinedButton(
+                                            onClick = { openNotificationSettings() }
+                                        ) {
+                                            Text("Settings")
+                                        }
                                     }
                                         }
                                     }
@@ -931,6 +959,7 @@ private fun StatusBadge(status: String) {
 
     override fun onResume() {
         super.onResume()
+        updateNotificationDeliveryState()
         loadDownloadMetadata()
         // The Activity is foreground here, so it can safely ask the foreground
         // service to reconcile persisted queue state after process death or force-stop.
@@ -1311,6 +1340,32 @@ private fun StatusBadge(status: String) {
                 }
             } finally {
                 downloadsRefreshJob = null
+            }
+        }
+    }
+
+    private fun updateNotificationDeliveryState() {
+        val runtimePermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        notificationDeliveryEnabled = runtimePermissionGranted &&
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+    }
+
+    private fun openNotificationSettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(
+                    Settings.EXTRA_APP_PACKAGE,
+                    packageName
+                )
+            )
+        }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                })
+            }.onFailure { error ->
+                message = "Could not open notification settings: ${error.localizedMessage ?: "unknown error"}"
             }
         }
     }
