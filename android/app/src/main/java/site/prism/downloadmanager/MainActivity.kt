@@ -911,36 +911,45 @@ private fun StatusBadge(status: String) {
             var removedEngine = 0
             var failedEngine = 0
             runCatching {
-                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val cursor = manager.query(
-                    DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL)
-                )
-                val completedIds = mutableSetOf<Long>()
-                cursor.use {
-                    val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
-                    while (it.moveToNext()) completedIds += it.getLong(idColumn)
-                }
-                if (completedIds.isNotEmpty()) {
-                    manager.remove(*completedIds.toLongArray())
-                    val remainingCursor = manager.query(DownloadManager.Query())
-                    val remainingIds = mutableSetOf<Long>()
-                    remainingCursor.use {
+                // DownloadManager query/cursor operations and file deletion may block.
+                // Keep them off the main thread; update Compose state only after returning.
+                val actuallyRemoved = withContext(Dispatchers.IO) {
+                    val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    val cursor = manager.query(
+                        DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL)
+                    )
+                    val completedIds = mutableSetOf<Long>()
+                    cursor.use {
                         val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
-                        while (it.moveToNext()) remainingIds += it.getLong(idColumn)
+                        while (it.moveToNext()) completedIds += it.getLong(idColumn)
                     }
-                    val actuallyRemoved = completedIds.filterNot { it in remainingIds }
-                    actuallyRemoved.forEach { id ->
-                        database.downloadMetadataDao().deleteById(id)
-                        metadataById.remove(id)
+                    if (completedIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        manager.remove(*completedIds.toLongArray())
+                        val remainingCursor = manager.query(DownloadManager.Query())
+                        val remainingIds = mutableSetOf<Long>()
+                        remainingCursor.use {
+                            val idColumn = it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                            while (it.moveToNext()) remainingIds += it.getLong(idColumn)
+                        }
+                        completedIds.filterNot { it in remainingIds }
                     }
-                    removedSystem = actuallyRemoved.size
                 }
+                actuallyRemoved.forEach { id ->
+                    database.downloadMetadataDao().deleteById(id)
+                    metadataById.remove(id)
+                }
+                removedSystem = actuallyRemoved.size
 
                 val completedEngine = database.engineTransferDao().getAll()
                     .filter { it.state == PrismDownloadService.STATE_COMPLETED }
                 completedEngine.forEach { transfer ->
-                    val file = File(transfer.destinationPath)
-                    if (file.exists() && !file.delete()) {
+                    val deleted = withContext(Dispatchers.IO) {
+                        val file = File(transfer.destinationPath)
+                        !file.exists() || file.delete()
+                    }
+                    if (!deleted) {
                         failedEngine++
                     } else {
                         database.engineTransferDao().deleteById(transfer.id)
