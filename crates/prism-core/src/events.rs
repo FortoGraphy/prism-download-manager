@@ -153,7 +153,7 @@ pub enum CoreEvent {
         body: String,
     },
     /// A browser download Prism didn't take over: the site lets only a browser download it (a
-    /// bot check), so the browser keeps downloading it.
+    /// bot check, or a file the page makes in the browser), so the browser keeps downloading it.
     LeftToBrowser {
         host: String,
     },

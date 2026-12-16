@@ -1669,9 +1669,14 @@ impl Core {
                 // Sites behind a bot check (Cloudflare's "Just a moment...", e.g. softpedia.com)
                 // answer Prism with a page only the browser gets past. Try the link first, briefly
                 // so the browser's download isn't held up, and leave such downloads to the browser.
+                // A 404 or 410 for a download the browser is already getting: the file exists only
+                // in the browser (a page's service worker makes it, as wormhole.app does with the
+                // files it decrypts in the tab) or the link was good for one download. "Download
+                // with Prism" has no browser download to keep, so its dialog still explains it.
                 let probed = self.try_link(&n, &settings).await;
+                let captured = s("source").as_deref() == Some("capture");
                 if let Some(Err(f)) = &probed
-                    && f.browser_only
+                    && (f.browser_only || (captured && f.not_found))
                 {
                     tracing::info!("left to the browser: {}", f.message);
                     let host = url::Url::parse(&n.url)
