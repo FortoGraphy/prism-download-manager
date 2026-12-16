@@ -6,6 +6,8 @@ This directory contains the first native Android application slice for issue #20
 
 - Native Jetpack Compose interface for adding direct HTTP(S) downloads.
 - Android's system `DownloadManager` owns background transfers and completion notifications.
+- Android 13+ notification permission is explained and requested after the user's first successful download action, not on app launch; declining never blocks downloads, and users can enable it later from the in-app notification settings row.
+- Notification status distinguishes runtime permission, app-wide notification blocking, and independently disabled progress/results channels.
 - Download list is restored from Android's DownloadManager database when the app is reopened.
 - Room stores app-owned download metadata (source URL, filename, and creation time) keyed by the system download ID.
 - Progress and byte counts refresh automatically while the app is in the foreground.
@@ -55,7 +57,7 @@ If Android recreates the sticky foreground service after process death, interrup
 
 ## Architecture and known limitations
 
-The Android app is deliberately independent of the Tauri desktop shell. The stable path delegates transfers to Android's `DownloadManager`; the beta path uses Prism's own foreground service and HTTP engine. Prism Engine posts an ongoing, low-importance progress notification with a tap-to-open action and state-appropriate Pause/Resume and Cancel controls. Completed and failed transfers move to a separate, user-configurable results notification channel; user-initiated cancellations are silent. Resuming from a notification starts/promotes the service as a `dataSync` foreground service before database or network work. Android 13+ notification permission is requested once; if denied, transfers continue but drawer notifications may be hidden. Android's system `DownloadManager` owns its own notifications and does not expose third-party pause/resume controls.
+The Android app is deliberately independent of the Tauri desktop shell. The stable path delegates transfers to Android's `DownloadManager`; the beta path uses Prism's own foreground service and HTTP engine. Prism Engine posts an ongoing, low-importance progress notification with a tap-to-open action and state-appropriate Pause/Resume and Cancel controls. Completed and failed transfers move to a separate, user-configurable results notification channel; user-initiated cancellations are silent. Resuming from a notification starts/promotes the service as a `dataSync` foreground service before database or network work. Android 13+ notification permission is requested contextually after the first successful download is queued, following an explanation of progress alerts and notification controls. Declining does not block downloads; the in-app Enable action can retry when Android allows it or direct the user to app notification settings when the system no longer offers the permission dialog. The app reports runtime permission, app-wide blocking, and progress/results channel states separately. Android's system `DownloadManager` owns its own notifications and does not expose third-party pause/resume controls.
 
 This is not yet feature parity with desktop Prism or a replacement for 1DM. In particular:
 
