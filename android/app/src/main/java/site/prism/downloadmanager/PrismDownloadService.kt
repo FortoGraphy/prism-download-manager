@@ -103,6 +103,8 @@ class PrismDownloadService : Service() {
             }
             ACTION_RESUME -> {
                 val id = intent.getLongExtra(EXTRA_ID, 0L)
+                // Resume may be triggered by a notification while the app is backgrounded.
+                startForeground(NOTIFICATION_ID, buildForegroundNotification("Resuming download"))
                 val activeControl = controls[id]
                 synchronized(this) { pendingOperations++ }
                 serviceScope.launch {
@@ -440,7 +442,7 @@ class PrismDownloadService : Service() {
         } else {
             0
         }
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, if (terminal) RESULT_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(
                 if (state == STATE_COMPLETED) android.R.drawable.stat_sys_download_done
                 else android.R.drawable.stat_sys_download
@@ -511,18 +513,27 @@ class PrismDownloadService : Service() {
             data = Uri.parse("prism-download://transfer/$transferId/$action")
             putExtra(EXTRA_ID, transferId)
         }
-        return PendingIntent.getService(
-            this,
-            notificationId(transferId) xor action.hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val requestCode = notificationId(transferId) xor action.hashCode()
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return if (action == ACTION_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(this, requestCode, intent, flags)
+        }
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notificationManager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Prism downloads", NotificationManager.IMPORTANCE_LOW)
+            notificationManager.createNotificationChannels(
+                listOf(
+                    NotificationChannel(CHANNEL_ID, "Download progress", NotificationManager.IMPORTANCE_LOW).apply {
+                        description = "Ongoing download progress and controls."
+                        setShowBadge(false)
+                    },
+                    NotificationChannel(RESULT_CHANNEL_ID, "Download results", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                        description = "Notifications when downloads complete or fail."
+                    }
+                )
             )
         }
     }
@@ -565,6 +576,7 @@ class PrismDownloadService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "prism_downloads"
+        private const val RESULT_CHANNEL_ID = "prism_download_results"
         private const val NOTIFICATION_ID = 2091
         private const val ACTION_START = "site.prism.downloadmanager.START"
         private const val ACTION_RECOVER = "site.prism.downloadmanager.RECOVER"
@@ -648,10 +660,15 @@ class PrismDownloadService : Service() {
         }
 
         private fun sendControl(context: Context, action: String, id: Long) {
-            context.startService(Intent(context, PrismDownloadService::class.java).apply {
+            val intent = Intent(context, PrismDownloadService::class.java).apply {
                 this.action = action
                 putExtra(EXTRA_ID, id)
-            })
+            }
+            if (action == ACTION_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
         }
     }
 }
