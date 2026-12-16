@@ -160,10 +160,28 @@ impl Db {
     }
 
     pub fn statistics(&self) -> DbResult<Statistics> {
+        self.statistics_excluding(&[])
+    }
+
+    /// Filter before grouping and limiting, so every breakdown counts the same downloads.
+    pub(crate) fn statistics_excluding(&self, hidden: &[String]) -> DbResult<Statistics> {
+        let sites = serde_json::to_string(hidden)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         let conn = self.conn.lock();
         let totals = |sql: &str| -> DbResult<Vec<Total>> {
-            let mut stmt = conn.prepare(sql)?;
-            stmt.query_map([], |r| {
+            // A leading dot on both sides matches the site itself and whole subdomains only.
+            // Bind the list as one JSON array so no part of a site name is interpreted as SQL.
+            let mut stmt = conn.prepare(&format!(
+                "WITH visible AS (
+                    SELECT * FROM stats WHERE ?1 = '[]' OR NOT EXISTS (
+                        SELECT 1 FROM json_each(?1) AS site
+                        WHERE site.value <> '' AND
+                            substr('.' || rtrim(host, '.'), -length(site.value) - 1)
+                            = '.' || site.value COLLATE NOCASE
+                    )
+                 ) {sql}"
+            ))?;
+            stmt.query_map([&sites], |r| {
                 Ok(Total {
                     key: r.get(0)?,
                     files: r.get::<_, i64>(1)?.max(0) as u64,
@@ -173,13 +191,13 @@ impl Db {
             .collect()
         };
         let days =
-            totals("SELECT day, SUM(files), SUM(bytes) FROM stats GROUP BY day ORDER BY day")?;
+            totals("SELECT day, SUM(files), SUM(bytes) FROM visible GROUP BY day ORDER BY day")?;
         let hosts = totals(&format!(
-            "SELECT host, SUM(files), SUM(bytes) FROM stats GROUP BY host
+            "SELECT host, SUM(files), SUM(bytes) FROM visible GROUP BY host
              ORDER BY SUM(bytes) DESC, host LIMIT {TOP_HOSTS}"
         ))?;
         let categories = totals(
-            "SELECT category, SUM(files), SUM(bytes) FROM stats GROUP BY category
+            "SELECT category, SUM(files), SUM(bytes) FROM visible GROUP BY category
              ORDER BY SUM(bytes) DESC, category",
         )?;
         let total = Total {
@@ -647,6 +665,49 @@ mod tests {
         assert_eq!(s.hosts.len(), 2);
         db.clear_stats().unwrap();
         assert_eq!(db.statistics().unwrap(), Statistics::default());
+    }
+
+    #[test]
+    fn hidden_sites_are_filtered_before_ranking_without_erasing_history() {
+        let db = Db::open_in_memory().unwrap();
+        let entry = |day: &str, host: &str, category: &str, bytes| StatEntry {
+            day: day.into(),
+            host: host.into(),
+            category: category.into(),
+            bytes,
+        };
+        db.add_stats(&[
+            entry("2026-12-01", "example.com", "video", 500),
+            entry("2026-12-02", "a.cdn.EXAMPLE.com.", "music", 200),
+            entry("2026-12-02", "notexample.com", "music", 20),
+            entry("2026-12-02", "example.com.net", "music", 10),
+        ])
+        .unwrap();
+        let hidden = ["example.com".into()];
+        let s = db.statistics_excluding(&hidden).unwrap();
+        assert_eq!((s.total.files, s.total.bytes), (2, 30));
+        assert_eq!(s.days.len(), 1);
+        assert_eq!(s.days[0].key, "2026-12-02");
+        assert_eq!(s.categories.len(), 1);
+        assert_eq!(s.categories[0].key, "music");
+        assert_eq!(s.categories[0].bytes, 30);
+        assert_eq!(s.hosts[0].key, "notexample.com");
+        assert_eq!(s.hosts[1].key, "example.com.net");
+        let all = [
+            "example.com".into(),
+            "notexample.com".into(),
+            "example.com.net".into(),
+        ];
+        assert_eq!(db.statistics_excluding(&all).unwrap(), Statistics::default());
+
+        for i in 0..TOP_HOSTS {
+            db.add_stats(&[entry("2026-12-03", &format!("site{i}.org"), "music", 1)])
+                .unwrap();
+        }
+        let s = db.statistics_excluding(&hidden).unwrap();
+        assert_eq!(s.hosts.len(), TOP_HOSTS);
+        assert_eq!(s.hosts[0].key, "notexample.com");
+        assert_eq!(db.statistics().unwrap().total.bytes, 730 + TOP_HOSTS as u64);
     }
 
     #[test]

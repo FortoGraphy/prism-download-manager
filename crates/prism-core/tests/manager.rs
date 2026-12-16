@@ -1888,4 +1888,17 @@ async fn agents_and_scripts_control_prism_once_allowed() {
         core.control(json!({"type": "stats"})).await["statistics"]["total"]["files"],
         1
     );
+
+    // The same filter applies to the Statistics tab and to agents reading its totals.
+    let stats = core.statistics().unwrap();
+    core.update_settings(&json!({"hiddenStatisticsSites": [stats.hosts[0].key]}))
+        .unwrap();
+    assert_eq!(core.statistics().unwrap().total.files, 0);
+    assert_eq!(
+        core.control(json!({"type": "stats"})).await["statistics"]["total"]["files"],
+        0
+    );
+    core.update_settings(&json!({"hiddenStatisticsSites": []}))
+        .unwrap();
+    assert_eq!(core.statistics().unwrap(), stats);
 }

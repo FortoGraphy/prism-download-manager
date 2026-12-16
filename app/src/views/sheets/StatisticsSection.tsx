@@ -43,7 +43,24 @@ const dayLabel = (key: string) => new Intl.DateTimeFormat(getLocale(), { day: "n
 
 const filesText = (files: number) => t("{count} files", { count: files });
 
-export function StatisticsSection() {
+/** Keep only host names, even when a user pastes a URL. Reject a bad edit as a whole. */
+export function statisticsSites(entries: string[]): string[] | null {
+  const sites = new Set<string>();
+  for (const entry of entries) {
+    const input = entry.trim().replace(/^\*\./, "");
+    try {
+      const url = new URL(input.includes("://") ? input : `https://${input}`);
+      const host = url.hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
+      if (!host || host.includes("*") || host.startsWith(".") || host.includes("..")) return null;
+      sites.add(host);
+    } catch {
+      return null;
+    }
+  }
+  return [...sites];
+}
+
+export function StatisticsSection({ filtered }: { filtered: boolean }) {
   const [stats, setStats] = useState<Statistics | null>(null);
   const [asking, setAsking] = useState(false);
   const categories = useApp((s) => s.categories);
@@ -95,7 +112,7 @@ export function StatisticsSection() {
         {empty ? (
           <p className="snone">
             <Icon name="stats" size={18} />
-            {t("Nothing finished yet. Downloads count here once they finish.")}
+            {filtered ? t("No downloads to show.") : t("Nothing finished yet. Downloads count here once they finish.")}
           </p>
         ) : (
           <DaysChart days={days} />
@@ -122,7 +139,9 @@ export function StatisticsSection() {
             <div className="srow__t1">{asking ? t("Clear the statistics?") : t("Counted on this computer")}</div>
             <div className="srow__t2">
               {asking
-                ? t("They start again from zero. This can't be undone.")
+                ? filtered
+                  ? t("This also clears statistics for hidden sites. This can't be undone.")
+                  : t("They start again from zero. This can't be undone.")
                 : since
                   ? t("Since {date}. Downloads removed from the list stay counted.", { date: new Date(`${since}T12:00:00`).toLocaleDateString(getLocale(), { day: "numeric", month: "long", year: "numeric" }) })
                   : t("Downloads removed from the list stay counted.")}
@@ -138,7 +157,7 @@ export function StatisticsSection() {
               </button>
             </div>
           ) : (
-            <button type="button" className="btn" disabled={!stats || empty} onClick={() => setAsking(true)}>
+            <button type="button" className="btn" disabled={!stats || (empty && !filtered)} onClick={() => setAsking(true)}>
               {t("Clear statistics…")}
             </button>
           )}

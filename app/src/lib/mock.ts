@@ -17,6 +17,7 @@ import type {
   Queue,
   SegmentInfo,
   Settings,
+  StatTotal,
   Status,
   VideoCapture,
   ZipFile,
@@ -178,6 +179,7 @@ const settings: Settings = {
   antivirus: { enabled: false, kind: "auto", command: "", args: "", extensions: [] },
   video: { ytdlpPath: "", ffmpegPath: "", autoUpdate: true, preferredHeight: 1080, container: "mp4", audioFormat: "m4a", embedSubtitles: false, subtitleLangs: "en.*", embedThumbnail: true, embedMetadata: true, embedChapters: true, sponsorblock: "off", accelerate: true, cookiesFromBrowser: "", fileTemplate: "%(title)s [%(id)s].%(ext)s", numberPlaylistVideos: false },
   huggingFace: { endpoint: "", token: "", folder: "" },
+  hiddenStatisticsSites: [],
   shortcuts: {},
   // The demo bootstrap version: "What's new" opens with ?sheet=whatsnew, or by itself with ?lastseen=1.0.9 (an update).
   lastSeenVersion: (typeof location === "undefined" ? null : new URLSearchParams(location.search).get("lastseen")) ?? "1.2.11",
@@ -648,25 +650,41 @@ function demoStatistics() {
   if (statsCleared) return { days: [], hosts: [], categories: [], total: { key: "", files: 0, bytes: 0 } };
   const pad = (n: number) => String(n).padStart(2, "0");
   const now = new Date();
-  const days = [];
+  const days: StatTotal[] = [];
+  const hosts = new Map<string, StatTotal>();
+  const categories = new Map<string, StatTotal>();
+  const total = { key: "", files: 0, bytes: 0 };
+  const add = (map: Map<string, StatTotal>, key: string, bytes: number) => {
+    const row = map.get(key) ?? { key, files: 0, bytes: 0 };
+    row.files++;
+    row.bytes += bytes;
+    map.set(key, row);
+  };
+  const ranked = (map: Map<string, StatTotal>) => [...map.values()].sort((a, b) => b.bytes - a.bytes);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // Give each demo file a stable site and category so hiding it affects every total.
+  const sites = ["huggingface.co", "youtube.com", "releases.ubuntu.com", "BitTorrent", "github.com", "store.steampowered.com", "archive.org", "vimeo.com"];
+  const kinds = ["programs", "video", "compressed", "music", "documents", "images"];
   for (let i = 44; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const quiet = rnd() < 0.22;
-    const files = quiet ? 0 : 1 + Math.floor(rnd() * 9);
-    const bytes = files ? Math.round((0.15 + rnd() * rnd() * 7.5) * 1024 ** 3) : 0;
-    if (files) days.push({ key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, files, bytes });
+    const day = { key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, files: 0, bytes: 0 };
+    const files = rnd() < 0.22 ? 0 : 1 + Math.floor(rnd() * 9);
+    for (let n = 0; n < files; n++) {
+      const host = sites[Math.floor(rnd() ** 2 * sites.length)];
+      const category = kinds[Math.floor(rnd() ** 2 * kinds.length)];
+      const bytes = Math.round((0.03 + rnd() * rnd() * 1.5) * GB);
+      if (settings.hiddenStatisticsSites.some((site) => host.toLowerCase() === site || host.endsWith(`.${site}`))) continue;
+      add(hosts, host, bytes);
+      add(categories, category, bytes);
+      day.files++;
+      day.bytes += bytes;
+    }
+    if (day.files) days.push(day);
+    total.files += day.files;
+    total.bytes += day.bytes;
   }
-  const files = days.reduce((a, d) => a + d.files, 0);
-  const bytes = days.reduce((a, d) => a + d.bytes, 0);
-  const split = (shares: [string, number][]) => shares.map(([key, share]) => ({ key, files: Math.max(1, Math.round(files * share)), bytes: Math.round(bytes * share) }));
-  return {
-    days,
-    hosts: split([["huggingface.co", 0.34], ["YouTube", 0.21], ["releases.ubuntu.com", 0.16], ["BitTorrent", 0.11], ["github.com", 0.08], ["store.steampowered.com", 0.05], ["archive.org", 0.03], ["vimeo.com", 0.02]]),
-    categories: split([["programs", 0.38], ["video", 0.33], ["compressed", 0.17], ["music", 0.07], ["documents", 0.03], ["images", 0.02]]),
-    total: { key: "", files, bytes },
-  };
+  return { days, hosts: ranked(hosts), categories: ranked(categories), total };
 }
 
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {

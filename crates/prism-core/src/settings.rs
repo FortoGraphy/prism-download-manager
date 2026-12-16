@@ -25,6 +25,8 @@ pub struct Settings {
     pub hugging_face: HuggingFace,
     /// AI agents (MCP) and scripts controlling Prism (#232).
     pub automation: Automation,
+    /// Domains omitted from the statistics, along with their subdomains. History is kept.
+    pub hidden_statistics_sites: Vec<String>,
     pub shortcuts: BTreeMap<String, String>,
     pub onboarding_done: bool,
     /// The app version whose "What's new" the user has seen ("" before 1.1.0).
@@ -711,6 +713,7 @@ mod tests {
         assert_eq!(s.downloads.max_connections, 32);
         assert_eq!(s.downloads.secondary_action, SecondaryDownloadAction::Later);
         assert!(!s.general.hide_tray_icon);
+        assert!(s.hidden_statistics_sites.is_empty());
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
     }
 

@@ -21,7 +21,7 @@ import type { Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
-import { StatisticsSection } from "./StatisticsSection";
+import { StatisticsSection, statisticsSites } from "./StatisticsSection";
 import { IS_MAC, IS_WINDOWS, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
 import { versionNewer } from "../../lib/version";
@@ -627,7 +627,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
     case "shortcuts":
       return <Shortcuts />;
     case "statistics":
-      return <StatisticsSection />;
+      return <StatisticsSection key={JSON.stringify(s.hiddenStatisticsSites)} filtered={s.hiddenStatisticsSites.length > 0} />;
     case "about":
       return <About />;
     default:
@@ -1427,6 +1427,21 @@ function Advanced({ s }: { s: Settings }) {
               <Icon name="import" size={14} /> {t("Import…")}
             </button>
           </div>
+        </Row>
+      </Group>
+      <Group title={t("Statistics")}>
+        <Row title={t("Hidden sites")} hint={t("Separate domains with commas. Their subdomains are hidden too. Remove a domain to restore its statistics.")} align="start">
+          <ListField
+            label={t("Hidden sites")}
+            value={s.hiddenStatisticsSites}
+            placeholder="example.com, files.example.org"
+            rows={2}
+            onCommit={(entries) => {
+              const sites = statisticsSites(entries);
+              if (sites) save({ hiddenStatisticsSites: sites });
+              else toast(t("Could not save settings"), { kind: "error", body: t("Check the domain names and try again.") });
+            }}
+          />
         </Row>
       </Group>
       <Group title={t("Site grabber defaults")}>

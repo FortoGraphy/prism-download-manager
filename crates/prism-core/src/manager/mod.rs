@@ -910,7 +910,8 @@ impl Core {
 
     /// Settings › Statistics: totals of the downloads finished so far.
     pub fn statistics(&self) -> Result<crate::stats::Statistics> {
-        Ok(self.0.db.statistics()?)
+        let hidden = self.0.state.lock().settings.hidden_statistics_sites.clone();
+        Ok(self.0.db.statistics_excluding(&hidden)?)
     }
 
     /// Settings › Statistics › Clear.
@@ -1439,6 +1440,7 @@ impl Core {
             .compression_method(zip::CompressionMethod::Deflated);
         let mut settings = self.settings();
         settings.proxy.password = String::new();
+        settings.hidden_statistics_sites.clear();
         if !settings.hugging_face.token.is_empty() {
             settings.hugging_face.token = "(set)".into();
         }

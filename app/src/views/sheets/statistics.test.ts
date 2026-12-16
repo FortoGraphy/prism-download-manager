@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { byteTicks, dayKey, lastDays, sumDays } from "./StatisticsSection";
+import { byteTicks, dayKey, lastDays, statisticsSites, sumDays } from "./StatisticsSection";
 
 describe("statistics page", () => {
+  it("saves unique domains without URL paths, credentials or query strings", () => {
+    expect(statisticsSites(["https://user:pass@www.Example.com:8443/file?token=secret", "*.EXAMPLE.com.", "files.example.org"])).toEqual(["example.com", "files.example.org"]);
+    expect(statisticsSites(["bücher.example"])).toEqual(["xn--bcher-kva.example"]);
+    expect(statisticsSites(["example.org", "bad domain"])).toBeNull();
+    expect(statisticsSites([])).toEqual([]);
+  });
   it("counts the days on this computer's calendar", () => {
     const now = new Date(2026, 2, 2, 0, 30); // 2 March, just after midnight
     expect(dayKey(now)).toBe("2026-03-02");

@@ -326,6 +326,7 @@ export interface Settings {
   clipboard: { monitor: boolean; ask: boolean };
   /** AI agents (MCP) and scripts may control Prism (#232); missing in settings from before 1.3.0. */
   automation?: { enabled: boolean };
+  hiddenStatisticsSites: string[];
   grabber: { defaultDepth: number; maxPages: number; concurrentRequests: number; respectRobots: boolean };
   antivirus: {
     enabled: boolean;
