@@ -101,7 +101,8 @@ class MainActivity : ComponentActivity() {
     private val engineTransfers = mutableStateListOf<EngineTransfer>()
     private val database by lazy { PrismDatabase.getInstance(this) }
     private var message by mutableStateOf("Paste a direct HTTP or HTTPS link to get started.")
-    private var notificationDeliveryEnabled by mutableStateOf(true)
+    private var notificationStatusMessage by mutableStateOf("Checking notification settings…")
+    private var notificationActionLabel by mutableStateOf("Settings")
     private var maxConcurrentDownloads by mutableStateOf(1)
     private var incomingUrl by mutableStateOf("")
     private val handler = Handler(Looper.getMainLooper())
@@ -115,7 +116,7 @@ class MainActivity : ComponentActivity() {
         message = if (granted) {
             "Notifications enabled. Download progress and controls will appear in the notification shade."
         } else {
-            "Notifications are disabled. Downloads still work, but progress and notification controls may be hidden. You can enable them in Android settings."
+            "Notification permission was not granted. Downloads will continue; you can enable alerts from Download notifications."
         }
     }
 
@@ -135,13 +136,6 @@ class MainActivity : ComponentActivity() {
         )
         val preferences = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
         updateNotificationDeliveryState()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-            !preferences.getBoolean("notification_permission_requested", false)
-        ) {
-            preferences.edit().putBoolean("notification_permission_requested", true).apply()
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
         setContent {
             var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", false)) }
             var wifiOnly by remember { mutableStateOf(preferences.getBoolean("wifi_only_download_manager", false)) }
@@ -439,19 +433,15 @@ class MainActivity : ComponentActivity() {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("Download notifications", style = MaterialTheme.typography.titleSmall)
                                             Text(
-                                                if (notificationDeliveryEnabled) {
-                                                    "Progress controls and completion alerts are enabled."
-                                                } else {
-                                                    "Notifications are off. Downloads continue, but alerts may be hidden."
-                                                },
+                                                notificationStatusMessage,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         androidx.compose.material3.OutlinedButton(
-                                            onClick = { openNotificationSettings() }
+                                            onClick = { handleNotificationPermissionAction() }
                                         ) {
-                                            Text("Settings")
+                                            Text(notificationActionLabel)
                                         }
                                     }
                                         }
@@ -493,12 +483,18 @@ class MainActivity : ComponentActivity() {
                                             ) {
                                                 Button(onClick = {
                                                     message = enqueueDownload(url)
-                                                    if (message.startsWith("Download added")) url = ""
+                                                    if (message.startsWith("Download added")) {
+                                                        url = ""
+                                                        maybePromptForNotificationPermissionAfterDownload()
+                                                    }
                                                     refreshDownloads()
                                                 }) { Text("Download") }
                                                 androidx.compose.material3.FilledTonalButton(onClick = {
                                                     message = startEngineDownload(url)
-                                                    if (message.startsWith("Prism engine started")) url = ""
+                                                    if (message.startsWith("Prism engine started")) {
+                                                        url = ""
+                                                        maybePromptForNotificationPermissionAfterDownload()
+                                                    }
                                                     refreshEngineTransfers()
                                                 }) { Text("Prism Engine · beta") }
                                                 androidx.compose.material3.OutlinedButton(onClick = {
@@ -1345,7 +1341,7 @@ private fun StatusBadge(status: String) {
     }
 
     private fun updateNotificationDeliveryState() {
-        val runtimePermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val appNotificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -1353,8 +1349,74 @@ private fun StatusBadge(status: String) {
             ?.let { it != android.app.NotificationManager.IMPORTANCE_NONE } ?: true
         val resultsChannelEnabled = manager.getNotificationChannel("prism_download_results")?.importance
             ?.let { it != android.app.NotificationManager.IMPORTANCE_NONE } ?: true
-        notificationDeliveryEnabled = runtimePermissionGranted && appNotificationsEnabled &&
-            progressChannelEnabled && resultsChannelEnabled
+        val status = NotificationPermissionPolicy.status(
+            Build.VERSION.SDK_INT,
+            permissionGranted,
+            appNotificationsEnabled,
+            progressChannelEnabled,
+            resultsChannelEnabled
+        )
+        notificationStatusMessage = status.message
+        notificationActionLabel = status.actionLabel
+    }
+
+    private fun maybePromptForNotificationPermissionAfterDownload() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        val preferences = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+        if (NotificationPermissionPolicy.shouldPromptAfterDownload(
+                Build.VERSION.SDK_INT,
+                granted,
+                preferences.getBoolean("notification_permission_requested", false),
+                preferences.getBoolean("notification_permission_prompt_dismissed", false)
+            )
+        ) {
+            showNotificationPermissionRationale()
+        }
+    }
+
+    private fun handleNotificationPermissionAction() {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            openNotificationSettings()
+            return
+        }
+        val requested = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+            .getBoolean("notification_permission_requested", false)
+        if (!requested || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            showNotificationPermissionRationale()
+        } else {
+            openNotificationSettings()
+        }
+    }
+
+    private fun showNotificationPermissionRationale() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Enable download notifications?")
+            .setMessage(
+                "Prism uses notifications to show download progress and provide Pause, Resume and Cancel controls. " +
+                    "Downloads continue even if notifications are disabled."
+            )
+            .setPositiveButton("Continue") { _, _ ->
+                getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("notification_permission_requested", true)
+                    .apply()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            .setNegativeButton("Not now") { _, _ ->
+                getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("notification_permission_prompt_dismissed", true)
+                    .apply()
+            }
+            .show()
     }
 
     private fun openNotificationSettings() {
