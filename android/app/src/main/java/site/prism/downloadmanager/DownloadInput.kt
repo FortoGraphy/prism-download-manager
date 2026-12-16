@@ -91,3 +91,9 @@ internal fun uniqueDownloadFileName(
         suffix++
     }
 }
+
+/** Checks for a matching URL in the supplied active-download sources. */
+internal fun isDuplicateActiveDownload(rawUrl: String, activeUrls: Iterable<String>): Boolean {
+    val candidate = validateDownloadUrl(rawUrl) ?: return false
+    return activeUrls.any { validateDownloadUrl(it) == candidate }
+}
