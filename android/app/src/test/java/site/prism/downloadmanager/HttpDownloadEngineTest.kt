@@ -10,6 +10,25 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 class HttpDownloadEngineTest {
+
+    @Test
+    fun speedTrackerUsesElapsedWindowAndSmoothsSamples() {
+        val tracker = DownloadSpeedTracker(initialBytes = 100L, sampleIntervalNanos = 1_000_000_000L)
+        assertEquals(0L, tracker.update(100L, 1_000_000_000L))
+        assertEquals(0L, tracker.update(600L, 1_500_000_000L))
+        assertEquals(1_000L, tracker.update(1_100L, 2_000_000_000L))
+        // A faster second interval is blended with the previous rate, not reported
+        // as a single noisy instantaneous spike.
+        assertEquals(1_350L, tracker.update(2_100L, 3_000_000_000L))
+    }
+
+    @Test
+    fun speedTrackerDoesNotProduceNegativeRatesForRegressingByteCounts() {
+        val tracker = DownloadSpeedTracker(sampleIntervalNanos = 1L, smoothing = 1.0)
+        assertEquals(0L, tracker.update(100L, 1L))
+        assertEquals(0L, tracker.update(50L, 2L))
+    }
+
     @Test
     fun rejectsPartialResponseWhenNoResumeWasRequested() {
         val server = ServerSocket(0)
