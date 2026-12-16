@@ -326,7 +326,7 @@ class MainActivity : ComponentActivity() {
                             else -> filteredEngineTransfers.sortedByDescending { it.createdAtEpochMs }
                         }
                         if (visibleEngineTransfers.isNotEmpty()) {
-                            Text("Prism Engine transfers", style = MaterialTheme.typography.titleMedium)
+                            Text("Prism Engine transfers (${visibleEngineTransfers.size})", style = MaterialTheme.typography.titleMedium)
                             LazyColumn(
                                 state = rememberLazyListState(),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 520.dp),
@@ -435,7 +435,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Download history", style = MaterialTheme.typography.titleLarge)
+                            Text("Download history (${visibleDownloads.size + visibleEngineTransfers.size})", style = MaterialTheme.typography.titleLarge)
                             Button(
                                 onClick = { showClearCompleted = true },
                                 enabled = downloads.any { it.status == "Completed" } ||
