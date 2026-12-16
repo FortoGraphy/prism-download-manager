@@ -325,7 +325,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 520.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(visibleEngineTransfers, key = { it.id }) { transfer ->
+                                items(visibleEngineTransfers, key = { it.id }, contentType = { "engine-transfer" }) { transfer ->
                                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -519,7 +519,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 640.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                items(visibleDownloads, key = { it.id }) { item ->
+                                items(visibleDownloads, key = { it.id }, contentType = { "download-history" }) { item ->
                                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                         Column(
                                             modifier = Modifier.fillMaxWidth().padding(12.dp),
