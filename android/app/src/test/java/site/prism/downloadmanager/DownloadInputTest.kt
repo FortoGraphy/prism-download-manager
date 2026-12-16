@@ -91,6 +91,24 @@ class DownloadInputTest {
         assertEquals("bad_name_ (1).zip", uniqueDownloadFileName("bad:name?.zip") { it == "bad_name_.zip" })
     }
 
+
+    @Test
+    fun filenameReservationPreventsConcurrentBackendsFromChoosingSameName() {
+        DownloadNameAllocationLock.reserve("shared.zip")
+        try {
+            assertEquals(
+                "shared (1).zip",
+                uniqueDownloadFileName("shared.zip", DownloadNameAllocationLock::isReserved)
+            )
+        } finally {
+            DownloadNameAllocationLock.release("shared.zip")
+        }
+        assertEquals(
+            "shared.zip",
+            uniqueDownloadFileName("shared.zip", DownloadNameAllocationLock::isReserved)
+        )
+    }
+
     @Test
     fun storageCheckSupportsLargeFilesWithoutIntegerOverflow() {
         val twoAndAHalfGiB = 2_684_354_560L
