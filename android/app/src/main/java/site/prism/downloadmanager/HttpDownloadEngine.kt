@@ -107,6 +107,9 @@ class HttpDownloadEngine(
                 )
             }
 
+            if (code == HttpURLConnection.HTTP_PARTIAL && offset == 0L) {
+                throw InvalidContentRangeException("Server returned partial content without a resume request.")
+            }
             val append = offset > 0 && code == HttpURLConnection.HTTP_PARTIAL
             var rangeTotal: Long? = null
             if (append) {
