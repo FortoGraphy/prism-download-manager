@@ -98,6 +98,7 @@ class PrismDownloadService : Service() {
                         }
                     } finally {
                         synchronized(this@PrismDownloadService) { pendingOperations-- }
+                        stopIfIdle(startId)
                     }
                 }
             }
@@ -118,6 +119,7 @@ class PrismDownloadService : Service() {
                         }
                     } finally {
                         synchronized(this@PrismDownloadService) { pendingOperations-- }
+                        stopIfIdle(startId)
                     }
                 }
             }
@@ -133,6 +135,7 @@ class PrismDownloadService : Service() {
                         }
                     } finally {
                         synchronized(this@PrismDownloadService) { pendingOperations-- }
+                        stopIfIdle(startId)
                     }
                 }
             }
