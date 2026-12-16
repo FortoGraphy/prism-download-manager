@@ -580,6 +580,10 @@ class MainActivity : ComponentActivity() {
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        visibleDownloads.forEach { selectedDownloadKeys.add("s:${it.id}") }
+                                        visibleEngineTransfers.forEach { selectedDownloadKeys.add("e:${it.id}") }
+                                    }) { Text("Select visible") }
                                     androidx.compose.material3.OutlinedButton(
                                     onClick = { showClearCompleted = true },
                                     enabled = downloads.any { it.status == "Completed" } ||
