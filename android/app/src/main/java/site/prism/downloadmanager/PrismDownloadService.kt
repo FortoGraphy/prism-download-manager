@@ -203,7 +203,7 @@ class PrismDownloadService : Service() {
                         id = id,
                         sourceUrl = url,
                         fileName = fileName,
-                        destinationPath = destination.absolutePath,
+                        destinationPath = previous?.destinationPath ?: destination.absolutePath,
                         state = STATE_QUEUED,
                         downloadedBytes = previous?.downloadedBytes ?: 0L,
                         totalBytes = previous?.totalBytes,
