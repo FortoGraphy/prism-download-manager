@@ -374,25 +374,41 @@ class PrismDownloadService : Service() {
             return true
         } catch (error: Exception) {
             val cancelled = error.message?.contains("cancelled", ignoreCase = true) == true
-            // Database initialization or a query can itself fail. Keep the worker
-            // cleanup reliable and make the terminal state update best-effort.
-            runCatching {
-                database().engineTransferDao().finishTransferWithError(
+            // A pause (including Android 15's service timeout) is persisted before
+            // the worker is cancelled. Respect that durable state when refreshing
+            // the notification instead of incorrectly replacing it with "cancelled".
+            val savedTransfer = runCatching {
+                val dao = database().engineTransferDao()
+                dao.finishTransferWithError(
                     id,
                     if (cancelled) STATE_CANCELLED else STATE_FAILED,
                     error.localizedMessage ?: "Download failed."
                 )
+                dao.findById(id)
+            }.getOrNull()
+            val notificationState = when (savedTransfer?.state) {
+                STATE_PAUSED -> STATE_PAUSED
+                STATE_CANCELLED -> STATE_CANCELLED
+                STATE_COMPLETED -> STATE_COMPLETED
+                STATE_FAILED -> STATE_FAILED
+                else -> if (cancelled) STATE_CANCELLED else STATE_FAILED
+            }
+            val notificationTitle = when (notificationState) {
+                STATE_PAUSED -> "${item.fileName} paused"
+                STATE_CANCELLED -> "${item.fileName} cancelled"
+                STATE_COMPLETED -> "${item.fileName} complete"
+                else -> "${item.fileName} failed"
             }
             runCatching {
                 notificationManager.notify(
                     notificationId(id),
                     buildNotification(
-                        if (cancelled) "${item.fileName} cancelled" else "${item.fileName} failed",
-                        item.downloadedBytes,
-                        item.totalBytes ?: 0L,
-                        false,
+                        notificationTitle,
+                        savedTransfer?.downloadedBytes ?: item.downloadedBytes,
+                        savedTransfer?.totalBytes ?: item.totalBytes ?: 0L,
+                        savedTransfer?.totalBytes != null || item.totalBytes != null,
                         id,
-                        if (cancelled) STATE_CANCELLED else STATE_FAILED
+                        notificationState
                     )
                 )
             }
