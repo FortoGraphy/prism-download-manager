@@ -186,6 +186,20 @@ class MainActivity : ComponentActivity() {
                             "Largest" -> filteredDownloads.sortedByDescending { it.totalBytes }
                             else -> filteredDownloads.sortedByDescending { it.id }
                         }
+                        // Keep storage state at the screen level, not inside a lazy item.
+                        // LazyColumn may dispose off-screen items; this lookup should run once
+                        // for the screen composition rather than restarting on scroll.
+                        var storageCapacity by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+                        LaunchedEffect(Unit) {
+                            storageCapacity = withContext(Dispatchers.IO) {
+                                getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.let { directory ->
+                                    val stats = StatFs(directory.path)
+                                    val freeBytes = stats.availableBlocksLong * stats.blockSizeLong
+                                    val totalBytes = stats.blockCountLong * stats.blockSizeLong
+                                    freeBytes to totalBytes
+                                }
+                            }
+                        }
                         LazyColumn(
                             modifier = Modifier
                                 .widthIn(max = 760.dp)
@@ -253,17 +267,6 @@ class MainActivity : ComponentActivity() {
                                     PrismDownloadService.setMaxConcurrentDownloads(this@MainActivity, count)
                                     message = "Maximum parallel downloads set to $count."
                                     }) { Text(if (maxConcurrentDownloads == count) "$count ✓" else count.toString()) }
-                                    }
-                                    }
-                                    var storageCapacity by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-                                    LaunchedEffect(Unit) {
-                                    storageCapacity = withContext(Dispatchers.IO) {
-                                    getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.let { directory ->
-                                    val stats = StatFs(directory.path)
-                                    val freeBytes = stats.availableBlocksLong * stats.blockSizeLong
-                                    val totalBytes = stats.blockCountLong * stats.blockSizeLong
-                                    freeBytes to totalBytes
-                                    }
                                     }
                                     }
                                     storageCapacity?.let { (freeBytes, totalBytes) ->
