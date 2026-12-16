@@ -56,6 +56,22 @@ class PrismDownloadServiceNotificationTest {
     }
 
     @Test
+    fun workerCancellationPreservesPersistedPausedState() {
+        assertEquals(
+            PrismDownloadService.STATE_PAUSED,
+            resolveTransferNotificationState(PrismDownloadService.STATE_PAUSED, cancellationObserved = true)
+        )
+        assertEquals(
+            PrismDownloadService.STATE_CANCELLED,
+            resolveTransferNotificationState(PrismDownloadService.STATE_CANCELLED, cancellationObserved = true)
+        )
+        assertEquals(
+            PrismDownloadService.STATE_FAILED,
+            resolveTransferNotificationState(null, cancellationObserved = false)
+        )
+    }
+
+    @Test
     fun progressPercentageDoesNotOverflowForLargeFiles() {
         val notification = buildNotification(
             PrismDownloadService.STATE_DOWNLOADING,
