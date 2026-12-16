@@ -498,6 +498,7 @@ class MainActivity : ComponentActivity() {
                                                     refreshEngineTransfers()
                                                 }) { Text("Prism Engine · beta") }
                                                 androidx.compose.material3.OutlinedButton(onClick = {
+                                                    updateNotificationDeliveryState()
                                                     refreshDownloads()
                                                     refreshEngineTransfers()
                                                 }) { Text("Refresh") }
