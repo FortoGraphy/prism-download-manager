@@ -127,6 +127,21 @@ class PrismDownloadService : Service() {
                     }
                 }
             }
+            ACTION_SET_PRIORITY -> {
+                val id = intent.getLongExtra(EXTRA_ID, 0L)
+                val priority = intent.getIntExtra(EXTRA_PRIORITY, PRIORITY_NORMAL)
+                    .coerceIn(PRIORITY_LOW, PRIORITY_HIGH)
+                synchronized(this) { pendingOperations++ }
+                serviceScope.launch {
+                    try {
+                        if (database().engineTransferDao().updatePriority(id, priority) > 0) {
+                            ensureQueueWorkers()
+                        }
+                    } finally {
+                        synchronized(this@PrismDownloadService) { pendingOperations-- }
+                    }
+                }
+            }
             else -> stopIfIdle(startId)
         }
         return START_STICKY
@@ -208,6 +223,7 @@ class PrismDownloadService : Service() {
                         downloadedBytes = previous?.downloadedBytes ?: 0L,
                         totalBytes = previous?.totalBytes,
                         createdAtEpochMs = previous?.createdAtEpochMs ?: System.currentTimeMillis(),
+                        priority = previous?.priority ?: PRIORITY_NORMAL,
                         errorMessage = null
                     )
                 )
@@ -472,6 +488,11 @@ class PrismDownloadService : Service() {
         private const val ACTION_PAUSE = "site.prism.downloadmanager.PAUSE"
         private const val ACTION_RESUME = "site.prism.downloadmanager.RESUME"
         private const val ACTION_CANCEL = "site.prism.downloadmanager.CANCEL"
+        private const val ACTION_SET_PRIORITY = "site.prism.downloadmanager.SET_PRIORITY"
+        private const val EXTRA_PRIORITY = "transfer_priority"
+        const val PRIORITY_LOW = 0
+        const val PRIORITY_NORMAL = 1
+        const val PRIORITY_HIGH = 2
         private const val EXTRA_ID = "transfer_id"
         private const val EXTRA_URL = "source_url"
         private const val EXTRA_FILE_NAME = "file_name"
@@ -532,6 +553,15 @@ class PrismDownloadService : Service() {
         fun pause(context: Context, id: Long) = sendControl(context, ACTION_PAUSE, id)
         fun resume(context: Context, id: Long) = sendControl(context, ACTION_RESUME, id)
         fun cancel(context: Context, id: Long) = sendControl(context, ACTION_CANCEL, id)
+
+        fun setPriority(context: Context, id: Long, priority: Int) {
+            require(priority in PRIORITY_LOW..PRIORITY_HIGH)
+            context.startService(Intent(context, PrismDownloadService::class.java).apply {
+                action = ACTION_SET_PRIORITY
+                putExtra(EXTRA_ID, id)
+                putExtra(EXTRA_PRIORITY, priority)
+            })
+        }
 
         private fun sendControl(context: Context, action: String, id: Long) {
             context.startService(Intent(context, PrismDownloadService::class.java).apply {
