@@ -97,3 +97,8 @@ internal fun isDuplicateActiveDownload(rawUrl: String, activeUrls: Iterable<Stri
     val candidate = validateDownloadUrl(rawUrl) ?: return false
     return activeUrls.any { validateDownloadUrl(it) == candidate }
 }
+
+
+/** Returns whether the known remaining download size fits in available storage. */
+internal fun hasSufficientDownloadSpace(usableSpaceBytes: Long, requiredBytes: Long): Boolean =
+    usableSpaceBytes >= 0L && requiredBytes >= 0L && usableSpaceBytes >= requiredBytes
