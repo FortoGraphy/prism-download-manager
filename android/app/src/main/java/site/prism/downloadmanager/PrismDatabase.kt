@@ -37,6 +37,9 @@ interface EngineTransferDao {
     @Query("SELECT * FROM engine_transfers ORDER BY createdAtEpochMs DESC")
     suspend fun getAll(): List<EngineTransfer>
 
+    @Query("SELECT * FROM engine_transfers WHERE state = 'Downloading'")
+    suspend fun getDownloading(): List<EngineTransfer>
+
     @Query("SELECT * FROM engine_transfers WHERE id = :id LIMIT 1")
     suspend fun findById(id: Long): EngineTransfer?
 
