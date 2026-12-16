@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { BrandTile } from "../components/LogoMark";
 import { openMenuAt } from "../components/MenuHost";
 import { Sparkline } from "../components/Visuals";
@@ -62,6 +63,23 @@ export const SIDEBAR_SECTIONS = [
   ["tools", "Tools", "convert"],
   ["grabber", "Grabber", "grabber"],
 ] as const;
+
+function toggleSidebar() {
+  const toggle = () => {
+    const ui = useUi.getState();
+    ui.setSidebarCollapsed(!ui.sidebarCollapsed);
+  };
+  if (
+    !document.startViewTransition ||
+    document.documentElement.classList.contains("reduce-motion") ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  ) {
+    toggle();
+    return;
+  }
+  // Commit both panels before the webview captures the new layout.
+  document.startViewTransition(() => flushSync(toggle));
+}
 
 export function Sidebar() {
   const items = useApp((s) => s.items);
@@ -145,7 +163,7 @@ export function Sidebar() {
           aria-label={rail ? t("Expand sidebar") : t("Collapse sidebar")}
           aria-expanded={!rail}
           data-tip={rail ? t("Expand sidebar") : t("Collapse sidebar")}
-          onClick={() => ui().setSidebarCollapsed(!rail)}
+          onClick={toggleSidebar}
         >
           <Icon name="sidebar" size={16} />
         </button>

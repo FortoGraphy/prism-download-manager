@@ -72,6 +72,29 @@
 /* Compact view: no sidebar, the list takes the whole window. */
 .win--compact .sheet { inset-inline-start: 8px; }
 
+/* Animate snapshots so the glass and the virtualized table resize only once.
+   Keep text and icons at their native size as the two edges move together. */
+.win > .sidebar { view-transition-name: sidebar; }
+.win > .sheet { view-transition-name: downloads; }
+::view-transition-group(sidebar),
+::view-transition-group(downloads) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-standard);
+}
+::view-transition-old(sidebar),
+::view-transition-new(sidebar),
+::view-transition-old(downloads),
+::view-transition-new(downloads) {
+  height: 100%;
+  overflow: clip;
+  object-fit: none;
+  object-position: left top;
+}
+[dir="rtl"]::view-transition-old(sidebar),
+[dir="rtl"]::view-transition-new(sidebar),
+[dir="rtl"]::view-transition-old(downloads),
+[dir="rtl"]::view-transition-new(downloads) { object-position: right top; }
+
 /* Icon rail (#239): the sidebar narrowed to its icons; the sheet moves in with it. */
 .win--rail .sheet { inset-inline-start: calc(var(--sidebar-w-collapsed) + 16px); }
 .sidebar[data-collapsed] { width: var(--sidebar-w-collapsed); }
