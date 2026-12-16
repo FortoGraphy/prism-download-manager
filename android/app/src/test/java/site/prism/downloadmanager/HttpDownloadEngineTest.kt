@@ -29,6 +29,52 @@ class HttpDownloadEngineTest {
         assertEquals(0L, tracker.update(50L, 2L))
     }
 
+
+    @Test
+    fun rejectsContentLengthThatWouldOverflowSupportedFileSize() {
+        val server = ServerSocket(0)
+        val serverThread = thread {
+            server.use { listener ->
+                listener.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                    }
+                    val response = "HTTP/1.1 206 Partial Content\\r\\n" +
+                        "Content-Length: 9223372036854775807\\r\\n" +
+                        "Content-Range: bytes 1-9223372036854775807/*\\r\\n" +
+                        "Connection: close\\r\\n\\r\\n"
+                    socket.getOutputStream().write(response.toByteArray())
+                    socket.getOutputStream().flush()
+                }
+            }
+        }
+
+        val directory = createTempDir(prefix = "prism-file-size-overflow")
+        try {
+            val destination = File(directory, "payload.bin")
+            val partial = File(directory, "payload.bin.part")
+            partial.writeText("x")
+            try {
+                HttpDownloadEngine().download(
+                    "http://127.0.0.1:${server.localPort}/payload.bin",
+                    destination
+                )
+                throw AssertionError("Expected oversized file arithmetic to be rejected")
+            } catch (error: java.io.IOException) {
+                assertEquals("Download size exceeds the supported file size.", error.message)
+            }
+            assertEquals("x", partial.readText())
+            assertEquals(false, destination.exists())
+            serverThread.join(2_000)
+            assertEquals(false, serverThread.isAlive)
+        } finally {
+            directory.deleteRecursively()
+            server.close()
+        }
+    }
+
     @Test
     fun rejectsPartialResponseWhenNoResumeWasRequested() {
         val server = ServerSocket(0)
