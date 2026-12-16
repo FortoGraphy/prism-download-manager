@@ -65,6 +65,32 @@ pub(crate) fn mark(path: &Path, host: &Url, referrer: Option<&str>) {
     let _ = (path, host, referrer);
 }
 
+/// [`mark`] for a download the engine didn't fetch itself (a video, a stream, a torrent): every
+/// file under `path`, which can be a torrent's folder. `source` is its address; one that isn't
+/// http(s) or ftp(s), such as a magnet, leaves only the zone.
+pub fn mark_all(path: &Path, source: &str, referrer: Option<&str>) {
+    #[cfg(windows)]
+    {
+        let Ok(host) = Url::parse(source) else {
+            return;
+        };
+        let mut todo = vec![path.to_path_buf()];
+        while let Some(p) = todo.pop() {
+            match std::fs::symlink_metadata(&p) {
+                Ok(m) if m.is_dir() => {
+                    if let Ok(entries) = std::fs::read_dir(&p) {
+                        todo.extend(entries.flatten().map(|e| e.path()));
+                    }
+                }
+                Ok(m) if m.is_file() => mark(&p, &host, referrer),
+                _ => {}
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (path, source, referrer);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +122,30 @@ mod tests {
             contents(&host, Some("not a url")),
             "[ZoneTransfer]\r\nZoneId=3\r\n"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn marks_every_file_of_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("Show").join("Season 1");
+        std::fs::create_dir_all(&sub).unwrap();
+        let files = [
+            dir.path().join("Show").join("info.nfo"),
+            sub.join("e01.mkv"),
+        ];
+        for f in &files {
+            std::fs::write(f, b"x").unwrap();
+        }
+        mark_all(&dir.path().join("Show"), "magnet:?xt=urn:btih:00", None);
+        for f in &files {
+            let mut stream = f.as_os_str().to_owned();
+            stream.push(":Zone.Identifier");
+            assert_eq!(
+                std::fs::read_to_string(&stream).unwrap(),
+                "[ZoneTransfer]\r\nZoneId=3\r\n"
+            );
+        }
     }
 
     #[cfg(windows)]

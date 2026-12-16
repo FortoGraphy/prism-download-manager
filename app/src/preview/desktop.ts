@@ -7,7 +7,7 @@ const query = new URLSearchParams(location.search);
 const sizes: Record<string, [number, number]> = {
   addurl: [600, 300], capture: [600, 440], batch: [820, 600],
   video: [680, 640], complete: [500, 300],
-  progress: [700, 420], torrent: [680, 600], model: [760, 680],
+  progress: [700, 420], torrent: [680, 600], torrentfiles: [680, 560], model: [760, 680],
   tools: [640, 600], mini: [360, 220], dropzone: [112, 112],
 };
 const frames = new Set<HTMLIFrameElement>();

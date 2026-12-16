@@ -192,6 +192,39 @@ were visually inspected. The eight committed screenshots retain their original
 capture commits and dates. Rust compilation and native application behavior
 remain subject to the limitations below.
 
+## Compatibility with 1.3.4
+
+On December 16, 2026 the PR was merged with upstream `main` at `b6cece3`
+(Prism 1.3.4). Conflict resolutions retain the preferred sidebar width and
+upstream menu identity handling, independent demo theme/surface preferences and
+all new download/proxy defaults, and the integrated Speed Details footer with
+the upstream fix that starts a per-download limit at the saved Settings rate.
+
+All locale conflicts retain both Speed Details and Choose files translations.
+The new Bangla catalog includes the seven appearance, sidebar and Speed Details
+labels. Both preview hosts use the native 680 × 560 size for the new torrent
+file-selection window. The website demo app was rebuilt from the combined code
+instead of retaining either branch’s generated assets.
+
+Validation of the combined code passed:
+
+- App tests: 183 tests across 23 files, including all 44 localization tests.
+- App type check and production build.
+- Extension tests: 74 tests across 10 files, plus type check and both
+  Chromium and Firefox builds.
+- `node site/tools/build-demo.mjs`.
+- Focused browser checks in the live development preview: Speed Details opens
+  the graph and Now/Average/Peak statistics; Fewer/More details hides and restores
+  them; enabling Limit uses the saved 5 MB/s rate while the global limiter is off;
+  reopening the same download keeps one progress popup; the torrent context menu
+  retains Choose files and omits Details; Choose files opens at 680 × 560.
+- `git diff --check`.
+
+This focused browser pass does not repeat the historical 147-assertion suite.
+The committed screenshots retain their original capture dates and source commits.
+Rust tests, Clippy and native application checks remain outstanding because the
+local machine has no Rust toolchain.
+
 ## Limits
 
 These captures and checks cover Chrome’s simulated browser backend. They do not

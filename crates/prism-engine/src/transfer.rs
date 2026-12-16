@@ -379,7 +379,9 @@ pub(crate) async fn end_job(
                 run_started,
             )
             .await;
-            if let Ok(c) = &r {
+            if let Ok(c) = &r
+                && req.mark_of_the_web
+            {
                 // After a redirect the file came from where it ended up, which is what
                 // SmartScreen should judge.
                 let host = job.meta().final_url.clone();

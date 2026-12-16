@@ -22,7 +22,7 @@ import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
-import { IS_MAC, keyLabel } from "../../lib/platform";
+import { IS_MAC, IS_WINDOWS, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
 import { versionNewer } from "../../lib/version";
 import { UI_SCALES } from "../../lib/zoom";
@@ -302,6 +302,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             {s.general.showCaptureDialog && (
               <Toggle title={t("Skip it for files with a category")} hint={t("Videos, music, documents… start right away in their category's folder; other files still ask")} value={s.general.skipDialogForCategorized} onChange={(v) => save({ general: { skipDialogForCategorized: v } })} />
             )}
+            <SecondaryDownloadSetting preference={s.downloads.secondaryAction} />
             <Toggle title={t("Open a progress window for new downloads")} value={s.general.showProgressWindow} onChange={(v) => save({ general: { showProgressWindow: v } })} />
             {s.general.showProgressWindow && (
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.progressWindowInBackgroundOnly} onChange={(v) => save({ general: { progressWindowInBackgroundOnly: v } })} />
@@ -462,6 +463,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Row title={t("Bypass for")} hint={t("Hosts that connect directly")} align="start">
                 <ListField value={s.proxy.bypass} onCommit={(v) => save({ proxy: { bypass: v } })} label={t("Proxy bypass")} placeholder="localhost, *.lan" rows={2} />
               </Row>
+              {s.proxy.mode === "socks5" && (
+                <Toggle title={t("Use it for torrents too")} hint={t("Connections to peers go through it. Takes effect after a restart.")} value={s.proxy.torrents} onChange={(v) => save({ proxy: { torrents: v } })} />
+              )}
             </>
           )}
         </Group>
@@ -578,6 +582,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
     case "security":
       return (
         <Group title={t("Scan finished downloads")}>
+          {IS_WINDOWS && (
+            <Toggle title={t("Mark files as downloaded from the internet")} hint={t("Windows SmartScreen and Office then check them before they open")} value={s.downloads.markOfTheWeb} onChange={(v) => save({ downloads: { markOfTheWeb: v } })} />
+          )}
           <Toggle title={t("Scan with an antivirus")} value={s.antivirus.enabled} onChange={(v) => save({ antivirus: { enabled: v } })} />
           <Row title={t("Scanner")}>
             <Select
@@ -626,6 +633,34 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
     default:
       return null;
   }
+}
+
+function SecondaryDownloadSetting({ preference }: { preference?: Settings["downloads"]["secondaryAction"] }) {
+  const queues = useApp((state) => state.queues);
+  const title = t("Second button in download windows");
+  const options = [
+    { value: "later", label: t("Download later") },
+    { value: "queuePicker", label: t("Add to queue") },
+    ...queues.map((q) => ({ value: `queue:${q.id}`, label: t("Add to {queue}", { queue: displayName(q.name) }) })),
+  ];
+  const selected = preference?.type === "queue" ? `queue:${preference.queueId}` : preference?.type ?? "later";
+  const fallback = queues.length ? "queuePicker" : "later";
+  return (
+    <Row title={title}>
+      <Select
+        label={title}
+        options={options}
+        value={options.some((option) => option.value === selected) ? selected : fallback}
+        onChange={(value) => {
+          const secondaryAction: Settings["downloads"]["secondaryAction"] = value === "later" || value === "queuePicker"
+            ? { type: value }
+            : { type: "queue", queueId: value.slice("queue:".length) };
+          save({ downloads: { secondaryAction } });
+        }}
+        width={200}
+      />
+    </Row>
+  );
 }
 
 // ---- sections with more logic -------------------------------------------------------

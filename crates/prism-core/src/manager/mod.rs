@@ -1120,6 +1120,17 @@ impl Core {
                 });
                 if let Some(item) = item {
                     let s = self.settings();
+                    if item.status == Status::Completed
+                        && s.downloads.mark_of_the_web
+                        && !matches!(item.kind, ItemKind::Http | ItemKind::Ftp)
+                    {
+                        // The Mark of the Web, as the engine gives what it fetches itself.
+                        let (url, referer) = (item.url.clone(), item.referer.clone());
+                        let _ = tokio::task::spawn_blocking(move || {
+                            prism_engine::zone::mark_all(&path, &url, referer.as_deref())
+                        })
+                        .await;
+                    }
                     if item.status == Status::Completed {
                         // Settings › Statistics.
                         if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
@@ -1185,7 +1196,9 @@ impl Core {
 
     pub(crate) async fn torrent_engine(&self) -> Result<&prism_torrent::TorrentEngine> {
         let data_dir = self.0.data_dir.clone();
-        let default_dir = self.settings().downloads.default_dir;
+        let settings = self.settings();
+        let default_dir = settings.downloads.default_dir.clone();
+        let proxy = jobs::torrent_proxy_url(&settings);
         let keep = self.torrents_to_keep();
         let engine = self
             .0
@@ -1195,6 +1208,7 @@ impl Core {
                     &data_dir.join("torrent-session"),
                     default_dir,
                     &|hash| keep(hash),
+                    proxy,
                 )
                 .await
             })

@@ -172,14 +172,14 @@
     linux: { key: "appimage", name: "Linux", what: ".AppImage (any distro)" }
   };
   // Direct links used until (or if) the GitHub API answers — clicking always downloads.
-  var FALLBACK_DL = "https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.3/";
+  var FALLBACK_DL = "https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.3.4/";
   var FALLBACK_FILES = {
-    "win-setup": "Prism_1.3.3_x64-setup.exe",
-    "mac-arm": "Prism_1.3.3_aarch64.dmg",
-    "mac-x64": "Prism_1.3.3_x64.dmg",
-    "deb": "Prism_1.3.3_amd64.deb",
-    "rpm": "Prism-1.3.3-1.x86_64.rpm",
-    "appimage": "Prism_1.3.3_amd64.AppImage"
+    "win-setup": "Prism_1.3.4_x64-setup.exe",
+    "mac-arm": "Prism_1.3.4_aarch64.dmg",
+    "mac-x64": "Prism_1.3.4_x64.dmg",
+    "deb": "Prism_1.3.4_amd64.deb",
+    "rpm": "Prism-1.3.4-1.x86_64.rpm",
+    "appimage": "Prism_1.3.4_amd64.AppImage"
   };
 
   var ASSETS = {
@@ -398,8 +398,17 @@
       '<p class="next-eyebrow">Your download has started</p>' +
       "<h3>Next steps</h3>" +
       "<ol>" + nextSteps(kind, file).map(function (t) { return "<li>" + t + "</li>"; }).join("") + "</ol>" +
+      '<div class="next-star">' +
+        '<p>Prism is free, with no ads and no account. If it saves you time, a star on GitHub helps other people find it.</p>' +
+        '<a class="btn btn-glass next-star-btn" href="https://github.com/' + REPO + '" target="_blank" rel="noopener" data-gh-star>' +
+          '<svg class="i" aria-hidden="true"><use href="#i-star"/></svg> Star on GitHub <span class="count" data-stars hidden></span></a>' +
+      '</div>' +
       '<p class="next-foot"><a href="#guide">Full install guide</a> &middot; <a class="next-again" href="' + href + '">Download didn&rsquo;t start?</a></p>';
     document.body.appendChild(card);
+    // The star count is fetched once at page load; copy it into the new card.
+    var known = $("[data-stars]:not([hidden])");
+    var cnt = $(".next-star [data-stars]", card);
+    if (known && cnt) { cnt.textContent = known.textContent; cnt.hidden = false; }
     requestAnimationFrame(function () { card.classList.add("in"); });
     var close = function () { card.classList.remove("in"); setTimeout(function () { card.remove(); }, 300); };
     $(".next-close", card).addEventListener("click", close);

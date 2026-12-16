@@ -279,13 +279,14 @@ fn launch(browser: &str, url: Option<&str>) -> std::io::Result<()> {
     };
     let mut last = std::io::Error::from(std::io::ErrorKind::NotFound);
     for exe in candidates {
-        match std::process::Command::new(exe)
-            .args(url)
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
+            .stderr(std::process::Stdio::null());
+        // The browser with the system's libraries, not the AppImage's (#343).
+        prism_core::platform::use_system_env(&mut cmd);
+        match cmd.spawn() {
             Ok(mut child) => {
                 // Reap it (a browser that hands the URL to a running instance exits at once).
                 std::thread::spawn(move || child.wait());

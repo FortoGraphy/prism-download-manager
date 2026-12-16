@@ -6,6 +6,8 @@
 use std::path::Path;
 use std::process::Command;
 
+pub use prism_engine::util::{use_system_env, use_system_env_async};
+
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformError {
     #[error("not supported on this platform")]
@@ -71,13 +73,17 @@ pub fn run_shell(command_line: &str) -> PResult<()> {
     }
     #[cfg(not(windows))]
     {
-        Command::new("sh").arg("-c").arg(command_line).spawn()?;
+        let mut cmd = Command::new("sh");
+        use_system_env(cmd.arg("-c").arg(command_line));
+        cmd.spawn()?;
     }
     Ok(())
 }
 
 fn run(cmd: &str, args: &[&str]) -> PResult<()> {
-    let status = Command::new(cmd).args(args).status()?;
+    let mut command = Command::new(cmd);
+    use_system_env(command.args(args));
+    let status = command.status()?;
     if status.success() {
         Ok(())
     } else {
@@ -204,22 +210,22 @@ mod imp {
                 // The lock is held by `tail --pid`, which ends with Prism: a crashed or killed
                 // Prism doesn't leave the computer unable to sleep (`sleep infinity` did).
                 let pid = std::process::id().to_string();
-                *guard = Command::new("systemd-inhibit")
-                    .args([
-                        "--what=sleep",
-                        "--who=Prism",
-                        "--why=Downloads in progress",
-                        "tail",
-                        "--pid",
-                        &pid,
-                        "-f",
-                        "/dev/null",
-                    ])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .ok();
+                let mut cmd = Command::new("systemd-inhibit");
+                cmd.args([
+                    "--what=sleep",
+                    "--who=Prism",
+                    "--why=Downloads in progress",
+                    "tail",
+                    "--pid",
+                    &pid,
+                    "-f",
+                    "/dev/null",
+                ])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+                use_system_env(&mut cmd);
+                *guard = cmd.spawn().ok();
             }
             (false, true) => {
                 if let Some(mut child) = guard.take() {

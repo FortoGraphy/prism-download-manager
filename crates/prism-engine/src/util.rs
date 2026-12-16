@@ -154,9 +154,126 @@ fn parse_range(inner: &str) -> Result<Option<Vec<String>>, BatchError> {
     Ok(None)
 }
 
+/// Variables an AppImage's start script points into the AppImage's own folder (`$APPDIR`): its
+/// libraries, GTK and GStreamer modules, data folders and tools.
+const APPIMAGE_VARS: &[&str] = &[
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "PATH",
+    "XDG_DATA_DIRS",
+    "XDG_CONFIG_DIRS",
+    "GTK_PATH",
+    "GTK_EXE_PREFIX",
+    "GTK_DATA_PREFIX",
+    "GTK_IM_MODULE_FILE",
+    "GDK_PIXBUF_MODULE_FILE",
+    "GDK_PIXBUF_MODULEDIR",
+    "GIO_MODULE_DIR",
+    "GIO_EXTRA_MODULES",
+    "GSETTINGS_SCHEMA_DIR",
+    "GI_TYPELIB_PATH",
+    "GST_PLUGIN_PATH",
+    "GST_PLUGIN_PATH_1_0",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
+    "GST_PLUGIN_SCANNER",
+    "GST_PLUGIN_SCANNER_1_0",
+    "PYTHONHOME",
+    "PYTHONPATH",
+    "PERLLIB",
+    "QT_PLUGIN_PATH",
+];
+
+/// What a program of the system needs changed in Prism's environment to run as it would outside
+/// Prism: started from the AppImage, the variables that point into the AppImage, without those
+/// folders (`None`: unset). Empty outside an AppImage.
+///
+/// A program of the system that loads the AppImage's libraries fails: ClamAV's `clamscan` found
+/// the AppImage's older OpenSSL and stopped (#343).
+pub fn system_env() -> Vec<(&'static str, Option<std::ffi::OsString>)> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some_and(|v| !v.is_empty())
+        && let Some(dir) = std::env::var("APPDIR").ok().filter(|d| !d.is_empty())
+    {
+        return without_dir(&dir, |k| std::env::var(k).ok());
+    }
+    Vec::new()
+}
+
+/// `system_env` for the folder `dir`: each variable from `get` without its entries under `dir`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn without_dir(
+    dir: &str,
+    get: impl Fn(&str) -> Option<String>,
+) -> Vec<(&'static str, Option<std::ffi::OsString>)> {
+    let dir = dir.trim_end_matches('/');
+    let inside = |entry: &str| entry == dir || entry.starts_with(&format!("{dir}/"));
+    APPIMAGE_VARS
+        .iter()
+        .filter_map(|&k| {
+            let value = get(k)?;
+            let kept: Vec<&str> = value.split(':').filter(|e| !inside(e)).collect();
+            if kept.len() == value.split(':').count() {
+                return None;
+            }
+            let kept: Vec<&str> = kept.into_iter().filter(|e| !e.is_empty()).collect();
+            Some((k, (!kept.is_empty()).then(|| kept.join(":").into())))
+        })
+        .collect()
+}
+
+/// Gives `cmd` the environment of [`system_env`].
+pub fn use_system_env(cmd: &mut std::process::Command) {
+    for (k, v) in system_env() {
+        match v {
+            Some(v) => cmd.env(k, v),
+            None => cmd.env_remove(k),
+        };
+    }
+}
+
+/// [`use_system_env`] for a Tokio command.
+pub fn use_system_env_async(cmd: &mut tokio::process::Command) {
+    for (k, v) in system_env() {
+        match v {
+            Some(v) => cmd.env(k, v),
+            None => cmd.env_remove(k),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_programs_lose_the_appimage_folders() {
+        let env = |k: &str| match k {
+            "LD_LIBRARY_PATH" => {
+                Some("/tmp/.mount_Prism_x/usr/lib:/tmp/.mount_Prism_x/usr/lib64".into())
+            }
+            "PATH" => Some("/tmp/.mount_Prism_x/usr/bin:/usr/local/bin:/usr/bin".into()),
+            "XDG_DATA_DIRS" => Some("/usr/share:/tmp/.mount_Prism_x/usr/share".into()),
+            "GTK_PATH" => Some("/tmp/.mount_Prism_x/usr/lib/gtk-3.0".into()),
+            // Not inside: a folder whose name only starts the same, and an unrelated variable.
+            "GI_TYPELIB_PATH" => Some("/tmp/.mount_Prism_xy/lib".into()),
+            "PYTHONPATH" => Some("/home/me/py".into()),
+            _ => None,
+        };
+        let mut got = without_dir("/tmp/.mount_Prism_x/", env);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("GTK_PATH", None),
+                ("LD_LIBRARY_PATH", None),
+                ("PATH", Some("/usr/local/bin:/usr/bin".into())),
+                ("XDG_DATA_DIRS", Some("/usr/share".into())),
+            ]
+        );
+        // Outside an AppImage nothing changes.
+        assert!(system_env().is_empty() || std::env::var_os("APPIMAGE").is_some());
+    }
 
     #[test]
     fn numeric_padding_and_step() {

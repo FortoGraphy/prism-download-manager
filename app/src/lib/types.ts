@@ -257,6 +257,7 @@ export interface Settings {
     uiScale?: number;
   };
   downloads: {
+    secondaryAction: SecondaryDownloadAction;
     defaultDir: string;
     useCategoryFolders: boolean;
     defaultConnections: number;
@@ -275,6 +276,8 @@ export interface Settings {
     verifyChecksums: boolean;
     autoStart: boolean;
     useServerTimestamp: boolean;
+    /** Windows' Mark of the Web on finished files (#348). */
+    markOfTheWeb: boolean;
   };
   connection: {
     userAgent: string;
@@ -291,6 +294,8 @@ export interface Settings {
     username: string;
     password: string;
     bypass: string[];
+    /** A SOCKS5 proxy carries the torrents' peer connections too (#363). */
+    torrents: boolean;
   };
   capture: {
     enabled: boolean;
@@ -444,6 +449,7 @@ export interface VideoCapture {
 }
 
 export type StartMode = { type: "now" } | { type: "later" } | { type: "queue"; queueId: string };
+export type SecondaryDownloadAction = Exclude<StartMode, { type: "now" }> | { type: "queuePicker" };
 
 /** Files and bytes of one day (`2026-12-02`), site or category (stats.rs). */
 export interface StatTotal {

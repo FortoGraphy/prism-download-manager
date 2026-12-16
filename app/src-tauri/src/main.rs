@@ -124,9 +124,9 @@ fn main() {
                 apply_window_material(&main, &settings);
                 windows::apply_zoom(&handle, settings.appearance.ui_zoom());
                 windows::restore_main(&handle, &main);
-                // Without a tray icon the window is the only way back to Prism, so it opens.
-                let show = settings.general.hide_tray_icon
-                    || (!background && !settings.general.start_minimized);
+                // "Start minimized" and autostart keep the window closed, hidden tray icon or
+                // not: starting Prism again brings the window back (single instance).
+                let show = settings.general.starts_with_main_window(background);
                 if show && windows::SHOW_ON_CREATE {
                     // macOS: WKWebView doesn't paint into a hidden window. Linux (#30): a hidden
                     // WebKitGTK window sometimes stays blank when shown. The transparent window is
@@ -160,14 +160,23 @@ fn main() {
             handle_args(&handle, &std::env::args().collect::<Vec<_>>());
             core.arm_wake_timers();
             // Fetch yt-dlp/deno (and ffmpeg if there is no system copy) in the background so the
-            // first "Download video" click doesn't wait for a tool download.
+            // first "Download video" click doesn't wait for a tool download. yt-dlp is then
+            // brought up to date once a day while Prism runs: sites change faster than Prism
+            // restarts (#324).
             if settings.video.auto_update {
                 let c = core.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = c.ensure_tools().await {
                         tracing::warn!("video tools not ready: {e:#}");
                     }
-                    let _ = c.update_ytdlp().await;
+                    loop {
+                        if c.settings().video.auto_update
+                            && let Err(e) = c.update_ytdlp().await
+                        {
+                            tracing::warn!("yt-dlp update: {e:#}");
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+                    }
                 });
             }
             Ok(())
@@ -229,6 +238,8 @@ fn main() {
             commands::cancel_video,
             commands::add_stream,
             commands::inspect_torrent,
+            commands::torrent_files,
+            commands::set_torrent_files,
             commands::read_torrent_file,
             commands::add_torrent,
             commands::hf_context,
