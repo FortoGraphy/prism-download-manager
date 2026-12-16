@@ -51,3 +51,19 @@ internal fun fileNameFromContentDisposition(header: String?): String? {
         ?.removeSurrounding("'")
     return plain?.takeIf { it.isNotBlank() }?.let(::sanitizeDownloadFileName)
 }
+
+
+/** Validates a relative folder below Prism's app-specific Downloads directory. */
+internal fun sanitizeDownloadSubfolder(rawFolder: String): String? {
+    val candidate = rawFolder.trim().replace('\\', '/').trim('/')
+    if (candidate.isBlank()) return ""
+    val segments = candidate.split('/')
+    if (segments.any { it.isBlank() || it == "." || it == ".." || it.any { ch -> ch.isISOControl() } }) return null
+    if (candidate.startsWith('/') || Regex("^[A-Za-z]:").containsMatchIn(candidate)) return null
+    val safe = segments.map { segment ->
+        segment.replace("<", "_").replace(">", "_").replace(":", "_")
+            .replace("\"", "_").replace("|", "_").replace("?", "_").replace("*", "_")
+            .trim().trim('.')
+    }
+    return safe.takeIf { it.isNotEmpty() && it.none(String::isBlank) }?.joinToString("/")
+}
