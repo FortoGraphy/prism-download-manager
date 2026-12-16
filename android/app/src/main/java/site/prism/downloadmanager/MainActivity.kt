@@ -428,22 +428,6 @@ class MainActivity : ComponentActivity() {
                                     engineTransfers.any { it.state == PrismDownloadService.STATE_COMPLETED }
                                     ) { Text("Clear completed") }
                                     }
-                                    if (showClearCompleted) {
-                                    AlertDialog(
-                                    onDismissRequest = { showClearCompleted = false },
-                                    title = { Text("Clear completed downloads?") },
-                                    text = { Text("Completed download files and their history records will be deleted. Active and failed downloads will be kept.") },
-                                    confirmButton = {
-                                    Button(onClick = {
-                                    showClearCompleted = false
-                                    clearCompletedDownloads()
-                                    }) { Text("Clear") }
-                                    },
-                                    dismissButton = {
-                                    Button(onClick = { showClearCompleted = false }) { Text("Cancel") }
-                                    }
-                                    )
-                                    }
                                     OutlinedTextField(
                                     value = searchQuery,
                                     onValueChange = { searchQuery = it },
@@ -481,7 +465,6 @@ class MainActivity : ComponentActivity() {
                                     )
                                     }
                                     }
-                                    if (visibleDownloads.isEmpty() && visibleEngineTransfers.isEmpty()) {
                                         if (visibleDownloads.isEmpty() && visibleEngineTransfers.isEmpty()) {
                                         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -576,23 +559,6 @@ class MainActivity : ComponentActivity() {
                         },
                         dismissButton = {
                         Button(onClick = { engineDeleteTarget = null }) { Text("Keep") }
-                        }
-                        )
-                        }
-                        deleteTarget?.let { item ->
-                        AlertDialog(
-                        onDismissRequest = { deleteTarget = null },
-                        title = { Text("Delete downloaded file?") },
-                        text = { Text("This removes ${item.fileName} and its download record from this device.") },
-                        confirmButton = {
-                        Button(onClick = {
-                        removeDownload(item.id)
-                        deleteTarget = null
-                        refreshDownloads()
-                        }) { Text("Delete") }
-                        },
-                        dismissButton = {
-                        Button(onClick = { deleteTarget = null }) { Text("Keep") }
                         }
                         )
                         }
