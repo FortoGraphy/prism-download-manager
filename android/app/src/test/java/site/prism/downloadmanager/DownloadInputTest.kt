@@ -92,6 +92,15 @@ class DownloadInputTest {
     }
 
 
+
+    @Test
+    fun transferIdsArePositiveAndMonotonicallyUnique() {
+        val ids = (1..1_000).map { DownloadTransferIds.next() }
+        assertEquals(true, ids.all { it > 0L })
+        assertEquals(1_000, ids.toSet().size)
+        assertEquals(true, ids.zipWithNext().all { (left, right) -> right > left })
+    }
+
     @Test
     fun filenameReservationPreventsConcurrentBackendsFromChoosingSameName() {
         DownloadNameAllocationLock.reserve("shared.zip")
