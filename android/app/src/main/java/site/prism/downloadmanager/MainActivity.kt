@@ -603,7 +603,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    }
 
 
 @Composable
