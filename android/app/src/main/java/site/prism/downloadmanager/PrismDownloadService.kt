@@ -70,7 +70,19 @@ class PrismDownloadService : Service() {
                     stopIfIdle(startId)
                     return START_NOT_STICKY
                 }
-                val destination = File(directory, fileName)
+                val configuredFolder = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                    .getString("download_subfolder", "").orEmpty()
+                val safeFolder = sanitizeDownloadSubfolder(configuredFolder)
+                if (safeFolder == null) {
+                    stopIfIdle(startId)
+                    return START_NOT_STICKY
+                }
+                val targetDirectory = if (safeFolder.isBlank()) directory else File(directory, safeFolder)
+                if (!targetDirectory.exists() && !targetDirectory.mkdirs()) {
+                    stopIfIdle(startId)
+                    return START_NOT_STICKY
+                }
+                val destination = File(targetDirectory, fileName)
                 startForeground(NOTIFICATION_ID, buildForegroundNotification("Preparing $fileName"))
                 enqueueTransfer(id, url, fileName, destination)
             }
