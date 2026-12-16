@@ -33,6 +33,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
         setContent {
             var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", false)) }
+            var wifiOnly by remember { mutableStateOf(preferences.getBoolean("wifi_only_download_manager", false)) }
             MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var url by remember { mutableStateOf(incomingUrl) }
@@ -165,6 +167,30 @@ class MainActivity : ComponentActivity() {
                                     Text("Files are stored in Prism's app-specific Downloads folder.", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Wi-Fi only", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Restrict Android DownloadManager transfers to unmetered networks.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Switch(
+                                checked = wifiOnly,
+                                onCheckedChange = { enabled ->
+                                    wifiOnly = enabled
+                                    preferences.edit().putBoolean("wifi_only_download_manager", enabled).apply()
+                                    message = if (enabled) {
+                                        "Wi-Fi only enabled for Android DownloadManager. Prism Engine is unaffected."
+                                    } else {
+                                        "Wi-Fi only disabled."
+                                    }
+                                }
+                            )
                         }
                         OutlinedTextField(
                             value = url,
@@ -530,7 +556,10 @@ class MainActivity : ComponentActivity() {
                 .setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
                 )
-                .setAllowedOverMetered(true)
+                .setAllowedOverMetered(
+                    !getSharedPreferences("prism_download_preferences", Context.MODE_PRIVATE)
+                        .getBoolean("wifi_only_download_manager", false)
+                )
                 .setAllowedOverRoaming(false)
                 .setDestinationInExternalFilesDir(
                     this,
