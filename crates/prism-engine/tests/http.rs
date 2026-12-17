@@ -1456,3 +1456,46 @@ async fn finished_download_carries_the_mark_of_the_web() {
         )
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn request_size_falls_back_after_a_reset() {
+    init_tracing();
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    // Every response is cut after 6 MiB: a request sized past that is reset mid-way.
+    let size = 40 * MIB;
+    let h = engine().start(
+        request(
+            &srv.url(&format!("/file/d.bin?size={size}&seed=7&drop_after=6M")),
+            dir.path(),
+            1,
+        ),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(
+        std::fs::read(&done.path).unwrap(),
+        expected_bytes(7, 0..size)
+    );
+    let lens: Vec<u64> = srv
+        .stats()
+        .requests
+        .iter()
+        .filter_map(|r| r.range.as_deref())
+        .filter(|r| *r != "bytes=0-0")
+        .map(|v| {
+            let (a, b) = v.trim_start_matches("bytes=").split_once('-').unwrap();
+            let b: u64 = if b.is_empty() {
+                size - 1
+            } else {
+                b.parse().unwrap()
+            };
+            b + 1 - a.parse::<u64>().unwrap()
+        })
+        .collect();
+    // After each request that was reset, the next one starts over from the minimum.
+    let resets: Vec<_> = lens.windows(2).filter(|w| w[0] > 6 * MIB).collect();
+    assert!(!resets.is_empty(), "{lens:?}");
+    assert!(resets.iter().all(|w| w[1] <= 4 * MIB), "{lens:?}");
+}
