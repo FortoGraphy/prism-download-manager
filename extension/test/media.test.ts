@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type MediaItem, addMedia, classifyMedia, elementMedia, elementSources, familyKeyOf, groupStreams, humanSize, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, streamHeight, streamRowCount, totalSize, variantLabel, visibleMedia } from '../src/shared/media';
+import { type MediaItem, addMedia, audioCompanion, classifyMedia, elementMedia, elementSources, familyKeyOf, groupStreams, humanSize, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, streamHeight, streamRowCount, totalSize, variantLabel, visibleMedia } from '../src/shared/media';
 
 const LI = 'https://dms.licdn.com/playlist/vid/v2/D5610AQFKo9M0zqY2_g';
 
@@ -286,5 +286,31 @@ describe('stream families (one row per stream, every address kept; Dragonchan12,
     expect(familyKeyOf(item({ url: 'blob:https://x.test/abc' }))).toBeUndefined();
     expect(groupStreams([item({ url: 'blob:https://x.test/abc', key: 'b1' }), item({ url: 'blob:https://x.test/def', key: 'b2' })]).length).toBe(2);
     expect(streamRowCount([master, r720, r1080, item({ url: 'https://cdn.x.test/hls/s1.ts', key: 's1', kind: 'segment' })])).toBe(1);
+  });
+});
+
+describe('audioCompanion (#313)', () => {
+  const item = (url: string, ts = 1, kind: MediaItem['kind'] = 'hls'): MediaItem => ({ key: url, url, kind, streamKind: kind === 'hls' ? 'hls' : 'direct', name: 'x', ts });
+  const video = 'https://cdn.example/playlist/803491?type=video&rendition=720p&token=a';
+  const audio = 'https://cdn.example/playlist/803491?type=audio&rendition=ita&token=a';
+
+  it('finds the audio playlist the page played next to the video one', () => {
+    expect(audioCompanion(video, [item(video), item(audio)])).toBe(audio);
+    expect(audioCompanion('https://cdn.example/v/720p/index.m3u8', [item('https://cdn.example/a/audio_eng/index.m3u8')])).toBe('https://cdn.example/a/audio_eng/index.m3u8');
+  });
+
+  it('picks the closest one, the latest on a tie', () => {
+    const other = 'https://cdn.example/playlist/111?type=audio&rendition=ita';
+    expect(audioCompanion(video, [item(other, 5), item(audio, 1)])).toBe(audio);
+    const later = 'https://cdn.example/playlist/803491?type=audio&rendition=eng&token=a';
+    expect(audioCompanion(video, [item(audio, 1), item(later, 2)])).toBe(later);
+  });
+
+  it('leaves alone an audio playlist, other servers, non-playlists and "audio" inside words', () => {
+    expect(audioCompanion(audio, [item(video), item(audio)])).toBeUndefined();
+    expect(audioCompanion(video, [item('https://other.example/playlist/803491?type=audio')])).toBeUndefined();
+    expect(audioCompanion(video, [item('https://cdn.example/audio/track.m4a', 1, 'audio')])).toBeUndefined();
+    expect(audioCompanion(video, [item('https://cdn.example/audiobook/part1.m3u8')])).toBeUndefined();
+    expect(audioCompanion(video, [])).toBeUndefined();
   });
 });

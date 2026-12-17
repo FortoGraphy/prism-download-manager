@@ -100,6 +100,45 @@ async fn hls_aes128_byte_ranges_and_audio_rendition() {
     }
 }
 
+/// #313: a page whose player fetches a video media playlist and a separate audio one, with no
+/// master playlist. Given both, the download has the picture and the sound; a master playlist
+/// that brings its own audio rendition keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_separate_audio_media_playlist() {
+    let mut fixture = HlsFixture::synthetic(2, 6, 20_000, 3);
+    fixture.audio = Some(
+        (0..6)
+            .map(|i| Bytes::from(vec![i as u8; 2000 + i]))
+            .collect(),
+    );
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..Default::default()
+    })
+    .await;
+    let audio = Url::parse(&srv.url("/hls/audio/media.m3u8")).unwrap();
+    for (url, variant) in [("/hls/v1/media.m3u8", 1), ("/hls/master.m3u8", 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut req = media_request(&srv.url(url), dir.path(), false);
+        req.audio = Some(audio.clone());
+        let done = wait(&engine().start_media(req, None, vec![]), 60)
+            .await
+            .unwrap();
+        assert_eq!(
+            sha256_file(&done.path),
+            sha256(&fixture.expected_variant_bytes(variant)),
+            "{url}"
+        );
+        assert_eq!(done.extra_files.len(), 1, "{url}");
+        assert_eq!(
+            std::fs::read(&done.extra_files[0]).unwrap(),
+            fixture.expected_audio_bytes()
+        );
+    }
+    // The master's rendition was used, not fetched a second time from the given playlist.
+    assert_eq!(srv.stats().requests_to("/hls/audio/media.m3u8"), 2);
+}
+
 /// GHSA-p4jr-mgjh-7vfr: the stream's cookies and `Authorization` header go to every playlist,
 /// key and segment on the stream's own server, and to none on a server its manifest points to.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -453,6 +492,71 @@ async fn hls_real_stream_encrypted_remux_with_ffmpeg() {
     let done = wait(&h, 120).await.unwrap();
     assert_eq!(done.path, dir.path().join("master.mp4"));
     assert!(done.warning.is_none());
+    let streams = ffprobe_streams(&done.path);
+    assert!(
+        streams.contains(&"video".to_string()) && streams.contains(&"audio".to_string()),
+        "{streams:?}"
+    );
+}
+
+/// #313 with real streams: a picture-only and a sound-only media playlist, served apart as the
+/// page's player fetches them, end up as one MP4 with both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_real_separate_audio_playlist_muxed_with_ffmpeg() {
+    if !ffmpeg_available() {
+        eprintln!("SKIPPED: ffmpeg not found");
+        return;
+    }
+    let src = tempfile::tempdir().unwrap();
+    let hls = ["-f", "hls", "-hls_time", "2", "-hls_list_size", "0"];
+    let video_args = [
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=6:size=320x240:rate=25",
+        ][..],
+        &["-c:v", "mpeg2video", "-an"],
+        &hls,
+        &["-hls_segment_filename", "v%d.ts", "video.m3u8"],
+    ]
+    .concat();
+    ffmpeg(src.path(), &video_args);
+    let audio_args = [
+        &["-f", "lavfi", "-i", "sine=frequency=440:duration=6"][..],
+        &["-c:a", "aac", "-vn"],
+        &hls,
+        &["-hls_segment_filename", "a%d.ts", "audio.m3u8"],
+    ]
+    .concat();
+    ffmpeg(src.path(), &audio_args);
+    let srv = server(ServerConfig::default()).await;
+    for entry in std::fs::read_dir(src.path()).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let data = std::fs::read(&path).unwrap();
+        // The players' addresses: one path, the kind in the query (`?type=…`), and so are the
+        // segment addresses inside each playlist.
+        let (data, mime) = if name.ends_with(".m3u8") {
+            (
+                String::from_utf8(data)
+                    .unwrap()
+                    .replace(".ts", ".ts?x=1")
+                    .into_bytes(),
+                "application/vnd.apple.mpegurl",
+            )
+        } else {
+            (data, "video/mp2t")
+        };
+        srv.put_blob(&name, data, mime);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = media_request(&srv.url("/blob/video.m3u8?type=video"), dir.path(), true);
+    req.audio = Some(Url::parse(&srv.url("/blob/audio.m3u8?type=audio")).unwrap());
+    let done = wait(&engine().start_media(req, None, vec![]), 120)
+        .await
+        .unwrap();
+    assert!(done.warning.is_none(), "{:?}", done.warning);
     let streams = ffprobe_streams(&done.path);
     assert!(
         streams.contains(&"video".to_string()) && streams.contains(&"audio".to_string()),

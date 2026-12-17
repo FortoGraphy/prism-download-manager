@@ -463,8 +463,13 @@ mod tests {
         let previous_len = previous.len();
         let permit = writer.reserve(previous_len).await.unwrap();
         table.advance(assignment.seg, 0, 0, previous_len as u64);
-        writer.submit(0, assignment.seg, 0, previous, permit).unwrap();
-        assert_eq!(writer.flush(false).await.unwrap()[0].pos, previous_len as u64);
+        writer
+            .submit(0, assignment.seg, 0, previous, permit)
+            .unwrap();
+        assert_eq!(
+            writer.flush(false).await.unwrap()[0].pos,
+            previous_len as u64
+        );
         assert_eq!(std::fs::metadata(&path).unwrap().len(), previous_len as u64);
 
         let buffered = Bytes::from_static(b"still buffered");

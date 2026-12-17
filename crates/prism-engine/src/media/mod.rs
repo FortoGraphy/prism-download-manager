@@ -733,7 +733,13 @@ async fn run_inner(
         r = async {
             match kind {
                 MediaKind::Dash => dash::plan(&client, &own_headers, &manifest_url, &text, req.variant).await,
-                _ => hls::plan(&client, &headers, &manifest_url, &text, req.variant).await,
+                _ => {
+                    let mut plan = hls::plan(&client, &headers, &manifest_url, &text, req.variant).await?;
+                    if let Some(audio) = &req.audio {
+                        hls::add_audio(&client, &headers, &mut plan, audio).await?;
+                    }
+                    Ok(plan)
+                }
             }
         } => r.map_err(fail)?,
         _ = job.stop.cancelled() => return Err(Box::new((stopped(job), None))),

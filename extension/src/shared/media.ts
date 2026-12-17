@@ -335,6 +335,42 @@ export interface MediaItem {
   ts: number;
 }
 
+const saysAudio = (url: string) => /(?:^|[^a-z])audio(?:[^a-z]|$)/i.test(decodeSafe(url));
+
+/**
+ * The page's separate audio playlist for the HLS playlist at `url` (#313): some players fetch a
+ * video media playlist and an audio one, with no master playlist that ties them together. The
+ * one from the same server whose address says "audio", closest to `url` (the longest shared
+ * start), the latest on a tie; none when `url` itself says "audio".
+ * ponytail: matched by address, not by reading the playlists; a site that names its audio
+ * otherwise still downloads without sound.
+ */
+export function audioCompanion(url: string, media: MediaItem[]): string | undefined {
+  if (saysAudio(url)) return undefined;
+  let host: string;
+  try {
+    host = new URL(url).host;
+  } catch {
+    return undefined;
+  }
+  const shared = (a: string) => {
+    let i = 0;
+    while (i < a.length && a[i] === url[i]) i++;
+    return i;
+  };
+  let best: MediaItem | undefined;
+  for (const m of media) {
+    if (m.kind !== 'hls' || m.url === url || !saysAudio(m.url)) continue;
+    try {
+      if (new URL(m.url).host !== host) continue;
+    } catch {
+      continue;
+    }
+    if (!best || shared(m.url) > shared(best.url) || (shared(m.url) === shared(best.url) && m.ts > best.ts)) best = m;
+  }
+  return best?.url;
+}
+
 /**
  * Adds a media item to a tab's list with de-duplication and segment pruning:
  * segments are dropped once a manifest is known (and not added afterwards).

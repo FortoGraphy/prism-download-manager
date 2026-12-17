@@ -168,6 +168,8 @@ export interface VideoStream {
   headers?: Record<string, string>;
   /** One `probeStream` variant picked from the quality list, instead of the engine default. */
   variantIndex?: number;
+  /** HLS: the separate audio playlist the page played next to this one (#313). */
+  audio?: string;
 }
 
 export interface VideoRequest {
