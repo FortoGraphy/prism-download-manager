@@ -55,6 +55,9 @@ pub struct FileOptions {
     pub seed: u64,
     /// Honour `Range` requests (`ranges=0` disables: always `200` without `Accept-Ranges`).
     pub ranges: bool,
+    /// Honour a `Range` only when it starts at byte 0 and answer any other with the whole file
+    /// (`200`), like Bandcamp's download server (#336) (`ranges_from_zero=1`).
+    pub ranges_from_zero: bool,
     /// Per-connection throttle in bytes/s, 0 = unlimited (`throttle=2M`).
     pub throttle: u64,
     /// Throttle only the connection with this 0-based accept index (`slow_conn=1`) ...
@@ -100,6 +103,7 @@ impl Default for FileOptions {
             size: 1 << 20,
             seed: 1,
             ranges: true,
+            ranges_from_zero: false,
             throttle: 0,
             slow_conn: None,
             slow_rate: 0,
@@ -129,6 +133,7 @@ impl FileOptions {
                 "size" => self.size = parse_size(v)?,
                 "seed" => self.seed = v.parse().map_err(|_| format!("bad seed {v:?}"))?,
                 "ranges" => self.ranges = parse_bool(v)?,
+                "ranges_from_zero" => self.ranges_from_zero = parse_bool(v)?,
                 "throttle" => self.throttle = parse_size(v)?,
                 "slow_conn" => {
                     self.slow_conn = Some(v.parse().map_err(|_| format!("bad slow_conn {v:?}"))?)

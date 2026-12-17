@@ -8,7 +8,7 @@ pub(crate) mod remote;
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -206,7 +206,16 @@ pub(crate) struct HttpCtx {
     pub source_generation: Arc<AtomicU64>,
     /// See [`crate::DownloadRequest::window`].
     pub window: Option<(u64, u64)>,
+    /// Range requests answered with the whole file (`200`) in a row, by any connection (#336).
+    pub ignored_ranges: AtomicU32,
+    /// Set for a new download that may start over in one piece: then a server that keeps
+    /// ignoring ranges ends it with `RangeNotSupported` instead of being retried forever.
+    pub may_restart_in_one_piece: AtomicBool,
 }
+
+/// Range requests answered with the whole file in a row before a new download starts over
+/// in one piece (#336). One or two are a passing hiccup some CDNs have.
+pub(crate) const IGNORED_RANGES_LIMIT: u32 = 8;
 
 impl HttpCtx {
     pub(crate) fn validators(&self) -> Validators {

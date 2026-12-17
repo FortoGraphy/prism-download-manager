@@ -10,14 +10,14 @@ import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
 import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
-import { formatAgo, formatDate } from "../../lib/format";
-import { getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
+import { formatAgo, formatDate, formatScheduleDateTime } from "../../lib/format";
+import { getLanguage, getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
-import type { Settings } from "../../lib/types";
+import type { Calendar, Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
@@ -248,6 +248,19 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 width={200}
               />
             </Row>
+            {getLanguage() === "fa" && (
+              <Row title={t("Calendar")} hint={t("Calendar used for dates and date pickers")}>
+                <Segmented<Calendar>
+                  label={t("Calendar")}
+                  value={s.general.calendar ?? "jalali"}
+                  onChange={(v) => save({ general: { calendar: v } })}
+                  options={[
+                    { value: "jalali", label: t("Solar Hijri") },
+                    { value: "gregorian", label: t("Gregorian") },
+                  ]}
+                />
+              </Row>
+            )}
           </Group>
           <Group title={t("Startup")}>
             <Toggle
@@ -1344,6 +1357,7 @@ function Video({ s }: { s: Settings }) {
           <TextField value={s.video.fileTemplate} onCommit={(v) => save({ video: { fileTemplate: v } })} label={t("File name template")} mono />
         </Row>
         <Toggle title={t("Number playlist videos")} hint={t("Starts each file name with the video's position in the playlist: 01 - Title")} value={s.video.numberPlaylistVideos} onChange={(v) => save({ video: { numberPlaylistVideos: v } })} />
+        <Toggle title={t("Put playlists in their own folder")} hint={t("Named after the playlist, inside the download folder")} value={s.video.playlistFolder ?? false} onChange={(v) => save({ video: { playlistFolder: v } })} />
       </Group>
       <Group title={t("Custom tool paths")}>
         <Row title="yt-dlp" hint={t("Empty = managed by Prism")}>
@@ -1368,7 +1382,7 @@ function SchedulerShortcut() {
       <p className="lead">{t("Queues start, stop and run an action on their own schedule.")}</p>
       <Group>
         {queues.map((q) => (
-          <Row key={q.id} title={displayName(q.name)} hint={q.schedule.enabled ? `${scheduleSummary(q)}${next.find(([id]) => id === q.id)?.[1] ? ` · ${t("next {time}", { time: next.find(([id]) => id === q.id)?.[1] ?? "" })}` : ""}` : t("Not scheduled")}>
+          <Row key={q.id} title={displayName(q.name)} hint={q.schedule.enabled ? `${scheduleSummary(q)}${next.find(([id]) => id === q.id)?.[1] ? ` · ${t("next {time}", { time: formatScheduleDateTime(next.find(([id]) => id === q.id)?.[1] ?? "") })}` : ""}` : t("Not scheduled")}>
             <span className={`badge ${q.running ? "badge--accent" : q.schedule.enabled ? "badge--info" : ""}`}>{q.running ? t("Running") : q.schedule.enabled ? t("Scheduled") : t("Manual")}</span>
           </Row>
         ))}

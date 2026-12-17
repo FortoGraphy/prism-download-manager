@@ -25,6 +25,26 @@ pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Started with `--background` / `--minimized` (autostart at login passes `--background`).
 pub(crate) static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 
+/// Started at sign-in, Windows gives Prism `C:\Windows\System32` as its working folder, and
+/// every tool it runs inherits it. yt-dlp (Python) then failed with "Permission denied:
+/// 'C:\Windows\system32\tmp….tmp'" (#386). Prism's own data folder is always writable.
+#[cfg(windows)]
+fn leave_windows_folder() {
+    let (Ok(cwd), Some(windows)) = (std::env::current_dir(), std::env::var_os("SystemRoot")) else {
+        return;
+    };
+    let cwd_text = cwd.to_string_lossy().to_lowercase();
+    let windows = windows.to_string_lossy().to_lowercase();
+    let windows = windows.trim_end_matches('\\');
+    if cwd_text != windows && !cwd_text.starts_with(&format!("{windows}\\")) {
+        return;
+    }
+    let dir = prism_core::paths::data_dir();
+    if std::fs::create_dir_all(&dir).is_ok() && std::env::set_current_dir(&dir).is_ok() {
+        tracing::info!("working folder: {} (was {})", dir.display(), cwd.display());
+    }
+}
+
 fn main() {
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
@@ -39,6 +59,8 @@ fn main() {
         || (args.len() == 1 && packaged::started_by_startup_task());
     STARTED_IN_BACKGROUND.store(background, std::sync::atomic::Ordering::Relaxed);
     let _log_guard = init_logging();
+    #[cfg(windows)]
+    leave_windows_folder();
     match prism_core::platform::desktop_session() {
         Some(session) => tracing::info!(%session, "Prism {} starting", prism_core::APP_VERSION),
         None => tracing::info!("Prism {} starting", prism_core::APP_VERSION),

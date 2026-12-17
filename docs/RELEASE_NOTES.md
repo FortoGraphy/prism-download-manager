@@ -1,7 +1,40 @@
-# Prism 1.3.4 — One beam. Many rays.
+# Prism 1.3.5 — One beam. Many rays.
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.3.5
+
+* **Playlists in their own folder** ([#375](https://github.com/FortoGraphy/prism-download-manager/issues/375)). For a playlist, the video window has
+  *Put playlists in their own folder*, and Settings → *Video & streams* has the same switch: the
+  videos go to a folder named after the playlist, inside the folder the window shows. Off by
+  default; the choice is remembered.
+* **Kick** ([#385](https://github.com/FortoGraphy/prism-download-manager/issues/385)) is a video site for Prism: a link to a Kick video opens the video window
+  with its qualities.
+* **The Solar Hijri calendar** for Persian: dates, the scheduler and its date picker use it, and
+  Settings → *General* → *Calendar* switches to the Gregorian one. Thanks to EbiDevSharp
+  ([PR #335](https://github.com/FortoGraphy/prism-download-manager/pull/335))!
+* **Columns from the list's header** ([#377](https://github.com/FortoGraphy/prism-download-manager/issues/377)): right-click the column headers to show or
+  hide columns, as the *Columns* button does.
+* **Downloads only the browser can get stay in the browser.** A link that gives Prism *Not found*
+  (404 or 410) while the browser is already receiving it (a file made by the page, as on
+  wormhole.app, or a link good for one download) is left to the browser instead of failing in
+  Prism. Thanks to HectorEspejo ([PR #382](https://github.com/FortoGraphy/prism-download-manager/pull/382))!
+
+### Fixes
+
+* **Bandcamp downloads no longer stall** ([#336](https://github.com/FortoGraphy/prism-download-manager/issues/336)). A server that sends a file only from its
+  start answered every connection after the first with the whole file, and Prism kept asking
+  again. A new download from such a server now starts over once with one connection and finishes.
+* **Torrents start again after a restart** ([#280](https://github.com/FortoGraphy/prism-download-manager/issues/280)). With *Continue downloads when Prism
+  starts*, a torrent resumed while Prism still checked its data stayed paused (with 0 peers) until
+  it was paused and resumed by hand.
+* **Videos when Prism starts with Windows** ([#386](https://github.com/FortoGraphy/prism-download-manager/issues/386)): yt-dlp could stop with "Permission
+  denied: 'C:\Windows\system32\…'". Prism no longer works in the Windows folder.
+* **Updates through the proxy** ([#381](https://github.com/FortoGraphy/prism-download-manager/issues/381)): checking for an update and downloading it go
+  through the proxy set in Settings → *Proxy*, unless GitHub is on its bypass list.
+* **The scheduler's *Once* date** starts on today's date, also just after midnight (it could show
+  the day before).
 
 ## What's new in 1.3.4
 

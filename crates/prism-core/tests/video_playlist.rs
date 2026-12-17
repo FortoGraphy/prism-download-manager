@@ -51,6 +51,59 @@ fn names(items: &[prism_core::model::DownloadItem]) -> Vec<String> {
     items.iter().map(|i| i.file_name.clone()).collect()
 }
 
+/// #375: Settings › Video can put a playlist in a folder named after it, inside the folder
+/// the dialog shows (or the default one); single videos stay where they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn playlists_get_their_own_folder_when_asked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let two = || json!([{"url": A, "title": "First", "index": 1}, {"url": B, "title": "Second", "index": 2}]);
+
+    let items = core.confirm_video(decision(two(), json!({}))).unwrap();
+    assert!(items.iter().all(|i| i.save_dir == tmp.path().join("dl")));
+
+    core.update_settings(&json!({"video": {"playlistFolder": true}}))
+        .unwrap();
+    let items = core.confirm_video(decision(two(), json!({}))).unwrap();
+    assert!(
+        items
+            .iter()
+            .all(|i| i.save_dir == tmp.path().join("dl").join("My playlist"))
+    );
+    // Inside the folder picked in the dialog; a title no file system takes is made safe.
+    let picked = tmp.path().join("picked");
+    let items = core
+        .confirm_video(decision(
+            two(),
+            json!({"saveDir": picked, "title": "Mix: best/of?"}),
+        ))
+        .unwrap();
+    let dir = &items[0].save_dir;
+    assert_eq!(dir.parent(), Some(picked.as_path()));
+    let name = dir.file_name().unwrap().to_string_lossy().to_string();
+    assert!(
+        name.starts_with("Mix") && !name.contains(['/', ':', '?']),
+        "{name}"
+    );
+    // The video dialog's own choice wins over the setting.
+    let items = core
+        .confirm_video(decision(two(), json!({"playlistFolder": false})))
+        .unwrap();
+    assert!(items.iter().all(|i| i.save_dir == tmp.path().join("dl")));
+    // A single video isn't a playlist.
+    let single = core
+        .confirm_video(
+            serde_json::from_value(json!({
+                "pageUrl": A, "title": "Just a video",
+                "choice": {"id": "v1080", "kind": "video", "label": "1080p", "subLabel": "", "container": "mp4", "height": 1080},
+                "options": {"container": "mkv"}, "mode": {"type": "later"},
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(single[0].save_dir, tmp.path().join("dl"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn playlist_videos_keep_their_titles_and_are_numbered_when_asked() {
     let tmp = tempfile::tempdir().unwrap();

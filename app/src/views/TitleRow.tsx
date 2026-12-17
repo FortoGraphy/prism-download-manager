@@ -51,14 +51,6 @@ export function TitleRow() {
   }, [items, view, missing]);
 
   const queue = view.kind === "queue" ? queues.find((q) => q.id === view.id) : undefined;
-  const columns = () => {
-    const visible = useApp.getState().settings?.appearance.visibleColumns ?? [];
-    return COLUMNS.filter((c) => c.key !== "name").map((c) => ({
-      label: t(c.label),
-      checked: visible.includes(c.key),
-      onSelect: () => void patchSettings({ appearance: { visibleColumns: toggleColumn(visible, c.key as ColumnKey) } }),
-    }));
-  };
 
   return (
     <div className="titlerow">
@@ -118,7 +110,20 @@ export function TitleRow() {
         label={density === "compact" ? t("Comfortable rows") : t("Compact rows")}
         onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
       />
-      <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, [{ heading: t("Visible columns") }, ...columns()])} />
+      <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, columnMenu())} />
     </div>
   );
+}
+
+/** "Visible columns": the Columns button and a right-click on the list's header (#377). */
+export function columnMenu() {
+  const visible = useApp.getState().settings?.appearance.visibleColumns ?? [];
+  return [
+    { heading: t("Visible columns") },
+    ...COLUMNS.filter((c) => c.key !== "name").map((c) => ({
+      label: t(c.label),
+      checked: visible.includes(c.key),
+      onSelect: () => void patchSettings({ appearance: { visibleColumns: toggleColumn(visible, c.key as ColumnKey) } }),
+    })),
+  ];
 }

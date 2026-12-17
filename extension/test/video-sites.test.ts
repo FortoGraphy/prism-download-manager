@@ -9,7 +9,7 @@ const rust = process.getBuiltinModule('node:fs').readFileSync(new URL('../../cra
 // Sites the app has already while the extension's own copy waits for its next store update.
 // They work meanwhile, since the connected extension uses the app's list. When the extension
 // catches up, the second test fails: empty this list then.
-const APP_AHEAD = ['douyin.com'];
+const APP_AHEAD = ['douyin.com', 'kick.com'];
 
 describe('video sites', () => {
   const block = /const VIDEO_SITES: &\[&str\] = &\[([\s\S]*?)\];/.exec(rust)?.[1] ?? '';

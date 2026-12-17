@@ -536,7 +536,28 @@ impl TorrentEngine {
 
     pub async fn resume(&self, info_hash: &str) -> Result<()> {
         let handle = self.handle(info_hash).context("unknown torrent")?;
-        self.session.unpause(&handle).await
+        self.session.unpause(&handle).await?;
+        // librqbit drops an unpause asked for while it still checks the torrent's data (as it
+        // does for every saved torrent right after the session starts): the check then ends
+        // Paused. Ask again once it is over, unless the torrent was paused meanwhile (#280).
+        if !matches!(handle.stats().state, TorrentStatsState::Live) {
+            let session = self.session.clone();
+            tokio::spawn(async move {
+                // Not past the session's end: a check it stopped would be waited for forever.
+                let checked = tokio::select! {
+                    r = handle.wait_until_initialized() => r.is_ok(),
+                    _ = session.cancellation_token().cancelled() => false,
+                };
+                if checked
+                    && !handle.is_paused()
+                    && matches!(handle.stats().state, TorrentStatsState::Paused)
+                    && let Err(e) = session.unpause(&handle).await
+                {
+                    tracing::warn!("could not resume the torrent after its check: {e:#}");
+                }
+            });
+        }
+        Ok(())
     }
 
     /// Pause and resume a torrent at once: it connects again to every peer it knows (also the

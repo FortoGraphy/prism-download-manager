@@ -2,6 +2,7 @@
 //! requests, response validation, auth handshakes, mirror/redirect fallback.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use bytes::Bytes;
 use reqwest::StatusCode;
@@ -522,6 +523,15 @@ impl HttpFetcher {
                         self.ctx.sources.bench(src);
                         continue;
                     }
+                    // A server that sends only from the start (Bandcamp, #336) answers every
+                    // later range this way: retrying never ends. A new download starts over in
+                    // one piece instead.
+                    let in_a_row = self.ctx.ignored_ranges.fetch_add(1, Ordering::AcqRel) + 1;
+                    if in_a_row >= super::IGNORED_RANGES_LIMIT
+                        && self.ctx.may_restart_in_one_piece.load(Ordering::Acquire)
+                    {
+                        return Err(FetchError::fatal(EngineError::RangeNotSupported));
+                    }
                     return Err(FetchError::transient(EngineError::network(
                         "the server ignored the range request (HTTP 200)",
                     )));
@@ -615,6 +625,7 @@ impl HttpFetcher {
             }
         }
         self.ctx.mark_probed();
+        self.ctx.ignored_ranges.store(0, Ordering::Release);
         Ok(HttpStream {
             resp,
             end: Some(b + 1),

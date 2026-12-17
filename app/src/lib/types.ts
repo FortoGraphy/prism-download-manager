@@ -200,6 +200,7 @@ export type GrabberEvent =
 
 export type Theme = "system" | "dark" | "light";
 export type ConflictAction = "ask" | "rename" | "overwrite";
+export type Calendar = "jalali" | "gregorian";
 
 export interface Settings {
   general: {
@@ -220,6 +221,8 @@ export interface Settings {
     checkUpdates: boolean;
     /** UI language code ("en", "cs", …); "" = the system's language. */
     language: string;
+    /** Calendar used for dates and date pickers when the UI language is Persian. */
+    calendar?: Calendar;
     /** Finished downloads whose file was deleted from the computer leave the list. */
     removeDeletedFiles: boolean;
     /** Finished downloads leave the list after this many days (0 = never, #224). */
@@ -359,6 +362,8 @@ export interface Settings {
     fileTemplate: string;
     /** Start playlist videos' file names with their position ("01 - Title"). */
     numberPlaylistVideos: boolean;
+    /** A playlist's videos in a folder named after it (#375). */
+    playlistFolder?: boolean;
   };
   /** Models from Hugging Face. */
   huggingFace: {

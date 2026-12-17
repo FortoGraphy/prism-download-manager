@@ -745,6 +745,7 @@ async fn file_route(
         };
         if if_range_ok {
             match parse_range(h, size) {
+                Ok(Some((from, _))) if opts.ranges_from_zero && from > 0 => {}
                 Ok(r) => range = r,
                 Err(()) => {
                     let mut r = status(StatusCode::RANGE_NOT_SATISFIABLE, "range not satisfiable");

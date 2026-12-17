@@ -110,7 +110,7 @@ Sent on worker start, browser start, install, every minute (all with `noLaunch: 
 extension only when the browser doesn't update it by itself (not for `normal` / `admin`).
 Reply:
 ```json
-{ "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "protocol": 1,
+{ "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "protocol": 1, "language": "fa",
   "settings": {
     "captureEnabled": true,
     "extensions": ["ZIP", "ISO", "R0*", "…"],

@@ -17,6 +17,7 @@ import { useApp, useCategoriesShown } from "../lib/store";
 import { attempt, useUi } from "../lib/ui";
 import { EmptyState } from "./EmptyState";
 import { itemMenu } from "./itemMenu";
+import { columnMenu } from "./TitleRow";
 import { useVisibleIds } from "./useListing";
 import { showInFolderLabel } from "../lib/platform";
 
@@ -278,7 +279,14 @@ function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
     window.addEventListener("pointercancel", up);
   };
   return (
-    <div className="thead cols" role="row">
+    <div
+      className="thead cols"
+      role="row"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenuAt({ x: e.clientX, y: e.clientY }, columnMenu());
+      }}
+    >
       {/* Selects (or unselects) everything the list shows, like Ctrl+A (#227). */}
       <div role="columnheader" aria-label={t("Selection")} className={`chk chk--all${picked ? " chk--some" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
         {ids.length > 0 && (

@@ -120,6 +120,8 @@ pub struct VideoDecision {
     pub context: Option<serde_json::Value>,
     /// Playlists: download the entries one after another (the "One at a time" queue).
     pub one_at_a_time: bool,
+    /// Playlists: in a folder named after the playlist (#375). `None` = as Settings › Video says.
+    pub playlist_folder: Option<bool>,
     /// A single video: only this part of it ("from 1:23 to 2:45").
     pub section: Option<prism_video::Section>,
     /// A single video: the name typed in the window (#94). The format decides the extension.
@@ -1067,6 +1069,27 @@ impl Core {
         let last_index = d.entries.iter().filter_map(|e| e.index).max();
         // Numbers as wide as the last position: 01..99, 001..120.
         let width = last_index.map_or(2, |m| m.to_string().len().max(2));
+        // #375: the playlist's videos in a folder named after it, inside the chosen folder.
+        let playlist_dir = (playlist
+            && d.playlist_folder.unwrap_or(settings.video.playlist_folder))
+        .then(|| {
+            // The whole title as one folder name: its slashes too (`⧸`, like yt-dlp).
+            d.title
+                .as_deref()
+                .map(|t| super::sanitize_name(&prism_video::template::sanitize_component(t.trim())))
+        })
+        .flatten()
+        .filter(|name| !name.is_empty() && name != "." && name != "..");
+        let playlist_dir = playlist_dir.map(|name| {
+            let audio = jobs::choice_is_audio(&d.choice);
+            d.save_dir
+                .clone()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or_else(|| {
+                    self.resolve_save_dir(&settings, if audio { "music" } else { "video" })
+                })
+                .join(name)
+        });
         let entries: Vec<NewItem> = if playlist {
             d.entries
                 .iter()
@@ -1094,7 +1117,7 @@ impl Core {
                     {
                         *name = numbered_name(name, i, width);
                     }
-                    n.save_dir = d.save_dir.clone();
+                    n.save_dir = playlist_dir.clone().or_else(|| d.save_dir.clone());
                     n.conflict = d.conflict;
                     n
                 })
@@ -1605,7 +1628,13 @@ impl Core {
                         *cur_kind = kind;
                     }
                 }
-                serde_json::json!({"ok": true, "app": app, "protocol": 1, "settings": self.capture_rules()})
+                serde_json::json!({
+                    "ok": true,
+                    "app": app,
+                    "protocol": 1,
+                    "language": self.settings().general.language,
+                    "settings": self.capture_rules(),
+                })
             }
             "status" | "ping" => {
                 serde_json::json!({"ok": true, "app": app, "captureEnabled": self.settings().capture.enabled})
@@ -1669,9 +1698,14 @@ impl Core {
                 // Sites behind a bot check (Cloudflare's "Just a moment...", e.g. softpedia.com)
                 // answer Prism with a page only the browser gets past. Try the link first, briefly
                 // so the browser's download isn't held up, and leave such downloads to the browser.
+                // A 404 or 410 for a download the browser is already getting: the file exists only
+                // in the browser (a page's service worker makes it, as wormhole.app does with the
+                // files it decrypts in the tab) or the link was good for one download. "Download
+                // with Prism" has no browser download to keep, so its dialog still explains it.
                 let probed = self.try_link(&n, &settings).await;
+                let captured = s("source").as_deref() == Some("capture");
                 if let Some(Err(f)) = &probed
-                    && f.browser_only
+                    && (f.browser_only || (captured && f.not_found))
                 {
                     tracing::info!("left to the browser: {}", f.message);
                     let host = url::Url::parse(&n.url)
@@ -2084,6 +2118,7 @@ const VIDEO_SITES: &[&str] = &[
     "vkvideo.ru",
     "ok.ru",
     "linkedin.com",
+    "kick.com",
 ];
 
 /// Pages of sites whose yt-dlp extractor only reads single posts (LinkedIn, Instagram): a
@@ -2415,6 +2450,13 @@ mod tests {
         assert!(is_video_page("https://youtu.be/aqz-KE-bpKQ"));
         assert!(is_video_page("https://vimeo.com/76979871"));
         assert!(is_video_page("https://m.youtube.com/shorts/abc"));
+        // #385: Kick's videos and clips.
+        assert!(is_video_page(
+            "https://kick.com/xqc/videos/01a2819f-75e8-7a5f-aa76-bbb6d787dd5f"
+        ));
+        assert!(is_video_page(
+            "https://kick.com/xqc/clips/clip_01M9Y51WGSHZ3Z1Z9NB7YA7HE0"
+        ));
         // #25: VK serves videos on vk.ru and vkvideo.ru too.
         assert!(is_video_page("https://vk.ru/video-12345_67890"));
         assert!(is_video_page("https://vkvideo.ru/video-12345_67890"));

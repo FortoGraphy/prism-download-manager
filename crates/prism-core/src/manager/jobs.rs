@@ -306,6 +306,15 @@ pub(crate) fn proxy_for(s: &Settings, url: &Url) -> ProxyConfig {
     }
 }
 
+/// An HTTP or SOCKS5 proxy set in Settings › Proxy for a request to `url`, as one URL (#381:
+/// the updater). The system proxy, no proxy and bypassed hosts give `None`.
+pub(crate) fn explicit_proxy_url(s: &Settings, url: &Url) -> Option<String> {
+    match proxy_for(s, url) {
+        ProxyConfig::Http { .. } | ProxyConfig::Socks5 { .. } => proxy_url(s),
+        _ => None,
+    }
+}
+
 /// The proxy for the torrent session's connections to peers (#363): a SOCKS5 proxy when
 /// Settings › Proxy says so, as the `socks5://` URL librqbit takes.
 pub(crate) fn torrent_proxy_url(s: &Settings) -> Option<String> {
@@ -589,6 +598,8 @@ pub(crate) struct ProbeFailure {
     pub needs_auth: bool,
     /// The site lets only a browser download it (a bot check, or a web page instead of the file).
     pub browser_only: bool,
+    /// The server has nothing at this address (404, 410).
+    pub not_found: bool,
 }
 
 /// The request a capture's link is tried with (and its "What's inside" read): the link's own
@@ -611,6 +622,7 @@ pub(crate) async fn probe(
         message: "Invalid address".into(),
         needs_auth: false,
         browser_only: false,
+        not_found: false,
     })?;
     req.expect_file = n
         .file_name
@@ -634,12 +646,14 @@ pub(crate) async fn probe(
                     | EngineError::WebPage
                     | EngineError::Http { status: 403 }
             ),
+            not_found: matches!(e, EngineError::Http { status: 404 | 410 }),
             message: e.user_message(),
         }),
         Err(_) => Err(ProbeFailure {
             message: "The server did not answer in time".into(),
             needs_auth: false,
             browser_only: false,
+            not_found: false,
         }),
     }
 }
@@ -2293,6 +2307,32 @@ mod tests {
         );
         s.proxy.mode = ProxyMode::None;
         assert_eq!(proxy_config(&s), ProxyConfig::None);
+    }
+
+    /// #381: the updater gets the proxy set in Settings › Proxy, except for bypassed hosts.
+    #[test]
+    fn updater_proxy_follows_settings() {
+        let url = Url::parse("https://github.com/x/latest.json").unwrap();
+        let mut s = Settings::default();
+        assert_eq!(explicit_proxy_url(&s, &url), None);
+        s.proxy.mode = ProxyMode::Http;
+        s.proxy.address = "proxy.example:3128".into();
+        s.proxy.username = "user".into();
+        s.proxy.password = "p w".into();
+        assert_eq!(
+            explicit_proxy_url(&s, &url).as_deref(),
+            Some("http://user:p%20w@proxy.example:3128/")
+        );
+        s.proxy.mode = ProxyMode::Socks5;
+        assert_eq!(
+            explicit_proxy_url(&s, &url).as_deref(),
+            Some("socks5h://user:p%20w@proxy.example:3128")
+        );
+        s.proxy.bypass = vec!["github.com".into()];
+        assert_eq!(explicit_proxy_url(&s, &url), None);
+        s.proxy.bypass.clear();
+        s.proxy.mode = ProxyMode::System;
+        assert_eq!(explicit_proxy_url(&s, &url), None);
     }
 
     /// #363: the torrent session uses a SOCKS5 proxy only when asked, as `socks5://`.

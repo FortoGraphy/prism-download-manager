@@ -178,6 +178,45 @@ async fn no_range_server_uses_single_connection() {
     assert_eq!(p.size, Some(size));
 }
 
+/// #336: a server that honours a range only from byte 0 (Bandcamp) answers every later part
+/// with the whole file. The download used to retry those parts forever; it now starts over
+/// once with one connection and finishes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn server_ranging_only_from_the_start_finishes_in_one_piece() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 20 * MIB + 3;
+    let h = engine().start(
+        request(
+            &srv.url(&format!(
+                "/file/bc.zip?size={size}&seed=12&ranges_from_zero=1"
+            )),
+            dir.path(),
+            8,
+        ),
+        None,
+        vec![],
+    );
+    let events = collect_events(&h);
+    let done = wait(&h, 90).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(12, size));
+    assert_eq!(done.path.file_name().unwrap(), "bc.zip");
+    assert!(!h.snapshot().resumable);
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, DownloadEvent::Restarted { .. }))
+    );
+    // No part file is left behind.
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, vec![std::ffi::OsString::from("bc.zip")]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_range_server_restarts_after_drop() {
     let srv = default_server().await;

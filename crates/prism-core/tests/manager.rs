@@ -412,6 +412,7 @@ async fn browser_messages_follow_protocol() {
         .await;
     assert_eq!(hello["ok"], true);
     assert_eq!(hello["protocol"], 1);
+    assert_eq!(hello["language"], "");
     assert!(
         hello["settings"]["extensions"]
             .as_array()
@@ -419,6 +420,14 @@ async fn browser_messages_follow_protocol() {
             .iter()
             .any(|e| e == "ZIP")
     );
+    core.update_settings(&serde_json::json!({"general": {"language": "fa"}}))
+        .unwrap();
+    let hello_fa = core
+        .handle(
+            serde_json::json!({"id": "1b", "type": "hello", "protocol": 1, "browser": "chrome"}),
+        )
+        .await;
+    assert_eq!(hello_fa["language"], "fa");
 
     let mut rx = core.subscribe();
     let url = server.url("/file/pkg.zip?size=200000&seed=5");
@@ -997,7 +1006,8 @@ async fn copied_links_go_quietly_into_the_list() {
 
 /// #14 (softpedia.com): a browser download behind a bot check, or answered with a web page
 /// instead of the `.exe`, is left to the browser (`accepted: false`: the extension lets the
-/// browser carry on) and nothing is added; a normal one is taken over as before, and the
+/// browser carry on) and nothing is added; so is one the page makes in the browser (wormhole.app's
+/// service worker), which Prism gets a 404 for. A normal one is taken over as before, and the
 /// Download File dialog already knows the size from that first try.
 #[tokio::test]
 async fn browser_downloads_only_a_browser_can_get_are_left_to_it() {
@@ -1022,6 +1032,9 @@ async fn browser_downloads_only_a_browser_can_get_are_left_to_it() {
             ),
             // A plain 403 for a link the browser itself just got: only the browser is let in.
             (server.url("/status/403"), "Nero-8.3.2.1.exe"),
+            // Nothing there for Prism: the file is made in the browser, or the link was used up.
+            (server.url("/status/404"), "Wormhole.zip"),
+            (server.url("/status/410"), "once.zip"),
         ] {
             let reply = core.handle(msg(url, name)).await;
             assert_eq!(reply["ok"], true, "{reply}");
@@ -1039,12 +1052,12 @@ async fn browser_downloads_only_a_browser_can_get_are_left_to_it() {
             left += 1;
         }
     }
-    assert_eq!(left, 6);
+    assert_eq!(left, 10);
 
-    // Other answers are Prism's to show, as before (the dialog explains a 404).
-    let reply = core
-        .handle(msg(server.url("/status/404"), "gone.zip"))
-        .await;
+    // "Download with Prism" has no browser download to keep: the dialog explains the 404.
+    let mut menu = msg(server.url("/status/404"), "gone.zip");
+    menu["source"] = "contextMenu".into();
+    let reply = core.handle(menu).await;
     assert_eq!(reply["accepted"], true, "{reply}");
 
     // A normal download: taken over, and the dialog has the size right away.

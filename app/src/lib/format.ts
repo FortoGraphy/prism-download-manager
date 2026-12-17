@@ -1,6 +1,7 @@
 // Human-readable formatting helpers (sizes, speeds, durations, dates).
 
-import { getLocale, t } from "./i18n";
+import { getLocale, isJalaliCalendar, t } from "./i18n";
+import { dateToJalali, formatJalaliNamed, isoToJalaliNamed, isoToJalaliNumeric } from "./jalali";
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
@@ -51,7 +52,36 @@ export function formatDate(ms?: number | null): string {
   const time = d.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" });
   if (sameDay) return t("Today {time}", { time });
   if (yesterday) return t("Yesterday {time}", { time });
+  if (isJalaliCalendar()) {
+    const j = dateToJalali(d);
+    const nowJ = dateToJalali(now);
+    return formatJalaliNamed(j, j.jy !== nowJ.jy);
+  }
   return d.toLocaleDateString(getLocale(), { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
+/** Formats an ISO Gregorian date (`YYYY-MM-DD`) as numeric Jalali when active, else as-is. */
+export function formatDateKey(iso: string): string {
+  return isJalaliCalendar() ? isoToJalaliNumeric(iso) : iso;
+}
+
+/** Formats a schedule timestamp (`YYYY-MM-DD HH:MM`) with Jalali date when active, else as-is. */
+export function formatScheduleDateTime(dt: string): string {
+  if (!isJalaliCalendar()) return dt;
+  const m = /^(\d{4}-\d{2}-\d{2})\s+(.+)$/.exec(dt.trim());
+  return m ? `${isoToJalaliNumeric(m[1])} ${m[2]}` : dt;
+}
+
+/** Formats an ISO Gregorian date (`YYYY-MM-DD`) as short day + month ("2 Dec" / "12 آذر"). */
+export function formatDayLabel(iso: string): string {
+  if (isJalaliCalendar()) return isoToJalaliNamed(iso, false);
+  return new Intl.DateTimeFormat(getLocale(), { day: "numeric", month: "short" }).format(new Date(`${iso}T12:00:00`));
+}
+
+/** Formats an ISO Gregorian date (`YYYY-MM-DD`) with full month name and year. */
+export function formatFullDate(iso: string): string {
+  if (isJalaliCalendar()) return isoToJalaliNamed(iso, true);
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(getLocale(), { day: "numeric", month: "long", year: "numeric" });
 }
 
 /** How long ago `ms` was, for a status line: "just now", "5 min ago", then the date (#291). */

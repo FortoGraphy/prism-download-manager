@@ -9,6 +9,7 @@ import { api, onCoreEvent, type PlaylistEntry, type VideoChoice, type VideoProbe
 import { formatBytes, formatClock, hostOf } from "../lib/format";
 import { autoSubtitleFor, noSubtitlesFor, splitLangs, trackLangs } from "../lib/subtitles";
 import { t, tk } from "../lib/i18n";
+import { patchSettings } from "../lib/actions";
 import { useApp } from "../lib/store";
 import type { SniffedStream, StartMode, VideoCapture, VideoSection } from "../lib/types";
 import { attempt, toast } from "../lib/ui";
@@ -208,6 +209,12 @@ export default function VideoWindow({ id }: { id: string }) {
   const audioLabel = audioName(audioPicked?.audioFormat);
   const picked = format === "audio" ? audioPicked : video.find((c) => c.id === choice) ?? video[0];
   const oneAtATime = probe?.kind === "playlist" && oneByOne;
+  // #375: remembered in Settings › Video for the next playlist.
+  const [plistFolder, setPlistFolder] = useState(settings?.video.playlistFolder ?? false);
+  const choosePlistFolder = (v: boolean) => {
+    setPlistFolder(v);
+    void patchSettings({ video: { playlistFolder: v } });
+  };
   // The core sends a list of tracks; its indexes were shown as languages (#257).
   const subLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, false) : []), [probe]);
   const autoLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, true) : []), [probe]);
@@ -291,6 +298,7 @@ export default function VideoWindow({ id }: { id: string }) {
             ? probe.entries.flatMap((e, i) => (entries.has(e.url) ? [{ url: e.url, title: e.title ?? null, index: i + 1 }] : []))
             : [],
         oneAtATime,
+        playlistFolder: probe?.kind === "playlist" ? plistFolder : undefined,
         section: section ?? undefined,
         fileName: probe?.kind === "video" && fileName && fileName !== stem ? fileName : undefined,
         conflict: exists ? conflict : undefined,
@@ -352,6 +360,13 @@ export default function VideoWindow({ id }: { id: string }) {
           <div className="vopt vopt--plist">
             <Checkbox checked={oneByOne} onChange={setOneByOne}>
               {t("One at a time")} <span className="text-tertiary">— {t("each video starts when the one before it is done")}</span>
+            </Checkbox>
+          </div>
+        )}
+        {probe?.kind === "playlist" && (
+          <div className="vopt vopt--plist">
+            <Checkbox checked={plistFolder} onChange={choosePlistFolder}>
+              {t("Put playlists in their own folder")}
             </Checkbox>
           </div>
         )}

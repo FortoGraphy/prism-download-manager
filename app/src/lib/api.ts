@@ -105,6 +105,8 @@ export interface VideoDecision {
   mode: StartMode;
   /** Playlists: one video after another (the "One at a time" queue). */
   oneAtATime?: boolean;
+  /** Playlists: in a folder named after the playlist (#375); unset = as Settings › Video says. */
+  playlistFolder?: boolean;
   /** A single video: only this part of it. */
   section?: VideoSection;
   /** A single video: the name typed in the window (the format adds the extension). */

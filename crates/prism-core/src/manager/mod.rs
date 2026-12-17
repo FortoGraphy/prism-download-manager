@@ -379,6 +379,13 @@ impl Core {
         self.0.state.lock().settings.clone()
     }
 
+    /// The proxy Settings › Proxy names for a request to `url` made outside the download
+    /// engine (the in-app updater, #381), as one URL with its user name and password inside.
+    /// `None` = no proxy of Prism's own: the system's, or none, or a host on the bypass list.
+    pub fn proxy_url_for(&self, url: &str) -> Option<String> {
+        jobs::explicit_proxy_url(&self.settings(), &url::Url::parse(url).ok()?)
+    }
+
     /// Number of running jobs.
     pub fn active_count(&self) -> usize {
         self.0.state.lock().jobs.len()

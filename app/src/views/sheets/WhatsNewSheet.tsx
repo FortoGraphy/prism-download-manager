@@ -3,7 +3,7 @@ import { BrandTile } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { patchSettings } from "../../lib/actions";
 import { api } from "../../lib/api";
-import { t, tk } from "../../lib/i18n";
+import { getLanguage, t, tk } from "../../lib/i18n";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { openTools } from "../../lib/tools";
 import { useApp } from "../../lib/store";
@@ -11,7 +11,16 @@ import { useUi } from "../../lib/ui";
 import { versionNewer } from "../../lib/version";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
 
-type Change = { since: string; icon: IconName; title: string; body: string; credit?: string; action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" | "automation" };
+type Change = {
+  since: string;
+  icon: IconName;
+  title: string;
+  body: string;
+  credit?: string;
+  action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" | "automation";
+  /** Shown only in this UI language. */
+  lang?: string;
+};
 
 /**
  * What this version brings (shown once after an update, and from About Prism), then what the
@@ -19,6 +28,27 @@ type Change = { since: string; icon: IconName; title: string; body: string; cred
  * where they're shown; `since` is the version that brought it; `credit` is the contributor's handle.
  */
 const CHANGES: Change[] = [
+  {
+    since: "1.3.5",
+    icon: "playlist",
+    title: tk("Playlists in their own folder"),
+    body: tk("A playlist's videos can go to a folder named after it."),
+  },
+  {
+    since: "1.3.5",
+    icon: "video",
+    title: tk("Kick"),
+    body: tk("Kick's videos download like other video sites."),
+  },
+  {
+    since: "1.3.5",
+    icon: "calendar",
+    title: tk("Solar Hijri"),
+    body: tk("Dates use the Solar Hijri calendar; Settings › General can switch to Gregorian."),
+    credit: "EbiDevSharp",
+    lang: "fa",
+  },
+  // 1.3.4
   {
     since: "1.3.4",
     icon: "torrent",
@@ -47,56 +77,16 @@ const CHANGES: Change[] = [
     credit: "abid112",
     action: "language",
   },
-  // 1.3.3
-  {
-    since: "1.3.3",
-    icon: "music",
-    title: tk("Audio in more formats"),
-    body: tk("Audio only in the video window saves MP3, M4A, Opus or FLAC."),
-  },
-  {
-    since: "1.3.3",
-    icon: "torrent",
-    title: tk("Faster torrents"),
-    body: tk("Peers can now connect to Prism too, and a torrent that stands still starts again by itself."),
-    credit: "MrBlizo",
-  },
-  {
-    since: "1.3.3",
-    icon: "sidebar",
-    title: tk("Sidebar sections"),
-    body: tk("Queues, Tools and Grabber can be hidden from the sidebar."),
-    credit: "Abosmra",
-    action: "appearance",
-  },
-  {
-    since: "1.3.3",
-    icon: "monitor",
-    title: tk("System title bar"),
-    body: tk("Prism's windows can have the system's own title bar and frame."),
-    credit: "limburatorul",
-    action: "appearance",
-  },
-  {
-    since: "1.3.3",
-    icon: "lock",
-    title: tk("Browser sign-in"),
-    body: tk("Choose the sites whose browser sign-in Prism may use for downloads."),
-    credit: "limburatorul",
-  },
-  {
-    since: "1.3.3",
-    icon: "globe",
-    title: tk("Persian"),
-    body: tk("Prism speaks Persian."),
-    credit: "EbiDevSharp",
-    action: "language",
-  },
 ];
 
 /** An update from `seen` brings something listed here (a release of fixes alone opens nothing). */
 export function bringsNews(seen: string): boolean {
-  return CHANGES.some((c) => versionNewer(c.since, seen));
+  return shown().some((c) => versionNewer(c.since, seen));
+}
+
+/** The changes for the UI language (some concern only one). */
+function shown(): Change[] {
+  return CHANGES.filter((c) => !c.lang || c.lang === getLanguage());
 }
 
 /** Where every version's changes are listed. */
@@ -116,7 +106,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Audio in more formats, faster torrents, a system title bar and Persian.")}</p>
+          <p className="text-secondary">{t("Playlists in their own folder, Kick, and fixes for Bandcamp downloads and torrents.")}</p>
         </div>
       </header>
 
@@ -144,7 +134,7 @@ export function WhatsNewSheet() {
         )}
       </section>
 
-      <ChangeList changes={CHANGES} />
+      <ChangeList changes={shown()} />
       <p className="whatsnew__older t-small text-secondary">
         {t("Every change, version by version:")}{" "}
         <button type="button" className="linkbtn" onClick={() => void openUrl(RELEASES_URL)}>
