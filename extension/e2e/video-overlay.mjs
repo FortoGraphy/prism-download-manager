@@ -69,7 +69,8 @@ try {
   await show(page, '#first');
   await overlay(page).getByRole('button', { name: 'Hide Prism for this video' }).press('Enter');
   await overlay(page).waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('[data-prism-video-button] .wrap[inert]').count(), 1);
+  // Hidden, the button leaves the page (#369).
+  await page.waitForFunction(() => !document.querySelector('[data-prism-video-button]'));
 
   // Replace the post and change its video URL, as feeds do when quality changes.
   await page.locator('#first').evaluate((video) => {
@@ -191,6 +192,132 @@ try {
   assert.equal(await menu(page).getByRole('menuitem', { name: 'Second post result' }).count(), 1);
   assert.equal(await menu(page).getByRole('menuitem', { name: 'Stale first post result' }).count(), 0);
   console.log('Late quality response stays attached to its original menu');
+
+  // #369: nothing over the video that makes Chromium composite it (RTX Video Super Resolution
+  // and HDR need the GPU's overlay), and the button exists only while it shows.
+  await page.keyboard.press('Escape');
+  await page.mouse.move(790, 640);
+  await page.waitForFunction(() => !document.querySelector('[data-prism-video-button]'), null, { timeout: 4000 });
+  await page.reload();
+  await show(page, '#first');
+  const styles = await page.evaluate(() => {
+    const root = document.querySelector('[data-prism-video-button]').shadowRoot;
+    return [...root.querySelectorAll('.wrap, .pill, .dismiss, .menu, .prism-mark')].map((el) => {
+      const s = getComputedStyle(el);
+      return { el: el.className.baseVal ?? el.className, backdrop: s.backdropFilter, filter: s.filter, shadow: s.boxShadow, animation: s.animationIterationCount, bg: s.backgroundColor };
+    });
+  });
+  for (const s of styles) {
+    assert.equal(s.backdrop, 'none', JSON.stringify(s));
+    assert.equal(s.filter, 'none', JSON.stringify(s));
+    assert.equal(s.shadow, 'none', JSON.stringify(s));
+    assert.notEqual(s.animation, 'infinite', JSON.stringify(s));
+  }
+  assert.match(styles.find((s) => String(s.el).includes('pill')).bg, /^rgb\(/, 'the button is opaque');
+  // The button follows the player when it changes size (theater / cinema mode).
+  await page.locator('#first').evaluate((video) => { video.style.width = '520px'; video.style.height = '260px'; });
+  await frames(page);
+  await frames(page);
+  const video = await page.locator('#first').boundingBox();
+  const controls = await page.locator('[data-prism-video-button] .controls').boundingBox();
+  assert.ok(Math.abs(controls.x + controls.width - (video.x + video.width - 10)) <= 2, `button ${JSON.stringify(controls)} video ${JSON.stringify(video)}`);
+  await page.mouse.move(790, 640);
+  await page.waitForFunction(() => !document.querySelector('[data-prism-video-button]'), null, { timeout: 4000 });
+  await show(page, '#first');
+  console.log('Plain button, out of the page when hidden, follows a resized player (#369)');
+
+  // #366 "Let me move the video button": off by default, then a grip, a remembered place per site.
+  const buttonBox = () => page.locator('[data-prism-video-button] .controls').boundingBox();
+  const near = (a, b, what) => assert.ok(Math.abs(a.x - b.x) <= 1.5 && Math.abs(a.y - b.y) <= 1.5, `${what}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+  await page.goto(feed);
+  await show(page, '#first');
+  assert.equal(await page.locator('[data-prism-video-button] .grip').isVisible(), false);
+  const usual = await buttonBox();
+  const pillAt = await page.locator('[data-prism-video-button] .pill').boundingBox();
+  await page.mouse.move(pillAt.x + 12, pillAt.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(pillAt.x - 140, pillAt.y + 100, { steps: 8 });
+  await page.mouse.up();
+  await frames(page);
+  near(await buttonBox(), usual, 'off: a press and move leaves the button where it was');
+  assert.equal(await menu(page).count(), 0);
+
+  await sw.evaluate(() => chrome.storage.local.set({ 'prism.movableButton': true }));
+  await page.locator('[data-prism-video-button] .grip').waitFor();
+  const grip = await page.locator('[data-prism-video-button] .grip').boundingBox();
+  const start = await buttonBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 150, grip.y + grip.height / 2 + 100, { steps: 10 });
+  await page.mouse.up();
+  await frames(page);
+  const moved = await buttonBox();
+  near(moved, { x: start.x - 150, y: start.y + 100 }, 'the button follows the drag');
+  assert.equal(await menu(page).count(), 0, 'the end of a drag opened the menu');
+  const stored = await sw.evaluate(async () => (await chrome.storage.local.get('prism.buttonPositions'))['prism.buttonPositions']);
+  assert.deepEqual(Object.keys(stored), ['127.0.0.1']);
+  // A drag far beyond the video leaves the button on it.
+  const pillNow = await page.locator('[data-prism-video-button] .pill').boundingBox();
+  await page.mouse.move(pillNow.x + 12, pillNow.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(pillNow.x + 600, pillNow.y + 500, { steps: 10 });
+  const videoBox = await page.locator('#first').boundingBox();
+  const far = await buttonBox();
+  assert.ok(far.x + far.width <= videoBox.x + videoBox.width + 1 && far.y + far.height <= videoBox.y + videoBox.height + 1, `left the video: ${JSON.stringify(far)}`);
+  await page.mouse.move(pillNow.x + 12, pillNow.y + 12, { steps: 10 });
+  await page.mouse.up();
+  await frames(page);
+  // Kept for the site: after a reload the button is where it was put.
+  await page.reload();
+  await show(page, '#first');
+  near(await buttonBox(), moved, 'the place is remembered');
+  // A plain click still opens the menu.
+  await overlay(page).getByRole('button', { name: 'Download' }).click();
+  await menu(page).waitFor();
+  await page.keyboard.press('Escape');
+  // Off again: the usual place, the stored one left alone (Options lists it).
+  await sw.evaluate(() => chrome.storage.local.set({ 'prism.movableButton': false }));
+  await page.locator('[data-prism-video-button] .grip').waitFor({ state: 'hidden' });
+  near(await buttonBox(), usual, 'off: the usual place');
+  console.log('Movable button: off by default, drag, kept on the video, remembered per site (#366)');
+
+  // #321: a Facebook post's video is named after the post, not "Facebook video #<id>". A local
+  // page stands in for facebook.com (nothing goes out).
+  await context.route('https://www.facebook.com/**', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: html(`<title>(3) Facebook</title><main id="player"><div role="feed">
+      <div role="article"><div data-ad-comet-preview="message"><span>Our trip to the mountains</span></div>
+        <a href="/watch/?v=1234567890123456">post</a><video id="first" src="/v1.mp4" preload="none"></video></div>
+      <div role="article"><div data-ad-comet-preview="message">The next post</div>
+        <video id="second" src="/v2.mp4" preload="none"></video></div></div></main>`),
+  }));
+  await sw.evaluate(async () => {
+    const key = 'prism.state';
+    const state = (await chrome.storage.local.get(key))[key];
+    await chrome.storage.local.set({ [key]: { ...state, settings: { ...state?.settings, videoSites: ['facebook.com'] } } });
+    const native = globalThis.__prism.native;
+    globalThis.sentVideos = [];
+    native.request = async (msg) => {
+      if (msg.type === 'probeVideo') return { title: 'Facebook video #1234567890123456', formats: [{ id: '720p', label: '720p', kind: 'video' }] };
+      if (msg.type === 'video') {
+        globalThis.sentVideos.push(msg);
+        return { accepted: true };
+      }
+      throw Object.assign(new Error('not here'), { code: 'unreachable' });
+    };
+  });
+  await page.goto('https://www.facebook.com/');
+  await show(page, '#first');
+  await overlay(page).getByRole('button', { name: 'Download' }).click();
+  await menu(page).getByRole('menuitem', { name: '720p' }).waitFor();
+  assert.equal(await menu(page).locator('.head .t').textContent(), 'Our trip to the mountains');
+  await menu(page).getByRole('menuitem', { name: '720p' }).click();
+  const sent = await sw.evaluate(async () => {
+    for (let i = 0; i < 100 && !globalThis.sentVideos.length; i++) await new Promise((r) => setTimeout(r, 20));
+    return globalThis.sentVideos[0];
+  });
+  assert.equal(sent?.title, 'Our trip to the mountains');
+  console.log('Facebook post video titled after the post, not its ID (#321)');
 } finally {
   await context?.close();
   site.close();

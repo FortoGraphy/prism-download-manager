@@ -234,6 +234,10 @@
 .aft .icon { color: var(--text-tertiary); }
 .aft.on { color: var(--text-primary); background: var(--accent-softer); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .aft.on .icon { color: var(--accent); }
+/* A queue's files (#397): the list keeps its full height and the tab scrolls. A grid item with
+   `overflow: hidden` may be squeezed into the space left, and it was: past the 11th file or so
+   the rest was cut off, impossible to see, drag or move. */
+.qbody--files { grid-auto-rows: max-content; }
 .files { border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border-subtle); overflow: hidden; }
 .frow2 { display: grid; grid-template-columns: 18px 22px 34px minmax(0, 1fr) 74px; align-items: center; gap: 10px; height: 40px; padding: 0 12px 0 8px; font-size: 12.5px; outline: none; }
 .frow2 + .frow2 { border-top: 1px solid var(--divider); }
@@ -377,3 +381,13 @@
 .whatsnew__star { display: flex; align-items: flex-start; gap: 8px; margin: 6px 2px 0; padding-top: 14px; border-top: 1px solid var(--divider); }
 .whatsnew__star .icon { flex: none; margin-top: 1px; }
 .about__star { font-size: 12.5px; }
+
+/* Settings: a short list edited as chips (file types to open, archive passwords). */
+.chiplist { flex: 1; min-width: 0; max-width: 360px; display: grid; gap: 6px; }
+.chip--edit { padding-inline-end: 4px; gap: 4px; color: var(--text-primary); }
+.chip__secret { letter-spacing: 1px; color: var(--text-tertiary); }
+.chip__x { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 10px; background: none; color: var(--text-tertiary); cursor: pointer; }
+.chip__x:hover { color: var(--text-primary); background: var(--control-bg-hover); }
+.chiplist__input { flex: 1; min-width: 110px; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); font: inherit; font-size: 12.5px; outline: none; }
+.chiplist__input:focus { background: var(--control-bg); box-shadow: inset 0 0 0 1px var(--accent-border); }
+.chiplist__note { font-size: 11.5px; line-height: 1.4; color: rgb(var(--warning-rgb) / 0.9); }

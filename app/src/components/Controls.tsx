@@ -50,7 +50,15 @@ export function Checkbox({
   );
   if (!children) return box;
   return (
-    <label className="check" onClick={() => onChange(!checked)}>
+    // preventDefault: a click on the text would otherwise also reach the box (a label clicks the
+    // control inside it), turning it straight back.
+    <label
+      className="check"
+      onClick={(e) => {
+        e.preventDefault();
+        onChange(!checked);
+      }}
+    >
       {box}
       <span>{children}</span>
     </label>
@@ -63,15 +71,17 @@ export function Segmented<T extends string>({
   onChange,
   size,
   label,
+  disabled,
 }: {
   value: T;
   options: { value: T; label: ReactNode; count?: number }[];
   onChange: (v: T) => void;
   size?: "sm";
   label: string;
+  disabled?: boolean;
 }) {
   return (
-    <div className={`segmented${size ? " segmented--sm" : ""}`} role="tablist" aria-label={label}>
+    <div className={`segmented${size ? " segmented--sm" : ""}`} role="tablist" aria-label={label} aria-disabled={disabled || undefined}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -79,6 +89,7 @@ export function Segmented<T extends string>({
           role="tab"
           className="segmented__item"
           aria-selected={o.value === value}
+          disabled={disabled}
           onClick={() => onChange(o.value)}
         >
           {o.label}
@@ -279,6 +290,15 @@ export function RateField({ value, onCommit, label, width = 130 }: { value: numb
   );
 }
 
+/** A list typed as text: one entry a line, or separated by commas, the Arabic comma (،, which
+ *  Persian and Arabic keyboards type) included. */
+export function splitList(text: string): string[] {
+  return text
+    .split(/[,،\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /** Editable list (one entry per line or comma-separated). */
 export function ListField({ value, onCommit, label, placeholder, rows = 3 }: { value: string[]; onCommit: (v: string[]) => void; label: string; placeholder?: string; rows?: number }) {
   const [local, setLocal] = useState(value.join(", "));
@@ -293,7 +313,7 @@ export function ListField({ value, onCommit, label, placeholder, rows = 3 }: { v
       spellCheck={false}
       onChange={(e) => setLocal(e.target.value)}
       onBlur={() => {
-        const list = local.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+        const list = splitList(local);
         if (list.join(",") !== value.join(",")) onCommit(list);
       }}
     />

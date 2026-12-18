@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { byteTicks, dayKey, lastDays, sumDays } from "./StatisticsSection";
+import { splitList } from "../../components/Controls";
+import { byteTicks, dayKey, lastDays, statisticsSites, sumDays } from "./StatisticsSection";
 
 describe("statistics page", () => {
+  it("keeps the sites to hide as host names, and turns down an edit with a bad one (PR #380)", () => {
+    expect(statisticsSites(["https://user:pass@www.Example.com:8443/file?token=secret", "*.EXAMPLE.com.", "files.example.org"])).toEqual(["example.com", "files.example.org"]);
+    expect(statisticsSites(["bücher.example"])).toEqual(["xn--bcher-kva.example"]);
+    expect(statisticsSites(["example.org", "bad domain"])).toBeNull();
+    expect(statisticsSites(["bad%20domain.com"])).toBeNull();
+    expect(statisticsSites(["*"])).toBeNull();
+    expect(statisticsSites(["192.168.1.20", "BitTorrent"])).toEqual(["192.168.1.20", "bittorrent"]);
+    expect(statisticsSites([])).toEqual([]);
+  });
+
+  it("splits a typed list at commas, the Arabic comma and new lines", () => {
+    expect(splitList("example.com، files.example.org,cdn.example.net\n  b.example ,, ")).toEqual(["example.com", "files.example.org", "cdn.example.net", "b.example"]);
+  });
+
   it("counts the days on this computer's calendar", () => {
     const now = new Date(2026, 2, 2, 0, 30); // 2 March, just after midnight
     expect(dayKey(now)).toBe("2026-03-02");

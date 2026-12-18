@@ -4,12 +4,13 @@ import { handleDrop } from "../lib/drop";
 import { win } from "../lib/win";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
-import { api } from "../lib/api";
+import { api, onAppEvent } from "../lib/api";
 import { t } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { attempt, toast, useUi } from "../lib/ui";
 import { BottomPane } from "./BottomPane";
 import { useWhatsNew } from "./sheets/WhatsNewSheet";
+import { useAnnouncements } from "./sheets/AnnouncementSheet";
 import { ConnectBanner } from "./BrowserConnect";
 import { Dialogs } from "./dialogs/Dialogs";
 import { DownloadTable } from "./DownloadTable";
@@ -73,6 +74,7 @@ export function MainWindow() {
   useCoreNotifications();
   useMissingFiles();
   useWhatsNew();
+  useAnnouncements();
 
   // ---- drag & drop of links / .torrent files anywhere on the window -------------------
   const onDragOver = (e: React.DragEvent) => {
@@ -128,7 +130,8 @@ export function MainWindow() {
 }
 
 /** Marks finished downloads whose file was moved or deleted outside Prism (#225): checked soon
- * after opening, when the window comes back to the front, and every minute while it's shown. */
+ * after opening, when the window comes back to the front, and every minute while it's shown;
+ * and at once when files dragged out of Prism were moved by the drop (#355). */
 function useMissingFiles() {
   useEffect(() => {
     let last = 0;
@@ -140,7 +143,12 @@ function useMissingFiles() {
     const first = window.setTimeout(check, 1500);
     const every = window.setInterval(() => document.visibilityState === "visible" && check(), 60_000);
     window.addEventListener("focus", check);
+    let off: (() => void) | undefined;
+    let gone = false;
+    void onAppEvent("files-moved", () => void useApp.getState().refreshMissing()).then((u) => (gone ? u() : (off = u)));
     return () => {
+      gone = true;
+      off?.();
       window.clearTimeout(first);
       window.clearInterval(every);
       window.removeEventListener("focus", check);

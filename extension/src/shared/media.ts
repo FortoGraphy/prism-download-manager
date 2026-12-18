@@ -98,7 +98,7 @@ const POST_PATHS: RegExp[] = [
   /^\/share\/[rv]\/[\w-]+/, // facebook.com share links
   /^\/shorts\/[\w-]+/, // youtube.com
   /^\/video\/[\w-]+/, // dailymotion.com, bilibili.com, ok.ru
-  /^\/[^/]+\/clip\/[\w-]+/, // twitch.tv clips
+  /^\/[^/]+\/clips?\/[\w-]+/, // twitch.tv clips, kick.com/<channel>/clips/<id> (its /videos/<id> match the pattern above)
   /^\/\d{5,}(?:\/[0-9a-f]{6,})?\/?$/, // vimeo.com
   /^\/watch\/[a-z]{2}\d+/, // nicovideo.jp
   /^\/v[a-z0-9]+-[\w-]+\.html/, // rumble.com

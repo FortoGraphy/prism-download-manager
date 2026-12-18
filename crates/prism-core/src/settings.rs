@@ -21,14 +21,94 @@ pub struct Settings {
     pub clipboard: Clipboard,
     pub grabber: Grabber,
     pub antivirus: Antivirus,
+    /// Extracting finished archives (#339, #345).
+    pub archives: ArchiveSettings,
     pub video: Video,
     pub hugging_face: HuggingFace,
     /// AI agents (MCP) and scripts controlling Prism (#232).
     pub automation: Automation,
+    /// Prism Send: files and text to nearby devices.
+    pub send: SendSettings,
+    /// Notes from Prism's authors, shown now and then (`announcements.rs`).
+    pub announcements: AnnouncementSettings,
+    /// Sites left out of Settings › Statistics, with their subdomains (PR #380). Their history
+    /// is kept, and comes back when a site is taken off the list.
+    pub hidden_statistics_sites: Vec<String>,
     pub shortcuts: BTreeMap<String, String>,
     pub onboarding_done: bool,
     /// The app version whose "What's new" the user has seen ("" before 1.1.0).
     pub last_seen_version: String,
+}
+
+/// Announcements from Prism's authors.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AnnouncementSettings {
+    /// Prism asks for them and shows the new ones.
+    pub enabled: bool,
+    /// The ids of those already shown, newest last.
+    pub seen: Vec<String>,
+}
+
+impl Default for AnnouncementSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            seen: Vec::new(),
+        }
+    }
+}
+
+/// Prism Send: files and text to and from nearby devices on the same network. It listens only
+/// while its window is open.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SendSettings {
+    /// This device's name for the others ("" until a ready-made one is picked on first use).
+    pub alias: String,
+    /// Where received files go ("" = `Prism Send` in the download folder).
+    pub folder: String,
+    /// Received files also show up in the download list.
+    pub add_to_list: bool,
+    /// Devices whose files come in without asking.
+    pub favourites: Vec<SendFavourite>,
+    /// Asked of every sender when not empty.
+    pub pin: String,
+    /// Big files to another Prism go over several connections at once.
+    pub fast: bool,
+}
+
+impl Default for SendSettings {
+    fn default() -> Self {
+        Self {
+            alias: String::new(),
+            folder: String::new(),
+            add_to_list: true,
+            favourites: Vec::new(),
+            pin: String::new(),
+            fast: true,
+        }
+    }
+}
+
+impl SendSettings {
+    /// The folder received files go to.
+    pub fn receive_dir(&self, downloads: &Downloads) -> PathBuf {
+        if self.folder.trim().is_empty() {
+            downloads.default_dir.join("Prism Send")
+        } else {
+            PathBuf::from(self.folder.trim())
+        }
+    }
+}
+
+/// A device whose files are accepted without asking, known by its certificate.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SendFavourite {
+    pub fingerprint: String,
+    /// Its name when it was added (shown while it's away).
+    pub alias: String,
 }
 
 /// AI agents and scripts controlling Prism (#232): `prism-native-host mcp` (an MCP server) and
@@ -186,6 +266,9 @@ pub struct Appearance {
     /// The system's own title bar and window frame instead of Prism's (#236). Not for the mini
     /// window and the drop zone, which are small floating panels.
     pub system_title_bar: bool,
+    /// Lightweight mode (#396), for older graphics cards and slow PCs: no glass, window material,
+    /// shadows or animations, whatever the settings above say. Off by default.
+    pub lightweight: bool,
     pub visible_columns: Vec<String>,
     /// Just the download list: no sidebar, details pane or tips (like a classic download manager).
     pub compact_view: bool,
@@ -209,6 +292,12 @@ impl Appearance {
     pub fn ui_zoom(&self) -> f64 {
         f64::from(self.ui_scale.clamp(80, 200)) / 100.0
     }
+
+    /// Whether the OS material (Mica / vibrancy) goes behind the window: lightweight mode (#396)
+    /// turns it off.
+    pub fn material(&self) -> bool {
+        self.window_material && !self.lightweight
+    }
 }
 
 impl Default for Appearance {
@@ -223,6 +312,7 @@ impl Default for Appearance {
             reduce_transparency: false,
             window_material: true,
             system_title_bar: false,
+            lightweight: false,
             visible_columns: [
                 "name", "size", "status", "progress", "speed", "eta", "added",
             ]
@@ -296,6 +386,12 @@ pub struct Downloads {
     pub use_server_timestamp: bool,
     /// Mark finished files as downloaded from the internet (Windows' Mark of the Web, #348).
     pub mark_of_the_web: bool,
+    /// Open a finished file of a type in [`Self::open_types`] with its app (#391). The Download
+    /// File and Download Video windows can turn it on or off for one download.
+    pub open_when_finished: bool,
+    /// Extensions [`Self::open_when_finished`] opens ("pdf"), without dots. Programs and scripts
+    /// are never opened, whatever is here (see [`never_opens`]).
+    pub open_types: Vec<String>,
 }
 
 impl Default for Downloads {
@@ -318,8 +414,83 @@ impl Default for Downloads {
             auto_start: true,
             use_server_timestamp: false,
             mark_of_the_web: true,
+            open_when_finished: false,
+            open_types: vec!["pdf".into()],
         }
     }
+}
+
+impl Downloads {
+    /// Whether "Open when finished" covers files named like `file_name`: on, its type listed, and
+    /// not a type that is never opened.
+    pub fn opens_type(&self, file_name: &str) -> bool {
+        let ext = extension(file_name);
+        self.open_when_finished
+            && !ext.is_empty()
+            && !never_opens(file_name)
+            && self
+                .open_types
+                .iter()
+                .any(|t| t.trim().trim_start_matches('.').eq_ignore_ascii_case(&ext))
+    }
+}
+
+/// File types "Open when finished" never opens (#391): programs, installers, scripts, shortcuts
+/// and anything else the system would run rather than show. The UI's list editor refuses them
+/// too (`app/src/lib/openTypes.ts` has the same list).
+#[rustfmt::skip]
+pub const NEVER_OPEN: &[&str] = &[
+    // Windows programs, installers and what runs them.
+    "exe", "com", "scr", "pif", "cpl", "msc", "msi", "msp", "mst", "msix", "msixbundle", "appx",
+    "appxbundle", "appinstaller", "application", "appref-ms", "gadget", "dll", "ocx", "sys", "drv",
+    "efi",
+    // Scripts and the shell.
+    "bat", "cmd", "ps1", "psm1", "psd1", "ps1xml", "psc1", "psc2", "vbs", "vbe", "js", "jse",
+    "wsf", "wsh", "wsc", "ws", "hta", "sct", "shb", "shs", "msh", "msh1", "msh2", "mshxml",
+    "msh1xml", "msh2xml", "py", "pyw", "pyc", "pyz", "pl", "rb", "php", "lua", "tcl", "jar",
+    "class", "sh", "bash", "zsh", "ksh", "csh", "fish", "command", "tool", "run", "bin", "out",
+    "elf", "so", "dylib",
+    // Shortcuts, settings and links that run something.
+    "lnk", "url", "website", "scf", "inf", "ins", "isp", "reg", "library-ms", "searchconnector-ms",
+    "settingcontent-ms", "diagcab", "xbap", "xll", "chm", "hlp", "desktop", "webloc", "inetloc",
+    "fileloc",
+    // macOS and Linux apps and installers.
+    "app", "dmg", "pkg", "mpkg", "prefpane", "kext", "workflow", "action", "scpt", "applescript",
+    "terminal", "deb", "rpm", "appimage", "flatpak", "flatpakref", "snap", "apk", "apks", "xapk",
+    // Disk images, which open by being mounted.
+    "iso", "img", "vhd", "vhdx",
+];
+
+/// Whether "Open when finished" must never open a file named like this (no type at all
+/// included: macOS runs such files in the Terminal).
+pub fn never_opens(file_name: &str) -> bool {
+    let ext = extension(file_name);
+    ext.is_empty() || NEVER_OPEN.contains(&ext.as_str())
+}
+
+/// The lower-case extension of a file name ("" for none).
+fn extension(file_name: &str) -> String {
+    let name = file_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(file_name)
+        .trim_end_matches(['.', ' ']);
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// Settings › Downloads › Archives (#339, #345).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ArchiveSettings {
+    /// Extract a finished archive (ZIP, 7z, RAR, tar…) into a folder next to it.
+    pub auto_extract: bool,
+    /// Delete the archive once every file in it was extracted.
+    pub delete_after: bool,
+    /// Passwords tried, in this order, for encrypted archives.
+    pub passwords: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -426,6 +597,8 @@ pub struct Capture {
     /// Do not capture files smaller than this (KiB, 0 = no minimum).
     pub min_size_kb: u64,
     pub bypass_key: BypassKey,
+    /// Invert the key (#191): the browser keeps every download unless the key is held on the click.
+    pub hold_to_capture: bool,
     pub video_button: bool,
     /// "full" (the "Download" pill) or "compact" (a small round Prism button, #215).
     pub video_button_style: String,
@@ -457,6 +630,13 @@ pub const DEFAULT_CAPTURE_EXTENSIONS: &[&str] = &[
     "wmv", "xz", "z", "zip", "zst",
 ];
 
+impl Capture {
+    /// "Capture only with the key" (#191) is in effect: with no key there is nothing to hold.
+    pub fn holds_to_capture(&self) -> bool {
+        self.hold_to_capture && self.bypass_key != BypassKey::None
+    }
+}
+
 impl Default for Capture {
     fn default() -> Self {
         Self {
@@ -485,6 +665,7 @@ impl Default for Capture {
             ],
             min_size_kb: 0,
             bypass_key: BypassKey::Alt,
+            hold_to_capture: false,
             video_button: true,
             video_button_style: "full".into(),
             video_min_duration_secs: 0,
@@ -725,6 +906,7 @@ mod tests {
         assert_eq!(s.downloads.max_connections, 32);
         assert_eq!(s.downloads.secondary_action, SecondaryDownloadAction::Later);
         assert!(!s.general.hide_tray_icon);
+        assert!(s.hidden_statistics_sites.is_empty());
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
     }
 
@@ -874,6 +1056,75 @@ mod tests {
     }
 
     #[test]
+    fn open_when_finished_never_opens_programs() {
+        let mut d = Downloads::default();
+        // Off until turned on, PDF listed.
+        assert!(!d.opens_type("a.pdf"));
+        d.open_when_finished = true;
+        assert!(d.opens_type("Report.PDF"));
+        assert!(d.opens_type("dir/Report.pdf"));
+        assert!(!d.opens_type("song.mp3"));
+        d.open_types = vec!["exe".into(), ".MP3".into(), " ".into(), "sh".into()];
+        assert!(d.opens_type("song.mp3"));
+        // Listed, yet never opened.
+        assert!(!d.opens_type("setup.exe"));
+        assert!(!d.opens_type("install.sh"));
+        for name in [
+            "a.exe",
+            "a.BAT",
+            "a.cmd",
+            "a.ps1",
+            "a.vbs",
+            "a.js",
+            "a.jar",
+            "x.lnk",
+            "x.url",
+            "x.reg",
+            "x.app",
+            "x.dmg",
+            "x.pkg",
+            "x.deb",
+            "x.AppImage",
+            "x.apk",
+            "x.desktop",
+            "x.msi",
+            "x.scr",
+            "x.hta",
+            "README",
+            "noext.",
+            "a.pdf.exe",
+            ".bashrc",
+            "a.exe. ",
+        ] {
+            assert!(never_opens(name), "{name}");
+        }
+        assert!(!never_opens("a.exe.pdf"));
+        assert!(!never_opens("movie.mkv"));
+    }
+
+    #[test]
+    fn archive_and_open_settings_load_from_older_documents() {
+        let old: Settings = serde_json::from_str(r#"{"downloads":{"autoStart":false}}"#).unwrap();
+        assert!(!old.downloads.open_when_finished);
+        assert_eq!(old.downloads.open_types, ["pdf"]);
+        assert_eq!(old.archives, ArchiveSettings::default());
+        assert!(!old.archives.auto_extract && !old.archives.delete_after);
+        let mut s = Settings::default();
+        s.apply_patch(&serde_json::json!({
+            "archives": {"autoExtract": true, "passwords": ["one", "two"]},
+            "downloads": {"openWhenFinished": true, "openTypes": ["pdf", "mp4"]}
+        }))
+        .unwrap();
+        assert!(s.archives.auto_extract && !s.archives.delete_after);
+        assert_eq!(s.archives.passwords, ["one", "two"]);
+        assert!(s.downloads.opens_type("clip.mp4"));
+        let wire = serde_json::to_value(&s).unwrap();
+        assert_eq!(wire["archives"]["autoExtract"], true);
+        assert_eq!(wire["archives"]["deleteAfter"], false);
+        assert_eq!(wire["downloads"]["openTypes"][1], "mp4");
+    }
+
+    #[test]
     fn calendar_setting_defaults_and_patches() {
         let mut s = Settings::default();
         assert_eq!(s.general.calendar, Calendar::Jalali);
@@ -883,5 +1134,25 @@ mod tests {
         // Older settings without `calendar` deserialize cleanly to the default.
         let old: General = serde_json::from_str(r#"{"language":"fa"}"#).unwrap();
         assert_eq!(old.calendar, Calendar::Jalali);
+    }
+
+    #[test]
+    fn lightweight_mode_is_off_until_turned_on() {
+        // Settings from before it (#396) load with it off.
+        let old: Settings =
+            serde_json::from_str(r#"{"appearance":{"theme":"dark","windowMaterial":true}}"#)
+                .unwrap();
+        assert!(!old.appearance.lightweight);
+        assert!(old.appearance.window_material);
+        let mut s = Settings::default();
+        assert!(!s.appearance.lightweight);
+        s.apply_patch(&serde_json::json!({"appearance": {"lightweight": true}}))
+            .unwrap();
+        assert!(s.appearance.lightweight);
+        // The settings it overrides keep their own values for when it's off again.
+        assert!(s.appearance.window_material);
+        assert!(!s.appearance.material());
+        s.appearance.lightweight = false;
+        assert!(s.appearance.material());
     }
 }

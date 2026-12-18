@@ -1,4 +1,4 @@
-import { setDocumentLanguage, t } from '../shared/i18n';
+import { initLanguage, onLanguageChange, setDocumentLanguage, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, type StreamFamily, groupStreams, humanSize, variantLabel } from '../shared/media';
@@ -239,7 +239,14 @@ api.runtime.onMessage.addListener((msg: { kind?: string; tabId?: number }) => {
   return false;
 });
 
+onLanguageChange(() => {
+  setDocumentLanguage();
+  if (state) render();
+});
+
 (async () => {
+  await initLanguage();
+  setDocumentLanguage();
   const q = new URLSearchParams(location.search).get('tabId');
   if (q) tabId = Number(q);
   else {

@@ -6,3 +6,4 @@
 *.wav binary
 *.webp binary
 *.ps1 text eol=crlf
+*.rar binary

@@ -5,7 +5,7 @@ import { patchSettings } from "../../lib/actions";
 import { api } from "../../lib/api";
 import { getLanguage, t, tk } from "../../lib/i18n";
 import { openUrl, REPO_URL } from "../../lib/links";
-import { openTools } from "../../lib/tools";
+import { openSend, openTools } from "../../lib/tools";
 import { useApp } from "../../lib/store";
 import { useUi } from "../../lib/ui";
 import { versionNewer } from "../../lib/version";
@@ -17,7 +17,7 @@ type Change = {
   title: string;
   body: string;
   credit?: string;
-  action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" | "automation";
+  action?: "sounds" | "language" | "appearance" | "model" | "tools" | "statistics" | "automation" | "send" | "guide" | "downloads";
   /** Shown only in this UI language. */
   lang?: string;
 };
@@ -28,6 +28,75 @@ type Change = {
  * where they're shown; `since` is the version that brought it; `credit` is the contributor's handle.
  */
 const CHANGES: Change[] = [
+  {
+    since: "1.4.0",
+    icon: "send",
+    title: tk("Prism Send (beta)"),
+    body: tk("Send files, folders and text to phones and computers on the same Wi-Fi, straight from your downloads. Send faster with Prism."),
+    action: "send",
+  },
+  {
+    since: "1.4.0",
+    icon: "settings",
+    title: tk("Setup guide"),
+    body: tk("Settings › General walks you through the look, the layout, downloads and windows, and saves it all at the end."),
+    action: "guide",
+  },
+  {
+    since: "1.4.0",
+    icon: "file-archive",
+    title: tk("Archives unpack themselves"),
+    body: tk("ZIP, 7z, RAR and tar files can be extracted when they finish, with your saved passwords."),
+    action: "downloads",
+  },
+  {
+    since: "1.4.0",
+    icon: "open-file",
+    title: tk("Open files when they finish"),
+    body: tk("Tick it in the download window, or turn it on for types like PDF in Settings › Downloads."),
+  },
+  {
+    since: "1.4.0",
+    icon: "bolt",
+    title: tk("Lightweight mode"),
+    body: tk("For older graphics cards and slow PCs: no glass, shadows or animations. Download windows also draw less while they download."),
+    action: "appearance",
+  },
+  {
+    since: "1.4.0",
+    icon: "puzzle",
+    title: tk("Browser extension 1.4.0"),
+    body: tk("Magnet links, hold a key to send a download to Prism, a video button you can move, Kick and Douyin, and no double downloads in Firefox."),
+    credit: "limburatorul, EbiDevSharp, JlassiRafet, tousifnehal",
+  },
+  {
+    since: "1.4.0",
+    icon: "move",
+    title: tk("Drag to move"),
+    body: tk("A finished file dragged into a folder can be moved as well as copied, and Prism follows it."),
+  },
+  {
+    since: "1.4.0",
+    icon: "stats",
+    title: tk("Leave sites out of the statistics"),
+    body: tk("Statistics can skip the sites you list."),
+    credit: "abid112",
+    action: "statistics",
+  },
+  {
+    since: "1.4.0",
+    icon: "bell",
+    title: tk("Announcements"),
+    body: tk("Now and then, news from Prism's authors, like a new community. Settings › General turns them off."),
+  },
+  {
+    since: "1.4.0",
+    icon: "globe",
+    title: tk("Armenian"),
+    body: tk("Prism speaks Armenian."),
+    action: "language",
+  },
+  // 1.3.5
   {
     since: "1.3.5",
     icon: "playlist",
@@ -47,35 +116,6 @@ const CHANGES: Change[] = [
     body: tk("Dates use the Solar Hijri calendar; Settings › General can switch to Gregorian."),
     credit: "EbiDevSharp",
     lang: "fa",
-  },
-  // 1.3.4
-  {
-    since: "1.3.4",
-    icon: "torrent",
-    title: tk("Choose the files again"),
-    body: tk("A torrent's menu has Choose files… to change what it downloads."),
-    credit: "limburatorul",
-  },
-  {
-    since: "1.3.4",
-    icon: "download",
-    title: tk("Second button in download windows"),
-    body: tk("Download later, pick a queue, or always one queue: Settings › General."),
-    credit: "mmchokor",
-  },
-  {
-    since: "1.3.4",
-    icon: "proxy",
-    title: tk("Torrents through the proxy"),
-    body: tk("A SOCKS5 proxy can carry the torrents too."),
-  },
-  {
-    since: "1.3.4",
-    icon: "globe",
-    title: tk("Bangla"),
-    body: tk("Prism speaks Bangla."),
-    credit: "abid112",
-    action: "language",
   },
 ];
 
@@ -106,7 +146,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Playlists in their own folder, Kick, and fixes for Bandcamp downloads and torrents.")}</p>
+          <p className="text-secondary">{t("Prism Send, a setup guide, archives that unpack themselves and a lightweight mode.")}</p>
         </div>
       </header>
 
@@ -196,6 +236,21 @@ function ChangeList({ changes }: { changes: Change[] }) {
               {c.action === "tools" && (
                 <button type="button" className="linkbtn" onClick={() => openTools({ tab: "convert", paths: [] })}>
                   {t("Try it")}
+                </button>
+              )}
+              {c.action === "send" && (
+                <button type="button" className="linkbtn" onClick={() => openSend()}>
+                  {t("Try it")}
+                </button>
+              )}
+              {c.action === "guide" && (
+                <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "guide" })}>
+                  {t("Start the guide")}
+                </button>
+              )}
+              {c.action === "downloads" && (
+                <button type="button" className="linkbtn" onClick={() => openSheet({ kind: "settings", section: "downloads" })}>
+                  {t("Turn it on")}
                 </button>
               )}
               {c.action === "language" && (

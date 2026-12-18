@@ -1,5 +1,6 @@
-import { localizeDocument, t } from '../shared/i18n';
+import { initLanguage, localizeDocument, onLanguageChange, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
+import { MOVABLE_KEY, POSITIONS_KEY, type SavedSpots, normalizeSpots, withoutSites } from '../shared/button-position';
 import { prismMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
 import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
@@ -22,6 +23,7 @@ function fill(s: CaptureSettings, st?: StoredState): void {
   $<HTMLInputElement>('showVideoButton').checked = s.showVideoButton;
   $<HTMLInputElement>('compactVideoButton').checked = s.videoButtonStyle === 'compact';
   $<HTMLSelectElement>('bypassKey').value = s.bypassKey;
+  $<HTMLInputElement>('holdToCapture').checked = s.holdToCapture;
   $<HTMLTextAreaElement>('extensions').value = s.extensions.join(' ');
   $<HTMLTextAreaElement>('mimeTypes').value = s.mimeTypes.join('\n');
   $<HTMLInputElement>('minSize').value = String(Math.round(s.minSize / 1024));
@@ -42,6 +44,7 @@ function read(): Partial<CaptureSettings> {
     showVideoButton: $<HTMLInputElement>('showVideoButton').checked,
     videoButtonStyle: $<HTMLInputElement>('compactVideoButton').checked ? 'compact' : 'full',
     bypassKey: $<HTMLSelectElement>('bypassKey').value as CaptureSettings['bypassKey'],
+    holdToCapture: $<HTMLInputElement>('holdToCapture').checked,
     extensions: $<HTMLTextAreaElement>('extensions').value.split(/[\s,;]+/).filter(Boolean),
     mimeTypes: lines('mimeTypes'),
     minSize: Math.max(0, Number($<HTMLInputElement>('minSize').value) || 0) * 1024,
@@ -79,4 +82,77 @@ $('sync').addEventListener('click', async () => {
   } else setStatus(t('syncFailed', r?.error ?? t('noAnswer')), 'bad');
 });
 
-void load();
+// ---- "Let me move the video button" (#366): saved at once, apart from the form ---------------
+
+const movable = $<HTMLInputElement>('movableButton');
+const savedSites = $<HTMLElement>('saved-sites');
+const sitesList = $<HTMLUListElement>('sites');
+const removeBtn = $<HTMLButtonElement>('sites-remove');
+let spots: SavedSpots = {};
+/** Ticked sites; kept across re-renders so a change from a tab doesn't clear the choice. */
+const selected = new Set<string>();
+
+function renderSites(): void {
+  const hosts = Object.keys(spots).sort();
+  for (const h of [...selected]) if (!hosts.includes(h)) selected.delete(h);
+  sitesList.replaceChildren(
+    ...hosts.map((host) => {
+      const li = document.createElement('li');
+      li.className = 'site';
+      const label = document.createElement('label');
+      label.className = 'check';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = selected.has(host);
+      input.addEventListener('change', () => {
+        if (input.checked) selected.add(host);
+        else selected.delete(host);
+        removeBtn.disabled = selected.size === 0;
+      });
+      const name = document.createElement('span');
+      name.className = 'host';
+      name.textContent = host;
+      name.title = host;
+      label.append(input, name);
+      li.append(label);
+      return li;
+    }),
+  );
+  savedSites.hidden = hosts.length === 0;
+  removeBtn.disabled = selected.size === 0;
+}
+
+async function loadMovable(): Promise<void> {
+  const r = await api.storage.local.get([MOVABLE_KEY, POSITIONS_KEY]);
+  movable.checked = r[MOVABLE_KEY] === true;
+  spots = normalizeSpots(r[POSITIONS_KEY]);
+  renderSites();
+}
+
+movable.addEventListener('change', () => {
+  void api.storage.local.set({ [MOVABLE_KEY]: movable.checked });
+});
+
+removeBtn.addEventListener('click', async () => {
+  // Read again: the list on screen may be older than the stored one.
+  const r = await api.storage.local.get(POSITIONS_KEY);
+  spots = withoutSites(normalizeSpots(r[POSITIONS_KEY]), selected);
+  selected.clear();
+  await api.storage.local.set({ [POSITIONS_KEY]: spots });
+  renderSites();
+});
+
+api.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes[MOVABLE_KEY] || changes[POSITIONS_KEY])) void loadMovable();
+});
+
+onLanguageChange(() => {
+  localizeDocument();
+  void load();
+});
+
+void initLanguage().then(() => {
+  localizeDocument();
+  void loadMovable();
+  return load();
+});

@@ -3,7 +3,9 @@
 
 import { create } from "zustand";
 import { api, onCoreEvent } from "./api";
+import { isAsleep, onAsleepChange } from "./asleep";
 import { parseHex, setCustomAccent } from "./color";
+import { parseRoute } from "./route";
 import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
 import { applyZoom, uiZoom } from "./zoom";
 import type {
@@ -128,6 +130,29 @@ export const useApp = create<AppState>((set, get) => ({
   },
 }));
 
+/** Progress that came while the window was asleep: the latest of each download. */
+const sleepingProgress = new Map<string, Progress>();
+
+function applyProgress(payload: Progress[]) {
+  // #41: progress that arrives after its download finished would keep the row "downloading"
+  // until the window is opened again. A download that starts again always reports an active
+  // status (itemUpdated) before its first progress, so a stopped item's progress is stale.
+  const st = useApp.getState();
+  const progress = { ...st.progress };
+  for (const p of payload) {
+    const item = st.items[p.id];
+    if (!item || isActive(item.status)) progress[p.id] = p;
+  }
+  useApp.setState({ progress });
+}
+
+onAsleepChange(() => {
+  if (isAsleep() || !sleepingProgress.size) return;
+  const payload = [...sleepingProgress.values()];
+  sleepingProgress.clear();
+  applyProgress(payload);
+});
+
 export function handleEvent(e: CoreEvent) {
   const st = useApp.getState();
   switch (e.type) {
@@ -167,15 +192,13 @@ export function handleEvent(e: CoreEvent) {
       break;
     }
     case "progress": {
-      // #41: progress that arrives after its download finished would keep the row "downloading"
-      // until the window is opened again. A download that starts again always reports an active
-      // status (itemUpdated) before its first progress, so a stopped item's progress is stale.
-      const progress = { ...st.progress };
-      for (const p of e.payload) {
-        const item = st.items[p.id];
-        if (!item || isActive(item.status)) progress[p.id] = p;
+      // A minimized or hidden window keeps only the latest and shows it when it's back (#396):
+      // nobody sees its rows change four times a second.
+      if (isAsleep()) {
+        for (const p of e.payload) sleepingProgress.set(p.id, p);
+        break;
       }
-      useApp.setState({ progress });
+      applyProgress(e.payload);
       break;
     }
     case "queuesChanged":
@@ -213,6 +236,8 @@ export function handleEvent(e: CoreEvent) {
  * show the desktop, whatever it looks like, behind the light or dark theme.
  */
 let nativeMaterial = true;
+/** This window's frame has been set (see `applyAppearance`). */
+let frameSet = false;
 
 export function applyAppearance(s: Settings) {
   const root = document.documentElement;
@@ -225,13 +250,26 @@ export function applyAppearance(s: Settings) {
   root.dataset.accent = custom ? "custom" : a.accent || "prism";
   setCustomAccent(root, custom, theme === "light" ? "light" : "dark");
   root.dataset.density = a.density;
-  root.classList.toggle("no-blur", a.reduceTransparency);
-  const reduced =
-    a.motion === "reduced" || (a.motion === "system" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-  root.classList.toggle("reduce-motion", !!reduced);
-  root.classList.toggle("window-material", a.windowMaterial && nativeMaterial);
-  root.classList.toggle("system-frame", !!a.systemTitleBar);
+  // Lightweight mode (#396): no glass, material, shadows or animations, whatever the settings
+  // under it say (they keep their values for when it's off again).
+  const light = !!a.lightweight;
+  root.classList.toggle("lightweight", light);
+  root.classList.toggle("no-blur", a.reduceTransparency || light);
+  root.classList.toggle("reduce-motion", motionReduced(a));
+  root.classList.toggle("window-material", a.windowMaterial && nativeMaterial && !light);
+  // A dialog keeps the frame it was created with (only the main window's changes while it's
+  // open): with the class following the setting, one open at the switch lost its buttons.
+  if (!frameSet || parseRoute(location.hash).name === "main") {
+    root.classList.toggle("system-frame", !!a.systemTitleBar);
+    frameSet = true;
+  }
   applyZoom(uiZoom(s));
+}
+
+/** Motion is reduced: by the setting, by the system's when Prism follows it, or by lightweight mode. */
+export function motionReduced(a: Settings["appearance"]): boolean {
+  if (a.lightweight || a.motion === "reduced") return true;
+  return a.motion === "system" && typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
 if (typeof window !== "undefined") {

@@ -6,6 +6,7 @@ import { IS_FIREFOX, api } from '../shared/api';
 import type { NativeError } from '../shared/correlator';
 import type { ActionResult, InternalMessage, PopupState } from '../shared/messages';
 import { streamRowCount, visibleMedia } from '../shared/media';
+import { initLanguage, onLanguageChange } from '../shared/i18n';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
 import { reflectConnection, setTabCount } from './badge';
@@ -33,6 +34,11 @@ native.onResult((ok, err, reply) => {
   }
 });
 onConnectionChange(reflectConnection);
+onLanguageChange(() => {
+  void createMenus();
+  reflectConnection(getConnection());
+});
+void initLanguage();
 
 initRequestTracking();
 initSniffer();
@@ -61,7 +67,7 @@ async function hello(noLaunch = true, forceSettings = false): Promise<void> {
     { type: 'hello', protocol: PROTOCOL_VERSION, version: EXTENSION_VERSION, browser: detectBrowser(), userAgent: userAgent(), ...(kind ? { installType: kind } : {}) },
     { noLaunch, timeoutMs: noLaunch ? 4000 : 12000 },
   );
-  await applyAppSettings(reply.settings, reply.app?.version, forceSettings);
+  await applyAppSettings(reply.settings, reply.app?.version, forceSettings, reply.language);
 }
 
 function helloQuietly(): void {

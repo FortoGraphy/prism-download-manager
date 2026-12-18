@@ -540,26 +540,32 @@ pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> Cmd
         .map_err(err)
 }
 
-/// "Extract" in the Download complete window (#56): a finished ZIP goes into a new folder beside
-/// it, which then opens.
+/// "Extract" (the Download complete window, the list's "Extract here", "Enter password", #56,
+/// #339): a finished archive goes into a new folder beside it, which opens when `open` says so.
+/// `password` is tried instead of the saved ones and kept when `remember` is set and it fits.
+/// What went wrong comes back as `reason` ("needsPassword", "missingParts", …), not an error.
 #[tauri::command]
-pub async fn extract_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
-    let item = core.item(&id).ok_or("unknown item")?;
-    let path = item.path();
-    if item.status != prism_core::model::Status::Completed
-        || !path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-    {
-        return Err("not a finished ZIP".into());
-    }
-    let dir = tokio::task::spawn_blocking(move || prism_core::unzip::extract_zip(&path))
+pub async fn extract_item(
+    core: State<'_, Core>,
+    app: AppHandle,
+    id: String,
+    password: Option<String>,
+    remember: Option<bool>,
+    open: Option<bool>,
+) -> CmdResult<prism_core::manager::ExtractOutcome> {
+    let core = core.inner().clone();
+    let out = core
+        .extract_item(&id, password, remember.unwrap_or(false))
         .await
-        .map_err(err)?
         .map_err(|e| format!("{e:#}"))?;
-    app.opener()
-        .open_path(dir.to_string_lossy(), None::<&str>)
-        .map_err(err)
+    if open.unwrap_or(true)
+        && let Some(dir) = &out.folder
+    {
+        app.opener()
+            .open_path(dir.to_string_lossy(), None::<&str>)
+            .map_err(err)?;
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -590,7 +596,7 @@ pub async fn start_file_drag(
     if !path.exists() {
         return Err("file not found".into());
     }
-    start_native_drag(window, vec![path]).await
+    start_native_drag(window, core.inner().clone(), vec![(id, path)]).await
 }
 
 /// Drags finished downloads out of the main list (#245): the files of `ids` that are finished and
@@ -601,25 +607,53 @@ pub async fn start_files_drag(
     window: tauri::WebviewWindow,
     ids: Vec<String>,
 ) -> CmdResult<()> {
-    let paths: Vec<PathBuf> = ids
+    let files: Vec<(String, PathBuf)> = ids
         .iter()
         .filter_map(|id| core.item(id))
         .filter(|item| item.status == prism_core::model::Status::Completed)
-        .map(|item| item.path())
-        .filter(|path| path.exists())
+        .map(|item| (item.id.clone(), item.path()))
+        .filter(|(_, path)| path.exists())
         .collect();
-    if paths.is_empty() {
+    if files.is_empty() {
         return Err("file not found".into());
     }
-    start_native_drag(window, paths).await
+    start_native_drag(window, core.inner().clone(), files).await
 }
 
 /// Ends when the drag has started (macOS) or the file was dropped (Windows), with the reason
 /// when it couldn't start: it used to fail without a word (#245).
+///
+/// Windows (#355): the files can be moved as well as copied, as Explorer decides (it moves
+/// within a drive, copies to another; Shift and Ctrl choose). A download whose file was moved
+/// follows it to its new folder (see `dragged`). macOS copies.
 #[cfg(any(windows, target_os = "macos"))]
-async fn start_native_drag(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> CmdResult<()> {
+async fn start_native_drag(
+    window: tauri::WebviewWindow,
+    core: Core,
+    files: Vec<(String, PathBuf)>,
+) -> CmdResult<()> {
     const DRAG_ICON: &[u8] = include_bytes!("../icons/64x64.png");
     let target = window.clone();
+    let paths: Vec<PathBuf> = files.iter().map(|(_, path)| path.clone()).collect();
+    #[cfg(windows)]
+    let (mode, on_drop) = {
+        let app = window.app_handle().clone();
+        let dragged = crate::dragged::dragged(files);
+        let on_drop = move |result: drag::DragResult, _cursor: drag::CursorPosition| {
+            if matches!(result, drag::DragResult::Moved) {
+                crate::dragged::follow(app.clone(), core.clone(), dragged.clone());
+            }
+        };
+        (drag::DragMode::CopyOrMove, on_drop)
+    };
+    #[cfg(not(windows))]
+    let (mode, on_drop) = {
+        let _ = (core, files);
+        (
+            drag::DragMode::Copy,
+            |_result: drag::DragResult, _cursor: drag::CursorPosition| {},
+        )
+    };
     let (done, outcome) = tokio::sync::oneshot::channel::<CmdResult<()>>();
     // OLE DoDragDrop (Windows) and NSDraggingSession (macOS) both have to run on the UI thread.
     window
@@ -640,8 +674,11 @@ async fn start_native_drag(window: tauri::WebviewWindow, paths: Vec<PathBuf>) ->
                     &target,
                     drag::DragItem::Files(paths),
                     drag::Image::Raw(DRAG_ICON.to_vec()),
-                    |_result, _cursor| {},
-                    drag::Options::default(),
+                    on_drop,
+                    drag::Options {
+                        mode,
+                        ..Default::default()
+                    },
                 )
             }));
             let result = match started {
@@ -674,7 +711,11 @@ fn mouse_button_down() -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-async fn start_native_drag(_window: tauri::WebviewWindow, _paths: Vec<PathBuf>) -> CmdResult<()> {
+async fn start_native_drag(
+    _window: tauri::WebviewWindow,
+    _core: Core,
+    _files: Vec<(String, PathBuf)>,
+) -> CmdResult<()> {
     Err("dragging files out is not supported on this platform yet".into())
 }
 
@@ -1101,5 +1142,7 @@ pub async fn clipboard_write(text: String) -> CmdResult<()> {
 
 #[tauri::command]
 pub async fn data_dir(app: AppHandle) -> CmdResult<PathBuf> {
-    Ok(crate::packaged::shown_data_dir(app.state::<Core>().data_dir()))
+    Ok(crate::packaged::shown_data_dir(
+        app.state::<Core>().data_dir(),
+    ))
 }

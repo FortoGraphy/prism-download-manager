@@ -1,7 +1,7 @@
 // Types mirroring prism-core (serde camelCase). Keep in sync with
 // crates/prism-core/src/{model,settings,events}.rs.
 
-export type ItemKind = "http" | "ftp" | "hls" | "dash" | "video" | "torrent";
+export type ItemKind = "http" | "ftp" | "hls" | "dash" | "video" | "torrent" | "received";
 export type Status =
   | "idle"
   | "queued"
@@ -61,6 +61,32 @@ export interface DownloadItem {
   mirrors: string[];
   grabberProject?: string | null;
   media?: MediaInfo | null;
+  /** How it was fetched; also what became of its archive (`archive`, #339) and the download
+   * window's "Open when finished" (`openWhenFinished`, #391). */
+  request?: { archive?: ArchiveNote; openWhenFinished?: boolean } | null;
+}
+
+/** What became of a finished archive's extraction (Settings › Downloads › Archives, #339). */
+export interface ArchiveNote {
+  state: "extracting" | "extracted" | "needsPassword" | "waiting" | "failed";
+  /** The folder the files went into. */
+  folder?: string;
+  /** Why it failed or waits: "missingParts", "damaged", "noSpace", "tooBig", "unsupported", "io", "interrupted". */
+  reason?: string;
+  /** The error, or the parts still missing (English). */
+  detail?: string;
+  /** Entries left out (links, paths outside the folder). */
+  skipped?: number;
+  /** The archive was deleted after extracting. */
+  deleted?: boolean;
+}
+
+/** What "Extract" answers: the folder, or why not (`reason` as in ArchiveNote, or "needsPassword" / "busy"). */
+export interface ExtractOutcome {
+  folder?: string | null;
+  reason?: string | null;
+  detail?: string | null;
+  skipped: number;
 }
 
 export interface Progress {
@@ -244,6 +270,9 @@ export interface Settings {
     windowMaterial: boolean;
     /** The system's title bar and frame instead of Prism's (#236). */
     systemTitleBar?: boolean;
+    /** Lightweight mode (#396): no glass, window material, shadows or animations, for older
+     *  graphics cards and slow PCs. Missing in settings from before 1.4.0. */
+    lightweight?: boolean;
     visibleColumns: string[];
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;
@@ -279,6 +308,18 @@ export interface Settings {
     useServerTimestamp: boolean;
     /** Windows' Mark of the Web on finished files (#348). */
     markOfTheWeb: boolean;
+    /** Open a finished file of a type in `openTypes` with its app (#391). */
+    openWhenFinished: boolean;
+    /** Extensions without dots ("pdf"). Programs and scripts never open (lib/openTypes.ts). */
+    openTypes: string[];
+  };
+  /** Extracting finished archives (#339, #345). */
+  archives: {
+    autoExtract: boolean;
+    /** Delete the archive once every file in it was extracted. */
+    deleteAfter: boolean;
+    /** Tried in this order for encrypted archives. */
+    passwords: string[];
   };
   connection: {
     userAgent: string;
@@ -308,6 +349,8 @@ export interface Settings {
     sessionSites?: string[];
     minSizeKb: number;
     bypassKey: "alt" | "ctrl" | "shift" | "none";
+    /** Invert the key (#191): the browser keeps every download unless the key is held while clicking. */
+    holdToCapture: boolean;
     videoButton: boolean;
     /** The extension's button on videos: the "Download" pill or a small round Prism icon (#215). */
     videoButtonStyle?: "full" | "compact";
@@ -329,6 +372,13 @@ export interface Settings {
   clipboard: { monitor: boolean; ask: boolean };
   /** AI agents (MCP) and scripts may control Prism (#232); missing in settings from before 1.3.0. */
   automation?: { enabled: boolean };
+  /** Notes from Prism's authors (1.4.0); missing in settings from before. */
+  announcements?: { enabled: boolean; seen: string[] };
+  /** Prism Send (1.4.0): files and text to nearby devices; missing in settings from before. */
+  send?: { alias: string; folder: string; addToList: boolean; favourites: { fingerprint: string; alias: string }[]; pin: string; fast: boolean };
+  /** Sites left out of the statistics, with their subdomains (PR #380); missing in settings from
+   *  before 1.4.0, so read it with `?? []`. */
+  hiddenStatisticsSites?: string[];
   grabber: { defaultDepth: number; maxPages: number; concurrentRequests: number; respectRobots: boolean };
   antivirus: {
     enabled: boolean;

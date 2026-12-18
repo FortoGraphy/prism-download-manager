@@ -8,6 +8,7 @@ import { applyPreviewParams } from "./lib/previewParams";
 import { type Route, parseRoute } from "./lib/route";
 import { patchSettings } from "./lib/actions";
 import { api } from "./lib/api";
+import { watchAsleep } from "./lib/asleep";
 import { useApp } from "./lib/store";
 import { attempt } from "./lib/ui";
 import { stepScale } from "./lib/zoom";
@@ -21,6 +22,7 @@ const VideoWindow = lazy(() => import("./windows/VideoWindow"));
 const TorrentWindow = lazy(() => import("./windows/TorrentWindow"));
 const ModelWindow = lazy(() => import("./windows/ModelWindow"));
 const ToolsWindow = lazy(() => import("./windows/ToolsWindow"));
+const SendWindow = lazy(() => import("./windows/SendWindow"));
 const CompleteWindow = lazy(() => import("./windows/CompleteWindow"));
 const DetailsWindow = lazy(() => import("./windows/DetailsWindow"));
 const MiniWindow = lazy(() => import("./windows/MiniWindow"));
@@ -46,6 +48,8 @@ function View({ route }: { route: Route }) {
       return <ModelWindow source={route.source} />;
     case "tools":
       return <ToolsWindow request={route.request} />;
+    case "send":
+      return <SendWindow route={{ paths: route.paths }} />;
     case "complete":
       return <CompleteWindow id={route.id} />;
     case "details":
@@ -88,7 +92,8 @@ function useZoomKeys() {
 export function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const ready = useApp((s) => s.ready);
-  const reduced = useApp((s) => s.settings?.appearance.motion);
+  // Lightweight mode (#396) reduces motion too.
+  const reduced = useApp((s) => (s.settings?.appearance.lightweight ? "reduced" : s.settings?.appearance.motion));
   // Set before the views render; changing the language or calendar remounts them in the new one.
   const lang = setLanguage(useApp((s) => s.settings?.general.language));
   const cal = setCalendar(useApp((s) => s.settings?.general.calendar));
@@ -97,6 +102,7 @@ export function App() {
   useEffect(() => {
     const on = () => setRoute(parseRoute(location.hash));
     window.addEventListener("hashchange", on);
+    watchAsleep();
     void attempt(useApp.getState().init(), t("Prism could not start")).then(applyPreviewParams);
     return () => window.removeEventListener("hashchange", on);
   }, []);

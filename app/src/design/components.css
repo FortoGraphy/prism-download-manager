@@ -143,6 +143,7 @@
 }
 .switch[aria-checked="true"] { background: var(--accent-solid); }
 .switch[aria-checked="true"]::after { transform: translateX(14px); }
+.switch:disabled, .segmented[aria-disabled="true"] { opacity: var(--state-disabled-opacity); pointer-events: none; }
 
 /* ---- Segmented control ------------------------------------------------------- */
 .segmented {

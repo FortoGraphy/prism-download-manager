@@ -357,3 +357,8 @@
 .complete__path.is-draggable:hover .complete__grip { opacity: 0.9; }
 .complete__tools { display: flex; align-items: center; gap: 4px; margin: -8px 22px 12px; }
 .complete__tools .btn { color: var(--text-secondary); }
+.complete__archive { gap: 8px; min-width: 0; font-size: 12px; }
+.complete__archive .check { flex: none; }
+.complete__note { min-width: 0; color: var(--text-tertiary); }
+.complete__pw { flex: 1; min-width: 0; }
+.complete__pw .input { height: 28px; }

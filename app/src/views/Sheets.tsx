@@ -2,7 +2,9 @@ import { Modal } from "../components/Modal";
 import { Icon } from "../design/icons";
 import { t } from "../lib/i18n";
 import { useUi } from "../lib/ui";
+import { AnnouncementSheet } from "./sheets/AnnouncementSheet";
 import { GrabberSheet } from "./sheets/GrabberSheet";
+import { GuideSheet } from "./sheets/GuideSheet";
 import { SchedulerSheet } from "./sheets/SchedulerSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
 import { WhatsNewSheet } from "./sheets/WhatsNewSheet";
@@ -26,6 +28,8 @@ export function Sheets() {
       <Modal open={sheet?.kind === "whatsnew"} onClose={close} variant="sheet" width={760} height={720} title={t("What's new")} icon={<Icon name="star" size={18} className="text-accent" />}>
         {sheet?.kind === "whatsnew" && <WhatsNewSheet />}
       </Modal>
+      {sheet?.kind === "guide" && <GuideSheet onClose={close} />}
+      {sheet?.kind === "announcement" && <AnnouncementSheet key={sheet.announcement.id} announcement={sheet.announcement} onClose={close} />}
     </>
   );
 }

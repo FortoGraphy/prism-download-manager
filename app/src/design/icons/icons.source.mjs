@@ -299,6 +299,14 @@ export const groups = {
     // Eyedropper: pick a colour from the screen (the custom accent).
     pipette: [p("M14.5 6.5 17.5 9.5"), p("M16 5a2.1 2.1 0 0 1 3 3l-1.5 1.5-3-3z"), p("M14.5 9.5 7 17l-3 1 1-3 7.5-7.5")],
   },
+
+  // Prism Send: sending to nearby devices.
+  send: {
+    send: [p(roundedPoly([[20.5, 3.5], [14, 20.5], [10.75, 13.25], [3.5, 10]], 0.9)), p("M20.5 3.5 10.75 13.25")],
+    phone: [r(6.75, 2.75, 10.5, 18.5, 2.5), p("M10.75 18h2.5")],
+    wifi: [p("M2.75 9.25a13.5 13.5 0 0 1 18.5 0"), p("M6 12.75a8.75 8.75 0 0 1 12 0"), p("M9.25 16.1a4 4 0 0 1 5.5 0"), dot(12, 19.25, 1.2)],
+    message: [p("M4.5 7A2.5 2.5 0 0 1 7 4.5h10A2.5 2.5 0 0 1 19.5 7v7A2.5 2.5 0 0 1 17 16.5h-5.25L7.5 20v-3.5A2.5 2.5 0 0 1 4.5 14z"), p("M8.5 9.25h7M8.5 12.25h4.5")],
+  },
 };
 
 export const icons = Object.assign({}, ...Object.values(groups));

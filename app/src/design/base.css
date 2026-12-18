@@ -381,3 +381,58 @@ table { border-collapse: collapse; border-spacing: 0; }
   animation-iteration-count: 1 !important;
   transition-duration: 1ms !important;
 }
+
+/* --------------------------------------------------------------------------
+   8. Drawing only what changes (#396)
+   A download's window (progress, details, Prism Mini) stays on screen while
+   the download runs, so it draws only when something changes: no shimmer or
+   pulse looping, and no tween between two progress updates. The page shows
+   them twice a second; tweened, they kept it drawing 60 frames a second.
+   -------------------------------------------------------------------------- */
+html:not([data-window="main"]) .progress[data-state="active"] .progress__fill::after { display: none; }
+html:not([data-window="main"]) .status-dot--live { animation: none; }
+html:not([data-window="main"]) .progress__fill,
+html:not([data-window="main"]) .lane__fill,
+html:not([data-window="main"]) .lane__head,
+html:not([data-window="main"]) .segbar__seg::before,
+html:not([data-window="main"]) .piecebar__run { transition: none; }
+
+/* A minimized or hidden window (`lib/asleep.ts`) stops every animation. */
+.is-asleep *, .is-asleep *::before, .is-asleep *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   9. Lightweight mode (#396; Settings › Appearance)
+   For older graphics cards and slow PCs: no glass (the opaque fallback, as
+   .no-blur, which it sets too), no window material, no shadows, glows or
+   animations (.reduce-motion, also set). Elevation that shadows gave
+   (menus, dialogs, cards) comes from a hairline border instead, so the
+   layering stays readable.
+   -------------------------------------------------------------------------- */
+html.lightweight {
+  --shadow-1: none;
+  --shadow-2: 0 0 0 1px var(--border-subtle);
+  --shadow-3: 0 0 0 1px var(--border-default);
+  --shadow-4: 0 0 0 1px var(--border-default);
+  --shadow-sheet: 0 0 0 1px var(--border-subtle);
+  --glass-shadow: 0 0 0 1px var(--border-subtle);
+  --glass-caustic: none;
+}
+.lightweight .glass,
+.lightweight .glass-strong,
+.lightweight .glass-subtle {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Glows and the live write-heads' light: information stays, the light goes. */
+.lightweight .progress__fill,
+.lightweight .lane__fill,
+.lightweight .lane__head,
+.lightweight .segbar__seg[data-active="true"]::after,
+.lightweight .status-dot--live,
+.lightweight .vtl__range { box-shadow: none !important; }
+.lightweight .chart__dot { box-shadow: 0 0 0 2px var(--surface-base); }
+.lightweight .progress[data-state="active"] .progress__fill::after { display: none; }
+.lightweight *, .lightweight *::before, .lightweight *::after { transition: none !important; }

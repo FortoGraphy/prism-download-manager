@@ -9,7 +9,8 @@ describe("What's new after an update", () => {
     expect(bringsNews("1.3.2")).toBe(true);
     expect(bringsNews("1.3.3")).toBe(true);
     expect(bringsNews("1.3.4")).toBe(true);
-    // From 1.3.5 to a release of fixes alone: nothing new to show.
-    expect(bringsNews("1.3.5")).toBe(false);
+    expect(bringsNews("1.3.5")).toBe(true);
+    // From 1.4.0 to a release of fixes alone: nothing new to show.
+    expect(bringsNews("1.4.0")).toBe(false);
   });
 });

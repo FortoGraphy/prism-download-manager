@@ -117,6 +117,9 @@ pub enum Error {
 pub enum DragResult {
     Dropped,
     Cancel,
+    /// Dropped, and the target took the files with a move (Windows, with [`DragMode::CopyOrMove`]):
+    /// they are gone from where they were, or will be once the target has finished. (Prism #355)
+    Moved,
 }
 
 pub type DataProvider = Box<dyn Fn(&str) -> Option<Vec<u8>>>;
@@ -143,6 +146,9 @@ pub enum DragMode {
     #[default]
     Copy = 1, // NSDragOperationCopy
     Move = 16, // NSDragOperationMove
+    /// Either, as the target decides: Explorer copies to another drive and moves on the same
+    /// one, and Shift or Ctrl choose (Prism #355).
+    CopyOrMove = 17, // NSDragOperationCopy | NSDragOperationMove
 }
 
 #[cfg(target_os = "macos")]
@@ -151,6 +157,9 @@ impl From<DragMode> for objc2_app_kit::NSDragOperation {
         match value {
             DragMode::Copy => objc2_app_kit::NSDragOperation::Copy,
             DragMode::Move => objc2_app_kit::NSDragOperation::Move,
+            DragMode::CopyOrMove => {
+                objc2_app_kit::NSDragOperation::Copy | objc2_app_kit::NSDragOperation::Move
+            }
         }
     }
 }

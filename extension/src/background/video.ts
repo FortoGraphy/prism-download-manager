@@ -6,6 +6,7 @@ import type { VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { VideoRequest, VideoStream } from '../shared/protocol';
 import { isExcluded, isVideoSite, locksAccount } from '../shared/rules';
 import { variantOptions } from '../shared/variants';
+import { bestTitle } from '../shared/titles';
 import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
 import { getTabMedia } from './sniffer';
@@ -171,5 +172,7 @@ export async function downloadMedia(tabId: number, key: string): Promise<void> {
   const tab = await tabInfo(tabId);
   const m = (await getTabMedia(tabId)).find((x) => x.key === key);
   if (!m) throw new Error(t('mediaGone'));
-  await sendVideo(tab?.url ?? m.frameUrl ?? '', tab?.title ?? m.name, { id: `s:${m.key}`, label: mediaLabel(m), group: 'stream', stream: streamOf(m) }, tab);
+  // The tab's title without "(3) " and " | Facebook"; the stream's name when the tab names only the site (#321).
+  const title = bestTitle(tab?.title, m.name) || tab?.title || m.name;
+  await sendVideo(tab?.url ?? m.frameUrl ?? '', title, { id: `s:${m.key}`, label: mediaLabel(m), group: 'stream', stream: streamOf(m) }, tab);
 }

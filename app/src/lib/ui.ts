@@ -10,7 +10,9 @@ export type Sheet =
   | { kind: "settings"; section?: string }
   | { kind: "scheduler"; queueId?: string }
   | { kind: "grabber"; projectId?: string | null }
-  | { kind: "whatsnew" };
+  | { kind: "whatsnew" }
+  | { kind: "guide" }
+  | { kind: "announcement"; announcement: import("./announcements").Announcement };
 
 export type Dialog =
   | { kind: "category"; category?: Category }
@@ -19,7 +21,8 @@ export type Dialog =
   | { kind: "batch" }
   | { kind: "speedLimit"; ids: string[] }
   | { kind: "refreshUrl"; id: string }
-  | { kind: "redownload"; ids: string[] };
+  | { kind: "redownload"; ids: string[] }
+  | { kind: "archivePassword"; id: string };
 
 export type MenuEntry =
   | {

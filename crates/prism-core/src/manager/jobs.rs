@@ -666,6 +666,7 @@ pub(crate) fn spawn(core: &Core, item: &DownloadItem) -> Result<Job> {
         ItemKind::Hls | ItemKind::Dash => spawn_engine(core, item, true),
         ItemKind::Video => Ok(VideoJob::spawn(core, item)),
         ItemKind::Torrent => Ok(TorrentJob::spawn(core, item)),
+        ItemKind::Received => Err(anyhow!("A received file has nothing to download")),
     }
 }
 

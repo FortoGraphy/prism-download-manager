@@ -24,3 +24,13 @@ code { font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(
 .actions { display: flex; align-items: center; gap: 8px; padding: 14px 0; border-top: 1px solid var(--glass-edge); }
 #status.ok { color: var(--ok); }
 #status.bad { color: var(--bad); }
+#button-card { margin-top: 16px; }
+#saved-sites[hidden] { display: none; }
+/* Saved button places (#366): one row per site, the whole row is the checkbox's hit area. */
+.sites { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+.site { border-radius: 10px; }
+.site:hover { background: var(--hover); }
+.check { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer; }
+.check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.check .host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.row-end { display: flex; justify-content: flex-end; }

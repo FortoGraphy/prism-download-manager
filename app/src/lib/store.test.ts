@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { setAsleep } from "./asleep";
 import { handleEvent, useApp } from "./store";
 import type { DownloadItem, Progress, Status } from "./types";
 
@@ -46,6 +47,30 @@ describe("live progress (#41)", () => {
   it("the whole list sent again drops the progress of downloads that stopped", () => {
     handleEvent({ type: "progress", payload: [progress(500)] });
     handleEvent({ type: "itemsAdded", payload: [item("completed")] });
+    expect(useApp.getState().progress.a).toBeUndefined();
+    expect(useApp.getState().items.a.status).toBe("completed");
+  });
+});
+
+describe("a window that can't be seen (#396)", () => {
+  beforeEach(() => useApp.setState({ items: { a: item("downloading") }, progress: {} }));
+
+  it("keeps the latest progress while asleep and shows it when it's back", () => {
+    setAsleep(true);
+    handleEvent({ type: "progress", payload: [progress(100)] });
+    handleEvent({ type: "progress", payload: [progress(200)] });
+    expect(useApp.getState().progress.a).toBeUndefined();
+    setAsleep(false);
+    expect(useApp.getState().progress.a?.downloaded).toBe(200);
+    handleEvent({ type: "progress", payload: [progress(300)] });
+    expect(useApp.getState().progress.a?.downloaded).toBe(300);
+  });
+
+  it("a download that finished meanwhile stays finished (#41)", () => {
+    setAsleep(true);
+    handleEvent({ type: "progress", payload: [progress(900)] });
+    handleEvent({ type: "itemUpdated", payload: item("completed") });
+    setAsleep(false);
     expect(useApp.getState().progress.a).toBeUndefined();
     expect(useApp.getState().items.a.status).toBe("completed");
   });

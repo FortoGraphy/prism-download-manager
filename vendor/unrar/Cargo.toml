@@ -1,0 +1,40 @@
+# unrar 0.5.8 (https://github.com/muja/unrar.rs) with one fix: at each volume change of a split
+# archive the callback copied 2048 characters from the next part's name, which is shorter (a read
+# past its end: an abort in debug builds, a possible crash in release ones). The copy was never
+# used, so it's gone.
+# Used through [patch.crates-io] in the workspace manifest; drop it once a release has the fix.
+
+[package]
+edition = "2021"
+name = "unrar"
+version = "0.5.8"
+authors = [
+    "Danyel Bayraktar <rust@danyel.io>",
+    "vjoki <vjoki@zv.fi>",
+]
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "list and extract RAR archives"
+readme = false
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/muja/unrar.rs"
+
+[lib]
+name = "unrar"
+path = "src/lib.rs"
+
+[dependencies.bitflags]
+version = "2"
+
+[dependencies.regex]
+version = "1"
+
+[dependencies.unrar_sys]
+version = "0.5"
+
+[dependencies.widestring]
+version = "1"

@@ -2,12 +2,16 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod announcements;
 #[cfg(any(target_os = "linux", test))]
 mod appimage;
 mod commands;
+#[cfg(windows)]
+mod dragged;
 mod i18n;
 mod integration;
 mod packaged;
+mod send;
 #[cfg(target_os = "linux")]
 mod sound;
 mod tray;
@@ -117,6 +121,8 @@ fn main() {
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
                 .map_err(|e| format!("Prism failed to start: {e:#}"))?;
             app.manage(core.clone());
+            send::init(&handle);
+            announcements::init(&handle);
             tray::create(&handle)?;
             #[cfg(target_os = "macos")]
             mac_menu(&handle)?;
@@ -142,7 +148,15 @@ fn main() {
             }
 
             let settings = core.settings();
-            if let Some(main) = app.get_webview_window("main") {
+            // Linux (#236): the main window was created with the title bar the saved settings
+            // asked for (see `main_window_title_bar`). If they couldn't be read then, it's made
+            // again now, before it's shown.
+            let replaced = cfg!(target_os = "linux")
+                && windows::match_main_title_bar(
+                    &handle,
+                    settings.general.starts_with_main_window(background),
+                );
+            if let Some(main) = app.get_webview_window("main").filter(|_| !replaced) {
                 apply_window_material(&main, &settings);
                 windows::apply_zoom(&handle, settings.appearance.ui_zoom());
                 windows::restore_main(&handle, &main);
@@ -204,6 +218,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Prism Send listens only while its window is open.
+            if window.label() == "send" && matches!(event, WindowEvent::Destroyed) {
+                send::window_gone(window.app_handle());
+            }
             // The main window's theme changed (Windows switched between light and dark, or
             // Prism's theme now follows it): the Mica behind it switches too (it was picked only
             // when the window opened).
@@ -346,8 +364,24 @@ fn main() {
             commands::clipboard_write,
             updates::check_update,
             updates::install_update,
+            announcements::announcements_feed,
+            announcements::announcements_check,
+            send::send_start,
+            send::send_stop,
+            send::send_update,
+            send::send_set_favourite,
+            send::send_refresh,
+            send::send_add_device,
+            send::send_remove_device,
+            send::send_items,
+            send::send_pin,
+            send::send_cancel,
+            send::send_respond,
+            send::send_clear_history,
+            send::send_inspect,
+            send::open_send,
         ])
-        .build(tauri::generate_context!())
+        .build(main_window_title_bar(tauri::generate_context!()))
         .expect("error while building Prism");
 
     app.run(|app, event| {
@@ -365,6 +399,28 @@ fn main() {
         }
         let _ = (app, event);
     });
+}
+
+/// Linux (#236): the main window, which Tauri creates from the configuration before the core
+/// starts, gets the system's title bar from the start when the saved settings ask for it. GTK
+/// can't add one to a window created without it: on KDE Plasma Wayland the window was left with
+/// no buttons at all. Windows and macOS switch the frame of the open window, as before.
+fn main_window_title_bar<R: tauri::Runtime>(mut context: tauri::Context<R>) -> tauri::Context<R> {
+    if cfg!(target_os = "linux") {
+        let db = prism_core::paths::data_dir().join("prism.db");
+        let system_title_bar = prism_core::db::saved_settings(&db)
+            .is_some_and(|settings| settings.appearance.system_title_bar);
+        for window in context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .filter(|w| w.label == "main")
+        {
+            window.decorations = system_title_bar;
+        }
+    }
+    context
 }
 
 /// macOS app menu: the standard menu plus "Show Prism" (⌘0), so the main window can always be
@@ -434,6 +490,10 @@ pub fn apply_shell_settings(app: &AppHandle, settings: &Settings) {
     }
     if let Some(main) = app.get_webview_window("main") {
         apply_window_material(&main, settings);
+    }
+    // Linux (#236): System title bar switched: the main window opens again with or without it.
+    if cfg!(target_os = "linux") {
+        windows::match_main_title_bar(app, windows::main_is_open(app));
     }
     windows::apply_zoom(app, settings.appearance.ui_zoom());
     windows::update_dock(app, windows::main_is_open(app));
@@ -516,7 +576,11 @@ fn window_theme(theme: prism_core::settings::Theme) -> Option<tauri::Theme> {
 }
 
 pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Settings) {
-    let _ = window.set_decorations(settings.appearance.system_title_bar);
+    // Linux (#236): the title bar comes with the window when it's created (see
+    // `windows::match_main_title_bar`); switched later, GTK left the window without buttons.
+    if !cfg!(target_os = "linux") {
+        let _ = window.set_decorations(settings.appearance.system_title_bar);
+    }
     #[cfg(target_os = "windows")]
     {
         // Windows 11 rounds undecorated windows (and their shadow) only when asked to.
@@ -539,7 +603,8 @@ pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Se
         // every settings broadcast (one comes after waking from sleep), which turned the Mica
         // light under Prism's dark theme, or dark under the light one (#174).
         let _ = window.set_theme(window_theme(settings.appearance.theme));
-        if settings.appearance.window_material {
+        // Lightweight mode (#396) leaves the material out as well.
+        if settings.appearance.material() {
             let dark = mica_dark(settings.appearance.theme, window.theme().ok());
             let _ = window_vibrancy::apply_mica(window, Some(dark));
         } else {
@@ -548,14 +613,16 @@ pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Se
     }
     #[cfg(target_os = "macos")]
     {
-        use window_vibrancy::{NSVisualEffectMaterial, apply_vibrancy};
-        if settings.appearance.window_material {
+        use window_vibrancy::{NSVisualEffectMaterial, apply_vibrancy, clear_vibrancy};
+        if settings.appearance.material() {
             let _ = apply_vibrancy(
                 window,
                 NSVisualEffectMaterial::UnderWindowBackground,
                 None,
                 Some(12.0),
             );
+        } else if settings.appearance.lightweight {
+            let _ = clear_vibrancy(window);
         }
     }
     #[cfg(target_os = "linux")]
@@ -685,6 +752,9 @@ const MAX_DOWNLOAD_WINDOWS: usize = 3;
 #[derive(Default)]
 struct Bursts {
     notes: Burst,
+    /// "Open when finished" (#391): a list of files finishing at once opens a few, not a
+    /// window for each.
+    opens: Burst,
     #[cfg(target_os = "linux")]
     sound: Burst,
 }
@@ -721,6 +791,8 @@ impl Burst {
 /// At most three "Download complete" / "Download failed" notifications in ten seconds.
 const NOTES_PER_BURST: u32 = 3;
 const NOTE_BURST: std::time::Duration = std::time::Duration::from_secs(10);
+/// "Open when finished" opens at most three files in ten seconds.
+const OPENS_PER_BURST: u32 = 3;
 
 /// The main window is on screen and not minimized.
 fn main_in_view(app: &AppHandle) -> bool {
@@ -850,6 +922,23 @@ fn side_effects(
                 let _ = windows::open(app, "complete", Some(&item.id));
             } else if bursts.notes.allow(NOTES_PER_BURST, NOTE_BURST) {
                 notify_about("Download complete", &item.file_name, Some(&item.id));
+            }
+        }
+        CoreEvent::OpenFile { path, .. } => {
+            // Checked again here: what opens is a finished file of a type that isn't run (a
+            // program, a script), or the folder an archive was extracted into.
+            let fits = match std::fs::metadata(path) {
+                Ok(m) if m.is_dir() => true,
+                Ok(m) if m.is_file() => path
+                    .file_name()
+                    .is_some_and(|n| !prism_core::settings::never_opens(&n.to_string_lossy())),
+                _ => false,
+            };
+            if fits && bursts.opens.allow(OPENS_PER_BURST, NOTE_BURST) {
+                use tauri_plugin_opener::OpenerExt;
+                if let Err(e) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
+                    tracing::warn!("could not open the finished download: {e}");
+                }
             }
         }
         CoreEvent::Failed(item) => {

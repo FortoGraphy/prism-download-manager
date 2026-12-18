@@ -14,6 +14,7 @@ import { t } from "../lib/i18n";
 import { folderFor, fullPath, ownFolderName } from "../lib/paths";
 import { showInFolderLabel } from "../lib/platform";
 import { categoryIcon, displayName, statusView } from "../lib/present";
+import { mayOpen, opensByDefault } from "../lib/openTypes";
 import { useApp, useCategoriesShown } from "../lib/store";
 import type { CaptureInfo, StartMode } from "../lib/types";
 import { attempt } from "../lib/ui";
@@ -37,6 +38,9 @@ export default function CaptureWindow({ id }: { id: string }) {
   const [remember, setRemember] = useState(false);
   // "Put it in its own folder" (#223): Downloads/Example/Example.zip.
   const [ownFolder, setOwnFolder] = useState(false);
+  // "Open when finished" (#391): as Settings › Downloads says for the type, until ticked here.
+  const [openChoice, setOpenChoice] = useState<boolean | null>(null);
+  const downloads = useApp((s) => s.settings?.downloads);
   const [more, setMore] = useState(true);
   const [free, setFree] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -89,6 +93,7 @@ export default function CaptureWindow({ id }: { id: string }) {
         password: pass || undefined,
         rememberDir: remember && !ownFolder,
         conflict: cap.exists ? conflict : undefined,
+        openWhenFinished: openChoice ?? undefined,
       }),
       t("Could not add the download"),
     );
@@ -276,6 +281,11 @@ export default function CaptureWindow({ id }: { id: string }) {
             <Checkbox checked={ownFolder} onChange={setOwnFolder}>
               <span data-tip={dir.trim() ? fullPath(fullPath(dir.trim(), ownFolderName(name.trim() || cap?.fileName || "")), name.trim() || cap?.fileName || "") : undefined}>{t("Put it in its own folder")}</span>
             </Checkbox>
+            {mayOpen(name.trim() || cap?.fileName || "") && (
+              <Checkbox checked={openChoice ?? opensByDefault(name.trim() || cap?.fileName || "", downloads)} onChange={setOpenChoice}>
+                {t("Open when finished")}
+              </Checkbox>
+            )}
           </span>
           <button type="button" className="disclose" aria-expanded={more} onClick={() => setMore(!more)}>
             <Icon name={more ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Description")}

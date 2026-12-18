@@ -17,7 +17,8 @@ export type Route =
   | { name: "torrentfiles"; id: string }
   | { name: "torrent"; source: string }
   | { name: "model"; source: string }
-  | { name: "tools"; request: ToolsRequest };
+  | { name: "tools"; request: ToolsRequest }
+  | { name: "send"; paths: string[] };
 
 const WITH_ID = ["capture", "batch", "video", "complete", "details", "progress", "torrentfiles"] as const;
 
@@ -36,6 +37,8 @@ export function parseRoute(hash: string): Route {
       return { name: "model", source: arg ? hexDecode(arg) : "" };
     case "tools":
       return { name: "tools", request: toolsRequest(rest[0], rest[1]) };
+    case "send":
+      return { name: "send", paths: sendPaths(rest[0]) };
     default:
       if ((WITH_ID as readonly string[]).includes(kind) && arg) {
         return { name: kind as (typeof WITH_ID)[number], id: arg };
@@ -53,6 +56,17 @@ function toolsRequest(tab = "", hex = ""): ToolsRequest {
     return { ...fallback, ...r, tab: r.tab === "shrink" ? "shrink" : "convert" };
   } catch {
     return fallback;
+  }
+}
+
+/** `#/send[/<hex of {"paths": [...]}>]` (see `open_send` in windows.rs). */
+function sendPaths(hex = ""): string[] {
+  if (!hex) return [];
+  try {
+    const r = JSON.parse(hexDecode(decodeURIComponent(hex))) as { paths?: unknown };
+    return Array.isArray(r.paths) ? r.paths.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
   }
 }
 

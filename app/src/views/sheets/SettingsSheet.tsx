@@ -13,6 +13,7 @@ import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatAgo, formatDate, formatScheduleDateTime } from "../../lib/format";
 import { getLanguage, getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
 import { needsRepair } from "../../lib/integration";
+import { neverOpens, normalizeType } from "../../lib/openTypes";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
@@ -22,7 +23,7 @@ import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
 import { StatisticsSection } from "./StatisticsSection";
-import { IS_MAC, IS_WINDOWS, keyLabel } from "../../lib/platform";
+import { IS_LINUX, IS_MAC, IS_WINDOWS, keyLabel } from "../../lib/platform";
 import { demoHost } from "../../lib/demoHost";
 import { versionNewer } from "../../lib/version";
 import { UI_SCALES } from "../../lib/zoom";
@@ -223,9 +224,69 @@ function SoundSelect({ label, kind, file, value, builtIn, onPick }: { label: str
   );
 }
 
-const Toggle = ({ title, hint, value, onChange }: { title: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) => (
+/**
+ * A short list edited as chips: type and press Enter (or a comma) to add, × to remove.
+ * `clean` turns what was typed into the kept value; `refuse` says why a value can't be added.
+ * `secret` shows the values as dots until the eye is pressed (archive passwords).
+ */
+function ChipList({ values, onChange, label, placeholder, clean = (v) => v.trim(), refuse, secret }: { values: string[]; onChange: (v: string[]) => void; label: string; placeholder?: string; clean?: (v: string) => string; refuse?: (v: string) => string | null; secret?: boolean }) {
+  const [draft, setDraft] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const add = () => {
+    const parts = secret ? [draft] : draft.split(/[,;\s]+/);
+    const next = [...values];
+    let why: string | null = null;
+    for (const part of parts.map(clean).filter(Boolean)) {
+      const no = refuse?.(part) ?? null;
+      if (no) why = no;
+      else if (!next.includes(part)) next.push(part);
+    }
+    setNote(why);
+    setDraft("");
+    if (next.length !== values.length) onChange(next);
+  };
+  return (
+    <div className="chiplist">
+      <div className="chips">
+        {values.map((v, i) => (
+          <span key={`${i}-${v}`} className="chip chip--edit">
+            <span className={secret && !shown ? "chip__secret" : "t-mono"}>{secret && !shown ? "••••••" : v}</span>
+            <button type="button" className="chip__x" aria-label={t("Remove {name}", { name: secret ? t("password {number}", { number: i + 1 }) : v })} onClick={() => onChange(values.filter((_, j) => j !== i))}>
+              <Icon name="close" size={11} strokeWidth={2.2} />
+            </button>
+          </span>
+        ))}
+        <input
+          className="chiplist__input"
+          type={secret ? "password" : "text"}
+          value={draft}
+          aria-label={label}
+          placeholder={placeholder}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || (!secret && e.key === ",")) {
+              e.preventDefault();
+              add();
+            } else if (e.key === "Backspace" && !draft && values.length) onChange(values.slice(0, -1));
+          }}
+          onBlur={() => draft.trim() && add()}
+        />
+        {secret && values.length > 0 && (
+          <button type="button" className="btn btn--icon btn--sm" aria-label={shown ? t("Hide passwords") : t("Show passwords")} data-tip={shown ? t("Hide passwords") : t("Show passwords")} onClick={() => setShown(!shown)}>
+            <Icon name="eye" size={14} />
+          </button>
+        )}
+      </div>
+      {note && <div className="chiplist__note">{note}</div>}
+    </div>
+  );
+}
+
+const Toggle = ({ title, hint, value, onChange, disabled }: { title: string; hint?: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) => (
   <Row title={title} hint={hint}>
-    <Switch checked={value} label={title} onChange={onChange} />
+    <Switch checked={value} label={title} onChange={onChange} disabled={disabled} />
   </Row>
 );
 
@@ -238,6 +299,18 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
       return (
         <>
           <p className="lead">{t("How Prism starts and behaves in the background.")}</p>
+          <div className="guide-card">
+            <span className="guide-card__icon" aria-hidden>
+              <Icon name="star" size={18} />
+            </span>
+            <div className="guide-card__txt">
+              <b>{t("Setup guide")}</b>
+              <span>{t("Go through the main settings step by step: language, look, layout and downloads. Nothing changes until you save.")}</span>
+            </div>
+            <button type="button" className="btn btn--primary" onClick={() => useUi.getState().openSheet({ kind: "guide" })}>
+              {t("Start the guide")}
+            </button>
+          </div>
           <Group title={t("Language")}>
             <Row title={t("Language")} hint={t("Prism follows your system's language unless you pick one here")}>
               <Select
@@ -309,6 +382,15 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Group>
           <Group title={t("Updates")}>
             <Toggle title={t("Check for updates automatically")} hint={t("Prism asks before installing; it restarts by itself and your downloads continue")} value={s.general.checkUpdates} onChange={(v) => save({ general: { checkUpdates: v } })} />
+            <Toggle
+              title={t("Show announcements")}
+              hint={t("Now and then, news from Prism's authors, like a new community or a survey. Prism downloads one small file from GitHub for them and sends nothing about you.")}
+              value={s.announcements?.enabled ?? true}
+              onChange={async (v) => {
+                await patchSettings({ announcements: { enabled: v } });
+                if (v) void api.announcementsCheck().catch(() => undefined);
+              }}
+            />
           </Group>
           <Group title={t("Windows")}>
             <Toggle title={t("Show the Download File dialog")} hint={t("Off = new downloads start immediately with default settings")} value={s.general.showCaptureDialog} onChange={(v) => save({ general: { showCaptureDialog: v } })} />
@@ -405,6 +487,26 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Toggle title={t("Start downloads automatically")} value={s.downloads.autoStart} onChange={(v) => save({ downloads: { autoStart: v } })} />
             <Toggle title={t("Verify checksums when known")} value={s.downloads.verifyChecksums} onChange={(v) => save({ downloads: { verifyChecksums: v } })} />
             <Toggle title={t("Use server timestamp")} hint={t("Set downloaded file dates from the server when available")} value={s.downloads.useServerTimestamp} onChange={(v) => save({ downloads: { useServerTimestamp: v } })} />
+          </Group>
+          <Group title={t("When a download finishes")}>
+            <Toggle title={t("Open finished files")} hint={t("Opens files of these types with their app. The download windows can change it for one download.")} value={s.downloads.openWhenFinished ?? false} onChange={(v) => save({ downloads: { openWhenFinished: v } })} />
+            <Row title={t("File types to open")} hint={t("Programs and scripts never open by themselves.")} align="start">
+              <ChipList
+                values={s.downloads.openTypes ?? []}
+                onChange={(v) => save({ downloads: { openTypes: v } })}
+                label={t("File types to open")}
+                placeholder={t("Add a type, e.g. pdf")}
+                clean={normalizeType}
+                refuse={(v) => (neverOpens(v) ? t("Prism never opens .{type} files by themselves: they could run a program.", { type: v }) : null)}
+              />
+            </Row>
+          </Group>
+          <Group title={t("Archives")}>
+            <Toggle title={t("Extract archives when they finish")} hint={t("ZIP, 7z, RAR and tar files go into a new folder named after the archive, next to it.")} value={s.archives?.autoExtract ?? false} onChange={(v) => save({ archives: { autoExtract: v } })} />
+            <Toggle title={t("Delete the archive after extracting")} hint={t("Only when every file came out. The archive is deleted permanently.")} value={s.archives?.deleteAfter ?? false} onChange={(v) => save({ archives: { deleteAfter: v } })} />
+            <Row title={t("Archive passwords")} hint={t("Tried in this order for encrypted archives.")} align="start">
+              <ChipList values={s.archives?.passwords ?? []} onChange={(v) => save({ archives: { passwords: v } })} label={t("Archive passwords")} placeholder={t("Add a password")} clean={(v) => v} secret />
+            </Row>
           </Group>
         </>
       );
@@ -504,6 +606,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
                 ]}
               />
             </Row>
+            <Toggle title={t("Capture only with the key")} hint={t("Downloads stay in the browser unless you hold the key while clicking. Needs a key other than None.")} value={s.capture.holdToCapture} onChange={(v) => save({ capture: { holdToCapture: v } })} />
             <Row title={t("Ignore files smaller than")}>
               <NumberField value={s.capture.minSizeKb} min={0} max={10_000_000} suffix="KB" label={t("Minimum size")} onCommit={(v) => save({ capture: { minSizeKb: v } })} width={120} />
             </Row>
@@ -678,7 +781,7 @@ function SecondaryDownloadSetting({ preference }: { preference?: Settings["downl
 
 // ---- sections with more logic -------------------------------------------------------
 
-const ACCENTS = [
+export const ACCENTS = [
   ["prism", "Prism", "#6461f2", "#5653ea"],
   ["cyan", tk("Cyan"), "#36c5e6", "#0b7fa0"],
   ["emerald", tk("Emerald"), "#2fc489", "#087f53"],
@@ -831,6 +934,9 @@ function Appearance({ s }: { s: Settings }) {
   const custom = parseHex(s.appearance.customAccent) ?? (light ? preset[3] : preset[2]);
   const customOn = s.appearance.accent === "custom";
   const saved = s.appearance.savedColors ?? [];
+  // Lightweight mode overrides glass, material and motion: their switches show it, and keep
+  // their own values for when it's off again.
+  const lightweight = !!s.appearance.lightweight;
   const themes = [
     ["light", t("Light"), "pv-light"],
     ["dark", t("Dark"), "pv-dark"],
@@ -839,6 +945,10 @@ function Appearance({ s }: { s: Settings }) {
   return (
     <>
       <p className="lead">{t("Changes apply instantly. Prism follows your system theme unless you pick one.")}</p>
+      {/* #396: for older graphics cards and slow PCs, one switch near the top rather than four further down. */}
+      <Group>
+        <Toggle title={t("Lightweight mode")} hint={t("For older graphics cards and slow PCs: no glass, shadows or animations")} value={lightweight} onChange={(v) => save({ appearance: { lightweight: v } })} />
+      </Group>
       <Group title={t("Theme")}>
         <div className="themes">
           {themes.map(([v, label, cls]) => (
@@ -903,14 +1013,16 @@ function Appearance({ s }: { s: Settings }) {
       <VideoButtonLook s={s} />
       <div className="twocol">
         <Group title={t("Materials & motion")}>
-          <Toggle title={t("Liquid glass")} hint={t("Frosted, translucent sidebar & toolbars")} value={!s.appearance.reduceTransparency} onChange={(v) => save({ appearance: { reduceTransparency: !v } })} />
-          <Toggle title={t("Window material")} hint={IS_MAC ? t("Vibrancy behind the window (restart window)") : t("Mica / vibrancy behind the window (restart window)")} value={s.appearance.windowMaterial} onChange={(v) => save({ appearance: { windowMaterial: v } })} />
-          <Toggle title={t("System title bar")} hint={t("The system's own title bar and window frame instead of Prism's")} value={!!s.appearance.systemTitleBar} onChange={(v) => save({ appearance: { systemTitleBar: v } })} />
+          <Toggle title={t("Liquid glass")} hint={t("Frosted, translucent sidebar & toolbars")} value={!s.appearance.reduceTransparency && !lightweight} disabled={lightweight} onChange={(v) => save({ appearance: { reduceTransparency: !v } })} />
+          <Toggle title={t("Window material")} hint={IS_MAC ? t("Vibrancy behind the window (restart window)") : t("Mica / vibrancy behind the window (restart window)")} value={s.appearance.windowMaterial && !lightweight} disabled={lightweight} onChange={(v) => save({ appearance: { windowMaterial: v } })} />
+          {/* Linux (#236): GTK gives a window its title bar when it's created, so the main window opens again with it. */}
+          <Toggle title={t("System title bar")} hint={IS_LINUX ? t("The system's own title bar and window frame instead of Prism's. The main window reopens to apply it.") : t("The system's own title bar and window frame instead of Prism's")} value={!!s.appearance.systemTitleBar} onChange={(v) => save({ appearance: { systemTitleBar: v } })} />
           <Row title={t("Motion")}>
             <Segmented
               size="sm"
               label={t("Motion")}
-              value={s.appearance.motion}
+              disabled={lightweight}
+              value={lightweight ? "reduced" : s.appearance.motion}
               onChange={(v) => save({ appearance: { motion: v } })}
               options={[
                 { value: "system", label: t("System") },

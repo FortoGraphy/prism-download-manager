@@ -5,7 +5,7 @@ One TypeScript source, two Manifest V3 builds:
 | Build | Background | Download capture |
 |---|---|---|
 | `build/chromium/` (Chrome, Edge, Brave, Opera, Vivaldi, Chromium) | service worker | `downloads.onDeterminingFilename` (before the Save-As dialog) |
-| `build/firefox/` (Firefox ≥ 140, gecko id `prism@prismdl.site`) | event page (`background.scripts`) | blocking `webRequest.onHeadersReceived` for `Content-Disposition: attachment`, `downloads.onCreated` + cancel as backstop |
+| `build/firefox/` (Firefox ≥ 140, gecko id `prism@prismdl.site`) | event page (`background.scripts`) | blocking `webRequest.onHeadersReceived` for what Firefox would save (an attachment, or an `application/*` type it can't show), `downloads.onCreated` as backstop |
 
 **Stable Chromium extension ID: `mmcdeiglkbfbicdjboocmhehodogilfl`** (from the public key in
 `keys/`, see `keys/README.md`). The native host allows this origin by default.
@@ -17,7 +17,7 @@ npm install
 npm run build        # build/chromium, build/firefox, build/prism-chromium.zip, build/prism-firefox.zip
 npm run build:dev    # unminified + inline source maps
 npm run typecheck    # tsc --noEmit (strict)
-npm test             # vitest: rules, media classification, cookies, correlation, NativeClient
+npm test             # vitest: rules, media, cookies, correlation, NativeClient, capture (Firefox/Chromium), titles, button styles/places
 npm run e2e          # Playwright + real Chromium + real native host + mock app (see below)
 ```
 
@@ -45,8 +45,21 @@ of them can win, so disable them while using Prism.
   incognito flag. On acceptance the browser download is cancelled and erased before any Save-As
   dialog. **Fail open:** if the host/app is unreachable or the app declines, the browser keeps the
   download and the toolbar shows a red `!` badge.
+  **Firefox** has no `onDeterminingFilename`, and a download it started can't be held or resumed
+  (`downloads.pause` keeps no data for it). So a page or frame response Firefox would save rather
+  than show (`savedByFirefox`: `Content-Disposition: attachment`, or an `application/*` type with no
+  viewer — zip, octet-stream, x-iso9660-image…; not PDF, JSON, XML, Ogg) is decided on its headers:
+  the blocking `onHeadersReceived` holds it until the app answers, then cancels the request
+  (accepted: no file is written) or lets it go on (declined/unreachable). Anything else that becomes
+  a download is asked about in `downloads.onCreated` while Firefox downloads it; if the app takes
+  it, the browser's download is cancelled, or, when it finished meanwhile, its file is removed
+  (`downloads.removeFile`) and the entry erased — only Prism's copy is left (#371). A response
+  decided on its headers isn't asked about again there; the extension's own downloads are skipped.
 * **Bypass key** (default Alt, configurable): a content script reports links clicked with the key
-  held (URL + timestamp, sent on `mousedown`, before the navigation starts).
+  held (URL + timestamp, sent on `mousedown`, before the navigation starts). *Capture only with the
+  key* (`holdToCapture`, off by default, #191) turns it around: the browser keeps every download
+  unless the key is held on the click (with the key set to `none` it stays off). Downloads that
+  don't start from a click then stay in the browser too.
 * **Media sniffing** — non-blocking `webRequest.onHeadersReceived`: HLS/DASH manifests,
   progressive video/audio (≥ 64 KiB), size from `Content-Length`/`Content-Range`; segments
   (`.ts`, `.m4s`) are dropped once a manifest is known; googlevideo chunks are ignored (YouTube is
@@ -54,7 +67,19 @@ of them can win, so disable them while using Prism.
   are cleared on navigation, and the badge shows the count.
 * **Floating video button** — Shadow-DOM pill above the top-right of a hovered `<video>` (YouTube
   player / Shorts aware, skips players < 200×120 and small muted autoplay loops, follows
-  scroll/resize and handles `yt-navigate-finish`, `popstate`, Navigation API and DOM mutations).
+  scroll/resize and the player's own size changes (`ResizeObserver`: theater / cinema mode), handles
+  `yt-navigate-finish`, `popstate`, Navigation API and DOM mutations). Plain on purpose (#369):
+  solid colours, no `backdrop-filter`, `filter` or shadows, nothing animating for ever, and its host
+  element leaves the page once it has faded out. Chromium shows a video through the GPU's overlay
+  (RTX Video Super Resolution / HDR need it) only while nothing over it has to read its pixels; a
+  blurred see-through button demoted the video to ordinary composition.
+  *Let me move the video button* (Options, off by default, #366): a grip appears and the button can
+  be dragged (over its video or just above it, inside the viewport); the place is kept per
+  top-level site (`prism.buttonPositions`, at most 100 sites, the one moved longest ago goes first)
+  and listed in Options to remove. Off: no grip, the button is where it always was.
+  Titles (#321): yt-dlp's placeholder titles ("Facebook video #<id>") and tabs named after the site
+  give way to the post's text on Facebook and Douyin, or to the tab title without counters and the
+  site's name.
   The **×** hides the overlay for that video or post until you reload the page. The browser's
   **Download with Prism** action can still open the menu for that video. The overlay and its menu
   hide during fullscreen playback, including in embedded players. In small viewports, the menu
@@ -70,11 +95,17 @@ of them can win, so disable them while using Prism.
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).
 * **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
   per-item Download, "All links / images / videos", Open Prism, Options. Follows the system theme.
-* **Context menus** — Download with Prism (link/image/video/audio; a video that plays a `blob:`
-  stream opens the Prism menu over it, or the app's video window without the in-page button), Download selection links,
-  all links, all images, all videos (collected in every frame with `scripting.executeScript`).
-* **Options** — capture on/off, video button, bypass key, extension list, MIME list, min size,
-  excluded sites, video sites, *Sync from Prism*.
+* **Context menus** — Download with Prism (link/image/video/audio; a `magnet:` link goes to the
+  app's Add torrent (#197); a video that plays a `blob:` stream opens the Prism menu over it, or the
+  app's video window without the in-page button), Download selection links, all links, all images,
+  all videos (collected in every frame with `scripting.executeScript`).
+* **Options** — capture on/off, video button (and its small style), bypass key, *Capture only with
+  the key*, extension list, MIME list, min size, excluded sites, video sites, *Sync from Prism*;
+  in a card of its own, saved at once and kept in this browser only: *Let me move the video button*
+  and the sites with a saved place.
+* **Language** — pages, menus, badge tooltip and the video button follow the UI language chosen in
+  Prism (`language` in the `hello` reply; `""` or an older app → the browser's language), with
+  bundled catalogs (en, ja, fa); Persian mirrors the pages (`dir=rtl`).
 * **Native port** — one lazy `connectNative('dev.prism.host')` port kept open (keeps the MV3
   worker alive), id-correlated requests with timeouts, reconnect on demand (5 s back-off when the
   host is missing), one-shot `sendNativeMessage` fallback if the port dies mid-request, 1-min
@@ -118,15 +149,17 @@ Reply:
     "minSize": 0,
     "excludedSites": ["example.com", "*.bank.com", "https://x.com/dl/*"],
     "bypassKey": "alt",
+    "holdToCapture": false,
     "showVideoButton": true,
     "videoSites": ["youtube.com", "vimeo.com", "…"] } }
 ```
 All `settings` fields are optional (missing → extension defaults, see `src/shared/settings.ts`).
 `extensions`: upper-case, no dot, `*`/`?` wildcards. `mimeTypes`: entries ending in `/`, `-` or
 `*` are prefixes, others exact. `minSize`: bytes, 0 = none. `excludedSites`: `host` (incl.
-subdomains), `*.host`, or a URL glob. `bypassKey`: `alt|shift|ctrl|meta|none`. The extension
-applies app settings unless the user saved local overrides in Options (*Sync from Prism* reverts
-to the app's).
+subdomains), `*.host`, or a URL glob. `bypassKey`: `alt|shift|ctrl|meta|none`. `holdToCapture`
+(since 1.4.0): boolean, needs a key other than `none`. `language` (since 1.3.5): the app's UI
+language, `""` = the system's. The extension applies app settings unless the user saved local
+overrides in Options (*Sync from Prism* reverts to the app's).
 
 ### `download`
 ```json
@@ -144,10 +177,15 @@ to the app's).
   "finalUrlCookies": "cdn_token=…",         // only when finalUrl is on another origin
   "userAgent": "Mozilla/5.0 …",
   "incognito": false,
-  "source": "capture" }                     // "capture" (intercepted) | "contextMenu" (Download with Prism)
+  "source": "capture",                      // "capture" (intercepted) | "contextMenu" (Download with Prism)
+  "deadline": 1765000000000,                // capture: epoch ms after which no dialog may open
+  "holdToCapture": false }                  // capture, since 1.4.0: hold-to-capture was in effect
 ```
 Reply: `{ "ok": true, "accepted": true, "downloadId": "…" }`. `accepted: false` → for
-`capture` the browser keeps the download itself. Any error → also fail-open.
+`capture` the browser keeps the download itself. Any error → also fail-open. A `capture`
+without `holdToCapture` comes from an extension older than 1.4.0, which doesn't know the
+setting: an app with *Capture only with the key* on answers `accepted: false` (the browser keeps
+it). `magnet:` links come as `contextMenu` downloads without cookies.
 
 ### `batch`
 "Download all links / images / videos / selection links" (context menu or popup).
@@ -221,9 +259,10 @@ App/host codes are shown to the user; these drive the connection indicator:
 build.mjs                 esbuild bundling, per-browser manifests, zips
 src/background/           index (router), native (port + correlation), capture, requests (header map),
                           sniffer, video, collect, menus, state, badge, context
-src/content/              index, bypass (modifier tracking), video-button (+ styles)
+src/content/              index, bypass (modifier tracking), video-button (+ styles), fullscreen
 src/popup/, src/options/  vanilla TS + CSS (shared tokens in src/shared/ui.css)
-src/shared/               protocol types, settings, rules, media, cookies, correlator, bypass, icons, api shim
+src/shared/               protocol types, settings, rules, media, cookies, correlator, bypass, icons, api shim,
+                          i18n (bundled catalogs), titles, button-position
 scripts/gen-icons.mjs     renders the Prism mark to static/icons/*.png (no deps)
 test/                     vitest unit tests
 e2e/                      Playwright end-to-end test, mock app, test site
@@ -251,14 +290,18 @@ Chromium config dir.
 `node e2e/mock-app.mjs <dataDir>` runs the mock app standalone (prints every message) for manual
 testing with a real browser.
 
-`npm run e2e:video-overlay` checks dismissal, fullscreen, and menu layout in Chromium after
-`npm run build`. It does not require the native host.
+`npm run e2e:video-overlay` checks dismissal, fullscreen, menu layout, the plain button leaving
+the page when hidden and following a resized player (#369), moving it (#366) and a Facebook post's
+title (#321, a locally routed stand-in page) in Chromium after `npm run build`. It does not
+require the native host or touch the registry.
 
 ## Limitations
 
 * Firefox build: compiles, passes `web-ext lint` (0 errors), same features, but has not been run
-  end-to-end here. The blocking-webRequest path only handles `Content-Disposition: attachment`
-  responses; other matches go through `downloads.onCreated` + cancel (a download entry flashes).
+  end-to-end here (its capture paths have unit tests with a mocked `browser`). Responses Firefox
+  shows in the tab but saves anyway, and downloads that aren't a page or frame request, go through
+  `downloads.onCreated` (a download entry flashes, and the browser downloads while the app is
+  asked).
 * Opera/Vivaldi/Brave use Chrome's registration; Opera's Linux/macOS directories are unverified.
 * Partitioned (CHIPS) cookies are only included when the browser sent them on the captured request.
 * Downloads started by `<a download>` on `blob:`/`data:` URLs, and POST form downloads, always stay in the browser.

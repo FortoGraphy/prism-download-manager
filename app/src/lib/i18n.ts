@@ -19,6 +19,7 @@ import en from "../locales/en.json";
 import es from "../locales/es.json";
 import fa from "../locales/fa.json";
 import fr from "../locales/fr.json";
+import hy from "../locales/hy.json";
 import id from "../locales/id.json";
 import it from "../locales/it.json";
 import ja from "../locales/ja.json";
@@ -40,6 +41,7 @@ export const LANGUAGES = [
   { code: "el", name: "Ελληνικά" },
   { code: "es", name: "Español" },
   { code: "fr", name: "Français" },
+  { code: "hy", name: "Հայերեն" },
   { code: "id", name: "Bahasa Indonesia" },
   { code: "it", name: "Italiano" },
   { code: "ja", name: "日本語" },
@@ -54,7 +56,7 @@ export const LANGUAGES = [
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, bn, cs, de, el, es, fr, id, it, ja, pt, ru, tr: turkish, vi, zh, ar, fa };
+export const CATALOGS: Record<Language, Catalog> = { en, bn, cs, de, el, es, fr, hy, id, it, ja, pt, ru, tr: turkish, vi, zh, ar, fa };
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
 const RTL: readonly Language[] = ["ar", "fa"];

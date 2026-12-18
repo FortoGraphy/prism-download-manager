@@ -6,6 +6,7 @@ import { ConnectionLanes, FileMap, FileTile, PeerLanes, PieceMap, ProgressBar, S
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, inTauri } from "../lib/api";
+import { useThrottledStore } from "../lib/asleep";
 import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
 import { canPause, formatPct, progressOf, statusView, toggledSpeedLimit } from "../lib/present";
@@ -17,9 +18,10 @@ import { uiZoom } from "../lib/zoom";
 
 export default function DetailsWindow({ id, simple }: { id: string; simple?: boolean }) {
   const item = useApp((s) => s.items[id]);
-  const progress = useApp((s) => s.progress[id]);
+  // Twice a second is plenty for a window that stays open while the download runs (#396).
+  const progress = useThrottledStore(useApp, (s) => s.progress[id], SHOW_EVERY_MS);
   const settings = useApp((s) => s.settings);
-  const details = useItemDetails(id, 500);
+  const details = useItemDetails(id, SHOW_EVERY_MS);
   const [pinned, setPinned] = useState(false);
   const [limitDraft, setLimitDraft] = useState<number | null>(null);
   // Like Windows Explorer's copy dialog: "Fewer details" keeps the progress and hides the
@@ -247,6 +249,9 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
     </WindowFrame>
   );
 }
+
+/** How often the window shows the download's progress and details. */
+const SHOW_EVERY_MS = 500;
 
 const FEWER_KEY = "prism.details.fewer";
 const HEIGHT_KEY = "prism.details.height";

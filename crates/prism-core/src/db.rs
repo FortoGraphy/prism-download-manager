@@ -160,10 +160,30 @@ impl Db {
     }
 
     pub fn statistics(&self) -> DbResult<Statistics> {
+        self.statistics_excluding(&[])
+    }
+
+    /// The statistics without the sites in `hidden` and their subdomains (PR #380). They are
+    /// left out before grouping and ranking, so every total counts the same downloads; their
+    /// history stays and comes back when a site is taken off the list.
+    pub(crate) fn statistics_excluding(&self, hidden: &[String]) -> DbResult<Statistics> {
+        let sites = serde_json::to_string(hidden)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         let conn = self.conn.lock();
         let totals = |sql: &str| -> DbResult<Vec<Total>> {
-            let mut stmt = conn.prepare(sql)?;
-            stmt.query_map([], |r| {
+            // A leading dot on both sides matches the site itself and whole subdomains only.
+            // The list is bound as one JSON array, so no part of a site name is read as SQL.
+            let mut stmt = conn.prepare(&format!(
+                "WITH visible AS (
+                    SELECT * FROM stats WHERE ?1 = '[]' OR NOT EXISTS (
+                        SELECT 1 FROM json_each(?1) AS site
+                        WHERE site.value <> '' AND
+                            substr('.' || rtrim(host, '.'), -length(site.value) - 1)
+                            = '.' || site.value COLLATE NOCASE
+                    )
+                 ) {sql}"
+            ))?;
+            stmt.query_map([&sites], |r| {
                 Ok(Total {
                     key: r.get(0)?,
                     files: r.get::<_, i64>(1)?.max(0) as u64,
@@ -173,13 +193,13 @@ impl Db {
             .collect()
         };
         let days =
-            totals("SELECT day, SUM(files), SUM(bytes) FROM stats GROUP BY day ORDER BY day")?;
+            totals("SELECT day, SUM(files), SUM(bytes) FROM visible GROUP BY day ORDER BY day")?;
         let hosts = totals(&format!(
-            "SELECT host, SUM(files), SUM(bytes) FROM stats GROUP BY host
+            "SELECT host, SUM(files), SUM(bytes) FROM visible GROUP BY host
              ORDER BY SUM(bytes) DESC, host LIMIT {TOP_HOSTS}"
         ))?;
         let categories = totals(
-            "SELECT category, SUM(files), SUM(bytes) FROM stats GROUP BY category
+            "SELECT category, SUM(files), SUM(bytes) FROM visible GROUP BY category
              ORDER BY SUM(bytes) DESC, category",
         )?;
         let total = Total {
@@ -507,6 +527,29 @@ fn row_to_item(r: &Row<'_>) -> DbResult<DownloadItem> {
     })
 }
 
+/// The settings saved in the database at `path`, read without opening it for writing and
+/// without anything else the core does on start. Linux needs one of them before the main window
+/// is created (#236). `None` when there is no database yet or it can't be read.
+pub fn saved_settings(path: &Path) -> Option<crate::settings::Settings> {
+    use rusqlite::OpenFlags;
+    if !path.is_file() {
+        return None;
+    }
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    conn.busy_timeout(std::time::Duration::from_millis(500))
+        .ok()?;
+    let json: String = conn
+        .query_row("SELECT value FROM settings WHERE key='settings'", [], |r| {
+            r.get(0)
+        })
+        .ok()?;
+    serde_json::from_str(&json).ok()
+}
+
 fn to_json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "null".into())
 }
@@ -591,6 +634,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_can_be_read_before_the_core_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prism.db");
+        // No database yet: nothing, and nothing is created.
+        assert!(super::saved_settings(&path).is_none());
+        assert!(!path.exists());
+        let mut settings = crate::settings::Settings::default();
+        settings.appearance.system_title_bar = true;
+        let db = Db::open(&path).unwrap();
+        db.set_setting("settings", &serde_json::to_string(&settings).unwrap())
+            .unwrap();
+        // While the core has it open (WAL), and after it closed it.
+        let read = super::saved_settings(&path).expect("settings while open");
+        assert!(read.appearance.system_title_bar);
+        drop(db);
+        let read = super::saved_settings(&path).expect("settings after closing");
+        assert!(read.appearance.system_title_bar);
+        // Settings that don't parse are no settings.
+        Db::open(&path)
+            .unwrap()
+            .set_setting("settings", "{not json")
+            .unwrap();
+        assert!(super::saved_settings(&path).is_none());
+    }
+
+    #[test]
     fn statistics_count_finished_downloads_and_keep_them() {
         // A database from before the statistics starts them with the finished downloads it has.
         let dir = tempfile::tempdir().unwrap();
@@ -647,6 +716,52 @@ mod tests {
         assert_eq!(s.hosts.len(), 2);
         db.clear_stats().unwrap();
         assert_eq!(db.statistics().unwrap(), Statistics::default());
+    }
+
+    #[test]
+    fn hidden_sites_are_filtered_before_ranking_without_erasing_history() {
+        let db = Db::open_in_memory().unwrap();
+        let entry = |day: &str, host: &str, category: &str, bytes| StatEntry {
+            day: day.into(),
+            host: host.into(),
+            category: category.into(),
+            bytes,
+        };
+        db.add_stats(&[
+            entry("2026-12-01", "example.com", "video", 500),
+            entry("2026-12-02", "a.cdn.EXAMPLE.com.", "music", 200),
+            entry("2026-12-02", "notexample.com", "music", 20),
+            entry("2026-12-02", "example.com.net", "music", 10),
+        ])
+        .unwrap();
+        let hidden = ["example.com".into()];
+        let s = db.statistics_excluding(&hidden).unwrap();
+        assert_eq!((s.total.files, s.total.bytes), (2, 30));
+        assert_eq!(s.days.len(), 1);
+        assert_eq!(s.days[0].key, "2026-12-02");
+        assert_eq!(s.categories.len(), 1);
+        assert_eq!(s.categories[0].key, "music");
+        assert_eq!(s.categories[0].bytes, 30);
+        assert_eq!(s.hosts[0].key, "notexample.com");
+        assert_eq!(s.hosts[1].key, "example.com.net");
+        let all = [
+            "example.com".into(),
+            "notexample.com".into(),
+            "example.com.net".into(),
+        ];
+        assert_eq!(
+            db.statistics_excluding(&all).unwrap(),
+            Statistics::default()
+        );
+
+        for i in 0..TOP_HOSTS {
+            db.add_stats(&[entry("2026-12-03", &format!("site{i}.org"), "music", 1)])
+                .unwrap();
+        }
+        let s = db.statistics_excluding(&hidden).unwrap();
+        assert_eq!(s.hosts.len(), TOP_HOSTS);
+        assert_eq!(s.hosts[0].key, "notexample.com");
+        assert_eq!(db.statistics().unwrap().total.bytes, 730 + TOP_HOSTS as u64);
     }
 
     #[test]

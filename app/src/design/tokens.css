@@ -30,9 +30,11 @@
    -------------------------------------------------------------------------- */
 :root {
   /* ---- Typography ------------------------------------------------------ */
+  /* Armenian isn't in the shipped Inter subsets: Windows takes it from Segoe UI, macOS from the
+     system font (SF Armenian), Linux from Noto Sans Armenian when the UI font lacks it. */
   --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI",
-    system-ui, -apple-system, "Helvetica Neue", Arial, "Microsoft YaHei UI", "Microsoft YaHei",
-    "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+    system-ui, -apple-system, "Noto Sans Armenian", "Helvetica Neue", Arial, "Microsoft YaHei UI",
+    "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono",
     ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 

@@ -51,6 +51,9 @@ pub struct NewItem {
     pub grabber_project: Option<String>,
     /// The HLS/DASH quality picked from the page menu's list (`None`: the best one).
     pub variant: Option<prism_engine::VariantSelection>,
+    /// "Open when finished" ticked or unticked in the window (`None`: as Settings › Downloads
+    /// says, #391).
+    pub open_when_finished: Option<bool>,
 }
 
 pub(crate) struct PendingCapture {
@@ -86,6 +89,8 @@ pub struct CaptureDecision {
     pub remember_dir: bool,
     /// Resolution when the file already exists.
     pub conflict: Option<ConflictAction>,
+    /// "Open when finished", when the user changed it (#391).
+    pub open_when_finished: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -128,6 +133,8 @@ pub struct VideoDecision {
     pub file_name: Option<String>,
     /// When a file of that name is already in the folder: keep both (the default) or replace it.
     pub conflict: Option<ConflictAction>,
+    /// A single video: "Open when finished", when the user changed it (#391).
+    pub open_when_finished: Option<bool>,
 }
 
 /// One playlist entry picked in the video dialog. A plain URL string is accepted too.
@@ -355,6 +362,7 @@ impl Core {
             }
             Some(req)
         });
+        super::extract::set_open_choice(&mut request, n.open_when_finished);
         // A torrent link added without its torrent (a batch, quiet copied links): the torrent
         // engine reads it from the link itself (#20).
         if kind == ItemKind::Torrent
@@ -785,6 +793,7 @@ impl Core {
             n.password = d.password;
         }
         n.conflict = d.conflict.or(Some(ConflictAction::Rename));
+        n.open_when_finished = d.open_when_finished;
         let mut items = self.add_items(vec![n], d.mode)?;
         let item = items.pop().ok_or_else(|| anyhow!("nothing added"))?;
         if let Some(final_url) = info.final_url {
@@ -1148,6 +1157,7 @@ impl Core {
             }
             n.save_dir = d.save_dir.clone();
             n.conflict = d.conflict;
+            n.open_when_finished = d.open_when_finished;
             vec![n]
         };
         if playlist && d.one_at_a_time && matches!(d.mode, StartMode::Now | StartMode::Later) {
@@ -1559,6 +1569,7 @@ impl Core {
             "excludedSites": s.capture.excluded_sites,
             "minSize": s.capture.min_size_kb * 1024,
             "bypassKey": s.capture.bypass_key,
+            "holdToCapture": s.capture.hold_to_capture,
             "showVideoButton": s.capture.video_button,
             "videoButtonStyle": s.capture.video_button_style,
             "videoSites": VIDEO_SITES,
@@ -1652,6 +1663,16 @@ impl Core {
                         .and_then(|u| u.host_str().map(str::to_string))
                         .unwrap_or_default()
                 );
+                // "Capture only with the key" (#191): an extension older than 1.4.0 doesn't know
+                // the setting and hands over every download it catches. Those stay in the
+                // browser, as the setting says; a newer extension tells how it decided.
+                if s("source").as_deref() == Some("capture")
+                    && msg.get("holdToCapture").is_none()
+                    && self.settings().capture.holds_to_capture()
+                {
+                    tracing::info!("left to the browser: capture only with the key held");
+                    return serde_json::json!({"ok": true, "accepted": false, "reason": "holdToCapture"});
+                }
                 let Some(url) = s("url").or_else(|| s("finalUrl")) else {
                     return fail("bad_request", "missing url".into());
                 };

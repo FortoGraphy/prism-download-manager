@@ -7,6 +7,7 @@ import { patchSettings } from "../lib/actions";
 import { t, tr } from "../lib/i18n";
 import { openUrl, REPO_URL } from "../lib/links";
 import { useApp } from "../lib/store";
+import { useUi } from "../lib/ui";
 import { pickFolder } from "../lib/win";
 import { BrowserConnect, useExtensionStatus } from "./BrowserConnect";
 import { keyLabel } from "../lib/platform";
@@ -157,7 +158,33 @@ function Ready() {
           ),
         })}
       </p>
+      <GuideOffer />
       <StarCard />
+    </div>
+  );
+}
+
+/** New users can go through the setup guide right after this one. */
+function GuideOffer() {
+  return (
+    <div className="onboard__star onboard__guide card">
+      <span className="onboard__staricon onboard__guideicon" aria-hidden="true">
+        <Icon name="settings" size={18} />
+      </span>
+      <div className="onboard__startxt">
+        <b>{t("Want to set Prism up your way?")}</b>
+        <span className="t-small text-secondary">{t("The setup guide walks you through language, look, layout and downloads. It takes a minute.")}</span>
+      </div>
+      <button
+        type="button"
+        className="btn btn--sm"
+        onClick={() => {
+          void patchSettings({ onboardingDone: true });
+          useUi.getState().openSheet({ kind: "guide" });
+        }}
+      >
+        {t("Open the setup guide")}
+      </button>
     </div>
   );
 }

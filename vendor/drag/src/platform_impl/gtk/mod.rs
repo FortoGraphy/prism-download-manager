@@ -30,6 +30,7 @@ pub fn start_drag<F: Fn(DragResult, CursorPosition) + Send + 'static>(
     let drag_action = match options.mode {
         DragMode::Copy => gdk::DragAction::COPY,
         DragMode::Move => gdk::DragAction::MOVE,
+        DragMode::CopyOrMove => gdk::DragAction::COPY | gdk::DragAction::MOVE,
     };
 
     log::debug!("Setting drag source with action: {:?}", drag_action);

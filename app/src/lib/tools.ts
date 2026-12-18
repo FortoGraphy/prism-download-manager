@@ -12,6 +12,19 @@ import { showInFolderLabel } from "./platform";
 
 export const openTools = (request: ToolsRequest) => void attempt(api.openTools(request), t("Could not open Tools"));
 
+/** Prism Send, with files to send. */
+export const openSend = (paths: string[] = []) => void attempt(api.openSend(paths), t("Could not open Prism Send"));
+
+/** The selected finished files that are still there (all of the selection, or none). */
+export function selectedFilePaths(): string[] {
+  const st = useApp.getState();
+  const paths = st.selection.map((id) => {
+    const i = st.items[id];
+    return i && i.status === "completed" && !i.trashed && !st.missing[id] ? fullPath(i.saveDir, i.fileName) : null;
+  });
+  return paths.length && paths.every(Boolean) ? (paths as string[]) : [];
+}
+
 /** The file of a finished download, if it's a picture, music or a video. */
 export function mediaPath(item: DownloadItem | undefined | null): string | null {
   if (!item || item.status !== "completed" || item.trashed || kindByName(item.fileName) === "other") return null;

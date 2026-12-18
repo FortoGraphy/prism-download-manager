@@ -35,6 +35,8 @@
 .nav[data-more-above][data-more-below] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 36px), transparent); }
 .sidebar .side-item { width: 100%; text-align: start; }
 .sidebar .side-item .count { margin-inline-end: -4px; }
+.sidebar .side-beta { margin-inline-start: auto; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; padding-block: 0; }
+.sidebar[data-collapsed] .side-beta { display: none; }
 .side-section { padding: 14px 6px 5px 10px; display: flex; align-items: center; justify-content: space-between; }
 .side-divider { height: 1px; margin: 12px 10px 6px; background: var(--divider); }
 .side-section__add { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--text-tertiary); opacity: 0.8; }
@@ -71,6 +73,30 @@
 }
 /* Compact view: no sidebar, the list takes the whole window. */
 .win--compact .sheet { inset-inline-start: 8px; }
+
+/* The sidebar collapsing or expanding (PR #379, `toggleSidebar`): snapshots move, so the glass
+   and the virtualized list resize once. Text and icons keep their size as the two edges move
+   together. The names are set only while it runs. */
+.sidebar-moving .win > .sidebar { view-transition-name: sidebar; }
+.sidebar-moving .win > .sheet { view-transition-name: downloads; }
+::view-transition-group(sidebar),
+::view-transition-group(downloads) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-standard);
+}
+::view-transition-old(sidebar),
+::view-transition-new(sidebar),
+::view-transition-old(downloads),
+::view-transition-new(downloads) {
+  height: 100%;
+  overflow: clip;
+  object-fit: none;
+  object-position: left top;
+}
+[dir="rtl"]::view-transition-old(sidebar),
+[dir="rtl"]::view-transition-new(sidebar),
+[dir="rtl"]::view-transition-old(downloads),
+[dir="rtl"]::view-transition-new(downloads) { object-position: right top; }
 
 /* Icon rail (#239): the sidebar narrowed to its icons; the sheet moves in with it. */
 .win--rail .sheet { inset-inline-start: calc(var(--sidebar-w-collapsed) + 16px); }
@@ -218,6 +244,8 @@
 /* A finished download whose file is gone (#225): a quiet word before the meta line, or a dot on
    the file's icon in compact rows. */
 .name__missing { color: rgb(var(--warning-rgb) / 0.8); }
+.name__archive--needsPassword, .name__archive--waiting { color: rgb(var(--warning-rgb) / 0.8); }
+.name__archive--failed { color: rgb(var(--danger-rgb) / 0.85); }
 .row-lead.is-draggable { cursor: grab; }
 .row-lead.is-draggable:active { cursor: grabbing; }
 .row-lead--missing { position: relative; }

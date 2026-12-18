@@ -136,6 +136,12 @@ pub enum CoreEvent {
     /// A download finished (UI shows the completion dialog / notification).
     Completed(DownloadItem),
     Failed(DownloadItem),
+    /// "Open when finished" (#391): the app opens `path` (the file, or the folder an archive
+    /// was extracted into) with the system's app, as "Open" does.
+    OpenFile {
+        id: String,
+        path: PathBuf,
+    },
     QueueFinished {
         queue_id: String,
         name: String,

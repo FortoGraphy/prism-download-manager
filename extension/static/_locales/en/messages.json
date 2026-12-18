@@ -135,11 +135,35 @@
   "smallButtonHint": {
     "message": "Just a round Prism icon, to cover less of the video."
   },
+  "movableButton": {
+    "message": "Let me move the video button"
+  },
+  "movableButtonHint": {
+    "message": "Drag the button to where it doesn't cover the player's own controls. Prism remembers the place for each site."
+  },
+  "savedPositions": {
+    "message": "Saved button places"
+  },
+  "savedPositionsHint": {
+    "message": "Sites where you moved the video button."
+  },
+  "removeSelected": {
+    "message": "Remove selected"
+  },
+  "dragToMove": {
+    "message": "Drag to move"
+  },
   "bypassKey": {
     "message": "Bypass key"
   },
   "bypassKeyHint": {
     "message": "Hold this key while clicking a link to let the browser download it."
+  },
+  "holdToCapture": {
+    "message": "Capture only with the key"
+  },
+  "holdToCaptureHint": {
+    "message": "The browser downloads as usual; hold the key while clicking a link to send it to Prism. Needs a key other than None chosen above."
   },
   "none": {
     "message": "None"

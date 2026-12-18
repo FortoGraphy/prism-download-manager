@@ -27,8 +27,10 @@ export interface CaptureSettings {
   minSize: number;
   /** Sites never captured: `example.com` (incl. subdomains), `*.example.com`, or a URL glob `https://x.com/dl/*`. */
   excludedSites: string[];
-  /** Holding this key while clicking a link lets the browser handle the download. */
+  /** Holding this key while clicking a link lets the browser handle the download (or, with `holdToCapture`, sends it to Prism). */
   bypassKey: BypassKey;
+  /** Inverts the key (#191): the browser keeps every download unless the key is held while clicking. Needs a key other than `none`. */
+  holdToCapture: boolean;
   /** Show the floating "Download this video" button. */
   showVideoButton: boolean;
   /** `full`: the "Download" pill; `compact`: a small round Prism button (#215). */
@@ -80,6 +82,12 @@ export interface HelloReply extends OkReply {
   protocol?: number;
   /** Partial settings are merged over the defaults. */
   settings?: Partial<CaptureSettings>;
+  /**
+   * The app's UI language setting (`"fa"`, `"de"`, …; `""` = it follows the system). The extension's
+   * own pages and menus use it when they have that language (en, ja, fa), else English. Older apps
+   * send none: the browser's language is used.
+   */
+  language?: string;
 }
 
 // ---- download ------------------------------------------------------------
@@ -116,6 +124,12 @@ export interface DownloadRequest extends DownloadPayload {
   source: DownloadSource;
   /** Epoch ms after which the app must not open a dialog (it answers accepted: false). */
   deadline?: number;
+  /**
+   * `capture` only (since 1.4.0): whether hold-to-capture (#191) was in effect when the extension
+   * decided. An app with the setting on declines a capture without this field: an older extension
+   * doesn't know the setting and would take every download.
+   */
+  holdToCapture?: boolean;
 }
 
 export interface DownloadReply extends OkReply {

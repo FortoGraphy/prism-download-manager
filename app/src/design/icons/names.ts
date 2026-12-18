@@ -70,6 +70,7 @@ export const ICON_NAMES = [
   "lock-open",
   "magnet",
   "maximize",
+  "message",
   "mini-mode",
   "minimize",
   "minus",
@@ -85,6 +86,7 @@ export const ICON_NAMES = [
   "options",
   "other",
   "pause",
+  "phone",
   "picture-in-picture",
   "pin",
   "pipette",
@@ -105,6 +107,7 @@ export const ICON_NAMES = [
   "retry",
   "scheduler",
   "search",
+  "send",
   "settings",
   "shield",
   "shrink",
@@ -143,6 +146,7 @@ export const ICON_NAMES = [
   "user",
   "video",
   "warning",
+  "wifi",
   "x-circle",
 ] as const;
 
@@ -156,6 +160,7 @@ export const ICON_GROUPS = {
   actions: ["folder-open", "open-file", "copy", "link", "refresh-url", "retry", "download-again", "move", "rename", "properties", "checksum", "shield", "power", "sleep", "lock", "lock-closed", "lock-open", "key", "sound", "sound-off", "clipboard", "browser", "terminal", "puzzle", "globe", "proxy", "hard-drive", "activity", "stats", "bolt", "calendar", "clock", "history", "eye", "user", "bell", "tag", "star", "list", "grid", "sidebar", "x-circle", "prism", "convert", "shrink"],
   window: ["chevron-down", "chevron-up", "chevron-left", "chevron-right", "chevrons-up-down", "chevrons-right", "arrow-down", "arrow-up", "arrow-left", "arrow-right", "close", "minimize", "maximize", "restore", "pin", "mini-mode", "sun", "moon", "monitor", "check", "plus", "minus", "info", "warning", "play", "external", "drag-handle", "sort-asc", "sort-desc"],
   media: ["magnet", "subtitle", "hdr", "music-note", "playlist", "thumbnail", "picture-in-picture", "pipette"],
+  send: ["send", "phone", "wifi", "message"],
 } as const satisfies Record<string, readonly IconName[]>;
 
 export function isIconName(value: string): value is IconName {

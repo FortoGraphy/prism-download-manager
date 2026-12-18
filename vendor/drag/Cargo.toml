@@ -1,5 +1,7 @@
 # drag 2.1.1 (https://github.com/crabnebula-dev/drag-rs) with the fix of drag-rs pull request #101:
 # files on network shares and mapped network drives can be dragged on Windows (Prism #245).
+# Prism #355 adds DragMode::CopyOrMove (Explorer moves on the same drive, Shift/Ctrl choose) and
+# DragResult::Moved (Windows: the drop moved the files), so the copy has to stay for those.
 # Used through [patch.crates-io] in the workspace manifest; drop it once a release has the fix.
 
 [package]

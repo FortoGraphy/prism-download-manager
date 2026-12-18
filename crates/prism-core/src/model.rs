@@ -20,6 +20,8 @@ pub enum ItemKind {
     Dash,
     Video,
     Torrent,
+    /// A file another device sent with Prism Send: finished, never downloaded.
+    Received,
 }
 
 impl ItemKind {
@@ -31,6 +33,7 @@ impl ItemKind {
             ItemKind::Dash => "dash",
             ItemKind::Video => "video",
             ItemKind::Torrent => "torrent",
+            ItemKind::Received => "received",
         }
     }
 
@@ -41,6 +44,7 @@ impl ItemKind {
             "dash" => ItemKind::Dash,
             "video" => ItemKind::Video,
             "torrent" => ItemKind::Torrent,
+            "received" => ItemKind::Received,
             _ => ItemKind::Http,
         }
     }

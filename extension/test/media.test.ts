@@ -177,6 +177,10 @@ describe('postUrl (the hovered post on a feed)', () => {
     expect(postUrl('/76979871', 'https://vimeo.com/channels/staffpicks')).toBe('https://vimeo.com/76979871');
     expect(postUrl('/feed/update/urn:li:activity:7151241570371948544/', 'https://www.linkedin.com/feed/')).toBe('https://www.linkedin.com/feed/update/urn:li:activity:7151241570371948544');
     expect(postUrl('/reel/DBx1yZ2abc/', 'https://www.instagram.com/explore/')).toBe('https://www.instagram.com/reel/DBx1yZ2abc');
+    // Kick (#385): a channel's past streams and clips.
+    expect(postUrl('/xqc/videos/01a2819f-75e8-7a5f-aa76-bbb6d787dd5f', 'https://kick.com/xqc')).toBe('https://kick.com/xqc/videos/01a2819f-75e8-7a5f-aa76-bbb6d787dd5f');
+    expect(postUrl('/xqc/clips/clip_01M9Y51WGSHZ3Z1Z9NB7YA7HE0', 'https://kick.com/xqc')).toBe('https://kick.com/xqc/clips/clip_01M9Y51WGSHZ3Z1Z9NB7YA7HE0');
+    expect(postUrl('/video/7412345678901234567', 'https://www.douyin.com/jingxuan')).toBe('https://www.douyin.com/video/7412345678901234567');
   });
 
   it('ignores profiles, tags, listings and other sites', () => {

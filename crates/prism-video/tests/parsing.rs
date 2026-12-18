@@ -376,6 +376,7 @@ synopsis=line1\\\nline2\n\
     assert_eq!(ffmetadata(None, &[]), ";FFMETADATA1\n");
     assert_eq!(iso639_2("en-US"), "eng");
     assert_eq!(iso639_2("cs"), "cze");
+    assert_eq!(iso639_2("hy-AM"), "arm");
     assert_eq!(iso639_2("deu"), "deu");
     assert_eq!(iso639_2("x-weird"), "und");
 }

@@ -8,15 +8,21 @@
 
 mod capture;
 mod control;
+mod extract;
 mod grab;
 mod jobs;
 mod peek;
 mod queues;
+mod received;
 
 pub(crate) use capture::wildcard;
 pub use capture::{
     BatchDecision, CaptureDecision, NewItem, ONE_AT_A_TIME_QUEUE, StartMode, VideoDecision,
     VideoEntry,
+};
+pub use extract::{
+    ArchiveNote, ArchiveState, ExtractOutcome, archive_note, is_extractable, open_choice,
+    opens_when_finished,
 };
 pub use jobs::ItemDetails;
 pub(crate) use jobs::{engine_config, http_preference, proxy_for};
@@ -189,6 +195,9 @@ impl Core {
                     interrupted.push((item.id.clone(), item.status == Status::Queued));
                 }
                 item.status = Status::Paused;
+                db.upsert_download(&item)?;
+            }
+            if extract::interrupted(&mut item) {
                 db.upsert_download(&item)?;
             }
             items.insert(item.id.clone(), item);
@@ -663,7 +672,8 @@ impl Core {
                 .cloned()
                 .ok_or_else(|| anyhow!("unknown item"))?
         };
-        if item.trashed || item.status == Status::Completed {
+        // A received file (Prism Send) has nothing to download.
+        if item.trashed || item.status == Status::Completed || item.kind == ItemKind::Received {
             return Ok(());
         }
         self.with_item(id, |i| {
@@ -917,7 +927,9 @@ impl Core {
 
     /// Settings › Statistics: totals of the downloads finished so far.
     pub fn statistics(&self) -> Result<crate::stats::Statistics> {
-        Ok(self.0.db.statistics()?)
+        // Without the sites hidden from them (PR #380), for the page and for agents alike.
+        let hidden = self.0.state.lock().settings.hidden_statistics_sites.clone();
+        Ok(self.0.db.statistics_excluding(&hidden)?)
     }
 
     /// Settings › Statistics › Clear.
@@ -932,6 +944,11 @@ impl Core {
             job.cancel(true);
         }
         let item = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
+        // Received from another device: there's no address to fetch it from again, and its file
+        // must stay.
+        if item.kind == ItemKind::Received {
+            return Err(anyhow!("A received file can't be downloaded again"));
+        }
         remove_item_files(&item);
         self.with_item(id, |i| {
             i.downloaded = 0;
@@ -940,6 +957,7 @@ impl Core {
             i.error = None;
             i.finished_at = None;
             i.trashed = false;
+            extract::clear_note(i);
         });
         self.start_item(id)
     }
@@ -1148,7 +1166,9 @@ impl Core {
                                 kind: "complete".into(),
                             });
                         }
-                        self.emit(CoreEvent::Completed(item));
+                        self.emit(CoreEvent::Completed(item.clone()));
+                        // Extract it, open it (Settings › Downloads, #339, #391).
+                        self.after_completion(&item);
                     } else {
                         self.emit(CoreEvent::Failed(item));
                     }
@@ -1446,8 +1466,13 @@ impl Core {
             .compression_method(zip::CompressionMethod::Deflated);
         let mut settings = self.settings();
         settings.proxy.password = String::new();
+        // Which sites someone keeps out of their statistics is nobody else's business.
+        settings.hidden_statistics_sites.clear();
         if !settings.hugging_face.token.is_empty() {
             settings.hugging_face.token = "(set)".into();
+        }
+        for p in &mut settings.archives.passwords {
+            *p = "(set)".into();
         }
         zip.start_file("settings.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(&settings)?.as_bytes())?;

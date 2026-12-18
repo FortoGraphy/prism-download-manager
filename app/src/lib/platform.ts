@@ -6,6 +6,7 @@ import { t } from "./i18n";
 
 export const IS_MAC = typeof navigator !== "undefined" && /Macintosh|Mac OS X/i.test(navigator.userAgent);
 export const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+export const IS_LINUX = typeof navigator !== "undefined" && !IS_MAC && !IS_WINDOWS && /Linux|X11/i.test(navigator.userAgent);
 
 /** Mac modifier glyphs, in Apple's order (⌃ ⌥ ⇧ ⌘ before the key). */
 const MAC_MODIFIERS: Record<string, string> = { Alt: "⌥", Shift: "⇧", Ctrl: "⌘" };

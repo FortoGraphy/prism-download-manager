@@ -234,6 +234,7 @@ pub fn iso639_2(lang: &str) -> String {
         "hi" => "hin",
         "uk" => "ukr",
         "el" => "gre",
+        "hy" => "arm",
         "ro" => "rum",
         "bg" => "bul",
         "hr" => "hrv",

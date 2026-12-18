@@ -23,6 +23,7 @@ use windows::{
         System::Ole::{DoDragDrop, OleInitialize},
         System::Ole::{
             IDropSource, IDropSource_Impl, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE,
+            DROPEFFECT_NONE,
         },
         System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS},
         UI::{
@@ -55,15 +56,17 @@ struct DataObject {
     inner_shell_obj: IDataObject,
 }
 
+/// The effect the target last showed while the files were dragged over it (Prism #355): the one
+/// it applies on the drop.
 #[implement(IDropSource)]
-struct DropSource(());
+struct DropSource(std::rc::Rc<std::cell::Cell<DROPEFFECT>>);
 
 #[implement(IDropSource)]
 struct DummyDropSource(());
 
 impl DropSource {
-    fn new() -> Self {
-        Self(())
+    fn new(effect: std::rc::Rc<std::cell::Cell<DROPEFFECT>>) -> Self {
+        Self(effect)
     }
 }
 
@@ -79,7 +82,8 @@ impl IDropSource_Impl for DropSource {
         }
     }
 
-    fn GiveFeedback(&self, _dweffect: DROPEFFECT) -> HRESULT {
+    fn GiveFeedback(&self, dweffect: DROPEFFECT) -> HRESULT {
+        self.0.set(dweffect);
         DRAGDROP_S_USEDEFAULTCURSORS
     }
 }
@@ -233,7 +237,8 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
                 let paths = drag_paths(files)?;
 
                 let data_object: IDataObject = get_file_data_object(&paths).unwrap();
-                let drop_source: IDropSource = DropSource::new().into();
+                let shown = std::rc::Rc::new(std::cell::Cell::new(DROPEFFECT_NONE));
+                let drop_source: IDropSource = DropSource::new(shown.clone()).into();
 
                 unsafe {
                     if let Some(drag_image) = get_drag_image(image) {
@@ -248,13 +253,19 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
                     let effect = match options.mode {
                         DragMode::Copy => DROPEFFECT_COPY,
                         DragMode::Move => DROPEFFECT_MOVE,
+                        DragMode::CopyOrMove => DROPEFFECT_COPY | DROPEFFECT_MOVE,
                     };
 
                     let drop_result =
                         DoDragDrop(&data_object, &drop_source, effect, &mut out_dropeffect);
                     let mut pt = POINT { x: 0, y: 0 };
                     GetCursorPos(&mut pt)?;
-                    if drop_result == DRAGDROP_S_DROP {
+                    // Explorer moves files itself ("optimized move") and then reports no effect,
+                    // so what it showed during the drag tells a move (Prism #355).
+                    let moved = (out_dropeffect | shown.get()) & DROPEFFECT_MOVE == DROPEFFECT_MOVE;
+                    if drop_result == DRAGDROP_S_DROP && moved {
+                        on_drop_callback(DragResult::Moved, CursorPosition { x: pt.x, y: pt.y });
+                    } else if drop_result == DRAGDROP_S_DROP {
                         on_drop_callback(DragResult::Dropped, CursorPosition { x: pt.x, y: pt.y });
                     } else {
                         // DRAGDROP_S_CANCEL

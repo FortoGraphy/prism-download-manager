@@ -1,8 +1,8 @@
-import { t } from '../shared/i18n';
+import { initLanguage, t } from '../shared/i18n';
 /** Context menu items. Created on install/startup, handled at top level. */
 import { api } from '../shared/api';
 import type { DownloadRequest, VideoRequest } from '../shared/protocol';
-import { filenameFromUrl, isHandoffUrl } from '../shared/rules';
+import { filenameFromUrl, isHandoffUrl, isMagnetUrl } from '../shared/rules';
 import { showUnreachable } from './badge';
 import { collectAndSend } from './collect';
 import { actionTimeout, cookieHeaderFor, userAgent } from './context';
@@ -10,7 +10,8 @@ import { native } from './native';
 
 type Ctx = chrome.contextMenus.ContextType;
 
-const ITEMS: Array<{ id: string; title: string; contexts: Ctx[] }> = [
+/** In the app's language, so read when the menus are made (not when the file loads). */
+const items = (): Array<{ id: string; title: string; contexts: Ctx[] }> => [
   { id: 'prism-link', title: t('downloadWithPrism'), contexts: ['link', 'image', 'video', 'audio'] as Ctx[] },
   { id: 'prism-selection', title: t('downloadSelectionWithPrism'), contexts: ['selection'] as Ctx[] },
   { id: 'prism-all-links', title: t('downloadAllLinksWithPrism'), contexts: ['page', 'selection'] as Ctx[] },
@@ -21,8 +22,9 @@ const ITEMS: Array<{ id: string; title: string; contexts: Ctx[] }> = [
 export async function createMenus(): Promise<void> {
   const menus = api.contextMenus;
   if (!menus) return;
+  await initLanguage();
   await menus.removeAll();
-  for (const it of ITEMS) {
+  for (const it of items()) {
     menus.create({ id: it.id, title: it.title, contexts: it.contexts as [Ctx, ...Ctx[]] }, () => void api.runtime.lastError);
   }
 }
@@ -37,7 +39,8 @@ export async function sendSingleLink(url: string, referrer: string | undefined, 
     ...(tab?.url ? { pageUrl: tab.url } : {}),
     ...(filename ? { filename } : {}),
     method: 'GET',
-    cookies: await cookieHeaderFor(url, incognito),
+    // A magnet link (#197) has no site whose cookies could come along.
+    cookies: isHandoffUrl(url) ? await cookieHeaderFor(url, incognito) : '',
     userAgent: userAgent(),
     incognito,
     source,
@@ -78,7 +81,7 @@ export async function handleMenuClick(info: chrome.contextMenus.OnClickData, tab
   switch (info.menuItemId) {
     case 'prism-link': {
       const url = info.linkUrl ?? info.srcUrl;
-      if (url && isHandoffUrl(url)) await sendSingleLink(url, info.frameUrl ?? info.pageUrl, tab, 'contextMenu');
+      if (url && (isHandoffUrl(url) || isMagnetUrl(url))) await sendSingleLink(url, info.frameUrl ?? info.pageUrl, tab, 'contextMenu');
       else if (info.mediaType === 'video' || info.mediaType === 'audio') await downloadElementVideo(info, tab);
       break;
     }

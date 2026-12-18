@@ -4,6 +4,7 @@ import { FileTile, ProgressBar } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, inTauri } from "../lib/api";
+import { useThrottledStore } from "../lib/asleep";
 import { formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { formatPct, progressOf, statusView } from "../lib/present";
@@ -14,7 +15,8 @@ import { uiZoom } from "../lib/zoom";
 /** Always-on-top glass strip with the active downloads; click opens the main window. */
 export default function MiniWindow() {
   const ids = useApp(useShallow((s) => Object.values(s.items).filter((i) => !i.trashed && (isActive(s.progress[i.id]?.status ?? i.status) || i.status === "queued")).sort((a, b) => a.position - b.position).map((i) => i.id)));
-  const speed = useApp((s) => Object.values(s.progress).reduce((sum, p) => sum + (p.speed || 0), 0));
+  // Twice a second is plenty for a window that stays on top while downloads run (#396).
+  const speed = useThrottledStore(useApp, (s) => Object.values(s.progress).reduce((sum, p) => sum + (p.speed || 0), 0), 500);
   const show = () => void attempt(api.showMain());
   useFitHeight(Math.min(ids.length, 6));
   return (
@@ -43,7 +45,7 @@ export default function MiniWindow() {
 
 function MiniRow({ id, onOpen }: { id: string; onOpen: () => void }) {
   const item = useApp((s) => s.items[id]);
-  const progress = useApp((s) => s.progress[id]);
+  const progress = useThrottledStore(useApp, (s) => s.progress[id], 500);
   if (!item) return null;
   const p = progressOf(item, progress);
   const sv = statusView(item, progress);

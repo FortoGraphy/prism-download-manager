@@ -27,6 +27,7 @@ export function Dialogs() {
       <SpeedLimitDialog ids={dialog?.kind === "speedLimit" ? dialog.ids : null} onClose={close} />
       <RefreshUrlDialog id={dialog?.kind === "refreshUrl" ? dialog.id : null} onClose={close} />
       <RedownloadDialog ids={dialog?.kind === "redownload" ? dialog.ids : null} onClose={close} />
+      <ArchivePasswordDialog id={dialog?.kind === "archivePassword" ? dialog.id : null} onClose={close} />
     </>
   );
 }
@@ -522,6 +523,57 @@ function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => v
       </Field>
       <Field label={t("New address")}>
         <TextField value={url} onChange={setUrl} label={t("New address")} mono icon="link" placeholder="https://…" autoFocus onEnter={save} />
+      </Field>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+/** "Enter password…" for an archive none of the saved passwords opens (#339). */
+function ArchivePasswordDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const item = useApp((s) => (id ? s.items[id] : undefined));
+  const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setPassword("");
+    setWrong(false);
+  }, [id]);
+  const save = async () => {
+    if (!item || !password || busy) return;
+    setBusy(true);
+    const ok = await actions.extract(item.id, password, remember);
+    setBusy(false);
+    if (ok) onClose();
+    else setWrong(true);
+  };
+  return (
+    <Modal
+      open={!!item}
+      onClose={onClose}
+      width={440}
+      title={t("Archive password")}
+      icon={<Icon name="key" size={18} className="text-accent" />}
+      footer={
+        <>
+          <Checkbox checked={remember} onChange={setRemember}>
+            {t("Remember this password")}
+          </Checkbox>
+          <span className="spacer" />
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="btn btn--primary" disabled={!password || busy} onClick={save}>
+            {busy ? t("Extracting…") : t("Extract")}
+          </button>
+        </>
+      }
+    >
+      <p className="dialog-text">{t("{name} is protected by a password.", { name: item?.fileName ?? "" })}</p>
+      <Field label={t("Password")} hint={wrong ? t("That password didn’t fit. Try another one.") : undefined}>
+        <TextField value={password} onChange={(v) => { setPassword(v); setWrong(false); }} label={t("Password")} type="password" icon="key" invalid={wrong} autoFocus onEnter={save} />
       </Field>
     </Modal>
   );
