@@ -193,7 +193,7 @@ async fn register(
     let port = info.port.unwrap_or(DEFAULT_PORT);
     let https = info.protocol.unwrap_or_default() == Scheme::Https;
     let d = device_from(&info, conn.ip, port, https, conn.fingerprint.clone(), false);
-    svc.upsert_device(d);
+    svc.heard_of(d);
     let mut ours = svc.our_info(None);
     ours.port = None;
     ours.protocol = None;

@@ -5,9 +5,19 @@
 
 /* ---- settings -------------------------------------------------------------------- */
 .settings { flex: 1; min-height: 0; display: flex; }
-.snav { width: 230px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; overflow-y: auto; }
+.snav { width: 230px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; }
+/* Only the list scrolls: the search and the Discord link stay. Its scrollbar sits at the edge. */
+.snav > .input { flex: none; }
+.snav > nav { min-height: 0; overflow-y: auto; margin-inline: -10px; padding-inline: 10px; }
 .snav .side-item { width: 100%; text-align: start; height: 30px; }
 .snav .grp { height: 1px; margin: 3px 2px; background: var(--divider); }
+/* The way to the community, under About Prism: Discord's mark in its own colour. */
+.snav .snav__discord { flex: none; margin-top: -4px; background: rgb(88 101 242 / 0.12); }
+.snav .snav__discord:hover { background: rgb(88 101 242 / 0.22); }
+.snav__logo { flex: none; color: #5865f2; }
+[data-theme="dark"] .snav__logo { color: #8b95ff; }
+.snav__out { margin-inline-start: auto; flex: none; opacity: 0.55; }
+.snav .snav__discord:hover .snav__out { opacity: 0.9; }
 .snav__none { padding: 4px 8px; font-size: 12px; line-height: 1.4; color: var(--text-tertiary); overflow-wrap: anywhere; }
 .scontent { flex: 1; min-width: 0; border-inline-start: 1px solid var(--divider); background: var(--surface-base); overflow-y: auto; }
 [data-theme="dark"] .scontent { background: rgb(12 13 18 / 0.9); }

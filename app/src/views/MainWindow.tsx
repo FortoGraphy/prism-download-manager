@@ -62,7 +62,6 @@ export function MainWindow() {
   // Square corners while maximized / fullscreen, rounded otherwise (see shell.css).
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.os = /Mac/i.test(navigator.userAgent) ? "mac" : /Windows/i.test(navigator.userAgent) ? "windows" : "linux";
     const sync = () => void win.isMaximized().then((m) => root.toggleAttribute("data-maximized", m));
     sync();
     let off: (() => void) | undefined;

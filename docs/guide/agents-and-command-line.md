@@ -71,6 +71,7 @@ to `PATH`; on Linux `deb`/`rpm` installs put it on `PATH` already.
 ```sh
 prism-native-host add https://example.com/file.zip --wait
 prism-native-host add "https://www.youtube.com/watch?v=..." --quality 1080 --folder ~/Videos
+prism-native-host add ~/Downloads/debian.torrent
 prism-native-host list --status active
 prism-native-host pause --all
 prism-native-host limit 2M
@@ -79,7 +80,7 @@ prism-native-host help commands
 
 | Command | |
 |---|---|
-| `add <url>... [--folder <dir>] [--name <file>] [--later \| --queue <queue>] [--quality best\|audio\|<height>] [--wait]` | Download links |
+| `add <url>... [--folder <dir>] [--name <file>] [--later \| --queue <queue>] [--quality best\|audio\|<height>] [--wait]` | Download links and `.torrent` files |
 | `list [--status all\|active\|unfinished\|finished\|failed\|paused\|queued\|trash] [--search <text>] [--limit <n>]` | The list, newest first |
 | `get <id>` | One download |
 | `wait <id>... [--timeout <seconds>]` | Wait until downloads finish |

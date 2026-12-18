@@ -167,6 +167,7 @@ function InfoTab({ id }: { id: string }) {
   // [label, value, text to copy, the value is a web page to open (#224)]
   // A file from another device (Prism Send) has no address, resume or queue of its own.
   const received = item.kind === "received";
+  const took = !received && item.finishedAt && item.lastTryAt ? (item.finishedAt - item.lastTryAt) / 1000 : 0;
   const rows: [string, ReactNode, string?, boolean?][] = [
     ...(received ? ([[t("Received from"), item.media?.title ?? "—"]] as [string, ReactNode][]) : ([[t("Address"), item.url, item.url]] as [string, ReactNode, string][])),
     ...(item.finalUrl && item.finalUrl !== item.url ? ([[t("Final address"), item.finalUrl, item.finalUrl]] as [string, ReactNode, string][]) : []),
@@ -189,6 +190,8 @@ function InfoTab({ id }: { id: string }) {
         ] as [string, ReactNode][])),
     [t("Added"), formatDate(item.addedAt)],
     [t("Finished"), formatDate(item.finishedAt)],
+    // Counted from when it was last started, as in the Download complete window (#404).
+    ...(took > 0 ? ([[t("Download time"), formatDuration(took)]] as [string, ReactNode][]) : []),
     [t("Checksum"), item.checksum || "—"],
     ...(item.description ? ([[t("Description"), item.description]] as [string, ReactNode][]) : []),
   ];

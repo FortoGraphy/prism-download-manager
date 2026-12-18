@@ -182,10 +182,18 @@ impl Inner {
             {
                 return d;
             }
-            d.favourite = !d.fingerprint.is_empty() && st.cfg.favourites.contains(&d.fingerprint);
             // The same device under a new address (or found again by fingerprint).
             let key = d.id.clone();
             let old = st.devices.get(&key).cloned();
+            // Anyone on the network can say it has this fingerprint. Once a certificate proved
+            // it, only another proof moves the device elsewhere (GHSA-65fm-7m56-7r96).
+            if let Some(o) = &old
+                && o.verified
+                && !d.verified
+                && (o.ip != d.ip || o.port != d.port || o.https != d.https)
+            {
+                return o.clone();
+            }
             if let Some(o) = &old {
                 d.manual |= o.manual;
                 d.verified |= o.verified;
@@ -193,6 +201,7 @@ impl Inner {
                     d.model = o.model.clone();
                 }
             }
+            d.favourite = is_favourite(&st.cfg, &d);
             // A device first added by address that now shows its fingerprint replaces the entry.
             let addr_key = format!("{}:{}", d.ip, d.port);
             if key != addr_key
@@ -214,6 +223,17 @@ impl Inner {
             self.emit_devices();
         }
         d
+    }
+
+    /// Adds a device that only said who it is. Over HTTPS it's then asked to prove it: that is
+    /// what moves a known device to its new address.
+    pub fn heard_of(self: &Arc<Self>, d: Device) -> Device {
+        let known = self.upsert_device(d.clone());
+        let proven = known.verified && known.ip == d.ip && known.port == d.port;
+        if d.https && !d.verified && !proven {
+            crate::discovery::ask_for_proof(self, &d);
+        }
+        known
     }
 
     pub fn forget_stale_devices(&self) {
@@ -477,6 +497,12 @@ pub(crate) fn device_from(
         manual,
         last_seen: now_ms(),
     }
+}
+
+/// Whether the user lets this device's files in without asking. Only a device whose certificate
+/// proved who it is: the fingerprint alone is no secret.
+fn is_favourite(cfg: &SendConfig, d: &Device) -> bool {
+    d.verified && !d.fingerprint.is_empty() && cfg.favourites.contains(&d.fingerprint)
 }
 
 pub(crate) fn peer_ref(d: &Device) -> PeerRef {
@@ -748,9 +774,8 @@ impl SendService {
             renamed = st.cfg.alias != cfg.alias;
             st.status.alias = cfg.alias.clone();
             st.status.pin = cfg.pin.as_deref().is_some_and(|p| !p.is_empty());
-            let favs = cfg.favourites.clone();
             for d in st.devices.values_mut() {
-                d.favourite = !d.fingerprint.is_empty() && favs.contains(&d.fingerprint);
+                d.favourite = is_favourite(&cfg, d);
             }
             // The port, the data folder and loopback only change with a restart.
             let keep = (st.cfg.port, st.cfg.data_dir.clone(), st.cfg.loopback);

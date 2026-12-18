@@ -666,3 +666,135 @@ async fn bad_addresses_say_why() {
             .is_err()
     );
 }
+
+/// Says over HTTPS, without a certificate, that the device with this fingerprint is at `port`
+/// (GHSA-65fm-7m56-7r96).
+async fn claim(victim: &Node, fingerprint: &str, port: u16) {
+    let plain = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .no_proxy()
+        .build()
+        .unwrap();
+    let r = plain
+        .post(format!("https://127.0.0.1:{}{API}/register", victim.port()))
+        .json(&serde_json::json!({
+            "alias": "Trusted", "version": "2.1", "deviceModel": "Prism", "deviceType": "desktop",
+            "fingerprint": fingerprint, "port": port, "protocol": "https", "download": false
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+}
+
+fn entry(n: &Node, fingerprint: &str) -> Option<Device> {
+    n.svc
+        .devices()
+        .into_iter()
+        .find(|d| d.fingerprint == fingerprint)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_known_device_cannot_be_taken_over_by_its_fingerprint() {
+    let mut v = node("Victim", |_| {}).await;
+    let mut t = node("Trusted", |_| {}).await;
+    let mut x = node("Attacker", |_| {}).await;
+    let to_t = v.add(&t).await;
+    assert!(to_t.verified);
+
+    claim(&v, &t.fingerprint(), x.port()).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let d = entry(&v, &t.fingerprint()).unwrap();
+    assert_eq!((d.port, d.verified), (t.port(), true));
+
+    let ids = v
+        .svc
+        .send(
+            std::slice::from_ref(&to_t.id),
+            vec![SendItem::Text("for the trusted device".into())],
+        )
+        .unwrap();
+    let text = t
+        .wait("the text", |e| match e {
+            SendEvent::Message(m) => Some(m.text.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(text, "for the trusted device");
+    assert_eq!(v.transfer_over(&ids[0]).await.state, TransferState::Done);
+    while let Ok(e) = x.rx.try_recv() {
+        assert!(!matches!(e, SendEvent::Message(_) | SendEvent::Request(_)));
+    }
+}
+
+/// Someone else answers at a known device's address: they get nothing, not even file names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_is_sent_to_another_certificate() {
+    let mut v = node("Victim", |_| {}).await;
+    let t = node("Trusted", |_| {}).await;
+    let mut x = node("Attacker", |_| {}).await;
+    let mut d = v.add(&t).await;
+    d.port = x.port();
+    v.svc
+        .inner
+        .st
+        .lock()
+        .devices
+        .insert(d.id.clone(), d.clone());
+    let ids = v
+        .svc
+        .send(
+            std::slice::from_ref(&d.id),
+            vec![SendItem::Text("not for you".into())],
+        )
+        .unwrap();
+    let end = v.transfer_over(&ids[0]).await;
+    assert_eq!(
+        (end.state, end.error.as_deref()),
+        (TransferState::Failed, Some("identityChanged"))
+    );
+    while let Ok(e) = x.rx.try_recv() {
+        assert!(!matches!(e, SendEvent::Message(_) | SendEvent::Request(_)));
+    }
+}
+
+/// A favourite's fingerprint claimed by a device never seen before isn't shown as the favourite;
+/// the favourite itself is found at its new address, because it proves who it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_a_proof_makes_a_favourite_and_moves_it() {
+    let t = node("Trusted", |_| {}).await;
+    let x = node("Attacker", |_| {}).await;
+    let fp = t.fingerprint();
+    let v = node("Victim", |c| c.favourites = vec![t.fingerprint()]).await;
+    claim(&v, &fp, x.port()).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let d = entry(&v, &fp).unwrap();
+    assert!(!d.favourite && !d.verified, "{d:?}");
+
+    // (One question in 2 s for an address.)
+    tokio::time::sleep(Duration::from_millis(1600)).await;
+    claim(&v, &fp, t.port()).await;
+    for _ in 0..50 {
+        if entry(&v, &fp).is_some_and(|d| d.verified) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let d = entry(&v, &fp).unwrap();
+    assert!(d.favourite && d.verified && d.port == t.port(), "{d:?}");
+
+    // It moves (an old address in the list): the claim alone is enough to look, the proof to move.
+    let mut old = d.clone();
+    old.port = 9;
+    v.svc.inner.st.lock().devices.insert(old.id.clone(), old);
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    claim(&v, &fp, t.port()).await;
+    for _ in 0..50 {
+        if entry(&v, &fp).is_some_and(|d| d.port == t.port()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let d = entry(&v, &fp).unwrap();
+    assert!(d.favourite && d.verified && d.port == t.port(), "{d:?}");
+}

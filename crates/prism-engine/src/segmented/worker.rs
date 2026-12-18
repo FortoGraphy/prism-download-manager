@@ -17,6 +17,8 @@ use crate::progress::DownloadEvent;
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Target duration of one bounded request at the connection's measured speed.
 const REQUEST_SECONDS: f64 = 2.0;
+/// A request only doubles when it ran at least this much faster than the previous one.
+const SPEED_RISING: f64 = 1.1;
 
 enum Pump {
     /// The assignment is finished (or was shrunk/raced away below the cursor).
@@ -37,6 +39,8 @@ struct Worker<F: RangeFetcher> {
     connected: bool,
     allow_race: bool,
     request_size: u64,
+    /// Speed of the last completed bounded request (bytes/s; 0 = none since the last failure).
+    last_speed: f64,
     /// Received bytes since the last failure (resets the retry counter).
     progressed: bool,
     /// The worker has received data at least once.
@@ -68,6 +72,7 @@ pub(crate) async fn run_worker<F: RangeFetcher>(
     };
     let mut w = Worker {
         request_size: ctx.min_request,
+        last_speed: 0.0,
         ctx: ctx.clone(),
         id,
         fetcher,
@@ -247,6 +252,9 @@ impl<F: RangeFetcher> Worker<F> {
         backoff: &mut Backoff,
     ) -> Option<WorkerExit> {
         let ctx = self.ctx.clone();
+        // A retry or reset: earn the request size back from the minimum.
+        self.request_size = ctx.min_request;
+        self.last_speed = 0.0;
         if matches!(e.error, EngineError::Http { status: 429 | 503 }) {
             ctx.few_requests.store(true, Ordering::Relaxed);
         }
@@ -422,19 +430,114 @@ impl<F: RangeFetcher> Worker<F> {
         }
     }
 
-    /// Sizes the next bounded request to ~2 s of transfer at the measured speed.
     fn tune_request_size(&mut self, bytes: u64, elapsed: Duration) {
-        let secs = elapsed.as_secs_f64();
-        if secs <= 0.0 || bytes == 0 {
-            return;
-        }
-        let target = (bytes as f64 / secs * REQUEST_SECONDS) as u64;
-        self.request_size = target.clamp(self.ctx.min_request, self.ctx.max_request);
+        (self.request_size, self.last_speed) = next_request_size(
+            self.request_size,
+            self.last_speed,
+            bytes,
+            elapsed,
+            self.ctx.min_request,
+            self.ctx.max_request,
+        );
     }
+}
+
+/// Sizes the next bounded request and returns it with the measured speed: ~2 s of transfer at
+/// that speed, and double the previous request while the speed is still rising. Some servers
+/// (debrid hosts, file lockers) are slow to start every response, so a small request measures
+/// slow and would keep the next one small: stuck at ~1 MB/s per connection while one long
+/// request runs at full line speed. Once the speed stops rising the size holds; it never shrinks
+/// on speed alone (a smaller request measures slower, which is that same trap). A failure resets
+/// it to the minimum (see `on_failure`).
+fn next_request_size(
+    prev: u64,
+    prev_speed: f64,
+    bytes: u64,
+    elapsed: Duration,
+    min: u64,
+    max: u64,
+) -> (u64, f64) {
+    let secs = elapsed.as_secs_f64();
+    if secs <= 0.0 || bytes == 0 {
+        return (prev, prev_speed);
+    }
+    let speed = bytes as f64 / secs;
+    let target = (speed * REQUEST_SECONDS) as u64;
+    let grown = if speed > prev_speed * SPEED_RISING {
+        prev.saturating_mul(2)
+    } else {
+        prev
+    };
+    (target.max(grown).clamp(min, max), speed)
 }
 
 impl SegCtx {
     fn table_resumable(&self) -> bool {
         self.job.meta().resumable
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIN: u64 = 4 << 20;
+    const MAX: u64 = 64 << 20;
+
+    /// One completed request of `size` bytes taking `secs`.
+    fn step(size: u64, speed: f64, secs: f64) -> (u64, f64) {
+        next_request_size(size, speed, size, Duration::from_secs_f64(secs), MIN, MAX)
+    }
+
+    #[test]
+    fn doubles_while_speed_rises_up_to_the_cap() {
+        // A slow-starting server: every request takes 3 s whatever its size, so each one is
+        // faster than the last. 4 MiB at 1.3 MB/s used to pin every request at the minimum.
+        let (mut size, mut speed) = (MIN, 0.0);
+        let mut sizes = vec![];
+        for _ in 0..6 {
+            (size, speed) = step(size, speed, 3.0);
+            sizes.push(size >> 20);
+        }
+        assert_eq!(sizes, [8, 16, 32, 64, 64, 64]);
+    }
+
+    #[test]
+    fn holds_once_speed_stops_rising() {
+        // 1 MB/s: 8 MiB takes ~8.4 s, so speed doubled once, then stayed flat.
+        let (size, speed) = step(MIN, 0.0, 4.2);
+        assert_eq!(size, 8 << 20);
+        let (size, speed) = step(size, speed, 8.4);
+        assert_eq!(size, 8 << 20);
+        // A slower request does not grow it either (and never shrinks it: smaller requests
+        // measure slower on these servers).
+        let (size, _) = step(size, speed, 20.0);
+        assert_eq!(size, 8 << 20);
+    }
+
+    #[test]
+    fn regrows_from_the_minimum_after_a_failure() {
+        // `on_failure` resets to (min, 0.0); growth starts over and needs rising speed again.
+        let (size, speed) = step(MIN, 0.0, 3.0);
+        assert_eq!(size, 8 << 20);
+        let (size, _) = step(size, speed, 6.0);
+        assert_eq!(size, 8 << 20, "flat after the reset: no growth");
+    }
+
+    #[test]
+    fn speed_target_and_caps() {
+        // 20 MB/s: ~2 s of transfer is 40 MB, more than doubling.
+        let s = next_request_size(MIN, 0.0, 20_000_000, Duration::from_secs(1), MIN, MAX);
+        assert_eq!(s.0, 40_000_000);
+        // 40 MB/s would want 80 MB: the cap holds.
+        let s = next_request_size(MIN, 0.0, 40_000_000, Duration::from_secs(1), MIN, MAX);
+        assert_eq!(s.0, MAX);
+        // A per-request cap below the default (media streams) is never exceeded.
+        let cap = 1 << 20;
+        let s = next_request_size(cap, 0.0, cap, Duration::from_secs(1), cap, cap);
+        assert_eq!(s.0, cap);
+        // Nothing measured: keep the previous size and speed.
+        let s = next_request_size(MIN, 5.0, 0, Duration::from_secs(1), MIN, MAX);
+        assert_eq!(s, (MIN, 5.0));
     }
 }

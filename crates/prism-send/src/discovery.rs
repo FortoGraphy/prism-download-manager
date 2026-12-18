@@ -2,6 +2,7 @@
 //! announcements, and, when nothing answers, asking every address of the own network.
 
 use crate::client;
+use crate::model::Device;
 use crate::net::{self, Interface, LinkKind};
 use crate::proto::*;
 use crate::service::{Inner, device_from};
@@ -19,6 +20,7 @@ pub(crate) struct Disc {
     socket: Option<Arc<UdpSocket>>,
     joined: Vec<Ipv4Addr>,
     answered: HashMap<IpAddr, Instant>,
+    asked: HashMap<IpAddr, Instant>,
     scanning: bool,
 }
 
@@ -156,8 +158,12 @@ async fn receive(inner: Arc<Inner>, socket: Arc<UdpSocket>, cancel: Cancellation
         };
         let port = info.port.unwrap_or(DEFAULT_PORT);
         let https = info.protocol.unwrap_or_default() == Scheme::Https;
-        inner.upsert_device(device_from(&info, ip, port, https, None, false));
-        if info.wants_answer() {
+        let d = device_from(&info, ip, port, https, None, false);
+        if !info.wants_answer() {
+            inner.heard_of(d);
+        } else {
+            // Our answer also shows who it is.
+            inner.upsert_device(d);
             let fresh = {
                 let mut st = inner.st.lock();
                 let now = Instant::now();
@@ -194,6 +200,34 @@ async fn answer(inner: Arc<Inner>, ip: IpAddr, port: u16, https: bool) {
         }
         Err(_) => send_announcement(&inner, false),
     }
+}
+
+/// Connects to a device that only said who it is, so its certificate shows whether that's true.
+/// At most once in 2 s for an address, whatever it says.
+pub(crate) fn ask_for_proof(inner: &Arc<Inner>, d: &Device) {
+    let (Ok(ip), Some((http, _))) = (d.ip.parse::<IpAddr>(), inner.running()) else {
+        return;
+    };
+    {
+        let mut st = inner.st.lock();
+        let now = Instant::now();
+        st.disc
+            .asked
+            .retain(|_, t| now.duration_since(*t) < Duration::from_secs(2));
+        if st.disc.asked.contains_key(&ip) {
+            return;
+        }
+        st.disc.asked.insert(ip, now);
+    }
+    let (inner, port) = (inner.clone(), d.port);
+    tokio::spawn(async move {
+        let our = inner.our_info(None);
+        if let Ok((info, fp @ Some(_))) =
+            client::register(&http, Scheme::Https, ip, port, &our).await
+        {
+            inner.upsert_device(device_from(&info, ip, port, true, fp, false));
+        }
+    });
 }
 
 /// Tells the network we're here; devices that hear it introduce themselves.

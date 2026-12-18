@@ -34,6 +34,14 @@ pub struct Cache {
     pub checked: i64,
 }
 
+impl Cache {
+    /// Whether the feed was received less than `age` ago. A time in the future (the clock was
+    /// set back) doesn't count.
+    fn newer_than(&self, age: Duration, now: i64) -> bool {
+        self.feed.is_some() && (0..age.as_millis() as i64).contains(&(now - self.checked))
+    }
+}
+
 fn cache_path(dir: &Path) -> PathBuf {
     dir.join("announcements.json")
 }
@@ -146,7 +154,7 @@ pub async fn check(core: &Core, min_age: Duration) -> Option<Value> {
         };
     }
     let now = chrono::Utc::now().timestamp_millis();
-    if cache.feed.is_some() && now - cache.checked < min_age.as_millis() as i64 {
+    if cache.newer_than(min_age, now) {
         return cache.feed;
     }
     match fetch(core, &url, cache.etag.as_deref()).await {
@@ -166,6 +174,12 @@ pub async fn check(core: &Core, min_age: Duration) -> Option<Value> {
     cache.checked = now;
     save_cache(&dir, &cache);
     cache.feed
+}
+
+/// Whether the feed came less than `age` ago (`false`: the last try failed).
+pub fn received_within(dir: &Path, age: Duration) -> bool {
+    let cache = load_cache(dir);
+    cache.url == feed_url() && cache.newer_than(age, chrono::Utc::now().timestamp_millis())
 }
 
 #[cfg(test)]
@@ -191,6 +205,26 @@ mod tests {
         assert!(out.get("extra").is_none());
         assert!(clean(serde_json::json!({ "items": [] })).is_none());
         assert!(clean(serde_json::json!([])).is_none());
+    }
+
+    #[test]
+    fn a_feed_is_new_only_for_a_while() {
+        let min = Duration::from_secs(60);
+        let cache = Cache {
+            feed: Some(serde_json::json!({ "announcements": [] })),
+            checked: 1_000_000,
+            ..Cache::default()
+        };
+        assert!(cache.newer_than(min, 1_000_000));
+        assert!(cache.newer_than(min, 1_059_999));
+        assert!(!cache.newer_than(min, 1_060_000));
+        assert!(!cache.newer_than(min, 999_999), "the clock was set back");
+        assert!(!cache.newer_than(Duration::ZERO, 1_000_000));
+        let never = Cache {
+            feed: None,
+            ..cache
+        };
+        assert!(!never.newer_than(min, 1_000_000));
     }
 
     #[test]

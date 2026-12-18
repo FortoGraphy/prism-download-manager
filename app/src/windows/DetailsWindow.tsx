@@ -14,7 +14,7 @@ import { useApp } from "../lib/store";
 import { attempt } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText, win } from "../lib/win";
-import { uiZoom } from "../lib/zoom";
+import { windowScale } from "../lib/zoom";
 
 export default function DetailsWindow({ id, simple }: { id: string; simple?: boolean }) {
   const item = useApp((s) => s.items[id]);
@@ -284,7 +284,7 @@ function saveFewer(kind: string, on: boolean) {
 
 /** Fewer details: the window shrinks to its content and keeps its full height to grow back to. */
 function useFitDetails(kind: string, fewer: boolean, ready: boolean, shape: string) {
-  const zoom = useApp((s) => uiZoom(s.settings));
+  const zoom = useApp((s) => windowScale(s.settings));
   // What the switch was at the last fit; null until the download is shown. Only a switch made
   // in this window saves the full height or brings it back: a window that opens with fewer
   // details keeps the height saved before, and one showing every detail keeps the size and the

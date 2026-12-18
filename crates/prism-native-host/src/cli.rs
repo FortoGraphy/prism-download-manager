@@ -11,7 +11,8 @@ Prism from the command line (turn it on in Prism › Settings › MCP & CLI)
 
   add <url>... [--folder <dir>] [--name <file name>] [--later | --queue <queue>]
                [--quality best|audio|<height>] [--wait]
-                                 Download links (files, video pages, magnet links)
+                                 Download links (files, video pages, magnet links) and
+                                 .torrent files
   list [--status all|active|unfinished|finished|failed|paused|queued|trash]
        [--search <text>] [--limit <n>]
                                  The downloads in Prism's list, newest first
@@ -143,6 +144,18 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
+/// A `.torrent` file's full path (Prism runs in another folder); anything else as it is.
+fn full_torrent_path(word: &str) -> String {
+    let link = word.contains("://") || word.to_ascii_lowercase().starts_with("magnet:");
+    if link || !word.to_ascii_lowercase().ends_with(".torrent") {
+        return word.to_string();
+    }
+    match std::path::absolute(word) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(_) => word.to_string(),
+    }
+}
+
 /// The request for `command`, checked before Prism is asked anything.
 fn request_for(command: &str, a: &Args) -> Result<Value, String> {
     let ids = || -> Result<Value, String> {
@@ -156,7 +169,8 @@ fn request_for(command: &str, a: &Args) -> Result<Value, String> {
             if a.words.is_empty() {
                 return Err("add needs at least one link".into());
             }
-            let mut r = json!({"type": "add", "urls": a.words});
+            let links: Vec<String> = a.words.iter().map(|w| full_torrent_path(w)).collect();
+            let mut r = json!({"type": "add", "urls": links});
             if let Some(f) = a.value("--folder") {
                 let path = std::path::absolute(&f).map_err(|e| format!("{f}: {e}"))?;
                 r["folder"] = json!(path);
@@ -402,6 +416,19 @@ mod tests {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let a = parse(&args[1..])?;
         request_for(&args[0], &a)
+    }
+
+    #[test]
+    fn a_torrent_file_is_sent_by_its_full_path() {
+        let here = std::env::current_dir().unwrap().join("x.Torrent");
+        assert_eq!(full_torrent_path("x.Torrent"), here.to_string_lossy());
+        for same in [
+            "https://a/x.torrent",
+            "magnet:?xt=urn:btih:00&dn=x.torrent",
+            "x.zip",
+        ] {
+            assert_eq!(full_torrent_path(same), same);
+        }
     }
 
     #[test]

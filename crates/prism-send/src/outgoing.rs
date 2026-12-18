@@ -143,9 +143,20 @@ async fn run(
             files: map,
         }
     };
-    let Some((http, _)) = inner.running() else {
+    let Some((mut http, _)) = inner.running() else {
         return inner.finish(&id, TransferState::Cancelled, None);
     };
+    // A device we know by its certificate: nothing goes to anybody else at its address.
+    if dev.https && dev.verified {
+        let identity = inner.st.lock().identity.clone();
+        match identity.map(|i| client::pinned(&i, &dev.fingerprint)) {
+            Some(Ok(c)) => http = c,
+            other => {
+                tracing::warn!("send: no connection for this device only: {other:?}");
+                return inner.finish(&id, TransferState::Failed, Some("connectionLost".into()));
+            }
+        }
+    }
 
     // Ask; a PIN may be needed (and may be wrong).
     let mut pin: Option<String> = None;

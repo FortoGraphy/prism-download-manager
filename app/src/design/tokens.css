@@ -240,6 +240,7 @@
   --border-subtle: rgb(255 255 255 / 0.06);
   --border-default: rgb(255 255 255 / 0.10);
   --border-strong: rgb(255 255 255 / 0.16);
+  --window-edge: rgb(255 255 255 / 0.18);    /* around a secondary window */
   --border-focus: var(--accent);
   --divider: rgb(255 255 255 / 0.055);
 
@@ -351,6 +352,7 @@
   --border-subtle: rgb(16 20 40 / 0.06);
   --border-default: rgb(16 20 40 / 0.10);
   --border-strong: rgb(16 20 40 / 0.17);
+  --window-edge: rgb(16 20 40 / 0.24);
   --border-focus: var(--accent);
   --divider: rgb(16 20 40 / 0.065);
 

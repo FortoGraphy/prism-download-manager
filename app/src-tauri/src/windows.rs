@@ -65,7 +65,16 @@ fn spec(kind: &str) -> Spec {
             ..s(920.0, 660.0, false, true, "Prism Send")
         },
         "addurl" => s(600.0, 300.0, true, false, "Add URL"),
-        "mini" => s(360.0, 220.0, true, false, "Prism Mini"),
+        // With few rows it keeps this height (`useFitHeight` in MiniWindow.tsx only adds to it).
+        // On Windows that has always come out lower: the page used to load into a window that
+        // still counted a title bar.
+        "mini" => s(
+            360.0,
+            if cfg!(windows) { 184.0 } else { 220.0 },
+            true,
+            false,
+            "Prism Mini",
+        ),
         "dropzone" => s(112.0, 112.0, true, false, "Prism Drop Zone"),
         _ => s(720.0, 560.0, false, true, "Prism"),
     }
@@ -301,6 +310,34 @@ fn zoom() -> f64 {
     f64::from_bits(ZOOM.load(Ordering::SeqCst))
 }
 
+/// Windows' own "Text size" (Settings › Accessibility): WebView2 shows every page bigger by as
+/// much, on top of the screen's scaling, so windows have to grow with it. Without that, dialogs
+/// were cut off and their fields squeezed (#410). 1.0 when it isn't set, and on other systems.
+fn text_scale() -> f64 {
+    #[cfg(windows)]
+    {
+        // `PRISM_TEXT_SIZE` stands in for the setting, so tests don't have to change Windows.
+        let percent = std::env::var("PRISM_TEXT_SIZE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .or_else(|| {
+                winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+                    .open_subkey(r"Software\Microsoft\Accessibility")
+                    .and_then(|k| k.get_value::<u32, _>("TextScaleFactor"))
+                    .ok()
+            });
+        text_factor(percent)
+    }
+    #[cfg(not(windows))]
+    1.0
+}
+
+/// Windows offers 100 to 225 %.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn text_factor(percent: Option<u32>) -> f64 {
+    f64::from(percent.unwrap_or(100).clamp(100, 225)) / 100.0
+}
+
 /// The smallest a kind of window can be resized to, at 100 %.
 fn min_size(sp: &Spec) -> (f64, f64) {
     sp.min_size
@@ -344,7 +381,8 @@ pub fn apply_zoom(app: &AppHandle, zoom: f64) {
             .split_once('-')
             .map_or(label.as_str(), |(kind, _)| kind);
         let (min_w, min_h) = min_size(&spec(kind));
-        let _ = w.set_min_size(Some(tauri::LogicalSize::new(min_w * zoom, min_h * zoom)));
+        let full = zoom * text_scale();
+        let _ = w.set_min_size(Some(tauri::LogicalSize::new(min_w * full, min_h * full)));
         if let (Ok(size), Ok(pos)) = (w.inner_size(), w.outer_position()) {
             let k = zoom / before;
             let (width, height) = (f64::from(size.width) * k, f64::from(size.height) * k);
@@ -377,14 +415,42 @@ fn back_to_own_size(w: &WebviewWindow, width: f64, height: f64) {
     }
 }
 
+/// The system's shadow around an undecorated window, like the main window's: without one, a light
+/// window blended into the light window behind it. macOS gives it when the window is made; on
+/// Linux there's none (the frame's own edge has to do).
+///
+/// On Windows it comes last, on the main thread, once the window has its size and place: a window
+/// made with one still counts a title bar into its frame, and a size set before that settles (the
+/// remembered one) came out that much taller, more on every opening. The shadow's frame is
+/// taken from the inside, so the content gets its size back.
+#[cfg(windows)]
+fn add_shadow(window: &WebviewWindow) {
+    if window.is_decorated().unwrap_or(false) {
+        return;
+    }
+    crate::round_corners(window);
+    // Still without a frame: the outer size is the content's.
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
+    if window.set_shadow(true).is_ok() && !window.is_maximized().unwrap_or(false) {
+        let _ = window.set_size(size);
+    }
+}
+
 fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Result<()> {
     let sp = spec(kind);
     // Interface size (#86): the page is zoomed, so the window is bigger by as much.
     let zoom = zoom();
-    let (width, height) = zoomed(app, (sp.width, sp.height), zoom);
+    let text = text_scale();
+    let (width, height) = zoomed(app, (sp.width, sp.height), zoom * text);
     let (min_w, min_h) = min_size(&sp);
-    let (min_w, min_h) = ((min_w * zoom).min(width), (min_h * zoom).min(height));
-    let init = format!("if (!location.hash) history.replaceState(null, '', '#{route}');");
+    let full = zoom * text;
+    let (min_w, min_h) = ((min_w * full).min(width), (min_h * full).min(height));
+    // `__PRISM_TEXT_SCALE__`: for windows that fit themselves to their content (lib/zoom.ts).
+    let init = format!(
+        "if (!location.hash) history.replaceState(null, '', '#{route}'); window.__PRISM_TEXT_SCALE__ = {text};"
+    );
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .initialization_script(&init)
         .title(sp.title)
@@ -396,7 +462,8 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
                 && !matches!(kind, "mini" | "dropzone"),
         )
         .transparent(true)
-        .shadow(false)
+        // See `add_shadow`. The drop zone is a circle, and a square shadow wouldn't fit it.
+        .shadow(cfg!(target_os = "macos") && kind != "dropzone")
         .always_on_top(sp.always_on_top)
         .skip_taskbar(matches!(kind, "mini" | "dropzone"))
         // Windows: hidden until the page has painted (no white flash). macOS and Linux: shown
@@ -444,6 +511,11 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
             let _ = w.restore_state(flags);
             back_to_own_size(&w, width, height);
         });
+    }
+    #[cfg(windows)]
+    if kind != "dropzone" {
+        let w = window.clone();
+        let _ = app.run_on_main_thread(move || add_shadow(&w));
     }
     if matches!(kind, "mini" | "dropzone") {
         place_bottom_right(&window, kind == "dropzone");
@@ -522,6 +594,12 @@ const DISPOSE_AFTER: Duration = Duration::from_millis(800);
 /// complete" window), so there the window is hidden first and destroyed once nothing draws it.
 /// One opened again meanwhile (same label, shown again by `claim`) is kept.
 pub fn dispose(window: &WebviewWindow) {
+    // Windows: the next window of its kind opens where this one was last; a maximized one left
+    // the screen's top left corner, and the next one opened there, small.
+    if cfg!(windows) && window.is_maximized().unwrap_or(false) {
+        let _ = window.hide();
+        let _ = window.unmaximize();
+    }
     if cfg!(target_os = "macos") {
         let _ = window.hide();
         let w = window.clone();
@@ -905,6 +983,15 @@ mod tests {
         width: 2560,
         height: 1392,
     };
+
+    #[test]
+    fn text_size_makes_windows_bigger_within_what_windows_offers() {
+        use super::text_factor;
+        assert_eq!(text_factor(None), 1.0);
+        assert_eq!(text_factor(Some(148)), 1.48);
+        assert_eq!(text_factor(Some(0)), 1.0);
+        assert_eq!(text_factor(Some(900)), 2.25);
+    }
 
     #[test]
     fn a_window_that_fits_is_left_alone() {

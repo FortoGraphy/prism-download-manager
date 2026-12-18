@@ -134,7 +134,7 @@ describe("t()", () => {
   it("uses Armenian with one noun form after numbers", () => {
     setLanguage("hy");
     expect(getLocale()).toBe("hy");
-    expect([0, 1, 2, 5].map((count) => t("{count} files", { count }))).toEqual(["0 ֆայլ", "1 ֆայլ", "2 ֆայլ", "5 ֆայլ"]);
+    expect([0, 1, 2, 5].map((count) => t("{count} files", { count }))).toEqual(["0 նիշք", "1 նիշք", "2 նիշք", "5 նիշք"]);
   });
 
   it("uses Russian plural forms", () => {

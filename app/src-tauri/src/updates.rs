@@ -129,8 +129,35 @@ async fn install_and_restart(
         update
             .install(bytes)
             .map_err(|e| format!("Install failed: {e}"))?;
+        #[cfg(target_os = "macos")]
+        clear_quarantine().await;
         shutdown_for_restart(app).await;
         restart_with_window(app);
+    }
+}
+
+/// macOS: an update installed over an app that was downloaded by a browser could come out
+/// quarantined, and Gatekeeper then refused to open it (#406). The user already allowed Prism
+/// and the updater has checked the update's signature, so its own bundle is let go, as other
+/// Mac updaters do.
+#[cfg(target_os = "macos")]
+async fn clear_quarantine() {
+    let Some(bundle) = std::env::current_exe().ok().and_then(|exe| {
+        exe.ancestors()
+            .find(|p| p.extension().is_some_and(|e| e == "app"))
+            .map(std::path::Path::to_path_buf)
+    }) else {
+        return;
+    };
+    let done = tokio::process::Command::new("/usr/bin/xattr")
+        .args(["-dr", "com.apple.quarantine"])
+        .arg(&bundle)
+        .output()
+        .await;
+    match done {
+        Ok(o) if o.status.success() => tracing::info!("the update can open right away"),
+        Ok(o) => tracing::info!("xattr: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => tracing::warn!("xattr: {e}"),
     }
 }
 

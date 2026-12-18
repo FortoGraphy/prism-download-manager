@@ -11,7 +11,7 @@ import type { ZipFile } from "../lib/types";
 import { attempt } from "../lib/ui";
 import { ProgressBar } from "./Visuals";
 import { showInFolderLabel } from "../lib/platform";
-import { uiZoom } from "../lib/zoom";
+import { windowScale } from "../lib/zoom";
 
 /** A file downloaded on its own: on its way, saved, or not saved (with the reason's code). */
 type Save = { state: "saving"; done: number } | { state: "saved"; path: string } | { state: "failed"; problem: string };
@@ -111,7 +111,7 @@ function useWindowFitsBody(ref: RefObject<HTMLElement | null>, open: boolean) {
       // How much taller the body's content is than the body (negative: room to spare), in the
       // window's units: the page may be zoomed (#86).
       const content = last.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop;
-      const zoom = inTauri ? uiZoom(useApp.getState().settings) : 1;
+      const zoom = inTauri ? windowScale(useApp.getState().settings) : 1;
       const need = Math.ceil((content + parseFloat(getComputedStyle(body).paddingBottom) - body.clientHeight) * zoom);
       const fitted = (height: number) => (opened.current ? Math.max(base ?? height, height + need) : (base ?? height));
       if (!inTauri) {
@@ -124,7 +124,7 @@ function useWindowFitsBody(ref: RefObject<HTMLElement | null>, open: boolean) {
       }
       const { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } = await import("@tauri-apps/api/window");
       const w = getCurrentWindow();
-      const [scale, size, pos, monitor] = await Promise.all([w.scaleFactor(), w.innerSize(), w.outerPosition(), currentMonitor()]);
+      const [scale, size, pos, inside, monitor] = await Promise.all([w.scaleFactor(), w.innerSize(), w.outerPosition(), w.innerPosition(), currentMonitor()]);
       const height = size.height / scale;
       base ??= height;
       let target = fitted(height);
@@ -132,7 +132,8 @@ function useWindowFitsBody(ref: RefObject<HTMLElement | null>, open: boolean) {
       if (monitor) {
         const { position: top, size: area } = monitor.workArea;
         target = Math.min(target, area.height / scale);
-        const bottom = top.y + area.height;
+        // The shadow's invisible edge sits above the content (Windows).
+        const bottom = top.y + area.height - (inside.y - pos.y);
         if (y + target * scale > bottom) y = Math.max(top.y, Math.round(bottom - target * scale));
       }
       if (Math.abs(target - height) < 1) return;

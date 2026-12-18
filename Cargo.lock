@@ -28,6 +28,7 @@ dependencies = [
  "cipher 0.5.2",
  "cpubits",
  "cpufeatures 0.3.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -1062,9 +1063,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010"
 dependencies = [
  "percent-encoding",
  "time",
@@ -4862,7 +4863,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "prism-app"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4899,7 +4900,7 @@ dependencies = [
 
 [[package]]
 name = "prism-core"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4943,12 +4944,12 @@ dependencies = [
  "uuid",
  "windows-sys 0.61.2",
  "winreg 0.56.0",
- "zip 9.0.3",
+ "zip 9.7.3",
 ]
 
 [[package]]
 name = "prism-engine"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -4992,7 +4993,7 @@ dependencies = [
 
 [[package]]
 name = "prism-native-host"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "getrandom 0.4.3",
  "serde",
@@ -5007,7 +5008,7 @@ dependencies = [
 
 [[package]]
 name = "prism-send"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -5040,7 +5041,7 @@ dependencies = [
 
 [[package]]
 name = "prism-testserver"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -5061,7 +5062,7 @@ dependencies = [
 
 [[package]]
 name = "prism-torrent"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5076,7 +5077,7 @@ dependencies = [
 
 [[package]]
 name = "prism-video"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "bytes",
  "chrono",
@@ -5095,7 +5096,7 @@ dependencies = [
  "tracing",
  "url",
  "windows-sys 0.61.2",
- "zip 9.0.3",
+ "zip 9.7.3",
 ]
 
 [[package]]
@@ -7490,9 +7491,9 @@ checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "typed-path"
-version = "0.12.3"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e28f89b80c87b8fb0cf04ab448d5dd0dd0ade2f8891bae878de66a75a28600e"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "typeid"
@@ -8815,6 +8816,20 @@ name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"
@@ -8863,9 +8878,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.0.3"
+version = "9.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2d98561b612a84ae525331a7a094429ef8a5772514ed507ff6db5f54badc971"
+checksum = "63e50f7b2212e4635244be3c363b53273d159f2523eb7db3096c1d2861c1b603"
 dependencies = [
  "aes 0.9.2",
  "bzip2",
@@ -8876,11 +8891,13 @@ dependencies = [
  "getrandom 0.4.3",
  "hmac 0.13.0",
  "indexmap 2.14.2",
+ "libc",
  "memchr",
- "nix 0.31.3",
+ "nix 0.30.1",
  "pbkdf2",
  "sha1",
  "typed-path",
+ "windows-sys 0.60.2",
  "zeroize",
  "zopfli",
 ]

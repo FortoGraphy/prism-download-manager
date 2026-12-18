@@ -233,6 +233,33 @@ impl Core {
         let mut files = Vec::new();
         for url in urls {
             let lower = url.to_ascii_lowercase();
+            if let Some(path) = torrent_file_path(&url) {
+                let bytes = read_torrent_file(&path).await.map_err(|e| {
+                    fail(
+                        "not_found",
+                        format!("couldn't read {}: {e}", path.display()),
+                    )
+                })?;
+                let source = prism_torrent::TorrentSource::File(bytes);
+                // Read at once: it has the name and size, and a file that isn't a torrent is
+                // refused here instead of failing in the list.
+                let meta = self.inspect_torrent(source.clone()).await.map_err(|e| {
+                    fail("failed", format!("couldn't open {}: {e:#}", path.display()))
+                })?;
+                let item = self
+                    .add_torrent(
+                        source,
+                        super::sanitize_name(&meta.name),
+                        Some(meta.total_size),
+                        None,
+                        folder.clone(),
+                        None,
+                        mode.clone(),
+                    )
+                    .map_err(|e| fail("failed", format!("{e:#}")))?;
+                added.push(item);
+                continue;
+            }
             if !(lower.starts_with("magnet:")
                 || ["http://", "https://", "ftp://", "ftps://"]
                     .iter()
@@ -240,7 +267,9 @@ impl Core {
             {
                 return Err(fail(
                     "bad_request",
-                    format!("not a download address (http, https, ftp or magnet): {url}"),
+                    format!(
+                        "not a download address (http, https, ftp, magnet or a .torrent file's full path): {url}"
+                    ),
                 ));
             }
             if let Some(crate::huggingface::Link::Repo(_)) =
@@ -550,6 +579,48 @@ fn status_from(s: &str) -> Option<Status> {
 }
 
 /// A magnet's own name (`dn`), else the link's file name.
+/// Biggest `.torrent` file read from disk: even ones with a million pieces are smaller.
+const TORRENT_FILE_MAX: u64 = 64 << 20;
+
+/// The file on this computer `url` names, when it is a `.torrent` by its full path or a `file:`
+/// address (#407). Not one on another computer (`\\server\share`): an AI agent's links come
+/// through here too, and opening such a path signs in to that server as the user.
+fn torrent_file_path(url: &str) -> Option<PathBuf> {
+    let path = if url
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+    {
+        url::Url::parse(url).ok()?.to_file_path().ok()?
+    } else {
+        PathBuf::from(url)
+    };
+    (path.is_absolute()
+        && on_a_local_drive(&path)
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("torrent")))
+    .then_some(path)
+}
+
+#[cfg(windows)]
+fn on_a_local_drive(path: &std::path::Path) -> bool {
+    use std::path::{Component, Prefix};
+    matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+}
+
+#[cfg(not(windows))]
+fn on_a_local_drive(_: &std::path::Path) -> bool {
+    true
+}
+
+async fn read_torrent_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    let meta = tokio::fs::metadata(path).await?;
+    if !meta.is_file() || meta.len() > TORRENT_FILE_MAX {
+        return Err(std::io::Error::other("not a torrent file"));
+    }
+    tokio::fs::read(path).await
+}
+
 fn torrent_name(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -604,6 +675,46 @@ fn pick_choice(choices: &[Value], quality: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn torrent_files_are_taken_by_their_full_path() {
+        let full = if cfg!(windows) {
+            r"C:\Files\My Linux.torrent"
+        } else {
+            "/files/My Linux.torrent"
+        };
+        assert_eq!(torrent_file_path(full), Some(PathBuf::from(full)));
+        let address = if cfg!(windows) {
+            "file:///C:/Files/My%20Linux.torrent"
+        } else {
+            "file:///files/My%20Linux.torrent"
+        };
+        assert_eq!(torrent_file_path(address), Some(PathBuf::from(full)));
+        for other in [
+            "x.torrent",
+            "folder/x.torrent",
+            "https://example.com/x.torrent",
+            "magnet:?xt=urn:btih:00&dn=x.torrent",
+            if cfg!(windows) {
+                r"C:\Files\secret.txt"
+            } else {
+                "/etc/passwd"
+            },
+            "",
+        ] {
+            assert_eq!(torrent_file_path(other), None, "{other}");
+        }
+        #[cfg(windows)]
+        for elsewhere in [
+            r"\\server\share\x.torrent",
+            "//server/share/x.torrent",
+            "file://server/share/x.torrent",
+            r"\\?\UNC\server\share\x.torrent",
+            r"\\.\pipe\x.torrent",
+        ] {
+            assert_eq!(torrent_file_path(elsewhere), None, "{elsewhere}");
+        }
+    }
 
     #[test]
     fn qualities_are_picked_from_the_windows_choices() {

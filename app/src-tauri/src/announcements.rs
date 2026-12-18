@@ -9,17 +9,42 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const FIRST: Duration = Duration::from_secs(15);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// A feed this new isn't asked for again: GitHub hands out the same answer for 5 minutes.
+const FRESH: Duration = Duration::from_secs(5 * 60);
+/// After a try that failed (no network yet, right after the computer starts); then 4 minutes,
+/// 8 minutes… up to `EVERY`.
+const RETRY: Duration = Duration::from_secs(2 * 60);
 
 pub fn init(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST).await;
+        let mut retry = RETRY;
         loop {
-            // A feed asked for less than a few hours ago (an earlier start) is used as it is.
-            check(&app, EVERY - Duration::from_secs(5 * 60)).await;
-            tokio::time::sleep(EVERY).await;
+            check(&app, FRESH).await;
+            let wait = next_wait(!failed(&app), &mut retry);
+            tokio::time::sleep(wait).await;
         }
     });
+}
+
+/// Whether announcements are on but the last try to get them failed.
+fn failed(app: &AppHandle) -> bool {
+    app.try_state::<Core>().is_some_and(|core| {
+        core.settings().announcements.enabled
+            && !prism_core::announcements::received_within(core.data_dir(), FRESH)
+    })
+}
+
+/// How long to wait before asking again.
+fn next_wait(ok: bool, retry: &mut Duration) -> Duration {
+    if ok {
+        *retry = RETRY;
+        return EVERY;
+    }
+    let wait = *retry;
+    *retry = (wait * 2).min(EVERY);
+    wait
 }
 
 async fn check(app: &AppHandle, min_age: Duration) -> Option<Value> {
@@ -49,4 +74,22 @@ pub fn announcements_feed(app: AppHandle) -> Option<Value> {
 #[tauri::command]
 pub async fn announcements_check(app: AppHandle) -> Option<Value> {
     check(&app, Duration::ZERO).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_try_is_repeated_sooner() {
+        let mut retry = RETRY;
+        assert_eq!(next_wait(true, &mut retry), EVERY);
+        assert_eq!(next_wait(false, &mut retry), RETRY);
+        assert_eq!(next_wait(false, &mut retry), RETRY * 2);
+        for _ in 0..20 {
+            assert!(next_wait(false, &mut retry) <= EVERY);
+        }
+        assert_eq!(next_wait(true, &mut retry), EVERY);
+        assert_eq!(next_wait(false, &mut retry), RETRY);
+    }
 }

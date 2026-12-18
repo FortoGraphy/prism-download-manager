@@ -24,9 +24,11 @@ pub struct EngineConfig {
     pub min_split_size: u64,
     /// Smallest bounded range requested per HTTP request (default 4 MiB).
     pub min_request_size: u64,
-    /// Largest bounded range requested per HTTP request (default 16 MiB). Requests are sized
-    /// adaptively (~2 s of transfer at the connection's speed) within these bounds, so a split
-    /// rarely aborts a socket and keep-alive connections are reused.
+    /// Largest bounded range requested per HTTP request (default 64 MiB). Requests are sized
+    /// adaptively (~2 s of transfer at the connection's speed, at least doubling each time)
+    /// within these bounds, so a split rarely aborts a socket and keep-alive connections are
+    /// reused. 64 MiB because servers that are slow to start each response (debrid hosts)
+    /// only reach full speed on long requests; measured, 512 MiB gained nothing more.
     pub max_request_size: u64,
     /// Write coalescing buffer per stream in the writer thread (default 1 MiB).
     pub write_buffer: usize,
@@ -61,7 +63,7 @@ impl Default for EngineConfig {
             initial_connections: 4,
             min_split_size: 1 << 20,
             min_request_size: 4 << 20,
-            max_request_size: 16 << 20,
+            max_request_size: 64 << 20,
             write_buffer: 1 << 20,
             memory_budget: 64 << 20,
             connect_timeout: Duration::from_secs(15),

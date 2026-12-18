@@ -80,6 +80,7 @@ pub(crate) fn build_ctx(
         window: req.window.filter(|(a, b)| b > a),
         ignored_ranges: Default::default(),
         may_restart_in_one_piece: Default::default(),
+        own_name: Default::default(),
     }))
 }
 

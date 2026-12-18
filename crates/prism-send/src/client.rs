@@ -4,23 +4,116 @@ use crate::identity::{Identity, fingerprint};
 use crate::model::Device;
 use crate::proto::*;
 use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub(crate) fn build(id: &Identity) -> anyhow::Result<reqwest::Client> {
     let identity = reqwest::Identity::from_pem(id.pem_bundle().as_bytes())?;
-    Ok(reqwest::Client::builder()
-        // Devices on the same network: never through a proxy.
-        .no_proxy()
+    Ok(builder()
         // Every device has its own self-signed certificate; who it is is checked by fingerprint.
         .danger_accept_invalid_certs(true)
-        .tls_info(true)
         .identity(identity)
+        .build()?)
+}
+
+fn builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        // Devices on the same network: never through a proxy.
+        .no_proxy()
+        .tls_info(true)
         .http1_only()
         .connect_timeout(Duration::from_secs(4))
         .pool_idle_timeout(Duration::from_secs(20))
         .tcp_nodelay(true)
         .user_agent(concat!("Prism/", env!("CARGO_PKG_VERSION")))
-        .build()?)
+}
+
+/// A client that talks to one device only, the one with this fingerprint: anybody else's
+/// connection ends before a single byte of a request (texts and file names travel in the first
+/// one, GHSA-65fm-7m56-7r96).
+pub(crate) fn pinned(id: &Identity, fingerprint: &str) -> anyhow::Result<reqwest::Client> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let cert = rustls::pki_types::CertificateDer::from(id.cert_der.clone());
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(id.key_der.clone().into());
+    let tls = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(OnlyThis {
+            fingerprint: fingerprint.to_string(),
+            provider,
+        }))
+        .with_client_auth_cert(vec![cert], key)?;
+    Ok(builder().tls_backend_preconfigured(tls).build()?)
+}
+
+/// What [`OnlyThis`] says about another certificate, and the code the app shows for it.
+const IDENTITY_CHANGED: &str = "identityChanged";
+
+/// Accepts the one certificate with this fingerprint, proven by its key.
+#[derive(Debug)]
+struct OnlyThis {
+    fingerprint: String,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for OnlyThis {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if fingerprint(end_entity) == self.fingerprint {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General(IDENTITY_CHANGED.into()))
+        }
+    }
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// Whether the connection ended because another device answered ([`OnlyThis`]).
+fn another_device(e: &reqwest::Error) -> bool {
+    let mut next: Option<&dyn std::error::Error> = Some(e);
+    while let Some(e) = next {
+        if e.to_string().contains(IDENTITY_CHANGED) {
+            return true;
+        }
+        next = e.source();
+    }
+    false
 }
 
 fn base(scheme: Scheme, ip: IpAddr, port: u16) -> String {
@@ -50,7 +143,9 @@ fn server_fingerprint(r: &reqwest::Response) -> Option<String> {
 
 /// A code for what went wrong on the way.
 pub(crate) fn net_error(e: &reqwest::Error) -> String {
-    if e.is_timeout() {
+    if another_device(e) {
+        IDENTITY_CHANGED.into()
+    } else if e.is_timeout() {
         "timeout".into()
     } else if e.is_connect() {
         "unreachable".into()
@@ -142,7 +237,7 @@ pub(crate) async fn prepare(
         && let Some(fp) = server_fingerprint(&r)
         && fp != dev.fingerprint
     {
-        return Prepared::Failed("identityChanged".into());
+        return Prepared::Failed(IDENTITY_CHANGED.into());
     }
     match r.status().as_u16() {
         200 => match r.json::<PrepareUploadResponse>().await {

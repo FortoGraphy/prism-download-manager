@@ -1822,7 +1822,10 @@ impl TorrentJob {
                 // The torrent's name is the sender's: as the item's file name it must be one
                 // name, not a path (GHSA-p4jr-mgjh-7vfr).
                 if let Some(name) = p.name.as_deref().map(super::sanitize_name)
-                    && (item.file_name.starts_with("magnet") || item.file_name.is_empty())
+                    && (item.file_name.starts_with("magnet")
+                        || item.file_name.is_empty()
+                        // Added from outside by a link to a .torrent, named after that file.
+                        || (item.url.starts_with("http") && item.file_name.ends_with(".torrent")))
                 {
                     core.with_item(&item.id, |i| i.file_name = name.clone());
                 }

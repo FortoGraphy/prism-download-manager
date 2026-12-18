@@ -1495,3 +1495,123 @@ async fn finished_download_carries_the_mark_of_the_web() {
         )
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn request_size_falls_back_after_a_reset() {
+    init_tracing();
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    // Every response is cut after 6 MiB: a request sized past that is reset mid-way.
+    let size = 40 * MIB;
+    let h = engine().start(
+        request(
+            &srv.url(&format!("/file/d.bin?size={size}&seed=7&drop_after=6M")),
+            dir.path(),
+            1,
+        ),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(
+        std::fs::read(&done.path).unwrap(),
+        expected_bytes(7, 0..size)
+    );
+    let lens: Vec<u64> = srv
+        .stats()
+        .requests
+        .iter()
+        .filter_map(|r| r.range.as_deref())
+        .filter(|r| *r != "bytes=0-0")
+        .map(|v| {
+            let (a, b) = v.trim_start_matches("bytes=").split_once('-').unwrap();
+            let b: u64 = if b.is_empty() {
+                size - 1
+            } else {
+                b.parse().unwrap()
+            };
+            b + 1 - a.parse::<u64>().unwrap()
+        })
+        .collect();
+    // After each request that was reset, the next one starts over from the minimum.
+    let resets: Vec<_> = lens.windows(2).filter(|w| w[0] > 6 * MIB).collect();
+    assert!(!resets.is_empty(), "{lens:?}");
+    assert!(resets.iter().all(|w| w[1] <= 4 * MIB), "{lens:?}");
+}
+
+/// A server that hangs up on anything that calls itself Chrome (#402): the download goes on under
+/// Prism's own name, for every request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_hangs_up_on_a_browser_name_is_asked_as_prism() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    init_tracing();
+    let size = 3 * MIB;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let refused = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = refused.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = listener.accept().await else {
+                return;
+            };
+            let count = count.clone();
+            tokio::spawn(async move {
+                loop {
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") {
+                        let mut b = [0u8; 1];
+                        if s.read_exact(&mut b).await.is_err() {
+                            return;
+                        }
+                        head.push(b[0]);
+                    }
+                    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+                    if head.contains("chrome/") {
+                        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        return;
+                    }
+                    assert!(head.contains("user-agent: prism/"), "{head}");
+                    let range = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("range: bytes="))
+                        .and_then(|r| r.split_once('-'))
+                        .map(|(a, b)| {
+                            (
+                                a.parse::<u64>().unwrap(),
+                                b.trim().parse::<u64>().map_or(size, |b| (b + 1).min(size)),
+                            )
+                        });
+                    let (a, b) = range.unwrap_or((0, size));
+                    let status = match range {
+                        Some(_) => format!(
+                            "206 Partial Content\r\nContent-Range: bytes {a}-{}/{size}",
+                            b - 1
+                        ),
+                        None => "200 OK".to_string(),
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nETag: \"x\"\r\nAccept-Ranges: bytes\r\n\r\n",
+                        b - a
+                    );
+                    if s.write_all(reply.as_bytes()).await.is_err()
+                        || s.write_all(&expected_bytes(5, a..b)).await.is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = request(&format!("http://{addr}/font.zip"), dir.path(), 4);
+    req.user_agent =
+        Some("Mozilla/5.0 (X11) AppleWebKit/537.36 Chrome/141.0.0.0 Safari/537.36".into());
+    let h = engine().start(req, None, vec![]);
+    let done = wait(&h, 30).await.unwrap();
+    assert_eq!(
+        std::fs::read(&done.path).unwrap(),
+        expected_bytes(5, 0..size)
+    );
+    assert_eq!(refused.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

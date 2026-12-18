@@ -62,7 +62,9 @@ fn main() {
         .any(|a| a == "--background" || a == "--minimized")
         || (args.len() == 1 && packaged::started_by_startup_task());
     STARTED_IN_BACKGROUND.store(background, std::sync::atomic::Ordering::Relaxed);
-    let _log_guard = init_logging();
+    let mut log_guard = init_logging();
+    #[cfg(unix)]
+    raise_open_file_limit();
     #[cfg(windows)]
     leave_windows_folder();
     match prism_core::platform::desktop_session() {
@@ -237,6 +239,7 @@ fn main() {
             {
                 api.prevent_close();
                 if window.state::<Core>().settings().general.close_to_tray {
+                    tracing::info!("main window closed, Prism stays in the tray");
                     let _ = window.hide();
                     windows::update_dock(window.app_handle(), false);
                     windows::release_main_later(window.app_handle());
@@ -384,7 +387,7 @@ fn main() {
         .build(main_window_title_bar(tauri::generate_context!()))
         .expect("error while building Prism");
 
-    app.run(|app, event| {
+    app.run(move |app, event| {
         // Prism lives in the tray: closing the last window must not exit.
         if let RunEvent::ExitRequested { api, code, .. } = &event
             && code.is_none()
@@ -397,8 +400,35 @@ fn main() {
         if let RunEvent::Reopen { .. } = &event {
             windows::show_main(app);
         }
-        let _ = (app, event);
+        if let RunEvent::Exit = &event {
+            if !QUITTING.swap(true, Ordering::SeqCst) {
+                save_before_system_exit(app);
+            }
+            // The process ends without returning from here: write out the last log lines.
+            drop(log_guard.take());
+        }
     });
+}
+
+/// How long Prism may take to save when the system ends it: Windows calls a program that takes
+/// 5 seconds unresponsive, and ends it.
+const SYSTEM_EXIT_TIME: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Prism is ending without [`quit`]: ⌘Q, the Dock or another program on macOS (#399), logging out
+/// or shutting down Windows. The event loop is already over and the process ends when this
+/// returns, so the downloads are saved here, as `quit` saves them.
+fn save_before_system_exit(app: &AppHandle) {
+    tracing::info!("asked to quit by the system or another program, saving the downloads");
+    let Some(core) = app.try_state::<Core>() else {
+        return;
+    };
+    let saved = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(SYSTEM_EXIT_TIME, save_downloads(&core)).await
+    });
+    match saved {
+        Ok(()) => tracing::info!("downloads saved, quitting"),
+        Err(_) => tracing::warn!("saving the downloads took too long, quitting"),
+    }
 }
 
 /// Linux (#236): the main window, which Tauri creates from the configuration before the core
@@ -450,15 +480,21 @@ pub async fn quit(app: &AppHandle) {
     if QUITTING.swap(true, Ordering::SeqCst) {
         return;
     }
+    tracing::info!("quitting Prism");
     if let Some(core) = app.try_state::<Core>() {
-        // "Continue downloads when Prism starts" (#213): remember what is running, as an update does.
-        if core.settings().downloads.continue_on_start {
-            core.shutdown_for_restart().await;
-        } else {
-            core.shutdown().await;
-        }
+        save_downloads(&core).await;
     }
     app.exit(0);
+}
+
+/// Checkpoints and stops every download.
+async fn save_downloads(core: &Core) {
+    // "Continue downloads when Prism starts" (#213): remember what is running, as an update does.
+    if core.settings().downloads.continue_on_start {
+        core.shutdown_for_restart().await;
+    } else {
+        core.shutdown().await;
+    }
 }
 
 /// Apply settings that live in the shell (autostart, window material).
@@ -575,6 +611,55 @@ fn window_theme(theme: prism_core::settings::Theme) -> Option<tauri::Theme> {
     }
 }
 
+/// macOS gives an app 256 open files and sockets, Linux usually 1024. Twenty torrents with their
+/// peers and files need more, and nothing in Prism works once they run out (#408).
+#[cfg(unix)]
+fn raise_open_file_limit() {
+    // What macOS allows at most (OPEN_MAX), and plenty.
+    const WANTED: libc::rlim_t = 10_240;
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both calls get a valid, initialized struct.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+            return;
+        }
+        let before = limit.rlim_cur;
+        let wanted = WANTED.min(limit.rlim_max);
+        if before >= wanted {
+            return;
+        }
+        limit.rlim_cur = wanted;
+        if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 {
+            tracing::info!("open files: up to {wanted} (was {before})");
+        } else {
+            tracing::warn!("open files: still up to {before}");
+        }
+    }
+}
+
+/// Windows 11 rounds undecorated windows (and their shadow) only when asked to.
+#[cfg(target_os = "windows")]
+pub(crate) fn round_corners(window: &tauri::WebviewWindow) {
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::Graphics::Dwm::{
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+        };
+        let pref = DWMWCP_ROUND;
+        // SAFETY: valid window handle; the attribute value is a 4-byte enum.
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &pref as *const _ as *const core::ffi::c_void,
+                std::mem::size_of_val(&pref) as u32,
+            );
+        }
+    }
+}
+
 pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Settings) {
     // Linux (#236): the title bar comes with the window when it's created (see
     // `windows::match_main_title_bar`); switched later, GTK left the window without buttons.
@@ -583,22 +668,7 @@ pub(crate) fn apply_window_material(window: &tauri::WebviewWindow, settings: &Se
     }
     #[cfg(target_os = "windows")]
     {
-        // Windows 11 rounds undecorated windows (and their shadow) only when asked to.
-        if let Ok(hwnd) = window.hwnd() {
-            use windows_sys::Win32::Graphics::Dwm::{
-                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
-            };
-            let pref = DWMWCP_ROUND;
-            // SAFETY: valid window handle; the attribute value is a 4-byte enum.
-            unsafe {
-                DwmSetWindowAttribute(
-                    hwnd.0 as _,
-                    DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                    &pref as *const _ as *const core::ffi::c_void,
-                    std::mem::size_of_val(&pref) as u32,
-                );
-            }
-        }
+        round_corners(window);
         // The window keeps Prism's theme. Left to follow Windows, it took the system's back on
         // every settings broadcast (one comes after waking from sleep), which turned the Mica
         // light under Prism's dark theme, or dark under the light one (#174).

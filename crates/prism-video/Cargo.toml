@@ -21,7 +21,7 @@ tracing = { workspace = true }
 chrono = { workspace = true }
 sha2 = { workspace = true }
 # Archive handling for managed tool installs (pure Rust, no C toolchain needed).
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 tar = "0.4"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz", "optimization"] }
 # The temporary cookies.txt for yt-dlp: created new, owner-only (0600), under a random name.

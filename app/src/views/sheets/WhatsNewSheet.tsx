@@ -29,6 +29,32 @@ type Change = {
  */
 const CHANGES: Change[] = [
   {
+    since: "1.4.1",
+    icon: "bolt",
+    title: tk("Faster from slow-starting servers"),
+    body: tk("Downloads from Real-Debrid and similar hosts speed up as they go, instead of staying slow."),
+    credit: "moey88",
+  },
+  {
+    since: "1.4.1",
+    icon: "maximize",
+    title: tk("Windows that stand out"),
+    body: tk("They have an edge and a shadow, and they grow with Windows' own text size, so nothing is cut off."),
+  },
+  {
+    since: "1.4.1",
+    icon: "check",
+    title: tk("Nothing lost when Prism closes"),
+    body: tk("Running downloads are saved also when you log out, shut down or the system closes Prism."),
+  },
+  {
+    since: "1.4.1",
+    icon: "star",
+    title: tk("Prism on Discord"),
+    body: tk("Questions, ideas and news. The link is below About Prism in Settings."),
+  },
+  // 1.4.0
+  {
     since: "1.4.0",
     icon: "send",
     title: tk("Prism Send (beta)"),
@@ -96,27 +122,6 @@ const CHANGES: Change[] = [
     body: tk("Prism speaks Armenian."),
     action: "language",
   },
-  // 1.3.5
-  {
-    since: "1.3.5",
-    icon: "playlist",
-    title: tk("Playlists in their own folder"),
-    body: tk("A playlist's videos can go to a folder named after it."),
-  },
-  {
-    since: "1.3.5",
-    icon: "video",
-    title: tk("Kick"),
-    body: tk("Kick's videos download like other video sites."),
-  },
-  {
-    since: "1.3.5",
-    icon: "calendar",
-    title: tk("Solar Hijri"),
-    body: tk("Dates use the Solar Hijri calendar; Settings › General can switch to Gregorian."),
-    credit: "EbiDevSharp",
-    lang: "fa",
-  },
 ];
 
 /** An update from `seen` brings something listed here (a release of fixes alone opens nothing). */
@@ -146,7 +151,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Prism Send, a setup guide, archives that unpack themselves and a lightweight mode.")}</p>
+          <p className="text-secondary">{t("Faster downloads from slow-starting servers, windows that stand out and a way to our Discord.")}</p>
         </div>
       </header>
 
