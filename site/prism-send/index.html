@@ -1,0 +1,627 @@
+<!doctype html>
+<!-- Written by site/tools/build-pages.py from site/tools/pages/prism-send.html. Edit that file, then run the script. -->
+<html lang="en" data-theme="dark" data-accent="prism">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prism Send: Send Files Between PC and Phone over Wi-Fi — Prism</title>
+<meta name="description" content="Send files, folders and text from your computer to a phone or another computer on the same Wi-Fi, and back. No cable, no cloud, no account. Free and open source, for Windows, macOS and Linux; phones use LocalSend.">
+<link rel="canonical" href="https://prismdl.site/prism-send/">
+<meta name="theme-color" content="#07080b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Prism Download Manager">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Prism Send — files to your phone and back, over Wi-Fi">
+<meta property="og:description" content="Send files, folders and text from your computer to a phone or another computer on the same Wi-Fi, and back. No cable, no cloud, no account. Free and open source, for Windows, macOS and Linux; phones use LocalSend.">
+<meta property="og:url" content="https://prismdl.site/prism-send/">
+<meta property="og:image" content="https://prismdl.site/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Prism download manager — One beam. Many rays.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Prism Send — files to your phone and back, over Wi-Fi">
+<meta name="twitter:description" content="Send files, folders and text from your computer to a phone or another computer on the same Wi-Fi, and back. No cable, no cloud, no account. Free and open source, for Windows, macOS and Linux; phones use LocalSend.">
+<meta name="twitter:image" content="https://prismdl.site/og.png">
+
+<link rel="icon" href="/favicon.ico?v=2" sizes="48x48">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=2" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-96.png?v=2" type="image/png" sizes="96x96">
+<link rel="icon" href="/favicon-192.png?v=2" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="manifest" href="/site.webmanifest">
+
+<link rel="preload" href="/assets/fonts/InterVariable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://api.github.com" crossorigin>
+<script>
+  /* Theme before first paint: saved choice → system preference. */
+  (function () {
+    var d = document.documentElement, t;
+    d.classList.add("js");
+    try { t = localStorage.getItem("prism-theme"); } catch (e) {}
+    if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    d.setAttribute("data-theme", t);
+  })();
+</script>
+<link rel="stylesheet" href="/assets/css/tokens.css?v=1.4.0">
+<link rel="stylesheet" href="/assets/css/site.css?v=1.4.0-1">
+<script src="/assets/js/site.js?v=1.4.0" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://prismdl.site/prism-send/#webpage",
+      "url": "https://prismdl.site/prism-send/",
+      "name": "Prism Send: Send Files Between PC and Phone over Wi-Fi — Prism",
+      "description": "Send files, folders and text from your computer to a phone or another computer on the same Wi-Fi, and back. No cable, no cloud, no account. Free and open source, for Windows, macOS and Linux; phones use LocalSend.",
+      "inLanguage": "en",
+      "isPartOf": {
+        "@id": "https://prismdl.site/#website"
+      },
+      "breadcrumb": {
+        "@id": "https://prismdl.site/prism-send/#breadcrumb"
+      },
+      "about": {
+        "@id": "https://prismdl.site/#app"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://prismdl.site/prism-send/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Prism",
+          "item": "https://prismdl.site/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Prism Send",
+          "item": "https://prismdl.site/prism-send/"
+        }
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://prismdl.site/#website",
+      "url": "https://prismdl.site/",
+      "name": "Prism Download Manager",
+      "alternateName": "Prism",
+      "inLanguage": "en",
+      "publisher": {
+        "@id": "https://prismdl.site/#author"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://prismdl.site/#author",
+      "name": "Jan Sechovec",
+      "url": "https://github.com/FortoGraphy"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://prismdl.site/#app",
+      "name": "Prism Download Manager",
+      "alternateName": "Prism",
+      "description": "Free, open-source download manager and download accelerator for Windows, macOS and Linux. Splits each file across up to 32 connections, resumes after crashes, catches downloads from Chrome, Edge, Firefox and other browsers, and downloads videos, torrents and Hugging Face AI models.",
+      "url": "https://prismdl.site/",
+      "applicationCategory": "UtilitiesApplication",
+      "applicationSubCategory": "Download manager",
+      "operatingSystem": "Windows 10, Windows 11, macOS 11 or later, Linux",
+      "softwareVersion": "1.4.0",
+      "dateModified": "2026-12-18",
+      "releaseNotes": "https://github.com/FortoGraphy/prism-download-manager/releases/tag/v1.4.0",
+      "downloadUrl": "https://github.com/FortoGraphy/prism-download-manager/releases/latest",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "image": "https://prismdl.site/og.png",
+      "screenshot": [
+        "https://prismdl.site/assets/img/main-dark-1600.webp",
+        "https://prismdl.site/assets/img/video-dark.webp?v=3",
+        "https://prismdl.site/assets/img/hf-model-dark.webp"
+      ],
+      "featureList": [
+        "Up to 32 connections per file with dynamic segmentation",
+        "Crash-safe resume of interrupted downloads",
+        "Browser extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox",
+        "Video and audio downloads from YouTube and other sites supported by yt-dlp (MP4 or MP3)",
+        "BitTorrent and magnet links",
+        "Hugging Face AI model downloads (GGUF, safetensors) checked by SHA-256",
+        "HTTP, HTTPS, FTP, FTPS, HLS and DASH",
+        "Queues, scheduler, speed limits, site grabber and batch downloads",
+        "MCP server and command line for AI agents and scripts",
+        "No ads, no account, no telemetry"
+      ],
+      "author": {
+        "@id": "https://prismdl.site/#author"
+      },
+      "sameAs": [
+        "https://github.com/FortoGraphy/prism-download-manager",
+        "https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl",
+        "https://www.youtube.com/@PrismDownloader"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://prismdl.site/prism-send/#faq",
+      "url": "https://prismdl.site/prism-send/",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "How do I send files from my PC to my phone?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Install LocalSend on the phone and open it, then open Prism Send in Prism on your computer. Both need the same Wi‑Fi. Click the phone under Devices nearby, drop your files into the window and press Send. The phone asks whether to accept them."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can my phone send files to my computer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Keep the Prism Send window open and send from LocalSend on the phone. Prism asks before it saves anything, unless you marked the phone as a favourite."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it need the internet or an account?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The devices talk to each other directly on your own network, so it works on a Wi‑Fi without internet too. There is no account and nothing is uploaded."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is it encrypted?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Between two Prisms, always. LocalSend encrypts by default too; only if someone turned encryption off in their LocalSend settings do files travel without it."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "My devices don’t see each other. What now?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Check that both are on the same Wi‑Fi and that Prism Send or LocalSend is open on the other one. Guest networks and some routers keep devices apart: Prism then looks for them one address at a time, which takes a few seconds, or you can add a device by its address with the + button. If your firewall asks, allow Prism on private networks."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I send a whole folder?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, with the folders inside it. You can also send several files at once, or just text and links."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why is it marked beta?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Because it’s new in 1.4.0. If something doesn’t work for you, tell us on Discord or open an issue."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4.5 15.5V18A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-2.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M11.28 4.76A0.8 0.8 0 0 1 12.72 4.76L14.41 8.3A0.8 0.8 0 0 0 15.04 8.75L18.81 9.2A0.8 0.8 0 0 1 19.27 10.57L16.51 13.2A0.8 0.8 0 0 0 16.28 13.930L16.99 17.74A0.8 0.8 0 0 1 15.82 18.59L12.38 16.71A0.8 0.8 0 0 0 11.62 16.71L8.18 18.59A0.8 0.8 0 0 1 7.01 17.74L7.72 13.93A0.8 0.8 0 0 0 7.49 13.2L4.73 10.57A0.8 0.8 0 0 1 5.19 9.2L8.96 8.75A0.8 0.8 0 0 0 9.59 8.3Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.25l7.25 2.9v5.6c0 4.3-3 7.9-7.25 9.25-4.25-1.35-7.25-4.95-7.25-9.25v-5.6z"/><path d="M9 12.25l2.1 2.1 4-4.1"/></symbol>
+  <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M5 4.5h4.5V12a2.5 2.5 0 0 0 5 0V4.5H19V12a7 7 0 0 1-14 0z"/><path d="M5 8.5h4.5M14.5 8.5H19"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="3.75" ry="9"/><path d="M3 12h18"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.21 5.79A0.9 0.9 0 0 0 11.6 5.15L6.15 12.04A0.9 0.9 0 0 0 6.86 13.5L10.26 13.5A0.9 0.9 0 0 1 11.15 14.49L10.79 18.210A0.9 0.9 0 0 0 12.4 18.85L17.85 11.96A0.9 0.9 0 0 0 17.14 10.5L13.74 10.5A0.9 0.9 0 0 1 12.85 9.51Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.75"/><path d="M12 5.4L12 3.25M16.67 7.33L18.19 5.81M18.6 12L20.75 12M16.67 16.67L18.19 18.19M12 18.6L12 20.75M7.33 16.67L5.81 18.19M5.4 12L3.25 12M7.33 7.33L5.81 5.81"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.73 13.03A8.25 8.25 0 1 1 10.97 4.27A6.75 6.75 0 0 0 19.73 13.03Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5L11 13"/><path d="M18 14v3.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4 17.5v-9A2.5 2.5 0 0 1 6.5 6H10"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6.5 9.25l5.5 5.5 5.5-5.5"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4.5 12h15M13.5 6l6 6-6 6"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M6 6h3.75a2.25 2.25 0 0 1 4.5 0h2.25A1.5 1.5 0 0 1 18 7.5v2.250a2.25 2.25 0 0 1 0 4.5V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V7.5A1.5 1.5 0 0 1 6 6z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-scheduler" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.25"/><path d="M12 9.5V13l2.5 1.75"/><path d="M4.5 5.75L7 3.75M19.5 5.75L17 3.75"/><path d="M7.25 19.25L6 20.75M16.75 19.25L18 20.75"/></symbol>
+  <symbol id="i-grabber" viewBox="0 0 24 24"><circle cx="9.5" cy="9.5" r="6"/><ellipse cx="9.5" cy="9.5" rx="2.5" ry="6"/><path d="M3.5 9.5h12"/><path d="M17.75 12v8.25M15 17.5l2.75 2.75 2.75-2.75"/></symbol>
+  <symbol id="i-torrent" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2.25"/><circle cx="5.5" cy="17.5" r="2.25"/><circle cx="18.5" cy="17.5" r="2.25"/><path d="M10.45 8.36L7.05 14.64M13.55 8.36l3.4 6.28M8.75 17.5h6.5"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.25 10.46A0.7 0.7 0 0 1 11.3 9.86L13.95 11.39A0.7 0.7 0 0 1 13.95 12.61L11.3 14.14A0.7 0.7 0 0 1 10.25 13.54Z"/></symbol>
+  <symbol id="i-mini" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="11.5" y="11" width="6.5" height="5" rx="1"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20.25 3.75V8H16"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.9" r="1.15" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.26 6.6A2 2 0 0 1 13.74 6.6L19.32 16.52A2 2 0 0 1 17.58 19.5L6.42 19.5A2 2 0 0 1 4.68 16.52Z"/><path d="M12 9.5v4.25"/><circle cx="12" cy="16.6" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5z"/><path d="M14 3.5V7a1.5 1.5 0 0 0 1.5 1.5H19"/><path d="M11 6h1.5M11 8.5h1.5M11 11h1.5"/><rect x="10.25" y="13.5" width="3" height="3.5" rx="1"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 18.5V7A2.5 2.5 0 0 1 6 4.5h3.17a1.5 1.5 0 0 1 1.06.44L12 6.75h5.5A2.5 2.5 0 0 1 20 9.25V11"/><path d="M5.74 20A1.6 1.6 0 0 1 4.23 17.88L6.23 12.08A1.6 1.6 0 0 1 7.74 11L19.01 11A1.6 1.6 0 0 1 20.52 13.12L18.52 18.92A1.6 1.6 0 0 1 17.01 20Z"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.1 0 1.75-.8 1.75-1.7 0-1.1-.9-1.4-.9-2.4 0-.95.75-1.65 1.7-1.65h1.9a4 4 0 0 0 4-4C20.45 6.9 16.6 3.5 12 3.5z"/><circle cx="7.75" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="7.75" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-gh" viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.650-.88 3.65-3.950 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></symbol>
+  <symbol id="i-discord" viewBox="0 0 24 24"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></symbol>
+  <symbol id="i-poll" viewBox="0 0 24 24"><path d="M4.5 6h15M4.5 12h9.5M4.5 18h5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M18.62 4.22A0.9 0.9 0 0 1 19.78 5.38L14.77 18.47A0.9 0.9 0 0 1 13.11 18.52L10.89 13.56A0.9 0.9 0 0 0 10.44 13.11L5.48 10.89A0.9 0.9 0 0 1 5.53 9.23Z"/><path d="M20.5 3.5 10.75 13.25"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.75" y="2.75" width="10.5" height="18.5" rx="2.5"/><path d="M10.75 18h2.5"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5.5 4.2l12.6 6.1a.6.6 0 0 1-.07 1.1l-5.1 1.6-2.2 4.9a.6.6 0 0 1-1.1-.05z"/><path d="M13.2 13.2l4.8 4.8"/></symbol>
+  <symbol id="i-beam" viewBox="0 0 24 24"><path d="M5 11h11.5v3.75a5.25 5.25 0 0 1-5.25 5.25h-1A5.25 5.25 0 0 1 5 14.75z"/><path d="M16.5 12.25h1.25a2.38 2.38 0 0 1 0 4.75H16"/><path style="stroke:var(--beam-ray,currentColor)" d="M9.1 8.1L7.4 4.9M10.75 7.6V3.9M12.4 8.1l1.7-3.2"/></symbol>
+  <symbol id="i-prism" viewBox="0 0 64 64">
+    <path d="M1.5 39.5L10.6 34.7" stroke="#8a8fa0" stroke-width="3.2" stroke-linecap="round" opacity=".7"/>
+    <path d="M41 31.5L61 16" stroke="#ff7f8f" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="9 3.5 6 3.5 60"/>
+    <path d="M41.6 32.6L62 25" stroke="#f2c14e" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="6 3.5 10 3.5 60"/>
+    <path d="M42 34L62.2 34" stroke="#2ed3a9" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="11 3.5 5 3.5 60"/>
+    <path d="M42.2 35.4L62 43" stroke="#46a8ff" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="7 3.5 9 3.5 60"/>
+    <path d="M42 36.6L61 51.5" stroke="#8b7bff" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="10 3.5 7 3.5 60"/>
+    <path d="M24.4 9.6a3 3 0 0 1 5.2 0l20.3 37.3a3 3 0 0 1-2.6 4.4H6.7a3 3 0 0 1-2.6-4.4z" fill="url(#lmg)" stroke="url(#lmr)" stroke-width="2"/>
+    <path d="M11.5 34.6L41.2 33.8" stroke="#fff" stroke-opacity=".7" stroke-width="2" stroke-linecap="round"/>
+    <path d="M22.6 14.2L9.4 38.6" stroke="#fff" stroke-opacity=".85" stroke-width="1.4" stroke-linecap="round"/>
+  </symbol>
+  <defs>
+    <linearGradient id="lmg" x1="10" y1="8" x2="46" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#a9a7ff" stop-opacity=".75"/><stop offset=".55" stop-color="#6461f2" stop-opacity=".35"/><stop offset="1" stop-color="#4f4be0" stop-opacity=".55"/></linearGradient>
+    <linearGradient id="lmr" x1="8" y1="8" x2="48" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#c9c8ff"/><stop offset=".5" stop-color="#6461f2"/><stop offset="1" stop-color="#8e8cff"/></linearGradient>
+  </defs>
+</svg>
+
+<div class="nav-wrap">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="/" aria-label="Prism — home">
+      <svg viewBox="0 0 64 64" aria-hidden="true" fill="none"><use href="#i-prism"/></svg>
+      Prism
+    </a>
+    <ul class="nav-links" id="nav-links">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#benchmarks">Benchmarks</a></li>
+      <li><a href="/#download">Download</a></li>
+      <li><a href="/#guide">Guide</a></li>
+      <li><a href="/#faq">FAQ</a></li>
+    </ul>
+    <span class="nav-spacer"></span>
+    <div class="nav-actions">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme" title="Toggle light / dark">
+        <svg class="i i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="i i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-glass btn-sm gh-btn" href="https://github.com/FortoGraphy/prism-download-manager" data-gh-star>
+        <svg class="gh" aria-hidden="true"><use href="#i-gh"/></svg>
+        <span class="gh-label">Star</span>
+        <span class="count" data-stars hidden></span>
+      </a>
+      <a class="btn btn-glass btn-sm demo-btn" href="/demo/" title="Click through Prism in your browser">
+        <svg class="i" aria-hidden="true"><use href="#i-cursor"/></svg>
+        <span class="demo-label">Try it live</span>
+      </a>
+      <a class="btn btn-glass btn-sm beam-btn" href="https://ko-fi.com/prismdownloadmanager" target="_blank" rel="noopener" title="Support Prism on Ko-fi">
+        <svg class="i" aria-hidden="true"><use href="#i-beam"/></svg>
+        <span class="beam-label">Buy me a beam</span>
+      </a>
+      <a class="btn btn-primary btn-sm nav-dl" href="/#download">Download</a>
+      <button class="icon-btn nav-menu-btn" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">
+        <svg class="i" aria-hidden="true"><use href="#i-menu"/></svg>
+      </button>
+    </div>
+  </nav>
+</div>
+
+<main id="main">
+<section class="lp-hero" aria-labelledby="lp-title">
+  <div class="hero-bg" aria-hidden="true"></div>
+  <div class="container">
+    <div class="hero-copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Prism</a></li><li aria-current="page">Prism Send</li></ol></nav>
+      <p class="eyebrow">Prism Send · beta · new in Prism 1.4.0</p>
+      <h1 class="lp-title" id="lp-title">Send files to your phone and back. No cable, no cloud.</h1>
+      <p class="lede">Prism Send moves files, whole folders and text between your computers and phones on the same Wi‑Fi. Devices find each other, you pick one and press Send. Nothing is uploaded anywhere and nobody needs an account.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="#download" data-dl-primary>
+          <svg class="i" aria-hidden="true"><use href="#i-download"/></svg>
+          <span data-dl-label>Download Prism</span>
+        </a>
+        <a class="btn btn-glass btn-xl" href="#how">How it works</a>
+      </div>
+      <p class="cta-meta" data-dl-meta>Windows · macOS · Linux — 64-bit</p>
+    </div>
+    <div class="shot shot-main lp-shot" style="max-width:62rem;margin-inline:auto">
+          <picture class="tv-dark"><source type="image/avif" srcset="/assets/img/send-dark-960.avif 960w, /assets/img/send-dark.avif 1840w" sizes="(min-width: 1060px) 992px, 94vw"><img src="/assets/img/send-dark.webp" srcset="/assets/img/send-dark-960.webp 960w, /assets/img/send-dark.webp 1840w" sizes="(min-width: 1060px) 992px, 94vw" width="1840" height="1328" alt="The Prism Send window: this computer is called Pink Beam; nearby are Blue Beam, a Pixel 9 phone and Gold Beam. Slides, a photo folder and a video are ready, with the button Send to 2 devices." decoding="async"></picture>
+          <picture class="tv-light"><source type="image/avif" srcset="/assets/img/send-light-960.avif 960w, /assets/img/send-light.avif 1840w" sizes="(min-width: 1060px) 992px, 94vw"><img src="/assets/img/send-light.webp" srcset="/assets/img/send-light-960.webp 960w, /assets/img/send-light.webp 1840w" sizes="(min-width: 1060px) 992px, 94vw" width="1840" height="1328" alt="The Prism Send window in the light theme." loading="lazy" decoding="async"></picture>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="how" aria-labelledby="how-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">How it works</p>
+      <h2 class="h2" id="how-title">Open, pick, send.</h2>
+      <p class="lede">Both devices need to be on the same Wi‑Fi or network. That’s all the setup there is.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panel reveal">
+        <h3 class="h3" style="margin-bottom:1.3rem">Step by step</h3>
+        <ol class="steps">
+          <li><div><h4>Open Prism Send on your computer</h4><p>It’s in Prism’s sidebar under <em>Tools</em>. Your computer gets a name the others see, like <em>Pink Beam</em> or <em>Blue Beam</em>. You can change it.</p></div></li>
+          <li><div><h4>Open the other device</h4><p>On another computer, open Prism Send there too. On a phone, open <a href="https://localsend.org/" target="_blank" rel="noopener">LocalSend</a>, a free app for Android and iPhone that speaks the same open protocol.</p></div></li>
+          <li><div><h4>Pick what to send</h4><p>Drop files or folders into the window, choose them from your finished downloads, or switch to <em>Text</em> for a link or a note. In the download list, right-click and choose <em>Send with Prism Send…</em></p></div></li>
+          <li><div><h4>Press Send</h4><p>Choose one device or several at once. The other side accepts, and the files go straight there.</p></div></li>
+        </ol>
+      </div>
+      <div class="lp-gallery reveal d1">
+        <figure>
+          <div class="shot">
+          <picture class="tv-dark"><source type="image/avif" srcset="/assets/img/send-request-dark-800.avif 800w, /assets/img/send-request-dark.avif 1336w" sizes="(min-width: 901px) 590px, 94vw"><img src="/assets/img/send-request-dark.webp" srcset="/assets/img/send-request-dark-800.webp 800w, /assets/img/send-request-dark.webp 1336w" sizes="(min-width: 901px) 590px, 94vw" width="1336" height="862" alt="Prism Send asks before anything comes in: Pixel 9 wants to send you files, two photos and a video, with Decline and Accept buttons." loading="lazy" decoding="async"></picture>
+          <picture class="tv-light"><source type="image/avif" srcset="/assets/img/send-request-light-800.avif 800w, /assets/img/send-request-light.avif 1336w" sizes="(min-width: 901px) 590px, 94vw"><img src="/assets/img/send-request-light.webp" srcset="/assets/img/send-request-light-800.webp 800w, /assets/img/send-request-light.webp 1336w" sizes="(min-width: 901px) 590px, 94vw" width="1336" height="862" alt="The same question in the light theme." loading="lazy" decoding="async"></picture>
+          </div>
+          <figcaption>Receiving: you see what’s coming and choose what to keep.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="features" aria-labelledby="features-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">What you get</p>
+      <h2 class="h2" id="features-title">Built into the app that downloaded the file.</h2>
+    </div>
+    <div class="bento">
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-bolt"/></svg></div>
+        <h3 class="h3">Faster between two Prisms</h3>
+        <p>Big files go over several connections at once when the other computer runs Prism too.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-lock"/></svg></div>
+        <h3 class="h3">Straight and encrypted</h3>
+        <p>Files travel directly between the two devices over your own network. They don’t pass through the internet or any server.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></div>
+        <h3 class="h3">You decide what comes in</h3>
+        <p>Prism shows who is sending and what, and waits for <em>Accept</em>. Devices you trust can skip the question, and you can ask senders for a PIN.</p>
+      </article>
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-folder"/></svg></div>
+        <h3 class="h3">Files you can find</h3>
+        <p>Received files go to a <em>Prism Send</em> folder in your downloads and show up in the download list.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-phone"/></svg></div>
+        <h3 class="h3">Phones and any computer</h3>
+        <p>Windows, macOS and Linux with Prism; Android, iPhone and other devices with LocalSend.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-mini"/></svg></div>
+        <h3 class="h3">Off when it’s closed</h3>
+        <p>Prism receives only while the Prism Send window is open. Close it and your computer stops listening.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="download" aria-labelledby="download-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Download</p>
+      <h2 class="h2" id="download-title">Free. For every desktop.</h2>
+      <p class="lede">Prism Send is part of Prism 1.4.0 and later, on Windows, macOS and Linux.</p>
+    </div>
+<div class="dl-grid">
+<article class="dl-card reveal" data-os="windows">
+        <span class="badge dl-you">Your system</span>
+        <h3 class="dl-os">Windows</h3>
+        <p class="dl-req">Windows 10 or 11, 64-bit</p>
+        <ul class="dl-files">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism_1.4.0_x64-setup.exe" data-asset="win-setup">
+            <span class="t">Installer <span class="rec">Recommended</span></span>
+            <span class="m" data-file>Prism_1.4.0_x64-setup.exe · 13.9 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism_1.4.0_x64_en-US.msi" data-asset="win-msi">
+            <span class="t">MSI · all users</span>
+            <span class="m" data-file>Prism_1.4.0_x64_en-US.msi · 19.7 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism-1.4.0-windows-x64-portable.zip" data-asset="win-zip">
+            <span class="t">Portable · no install</span>
+            <span class="m" data-file>Prism-1.4.0-windows-x64-portable.zip · 19.1 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+        </ul>
+        <p class="dl-tip"><strong>First run:</strong> SmartScreen may say “Windows protected your PC” because the installer isn’t signed with a paid certificate. Click <strong>More info → Run anyway</strong>.</p>
+      </article>
+<article class="dl-card reveal" data-os="mac">
+        <span class="badge dl-you">Your system</span>
+        <h3 class="dl-os">macOS</h3>
+        <p class="dl-req">macOS 11 Big Sur or later</p>
+        <ul class="dl-files">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism_1.4.0_aarch64.dmg" data-asset="mac-arm">
+            <span class="t">Apple Silicon <span class="rec" data-rec="mac-arm">M1 – M4</span></span>
+            <span class="m" data-file>Prism_1.4.0_aarch64.dmg · 19.5 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism_1.4.0_x64.dmg" data-asset="mac-x64">
+            <span class="t">Intel</span>
+            <span class="m" data-file>Prism_1.4.0_x64.dmg · 21.0 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+        </ul>
+        <p class="dl-tip"><strong>First run:</strong> the app isn’t notarized by Apple yet, so macOS blocks it once. Run <code>xattr -dr com.apple.quarantine /Applications/Prism.app</code> in Terminal, or use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. Not sure which Mac you have? Apple menu → About This Mac → <em>Chip</em>.</p>
+        <p class="dl-tip"><strong>Browser extension included:</strong> the DMG has a <em>Browser Extension</em> folder next to Prism — drag it to Documents, then load it in Chrome (Prism guides you on first start).</p>
+      </article>
+<article class="dl-card reveal" data-os="linux">
+        <span class="badge dl-you">Your system</span>
+        <h3 class="dl-os">Linux</h3>
+        <p class="dl-req">x86-64 · deb, rpm or AppImage</p>
+        <ul class="dl-files">
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism_1.4.0_amd64.deb" data-asset="deb">
+            <span class="t">Debian, Ubuntu, Mint</span>
+            <span class="m" data-file>Prism_1.4.0_amd64.deb · 21.4 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism-1.4.0-1.x86_64.rpm" data-asset="rpm">
+            <span class="t">Fedora, openSUSE, RHEL</span>
+            <span class="m" data-file>Prism-1.4.0-1.x86_64.rpm · 21.4 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+          <li><a class="dl-file" href="https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.0/Prism_1.4.0_amd64.AppImage" data-asset="appimage">
+            <span class="t">AppImage · any distro</span>
+            <span class="m" data-file>Prism_1.4.0_amd64.AppImage · 96.2 MB</span>
+            <svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a></li>
+        </ul>
+        <p class="dl-tip"><strong>Tip:</strong> deb and rpm pull in ffmpeg and register the browser helper for Chrome, Chromium, Edge and Firefox. With AppImage, install ffmpeg from your distribution for video features.</p>
+      </article>
+</div>
+  </div>
+</section>
+
+<section class="section" id="faq" aria-labelledby="faq-title" style="padding-top:0">
+  <div class="container faq-wrap">
+    <div class="section-head reveal">
+      <p class="eyebrow">FAQ</p>
+      <h2 class="h2" id="faq-title">Prism Send, answered.</h2>
+      <p class="lede">Prism isn’t affiliated with LocalSend. It only speaks the same open protocol.</p>
+    </div>
+    <div class="accordion reveal d1" data-faq>
+      <details class="acc" open><summary>How do I send files from my PC to my phone?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Install <a href="https://localsend.org/" target="_blank" rel="noopener">LocalSend</a> on the phone and open it, then open <em>Prism Send</em> in Prism on your computer. Both need the same Wi‑Fi. Click the phone under <em>Devices nearby</em>, drop your files into the window and press <em>Send</em>. The phone asks whether to accept them.</p></div></details>
+      <details class="acc"><summary>Can my phone send files to my computer?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes. Keep the Prism Send window open and send from LocalSend on the phone. Prism asks before it saves anything, unless you marked the phone as a favourite.</p></div></details>
+      <details class="acc"><summary>Does it need the internet or an account?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. The devices talk to each other directly on your own network, so it works on a Wi‑Fi without internet too. There is no account and nothing is uploaded.</p></div></details>
+      <details class="acc"><summary>Is it encrypted?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Between two Prisms, always. LocalSend encrypts by default too; only if someone turned encryption off in their LocalSend settings do files travel without it.</p></div></details>
+      <details class="acc"><summary>My devices don’t see each other. What now?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Check that both are on the same Wi‑Fi and that Prism Send or LocalSend is open on the other one. Guest networks and some routers keep devices apart: Prism then looks for them one address at a time, which takes a few seconds, or you can add a device by its address with the <em>+</em> button. If your firewall asks, allow Prism on private networks.</p></div></details>
+      <details class="acc"><summary>Can I send a whole folder?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes, with the folders inside it. You can also send several files at once, or just text and links.</p></div></details>
+      <details class="acc"><summary>Why is it marked beta?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Because it’s new in 1.4.0. If something doesn’t work for you, <a href="https://discord.gg/ftQqvC27PB" target="_blank" rel="noopener">tell us on Discord</a> or <a href="https://github.com/FortoGraphy/prism-download-manager/issues">open an issue</a>.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="related-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">More about Prism</p>
+      <h2 class="h2" id="related-title">Everything else Prism does.</h2>
+      <p class="lede">The <a href="/">Prism home page</a> has the full feature tour, benchmarks and the install guide.</p>
+    </div>
+    <div class="lp-links reveal">
+      <a class="lp-link" href="/"><b>Prism home</b><span>Features, benchmarks, film and guide.</span></a>
+      <a class="lp-link" href="/windows/"><b>Prism for Windows</b><span>Installer, MSI or portable for Windows 10 and 11.</span></a>
+      <a class="lp-link" href="/mac/"><b>Prism for Mac</b><span>Apple Silicon and Intel, macOS 11 or later.</span></a>
+      <a class="lp-link" href="/linux/"><b>Prism for Linux</b><span>deb, rpm or AppImage for any distribution.</span></a>
+      <a class="lp-link" href="/browser-extension/"><b>Browser extension</b><span>Chrome, Edge, Brave, Opera, Vivaldi and Firefox.</span></a>
+      <a class="lp-link" href="/idm-alternative/"><b>An alternative to IDM</b><span>What carries over from Internet Download Manager.</span></a>
+      <a class="lp-link" href="/hugging-face/"><b>Hugging Face models</b><span>GGUF and safetensors, only the files you need.</span></a>
+      <a class="lp-link" href="/mcp/"><b>AI agents (MCP)</b><span>Let Claude, Cursor or VS Code download for you.</span></a>
+    </div>
+    <h3 class="h3 lp-links-head reveal">Guides</h3>
+    <div class="lp-links reveal">
+      <a class="lp-link" href="/best-download-manager/"><b>Best free download managers</b><span>An honest comparison for Windows, Mac and Linux.</span></a>
+      <a class="lp-link" href="/guides/download-faster/"><b>How to download faster on a PC</b><span>Find the bottleneck first, then fix the right thing.</span></a>
+      <a class="lp-link" href="/guides/chrome-downloads-slow/"><b>Chrome downloads slow?</b><span>Why it happens and what actually helps.</span></a>
+      <a class="lp-link" href="/guides/resume-failed-download/"><b>Resume a failed download</b><span>Chrome, Edge and Firefox, and how to stop starting over.</span></a>
+      <a class="lp-link" href="/guides/download-large-files/"><b>Download large files</b><span>Fast, complete and verified, even at 50 GB.</span></a>
+      <a class="lp-link" href="/guides/magnet-links/"><b>Open magnet links</b><span>What a magnet link is and how to download one.</span></a>
+      <a class="lp-link" href="/guides/torrents-faster/"><b>Make torrents download faster</b><span>Seeds, ports and VPNs, and the tips that are myths.</span></a>
+    </div>
+  </div>
+</section>
+
+<section class="section cta-final" aria-labelledby="cta-title" style="padding-top:0">
+  <div class="spectrum-line" aria-hidden="true"></div>
+  <div class="container">
+    <img class="cta-mark reveal" src="/assets/icons/icon-192.png" width="192" height="192" alt="" loading="lazy" decoding="async">
+    <h2 class="h2 reveal" id="cta-title">One beam. <span class="grad-text">Many rays.</span></h2>
+    <p class="lede reveal">Free, open source and ready for your next big download.</p>
+    <div class="cta-row reveal">
+      <a class="btn btn-primary btn-xl" href="/#download" data-dl-primary>
+        <svg class="i" aria-hidden="true"><use href="#i-download"/></svg>
+        <span data-dl-label>Download Prism</span>
+      </a>
+      <a class="btn btn-glass btn-xl" href="https://github.com/FortoGraphy/prism-download-manager" data-gh-star>
+        <svg class="i" aria-hidden="true"><use href="#i-star"/></svg> Star on GitHub <span class="count" data-stars hidden></span>
+      </a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="/" aria-label="Prism — back to top"><svg viewBox="0 0 64 64" aria-hidden="true" fill="none"><use href="#i-prism"/></svg>Prism</a>
+        <p class="about">A fast, beautiful, open-source download manager. Built with Rust and Tauri for Windows, macOS and Linux.</p>
+      </div>
+      <div>
+        <h3>Product</h3>
+        <ul>
+          <li><a href="/#features">Features</a></li>
+          <li><a href="/#benchmarks">Benchmarks</a></li>
+          <li><a href="/#download">Download</a></li>
+          <li><a href="/#guide">Guide</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Project</h3>
+        <ul>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager">GitHub</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/releases">Releases</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/blob/main/CONTRIBUTING.md">Contributing</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/issues">Issues</a></li>
+          <li><a href="https://discord.gg/ftQqvC27PB" target="_blank" rel="noopener">Discord</a></li>
+          <li><a href="https://www.youtube.com/@PrismDownloader" target="_blank" rel="noopener">YouTube</a></li>
+          <li><a href="https://ko-fi.com/prismdownloadmanager" target="_blank" rel="noopener">Buy me a beam</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Prism for</h3>
+        <ul>
+          <li><a href="/windows/">Windows</a></li>
+          <li><a href="/mac/">macOS</a></li>
+          <li><a href="/linux/">Linux</a></li>
+          <li><a href="/browser-extension/">Browser extension</a></li>
+          <li><a href="/idm-alternative/">IDM alternative</a></li>
+          <li><a href="/hugging-face/">Hugging Face models</a></li>
+          <li><a href="/mcp/">AI agents (MCP)</a></li>
+          <li><a href="/prism-send/">Sending files (Prism Send)</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Guides</h3>
+        <ul>
+          <li><a href="/best-download-manager/">Best download managers</a></li>
+          <li><a href="/guides/download-faster/">Download faster</a></li>
+          <li><a href="/guides/resume-failed-download/">Resume a download</a></li>
+          <li><a href="/guides/magnet-links/">Magnet links</a></li>
+          <li><a href="/guides/">All guides</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Legal</h3>
+        <ul>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/blob/main/LICENSE">MIT License</a></li>
+          <li><a href="https://github.com/FortoGraphy/prism-download-manager/blob/main/THIRD_PARTY.md">Third-party licenses</a></li>
+          <li><a href="/#faq">Privacy: no tracking</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 Jan Sechovec and Prism contributors · MIT License</span>
+      <span>Prism is not affiliated with Internet Download Manager or Tonec Inc. Browser names are trademarks of their owners.</span>    </div>
+  </div>
+</footer>
+</body>
+</html>

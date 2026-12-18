@@ -14,6 +14,7 @@
   <a href="https://github.com/FortoGraphy/prism-download-manager/releases"><img alt="Downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fprismdl.site%2Fdownloads.json&style=flat-square&cacheSeconds=300"></a>
   <a href="https://github.com/FortoGraphy/prism-download-manager/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fprismdl.site%2Ftests.json&style=flat-square&cacheSeconds=300"></a>
   <a href="https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl"><img alt="Chrome Web Store" src="https://img.shields.io/chrome-web-store/v/mmcdeiglkbfbicdjboocmhehodogilfl?style=flat-square&label=Chrome%20Web%20Store&color=4285f4"></a>
+  <a href="https://discord.gg/ftQqvC27PB"><img alt="Join the Prism Discord" src="https://img.shields.io/badge/Discord-Join%20us-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2ecc71?style=flat-square"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-555?style=flat-square">
 </p>
@@ -26,6 +27,7 @@
   <a href="docs/guide/installation.md">Install&nbsp;guide</a> ·
   <a href="docs/guide/browser-extension.md">Browser&nbsp;extension</a> ·
   <a href="docs/guide/agents-and-command-line.md">AI&nbsp;agents&nbsp;&amp;&nbsp;CLI</a> ·
+  <a href="https://discord.gg/ftQqvC27PB"><b>💬&nbsp;Discord</b></a> ·
   <a href="https://ko-fi.com/prismdownloadmanager"><b>☕&nbsp;Buy&nbsp;me&nbsp;a&nbsp;beam</b></a>
 </p>
 
@@ -44,6 +46,15 @@ All of it in a calm, liquid-glass interface with dark and light themes.
 
 Free, open source, no ads, no accounts, no telemetry.
 
+<p align="center">
+  <a href="https://discord.gg/ftQqvC27PB">
+    <img src="docs/media/discord.jpg" width="860" alt="Join us on Discord: vote on what Prism gets next, share your ideas and get help">
+  </a>
+</p>
+
+**[Join the Prism Discord](https://discord.gg/ftQqvC27PB)** to vote in polls on new features, share ideas and upvote
+others, get help with downloads, videos and torrents, and hear about new versions right away.
+
 ## ✨ Why Prism
 
 | | |
@@ -53,6 +64,7 @@ Free, open source, no ads, no accounts, no telemetry.
 | 🌐 **Lives in your browser** | Chrome, Edge, Brave, Opera, Vivaldi and Firefox. Downloads jump into Prism in about a quarter of a second. |
 | 🎬 **Video & music** | YouTube and [1,800+ sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md): MP4 up to 8K/HDR or MP3 only, with subtitles, chapters and SponsorBlock. |
 | 🧲 **Every protocol** | HTTP(S), FTP/FTPS, HLS and DASH streams, BitTorrent and magnet links. |
+| 📲 **Prism Send** (beta) | Send files, folders and text to phones and computers on the same Wi‑Fi, and receive them. Straight between the devices, no cloud and no account; phones use the free [LocalSend](https://localsend.org/) app ([how it works](https://prismdl.site/prism-send/)). |
 | 🦾 **For AI agents** | An MCP server and a command line: Claude, Cursor, VS Code and other agents (or your scripts) can download files, videos and magnet links with Prism, follow them and wait until they finish. Off until you turn it on ([guide](docs/guide/agents-and-command-line.md)). |
 | 🤖 **AI models** | Download models from [Hugging Face](https://huggingface.co) by name, link or search. Prism picks the files you need (one GGUF version, the weights in one format), downloads them over many connections and checks each against its SHA-256. Gated models, mirrors like hf-mirror.com and LM Studio's folder work too. |
 | 🗂 **Organised** | Categories, queues with schedules and speed limits, "shut down when done", site grabber, batch downloads, clipboard monitor. |

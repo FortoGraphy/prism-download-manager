@@ -14,10 +14,12 @@ Prism is a clean-room project and is not affiliated with Internet Download Manag
 - [An alternative to IDM](https://prismdl.site/idm-alternative/): IDM workflows in Prism and how to switch
 - [Hugging Face models](https://prismdl.site/hugging-face/): downloading GGUF and safetensors models
 - [AI agents (MCP)](https://prismdl.site/mcp/): the MCP server and command line, setting them up with Claude, Cursor or VS Code, the 13 tools
+- [Prism Send](https://prismdl.site/prism-send/): sending files, folders and text to phones (with LocalSend) and computers on the same network, beta since 1.4.0
 
 ## Project
 
 - [Source code (GitHub)](https://github.com/FortoGraphy/prism-download-manager)
+- [Discord server](https://discord.gg/ftQqvC27PB): help, polls on new features, news
 - [Releases](https://github.com/FortoGraphy/prism-download-manager/releases)
 - [Chrome Web Store extension](https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl)
 - [Benchmarks and method](https://github.com/FortoGraphy/prism-download-manager/blob/main/docs/benchmarks.md)

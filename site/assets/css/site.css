@@ -265,6 +265,42 @@ kbd {
 @keyframes beam-orbit { to { --beam-a: 360deg; } }
 @media (max-width: 640px) { .beam-btn .beam-label { display: none; } }
 
+/* Discord: the invite button, in Discord's own blurple, and the invitation card before the FAQ. */
+.discord-btn {
+  color: #fff; background: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 55%), #5865f2;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 30px -12px rgb(88 101 242 / 0.9);
+}
+.discord-btn:hover { background-color: #4752e0; }
+/* In the hero: tinted, so Download stays the one solid button. */
+.discord-btn.is-tint { color: var(--text-primary); background: rgb(88 101 242 / 0.2); box-shadow: inset 0 0 0 1.5px rgb(110 122 255 / 0.75), var(--card-hl), 0 8px 30px -12px rgb(88 101 242 / 0.9); }
+.discord-btn.is-tint .dc { color: #929bff; transition: color 0.14s; }
+[data-theme="light"] .discord-btn.is-tint { background: rgb(88 101 242 / 0.1); }
+[data-theme="light"] .discord-btn.is-tint .dc { color: #5865f2; }
+.discord-btn.is-tint:hover { color: #fff; background: #5865f2 !important; }
+.discord-btn.is-tint:hover .dc { color: #fff !important; }
+.discord-btn .dc { width: 1.4rem; height: 1.4rem; flex: none; fill: currentColor; }
+.discord-card {
+  --grad-text: linear-gradient(92deg, #a99cff 0%, #6f9dff 26%, #3fd2ec 52%, #52dcae 70%, #a5e36a 86%, #f4c95c 100%);
+  position: relative; isolation: isolate; overflow: hidden; display: grid; align-items: center; min-height: 32.5rem;
+  border-radius: 1.75rem; background: #04050a; color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 40px 90px -40px rgb(88 101 242 / 0.65);
+}
+.discord-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); pointer-events: none; }
+.discord-card img { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: 100% 50%; }
+.discord-copy { max-width: 31rem; padding: 3rem 0 3rem clamp(1.75rem, 4.5vw, 4rem); }
+.discord-copy .h2 { margin-top: 0; font-size: clamp(2.3rem, 4vw, 3.4rem); }
+.discord-copy .lede { margin-top: 0.9rem; font-size: 1.15rem; }
+.discord-copy ul { display: grid; gap: 0.6rem; margin: 1.5rem 0 2rem; padding: 0; list-style: none; color: var(--text-secondary); }
+.discord-copy li { display: flex; align-items: center; gap: 0.7rem; }
+.discord-copy li .i { width: 1.15rem; height: 1.15rem; color: #8b95ff; }
+@media (min-width: 1081px) and (max-width: 1279px) { .discord-copy .lede { max-width: 19rem; } }
+@media (max-width: 1080px) {
+  .discord-card { min-height: 0; }
+  .discord-card img { position: static; height: auto; aspect-ratio: 960 / 340; }
+  .discord-copy { max-width: none; padding: 1.5rem 1.5rem 1.75rem; }
+  .discord-copy .btn { width: 100%; }
+}
+
 /* --------------------------------------------------------------------------
    Navigation (floating liquid-glass pill)
    -------------------------------------------------------------------------- */
@@ -460,15 +496,13 @@ section { position: relative; }
 .hero .tagline { margin-top: 1.5rem; font-size: clamp(1.25rem, 2.1vw, 1.7rem); line-height: 1.35; letter-spacing: -0.022em; font-weight: 550; color: var(--text-primary); }
 .hero .sub { margin-top: 0.9rem; max-width: 34rem; font-size: clamp(1rem, 1.25vw, 1.1rem); color: var(--text-secondary); }
 .cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 2.2rem; }
-/* Four hero buttons are wider than the copy column: let them run on one line when there's room. */
+/* Six hero buttons are wider than the copy column: let them run on one line when there's room. */
 @media (min-width: 1000px) { .hero .cta-row { width: max-content; max-width: calc(100vw - 2 * var(--gutter)); } }
-/* Narrower: a tidy 2 × 2 (download + all downloads, star + beam) instead of one button left alone. */
+/* Narrower: two rows of three, or three pairs, instead of one button left alone. */
+@media (min-width: 1000px) and (max-width: 1399px) { .hero .cta-row { display: grid; grid-template-columns: repeat(3, max-content); } }
 @media (min-width: 761px) and (max-width: 999px) { .hero .cta-row { display: grid; grid-template-columns: repeat(2, max-content); } }
-/* 900–1179 px: five buttons with Try it live — Download on its own row, then two pairs */
-@media (min-width: 900px) and (max-width: 1179px) {
-  .hero .cta-row { display: grid; grid-template-columns: repeat(2, max-content); }
-  .hero .cta-row > :first-child { grid-column: 1 / -1; justify-self: start; }
-}
+/* 761–899 px: no Try it live, so five buttons — Download on its own row, then two pairs */
+@media (min-width: 761px) and (max-width: 899px) { .hero .cta-row > :first-child { grid-column: 1 / -1; justify-self: start; } }
 .cta-meta { margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-tertiary); min-height: 1.4em; }
 .cta-meta a { color: var(--text-secondary); text-decoration: none; text-decoration-color: var(--card-border-strong); text-underline-offset: 0.2em; }
 .cta-meta a:hover { color: var(--text-primary); }
