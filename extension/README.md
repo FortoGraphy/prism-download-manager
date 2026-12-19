@@ -187,6 +187,26 @@ without `holdToCapture` comes from an extension older than 1.4.0, which doesn't 
 setting: an app with *Capture only with the key* on answers `accepted: false` (the browser keeps
 it). `magnet:` links come as `contextMenu` downloads without cookies.
 
+### Browser-assisted address refresh
+
+Prism's **Refresh download address** dialog can reopen the recorded source page for a
+paused or failed direct HTTP download with a resumable partial file. Initiate the
+same download in the tab Prism opens. Capture rules and the bypass key still apply.
+Prism resumes the existing item after checking the resource, strong ETag, and range
+response. The refresh tab leaves unrelated downloads and failed or uncertain handoffs
+in the browser. Downloads in other tabs follow their usual capture rules. The dialog
+also accepts a pasted URL, including for older items without a saved source page
+and sites where Prism cannot establish a safe automatic match.
+
+Playback sniffing, HLS, DASH, and yt-dlp jobs are outside the refresh flow.
+
+The loopback landing page is static. A short-lived, single-use token in its URL
+fragment goes to `refreshOpen` over authenticated native messaging. The extension
+registers a random claim for the tab and uses that claim and token on
+`refreshDownload` (the existing download payload) or `refreshCancel` (tab closed).
+Only an explicitly accepted refresh can cancel the browser download. Older builds
+continue using the ordinary download messages.
+
 ### `batch`
 "Download all links / images / videos / selection links" (context menu or popup).
 ```json

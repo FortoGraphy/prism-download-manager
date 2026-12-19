@@ -52,7 +52,7 @@ pub mod util;
 pub mod zone;
 
 pub use config::EngineConfig;
-pub use engine::Engine;
+pub use engine::{Engine, PreparedRefresh};
 pub use error::EngineError;
 pub use hostlimits::HostLimit;
 pub use http::remote::{RemoteFile, RemoteStream};

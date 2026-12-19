@@ -26,21 +26,41 @@ use crate::segmented::{ChunkStream, FailKind, FetchError, FetcherFactory, RangeF
 pub(crate) struct HttpStream {
     resp: reqwest::Response,
     end: Option<u64>,
+    first_chunk: Option<Bytes>,
 }
 
 impl HttpStream {
     pub(crate) fn new(resp: reqwest::Response, end: Option<u64>) -> Self {
-        Self { resp, end }
+        Self {
+            resp,
+            end,
+            first_chunk: None,
+        }
+    }
+
+    /// Make sure the validated resume response actually has a body before handoff.
+    pub(crate) async fn prime(&mut self) -> Result<(), EngineError> {
+        self.first_chunk = Some(
+            self.next_chunk()
+                .await
+                .map_err(|e| e.error)?
+                .filter(|chunk| !chunk.is_empty())
+                .ok_or(EngineError::ValidatorMismatch)?,
+        );
+        Ok(())
     }
 }
 
 impl ChunkStream for HttpStream {
     async fn next_chunk(&mut self) -> Result<Option<Bytes>, FetchError> {
+        if let Some(chunk) = self.first_chunk.take() {
+            return Ok(Some(chunk));
+        }
         self.resp.chunk().await.map_err(|e| {
             if e.is_timeout() {
                 FetchError::transient(EngineError::Timeout)
             } else {
-                FetchError::transient(EngineError::network(error_chain(&e)))
+                FetchError::transient(EngineError::network(error_chain(&e.without_url())))
             }
         })
     }
@@ -110,6 +130,7 @@ pub(crate) fn error_chain(e: &dyn std::error::Error) -> String {
 const OWN_NAME: &str = concat!("Prism/", env!("CARGO_PKG_VERSION"));
 
 fn map_send_error(e: reqwest::Error) -> FetchError {
+    let e = e.without_url();
     if e.is_timeout() {
         FetchError::transient(EngineError::Timeout)
     } else if e.is_redirect() {
@@ -407,10 +428,7 @@ impl HttpFetcher {
                                 info,
                                 mode,
                                 content_md5: super::whole_file_md5(&headers),
-                                stream: Some(HttpStream {
-                                    resp,
-                                    end: Some(b + 1),
-                                }),
+                                stream: Some(HttpStream::new(resp, Some(b + 1))),
                             });
                         }
                         // Unknown total or odd range: fall back to a plain request, once (a
@@ -438,7 +456,7 @@ impl HttpFetcher {
                     return Ok(Probe {
                         info,
                         mode,
-                        stream: Some(HttpStream { resp, end: size }),
+                        stream: Some(HttpStream::new(resp, size)),
                         content_md5: None,
                     });
                 }
@@ -496,6 +514,11 @@ impl HttpFetcher {
             let (src, url, via_final) = self.ctx.sources.pick(self.worker);
             let v = self.ctx.validators();
             let range = if v.ranged { Some((from, to)) } else { None };
+            let if_range = if self.ctx.strict_resume {
+                strong_etag(v.etag.as_deref())
+            } else {
+                if_range
+            };
             let resp = match self.send(&url, range, if_range).await {
                 Ok(r) => r,
                 Err(e)
@@ -523,7 +546,7 @@ impl HttpFetcher {
                 }
             };
             match status {
-                206 => match self.accept_partial(resp, from, src, &v) {
+                206 => match self.accept_partial(resp, from, to, src, &v) {
                     Ok(s) => return Ok(s),
                     Err(e) if matches!(src, SourceRef::Mirror(_)) && switch(&mut switches) => {
                         tracing::debug!(error = %e.error, "mirror rejected");
@@ -542,10 +565,7 @@ impl HttpFetcher {
                         return Err(FetchError::fatal(EngineError::ValidatorMismatch));
                     }
                     self.ctx.mark_probed();
-                    return Ok(HttpStream {
-                        resp,
-                        end: v.total.or(size),
-                    });
+                    return Ok(HttpStream::new(resp, v.total.or(size)));
                 }
                 200 => {
                     if if_range.is_some() {
@@ -625,6 +645,7 @@ impl HttpFetcher {
         &self,
         resp: reqwest::Response,
         from: u64,
+        to: Option<u64>,
         src: SourceRef,
         v: &Validators,
     ) -> Result<HttpStream, FetchError> {
@@ -635,6 +656,38 @@ impl HttpFetcher {
                 "206 response without a valid Content-Range",
             )));
         };
+        if self.ctx.strict_resume
+            && (resp.headers().get_all(header::ETAG).iter().count() != 1
+                || resp.headers().get_all(header::CONTENT_RANGE).iter().count() != 1
+                || strong_etag(v.etag.as_deref()).is_none()
+                || super::header_string(resp.headers(), header::ETAG) != v.etag
+                || total != v.total
+                || total.is_none_or(|size| b >= size)
+                || to.is_some_and(|end| b >= end)
+                || resp
+                    .headers()
+                    .get(header::CONTENT_LENGTH)
+                    .is_some_and(|value| {
+                        value
+                            .to_str()
+                            .ok()
+                            .and_then(|value| value.parse::<u64>().ok())
+                            != Some(b - a + 1)
+                    })
+                || resp
+                    .headers()
+                    .get_all(header::CONTENT_ENCODING)
+                    .iter()
+                    .any(|value| {
+                        value.to_str().map_or(true, |value| {
+                            value
+                                .split(',')
+                                .any(|coding| !coding.trim().eq_ignore_ascii_case("identity"))
+                        })
+                    }))
+        {
+            return Err(FetchError::fatal(EngineError::ValidatorMismatch));
+        }
         if a != from {
             return Err(FetchError::transient(EngineError::network(format!(
                 "server returned range starting at {a} instead of {from}"
@@ -658,10 +711,7 @@ impl HttpFetcher {
         }
         self.ctx.mark_probed();
         self.ctx.ignored_ranges.store(0, Ordering::Release);
-        Ok(HttpStream {
-            resp,
-            end: Some(b + 1),
-        })
+        Ok(HttpStream::new(resp, Some(b + 1)))
     }
 }
 

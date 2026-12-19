@@ -116,6 +116,10 @@ impl IpcServer {
             .route("/v1/health", get(health))
             .route("/v1/message", post(message))
             .route("/v1/control", post(control))
+            .route("/v1/address-refresh", get(|| async {
+                ([ ("cache-control", "no-store"), ("referrer-policy", "no-referrer") ],
+                 "Prism is waiting for the browser extension. Return to Prism to paste a new address if this tab does not open the source page.")
+            }))
             .with_state(state);
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
         tokio::spawn(async move {

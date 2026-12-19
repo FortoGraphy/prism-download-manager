@@ -65,6 +65,7 @@ pub(crate) fn build_ctx(
             .unwrap_or_else(|| cfg.user_agent.clone()),
         tls: engine.tls()?,
         pool_max_idle: 1,
+        no_redirect: req.strict_resume,
     };
     Ok(Arc::new(HttpCtx {
         spec,
@@ -72,7 +73,12 @@ pub(crate) fn build_ctx(
         body: req.body.clone(),
         headers: base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref())?,
         auth: AuthState::new(req.auth.clone()),
-        sources: Sources::new(url, final_url, &req.mirrors),
+        sources: Sources::new(
+            url,
+            final_url,
+            if req.strict_resume { &[] } else { &req.mirrors },
+        ),
+        strict_resume: req.strict_resume,
         validators: Default::default(),
         probed: Default::default(),
         expect_file: req.expect_file,
@@ -128,6 +134,49 @@ struct HttpUrlChanger {
     job: Arc<JobShared>,
 }
 
+fn validate_refresh_resume(req: &DownloadRequest, state: &ResumeState) -> Result<(), EngineError> {
+    strong_etag(state.etag.as_deref())
+        .filter(|tag| {
+            tag.strip_prefix('"')
+                .and_then(|tag| tag.strip_suffix('"'))
+                .is_some_and(|tag| !tag.contains('"'))
+        })
+        .filter(|_| {
+            req.strict_resume
+                && req.method == HttpMethod::Get
+                && req.window.is_none()
+                && matches!(req.url.scheme(), "http" | "https")
+                && state.kind == ResumeKind::Http
+                && state.resumable
+                && state.total_size.is_some_and(|size| size > 0)
+                && state
+                    .content_encoding
+                    .as_deref()
+                    .is_none_or(|encoding| encoding == "identity")
+        })
+        .map(|_| ())
+        .ok_or(EngineError::ValidatorMismatch)
+}
+
+pub(crate) async fn prepare_refresh(
+    engine: &Arc<EngineInner>,
+    job: &Arc<JobShared>,
+    req: &DownloadRequest,
+    state: ResumeState,
+) -> Result<Setup, EngineError> {
+    if !req.strict_resume
+        || state
+            .segments
+            .iter()
+            .all(|segment| segment.pos == segment.end)
+    {
+        return Err(EngineError::ValidatorMismatch);
+    }
+    let mut probe_request = req.clone();
+    probe_request.max_retries = Some(0);
+    setup(engine, job, &probe_request, Some(state), None).await
+}
+
 /// Fetches `[0, 1)` of `url` and returns `(total, strong etag, final url)`.
 async fn check_url(
     ctx: &Arc<HttpCtx>,
@@ -159,6 +208,9 @@ impl UrlChanger for HttpUrlChanger {
         url: Url,
     ) -> Pin<Box<dyn std::future::Future<Output = Result<(), EngineError>> + Send + '_>> {
         Box::pin(async move {
+            if self.ctx.strict_resume {
+                return Err(EngineError::ValidatorMismatch);
+            }
             let v = self.ctx.validators();
             if !v.ranged {
                 return Err(EngineError::RangeNotSupported);
@@ -216,16 +268,24 @@ pub(crate) async fn run(
     resume: Option<ResumeState>,
     extra_limiters: Vec<Arc<RateLimiter>>,
     mut cmd_rx: UnboundedReceiver<Command>,
+    mut prepared: Option<Setup>,
 ) -> (Result<Completed, EngineError>, Option<ResumeState>) {
     let run_started = Instant::now();
     // A new GET download of the whole file may start over in one piece once (#336).
-    let may_restart = resume.is_none() && req.method == HttpMethod::Get && req.window.is_none();
+    let may_restart = !req.strict_resume
+        && resume.is_none()
+        && req.method == HttpMethod::Get
+        && req.window.is_none();
     let mut resume = resume;
     let mut one_piece: Option<PathBuf> = None;
     loop {
-        let mut setup = match setup(&engine, &job, &req, resume.take(), one_piece.clone()).await {
-            Ok(s) => s,
-            Err(e) => return (Err(e), None),
+        let mut setup = if let Some(prepared) = prepared.take() {
+            prepared
+        } else {
+            match setup(&engine, &job, &req, resume.take(), one_piece.clone()).await {
+                Ok(s) => s,
+                Err(e) => return (Err(e), None),
+            }
         };
         if may_restart && one_piece.is_none() {
             setup
@@ -361,7 +421,7 @@ async fn transfer_once(
     .await
 }
 
-struct Setup {
+pub(crate) struct Setup {
     ctx: Arc<HttpCtx>,
     host: String,
     table: Arc<SegmentTable>,
@@ -384,9 +444,15 @@ async fn setup(
     let cfg = engine.config();
     let max_retries = req.max_retries.unwrap_or(cfg.max_retries);
     let single = one_piece.is_some();
-    // Decide whether the resume data is usable.
+    if req.strict_resume {
+        let state = resume.as_ref().ok_or(EngineError::ValidatorMismatch)?;
+        validate_refresh_resume(req, state)?;
+        state.verify_against_disk()?;
+    }
+    // A verified refresh never falls back to deleting a partial and restarting.
     let mut fixed_path = one_piece;
     let resume = match resume {
+        resume if req.strict_resume => resume,
         Some(r) if r.kind == ResumeKind::Http && r.resumable => match r.verify_against_disk() {
             Ok(()) => Some(r),
             Err(e) => {
@@ -409,7 +475,8 @@ async fn setup(
         None => None,
     };
     let (url, final_url) = match &resume {
-        Some(r) => (r.url.clone(), r.final_url.clone()),
+        Some(r) if !req.strict_resume => (r.url.clone(), r.final_url.clone()),
+        Some(_) => (req.url.clone(), None),
         None => (req.url.clone(), None),
     };
     let ctx = build_ctx(engine, req, url.clone(), final_url)?;
@@ -613,11 +680,14 @@ async fn setup_resume(
             let (_, pos, end) = table.bounds(seg);
             let req_end = end.min(pos + min_request);
             table.set_request_end(seg, 0, req_end);
-            let (stream, mut info) = with_retries!(
+            let (mut stream, mut info) = with_retries!(
                 job,
                 max_retries,
                 fetcher.open_validated(pos, Some(req_end), if_range.as_deref())
             )?;
+            if ctx.strict_resume {
+                stream.prime().await?;
+            }
             if let Some(name) = state.final_path.file_name() {
                 info.file_name = name.to_string_lossy().into_owned();
             }

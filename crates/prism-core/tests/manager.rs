@@ -2151,3 +2151,177 @@ async fn finished_files_open_only_when_asked_and_never_programs() {
         None
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn browser_refresh_checks_identity_and_resumes_the_existing_item() {
+    use serde_json::json;
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = Core::start(CoreOptions {
+        data_dir: tmp.path().join("data"),
+        ipc: true,
+        clipboard: false,
+    })
+    .await
+    .unwrap();
+    core.update_settings(&json!({
+        "downloads": {"defaultDir": tmp.path().join("dl"), "useCategoryFolders": false},
+        "antivirus": {"enabled": false}
+    }))
+    .unwrap();
+    let size = 16u64 << 20;
+    let url = server.url(&format!(
+        "/file/refresh.bin?size={size}&seed=72&throttle=2M&ttfb_ms=250"
+    ));
+    let page = server.url("/source");
+    let items = core
+        .add_items(
+            vec![NewItem {
+                url: url.clone(),
+                source_page: Some(page.clone()),
+                ..Default::default()
+            }],
+            StartMode::Now,
+        )
+        .unwrap();
+    let id = &items[0].id;
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while core
+            .item_details(id)
+            .unwrap()
+            .progress
+            .is_none_or(|p| p.downloaded < 1 << 20)
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    core.pause_items(std::slice::from_ref(id));
+    let paused = wait_paused(&core, id).await;
+    let claim = uuid::Uuid::new_v4().to_string();
+    let open = |token: &str| {
+        json!({
+            "id": "open", "type": "refreshOpen", "token": token, "browserClaim": claim, "incognito": false
+        })
+    };
+    let candidate = |token: &str| {
+        json!({
+            "id": "candidate", "type": "refreshDownload", "token": token, "browserClaim": claim,
+            "incognito": false, "method": "GET", "url": url, "pageUrl": page,
+        "cookies": "test-session=new", "referrer": page,
+            "deadline": prism_core::model::now_ms() + 10_000
+        })
+    };
+    let (cancelled, landing) = core.begin_address_refresh(id).unwrap();
+    assert!(core.begin_address_refresh(id).is_err());
+    let response = reqwest::get(&landing).await.unwrap();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body = response.text().await.unwrap();
+    assert!(!body.contains(&cancelled) && !body.contains(&page) && !body.contains(&url));
+    core.cancel_address_refresh(&cancelled);
+    let (token, _) = core.begin_address_refresh(id).unwrap();
+    assert!(core.handle(open(&cancelled)).await.get("pageUrl").is_none());
+    assert_eq!(core.handle(open(&token)).await["pageUrl"], page);
+    assert!(core.handle(open(&token)).await.get("pageUrl").is_none());
+    let mut other_browser = candidate(&token);
+    other_browser["browserClaim"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(core.handle(other_browser).await["accepted"], false);
+    let mut unrelated = candidate(&token);
+    unrelated["url"] = json!(server.url("/other/refresh.bin"));
+    assert_eq!(core.handle(unrelated).await["matched"], false);
+
+    let resume: prism_engine::ResumeState =
+        serde_json::from_value(paused.resume.clone().unwrap()).unwrap();
+    let saved_part = sha256_file(&resume.part_path);
+    server.set_version("refresh.bin", 1);
+    assert_eq!(core.handle(candidate(&token)).await["accepted"], false);
+    assert_eq!(core.address_refresh_status(&token), "failed");
+    assert_eq!(core.item(id).unwrap(), paused);
+    assert_eq!(sha256_file(&resume.part_path), saved_part);
+
+    server.set_version("refresh.bin", 0);
+    let (token, _) = core.begin_address_refresh(id).unwrap();
+    assert_eq!(core.handle(open(&token)).await["pageUrl"], page);
+    let mut late = candidate(&token);
+    late["deadline"] = json!(0);
+    assert_eq!(core.handle(late).await["accepted"], false);
+    assert_eq!(core.item(id).unwrap(), paused);
+    core.cancel_address_refresh(&token);
+
+    let (token, _) = core.begin_address_refresh(id).unwrap();
+    assert_eq!(core.handle(open(&token)).await["pageUrl"], page);
+    let task_core = core.clone();
+    let message = candidate(&token);
+    let pending = tokio::spawn(async move { task_core.handle(message).await });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while core.address_refresh_status(&token) != "checking" {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!core.cancel_address_refresh(&token));
+    assert_eq!(pending.await.unwrap()["accepted"], false);
+    assert_eq!(core.item(id).unwrap(), paused);
+    assert_eq!(sha256_file(&resume.part_path), saved_part);
+
+    // The browser already resolved this cross-origin redirect. Only the effective
+    // download origin's credentials should reach the resumed transfer.
+    let gateway = TestServer::start(ServerConfig::default()).await.unwrap();
+    let mut redirect = reqwest::Url::parse(&gateway.url("/redirect/1")).unwrap();
+    redirect.query_pairs_mut().append_pair("to", &url);
+    let observed = reqwest::get(redirect.clone()).await.unwrap().url().clone();
+    assert_eq!(observed.as_str(), url);
+    server.reset_stats();
+    gateway.reset_stats();
+    let (token, _) = core.begin_address_refresh(id).unwrap();
+    assert_eq!(core.handle(open(&token)).await["pageUrl"], page);
+    let mut rx = core.subscribe();
+    let mut replacement = candidate(&token);
+    replacement["url"] = json!(redirect);
+    replacement["finalUrl"] = json!(observed);
+    replacement["cookies"] = json!("gateway=private");
+    replacement["finalUrlCookies"] = json!("test-session=new");
+    assert_eq!(core.handle(replacement.clone()).await["accepted"], true);
+    assert_eq!(core.handle(replacement).await["accepted"], true);
+    assert!(gateway.stats().requests.is_empty());
+    let change = |url: &str| prism_core::manager::ItemPatch {
+        url: Some(url.into()),
+        ..Default::default()
+    };
+    assert!(
+        core.update_item(id, change("https://different-origin.test/file.bin"))
+            .is_err()
+    );
+    assert!(core.update_item(id, change("not a URL")).is_err());
+    let file = wait_completed(&mut rx, id).await;
+    assert_eq!(sha256_file(&file), expected_sha256(72, size));
+    assert_eq!(core.bootstrap().items.len(), 1);
+    let requests = server.stats().requests;
+    assert!(!requests.is_empty());
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.cookie.as_deref() == Some("test-session=new"))
+    );
+    assert!(requests.iter().all(|r| {
+        r.range
+            .as_deref()
+            .is_some_and(|range| !range.starts_with("bytes=0-"))
+    }));
+    let updated = core
+        .update_item(
+            id,
+            prism_core::manager::ItemPatch {
+                url: Some("https://different-origin.test/file.bin".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let request = updated.request.unwrap();
+    for key in ["cookies", "referer", "headers", "auth", "strict_resume"] {
+        assert!(request.get(key).is_none(), "retained {key}");
+    }
+    core.shutdown().await;
+}

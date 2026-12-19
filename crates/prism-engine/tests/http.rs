@@ -1615,3 +1615,43 @@ async fn a_server_that_hangs_up_on_a_browser_name_is_asked_as_prism() {
     );
     assert_eq!(refused.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn browser_refresh_requires_a_usable_resume_range_and_strong_validator() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url("/file/guard.bin?size=16M&seed=18&throttle=4M");
+    let engine = engine();
+    let h = engine.start(request(&url, dir.path(), 1), None, vec![]);
+    wait_for_progress(&h, 2 * MIB).await;
+    let state = h.pause().await.unwrap();
+    let saved_part = sha256_file(&state.part_path);
+
+    let rejects_actual_range = format!("{url}&ranges_from_zero=1");
+    let mut fresh = request(&rejects_actual_range, dir.path(), 1);
+    fresh.strict_resume = true;
+    assert!(engine.prepare_refresh(fresh, state.clone()).await.is_err());
+
+    let mut fresh = request(&url, dir.path(), 1);
+    fresh.strict_resume = true;
+    let mut no_validator = state.clone();
+    no_validator.etag = None;
+    assert!(
+        engine
+            .prepare_refresh(fresh.clone(), no_validator)
+            .await
+            .is_err()
+    );
+    let mut weak_validator = state.clone();
+    weak_validator.etag = Some(format!("W/{}", state.etag.as_deref().unwrap()));
+    assert!(
+        engine
+            .prepare_refresh(fresh.clone(), weak_validator)
+            .await
+            .is_err()
+    );
+
+    // Preparing can be cancelled or declined after the network check, before any writes.
+    drop(engine.prepare_refresh(fresh, state.clone()).await.unwrap());
+    assert_eq!(sha256_file(&state.part_path), saved_part);
+}

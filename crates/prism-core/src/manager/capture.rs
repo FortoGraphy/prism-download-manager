@@ -34,6 +34,7 @@ pub struct NewItem {
     pub category: Option<String>,
     pub description: String,
     pub referer: Option<String>,
+    pub source_page: Option<String>,
     pub cookies: Option<String>,
     pub user_agent: Option<String>,
     pub headers: Vec<(String, String)>,
@@ -362,6 +363,14 @@ impl Core {
             }
             Some(req)
         });
+        if kind == ItemKind::Http
+            && let (Some(page), Some(request)) = (
+                &n.source_page,
+                request.as_mut().and_then(|r| r.as_object_mut()),
+            )
+        {
+            request.insert("sourcePage".into(), serde_json::json!(page));
+        }
         super::extract::set_open_choice(&mut request, n.open_when_finished);
         // A torrent link added without its torrent (a batch, quiet copied links): the torrent
         // engine reads it from the link itself (#20).
@@ -1592,7 +1601,7 @@ impl Core {
         }
     }
 
-    fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
+    pub(super) fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
         let patterns = self.settings().capture.excluded_sites;
         urls.iter()
             .flatten()
@@ -1627,6 +1636,9 @@ impl Core {
         let fail = |code: &str, message: String| serde_json::json!({"ok": false, "error": {"code": code, "message": message}});
         let app = serde_json::json!({"name": "Prism", "version": crate::APP_VERSION});
         match ty {
+            "refreshOpen" | "refreshDownload" | "refreshCancel" => {
+                self.handle_address_refresh(&msg).await
+            }
             "hello" => {
                 if let Some(v) = s("version") {
                     let kind = s("installType");
@@ -1692,6 +1704,9 @@ impl Core {
                                 .unwrap_or(f)
                         }),
                     referer: s("referrer").or_else(|| s("pageUrl")),
+                    source_page: (msg.get("incognito").and_then(|v| v.as_bool()) == Some(false))
+                        .then(|| s("pageUrl"))
+                        .flatten(),
                     cookies,
                     user_agent: s("userAgent"),
                     headers: header_list(msg.get("headers")),

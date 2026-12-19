@@ -4,7 +4,7 @@ import { Modal } from "../../components/Modal";
 import { FileTile } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
 import { actions } from "../../lib/actions";
-import { api, type ItemPatch } from "../../lib/api";
+import { api, inTauri, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
 import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
@@ -483,9 +483,51 @@ function SpeedLimitDialog({ ids, onClose }: { ids: string[] | null; onClose: () 
 function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   const item = useApp((s) => (id ? s.items[id] : undefined));
   const [url, setUrl] = useState("");
-  useEffect(() => setUrl(""), [id]);
+  const [phase, setPhase] = useState("manual");
+  const [token, setToken] = useState<string>();
+  useEffect(() => {
+    setUrl("");
+    setToken(undefined);
+    if (!id || !inTauri) {
+      setPhase("manual");
+      return;
+    }
+    let disposed = false;
+    let activeToken: string | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async (token: string) => {
+      const state = await api.addressRefreshStatus(token).catch(() => "failed");
+      if (disposed) return;
+      setPhase(state);
+      if (state !== "accepted" && state !== "failed") timer = setTimeout(() => void poll(token), 500);
+    };
+    setPhase("opening");
+    void api.beginAddressRefresh(id).then((token) => {
+      if (disposed) {
+        void api.cancelAddressRefresh(token).catch(() => {});
+        return;
+      }
+      activeToken = token;
+      setToken(token);
+      void poll(token);
+    }, () => {
+      if (!disposed) setPhase("failed");
+    });
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      if (activeToken) void api.cancelAddressRefresh(activeToken).catch(() => {});
+    };
+  }, [id]);
   const save = async () => {
-    if (!item || !url.trim()) return;
+    if (!item || !url.trim() || phase === "accepted" || (phase === "opening" && !token)) return;
+    if (token) {
+      const alreadyAccepted = await api.cancelAddressRefresh(token).catch(() => true);
+      if (alreadyAccepted) {
+        setPhase(await api.addressRefreshStatus(token).catch(() => "failed"));
+        return;
+      }
+    }
     const r = await attempt(api.updateItem(item.id, { url: url.trim() }), t("The new address was rejected"));
     if (r) {
       toast(t("Address refreshed"), { kind: "success", body: t("The download resumes from where it stopped.") });
@@ -504,16 +546,23 @@ function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => v
         <>
           <span className="spacer" />
           <button type="button" className="btn btn--ghost" onClick={onClose}>
-            {t("Cancel")}
+            {phase === "accepted" ? t("Close") : t("Cancel")}
           </button>
-          <button type="button" className="btn btn--primary" disabled={!url.trim()} onClick={save}>
+          <button type="button" className="btn btn--primary" disabled={!url.trim() || phase === "accepted" || (phase === "opening" && !token)} onClick={save}>
             {t("Use new address")}
           </button>
         </>
       }
     >
-      <p className="dialog-text">
+      {phase === "manual" && <p className="dialog-text">
         {t("Expired links (403 / 410) can be replaced without losing progress. Open the original page again, copy the fresh download link and paste it here — Prism checks that it is the same file.")}
+      </p>}
+      <p className="dialog-text" role="status">
+        {phase === "opening" && t("Waiting for the browser extension…")}
+        {phase === "waiting" && t("Start the same download again in the browser tab Prism opened.")}
+        {phase === "checking" && t("Checking the new download address…")}
+        {phase === "accepted" && t("Address refreshed")}
+        {(phase === "failed" || phase === "unmatched") && t("Browser refresh was unavailable or could not verify the file. Paste a new address to continue.")}
       </p>
       <Field label={t("Current address")}>
         <div className="input input--readonly">
