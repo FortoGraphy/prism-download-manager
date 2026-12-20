@@ -18,7 +18,7 @@ import { DISCORD_URL, openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
-import type { Calendar, Settings } from "../../lib/types";
+import type { Calendar, ColumnFilterPersistence, Settings } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
@@ -1075,6 +1075,27 @@ function Appearance({ s }: { s: Settings }) {
           <Row title={t("Details pane")} hint={t("Connections, speed and info under the list")}>
             <Switch checked={useUi.getState().bottomOpen && !s.appearance.compactView} disabled={s.appearance.compactView} label={t("Details pane")} onChange={(v) => useUi.getState().setBottom({ bottomOpen: v })} />
           </Row>
+          <Toggle
+            title={t("Column filters")}
+            hint={t("Show a filter button on each column header in the download list")}
+            value={s.appearance.columnFilters ?? true}
+            onChange={(v) => save({ appearance: { columnFilters: v } })}
+          />
+          {(s.appearance.columnFilters ?? true) && (
+            <Row title={t("Keep column filters")} hint={t("How long active column filters stay applied")}>
+              <Select<ColumnFilterPersistence>
+                label={t("Keep column filters")}
+                value={s.appearance.columnFilterPersistence ?? "session"}
+                onChange={(v) => save({ appearance: { columnFilterPersistence: v } })}
+                options={[
+                  { value: "view", label: t("Until view changes") },
+                  { value: "session", label: t("Until Prism closes") },
+                  { value: "remember", label: t("Across restarts") },
+                ]}
+                width={170}
+              />
+            </Row>
+          )}
         </Group>
       </div>
       <Group title={t("Toolbar buttons")}>

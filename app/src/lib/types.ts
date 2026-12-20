@@ -227,6 +227,7 @@ export type GrabberEvent =
 export type Theme = "system" | "dark" | "light";
 export type ConflictAction = "ask" | "rename" | "overwrite";
 export type Calendar = "jalali" | "gregorian";
+export type ColumnFilterPersistence = "view" | "session" | "remember";
 
 export interface Settings {
   general: {
@@ -285,6 +286,10 @@ export interface Settings {
     hiddenSidebar?: string[];
     /** Interface size in percent (#86), see `lib/zoom.ts`. */
     uiScale?: number;
+    /** Show a per-column filter button on each column header in the main download list. */
+    columnFilters?: boolean;
+    /** How long active column filters stay applied. */
+    columnFilterPersistence?: ColumnFilterPersistence;
   };
   downloads: {
     secondaryAction: SecondaryDownloadAction;

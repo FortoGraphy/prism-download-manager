@@ -2,9 +2,10 @@
 // Domain state lives in store.ts; this never talks to the backend.
 
 import { create } from "zustand";
+import { type ColumnFilters, hasColumnFilters, sanitizeColumnFilters } from "./columnFilters";
 import type { ColumnKey } from "./columns";
 import { t } from "./i18n";
-import type { Category } from "./types";
+import type { Category, ColumnFilterPersistence } from "./types";
 
 export type Sheet =
   | { kind: "settings"; section?: string }
@@ -56,6 +57,32 @@ export interface Toast {
 }
 
 const LS = "prism.ui";
+const LS_FILTERS = "prism.columnFilters";
+
+function loadColumnFilters(): ColumnFilters {
+  try {
+    return sanitizeColumnFilters(JSON.parse(localStorage.getItem(LS_FILTERS) ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
+function saveColumnFilters(filters: ColumnFilters) {
+  try {
+    if (hasColumnFilters(filters)) localStorage.setItem(LS_FILTERS, JSON.stringify(filters));
+    else localStorage.removeItem(LS_FILTERS);
+  } catch {
+    /* storage unavailable (private mode / preview) */
+  }
+}
+
+function removeStoredColumnFilters() {
+  try {
+    localStorage.removeItem(LS_FILTERS);
+  } catch {
+    /* storage unavailable (private mode / preview) */
+  }
+}
 
 interface Persisted {
   bottomOpen: boolean;
@@ -89,6 +116,11 @@ export type StatusFilter = "all" | "active" | "queued" | "completed" | "failed" 
 interface UiState extends Persisted {
   filter: StatusFilter;
   setFilter: (f: StatusFilter) => void;
+  columnFilters: ColumnFilters;
+  setColumnFilter: <K extends keyof ColumnFilters>(key: K, value: ColumnFilters[K]) => void;
+  clearColumnFilter: (key: ColumnKey) => void;
+  clearColumnFilters: () => void;
+  syncColumnFilterPersistence: (enabled: boolean, persistence: ColumnFilterPersistence) => void;
   sheet: Sheet | null;
   dialog: Dialog | null;
   menu: (MenuState & { id: number }) | null;
@@ -112,11 +144,59 @@ interface UiState extends Persisted {
 
 const persisted = (s: UiState): Persisted => ({ bottomOpen: s.bottomOpen, bottomTab: s.bottomTab, bottomHeight: s.bottomHeight, sidebarCollapsed: s.sidebarCollapsed, widths: s.widths });
 let nextMenuId = 0;
+let filterPersistence: ColumnFilterPersistence = "session";
+let filtersEnabled = true;
+let filtersHydrated = false;
 
 export const useUi = create<UiState>((set, get) => ({
   ...load(),
   filter: "all",
   setFilter: (filter) => set({ filter }),
+  columnFilters: {},
+  setColumnFilter: (key, value) => {
+    const next: ColumnFilters = { ...get().columnFilters };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    const clean = sanitizeColumnFilters(next);
+    set({ columnFilters: clean });
+    if (filtersEnabled && filterPersistence === "remember") saveColumnFilters(clean);
+  },
+  clearColumnFilter: (key) => {
+    const next: ColumnFilters = { ...get().columnFilters };
+    delete next[key];
+    set({ columnFilters: next });
+    if (filtersEnabled && filterPersistence === "remember") saveColumnFilters(next);
+  },
+  clearColumnFilters: () => {
+    if (!hasColumnFilters(get().columnFilters)) {
+      if (filterPersistence === "remember") removeStoredColumnFilters();
+      return;
+    }
+    set({ columnFilters: {} });
+    if (filterPersistence === "remember") removeStoredColumnFilters();
+  },
+  syncColumnFilterPersistence: (enabled, persistence) => {
+    filtersEnabled = enabled;
+    filterPersistence = persistence;
+    if (!enabled) {
+      filtersHydrated = true;
+      removeStoredColumnFilters();
+      if (hasColumnFilters(get().columnFilters)) set({ columnFilters: {} });
+      return;
+    }
+    if (persistence === "remember") {
+      if (!filtersHydrated) {
+        filtersHydrated = true;
+        const stored = loadColumnFilters();
+        if (hasColumnFilters(stored) && !hasColumnFilters(get().columnFilters)) set({ columnFilters: stored });
+      } else {
+        saveColumnFilters(get().columnFilters);
+      }
+    } else {
+      filtersHydrated = true;
+      removeStoredColumnFilters();
+    }
+  },
   sheet: null,
   dialog: null,
   menu: null,
