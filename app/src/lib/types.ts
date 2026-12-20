@@ -361,6 +361,8 @@ export interface Settings {
     onComplete: boolean;
     onFailed: boolean;
     onQueueDone: boolean;
+    /** When a download is added to the list (#443). */
+    onAdded?: boolean;
     volume: number;
     /** "classic", a built-in complete-<id>, or "custom" for customComplete. */
     completeSound: string;
@@ -368,6 +370,7 @@ export interface Settings {
     customComplete: string;
     customFailed: string;
     customQueue: string;
+    customAdded?: string;
   };
   clipboard: { monitor: boolean; ask: boolean };
   /** AI agents (MCP) and scripts may control Prism (#232); missing in settings from before 1.3.0. */

@@ -260,7 +260,7 @@ pub(crate) async fn run(
                     .into(),
             });
             setup.writer.discard().await;
-            let _ = std::fs::remove_file(&setup.prepared_paths.part);
+            crate::parts::remove(&setup.prepared_paths.part, job.id);
             one_piece = Some(setup.prepared_paths.final_path.clone());
             continue;
         }
@@ -304,9 +304,9 @@ async fn transfer_once(
     // A link that expires within minutes refuses every connection opened later, so it gets the
     // one a browser uses, reading to the end in one request (#199: itch.io's links last a minute;
     // the extra connections were refused one by one and the download stopped at 15%).
-    let short_lived = super::expires_soon(&req.url) || one_piece;
+    let short_lived = super::one_request_only(&req.url) || one_piece;
     if short_lived {
-        tracing::info!("short-lived signed link: one connection, one request");
+        tracing::info!("a link for one request: one connection");
     }
     let requested = if ranged && !short_lived {
         engine.connections(req.connections)
@@ -387,6 +387,14 @@ async fn setup(
     // Decide whether the resume data is usable.
     let mut fixed_path = one_piece;
     let resume = match resume {
+        // Another download has this name by now (this one's part file was deleted): starting over
+        // under a new name, or both would write into one file.
+        Some(r) if crate::parts::is_taken(&r.part_path, job.id) => {
+            job.emit(DownloadEvent::Restarted {
+                reason: "the unfinished file is gone; starting over".into(),
+            });
+            None
+        }
         Some(r) if r.kind == ResumeKind::Http && r.resumable => match r.verify_against_disk() {
             Ok(()) => Some(r),
             Err(e) => {
@@ -438,7 +446,7 @@ async fn setup(
         None => {
             let use_ranges = req.method == HttpMethod::Get && !single;
             // A link that expires within minutes is read in one request from the start (#199).
-            let short_lived = super::expires_soon(&req.url) || single;
+            let short_lived = super::one_request_only(&req.url) || single;
             let first_chunk = (!short_lived).then_some(min_request);
             let probe = with_retries!(job, max_retries, fetcher.probe(first_chunk, use_ranges))
                 .map_err(|e| match e {
@@ -547,6 +555,7 @@ fn record_meta(
     m.resumable = ranged;
     m.part_path = Some(p.part_path.clone());
     m.final_path = Some(p.final_path.clone());
+    crate::parts::claim(&p.part_path, job.id);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -585,6 +594,7 @@ async fn setup_resume(
         m.resumable = true;
         m.part_path = Some(state.part_path.clone());
         m.final_path = Some(state.final_path.clone());
+        crate::parts::claim(&state.part_path, job.id);
     }
     let file =
         storage::open_part_file(&state.part_path).map_err(|e| EngineError::from_io(&e, 0))?;

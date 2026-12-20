@@ -3,6 +3,7 @@
 //! Every window loads the same SPA; the hash route (`#/capture/<id>`) selects the view.
 
 use prism_core::manager::Core;
+use prism_core::model::{DownloadItem, Progress};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -155,6 +156,79 @@ fn same_window(kind: &str, id: Option<&str>) -> Vec<String> {
         );
     }
     labels
+}
+
+/// The file name of the download a details or progress window (`label`) is for.
+fn download_name(app: &AppHandle, kind: &str, label: &str) -> Option<String> {
+    let id = ONE_PER_DOWNLOAD
+        .contains(&kind)
+        .then(|| label.strip_prefix(kind)?.strip_prefix('-'))??;
+    let name = app.try_state::<Core>()?.item(id)?.file_name;
+    (!name.is_empty()).then_some(name)
+}
+
+/// The names of the details and progress windows on the taskbar (#420): "3% file.zip" while the
+/// file downloads, so the progress shows without opening the window. Set here, not by the page:
+/// a minimized window's page is put to sleep (#396).
+#[derive(Default)]
+pub struct DownloadTitles(std::collections::HashMap<String, String>);
+
+impl DownloadTitles {
+    pub fn progress(&mut self, app: &AppHandle, core: &Core, list: &[Progress]) {
+        let windows = app.webview_windows();
+        self.0.retain(|label, _| windows.contains_key(label));
+        for (label, window) in &windows {
+            let Some(p) = ONE_PER_DOWNLOAD.iter().find_map(|kind| {
+                let id = label.strip_prefix(kind)?.strip_prefix('-')?;
+                list.iter().find(|p| p.id == id)
+            }) else {
+                continue;
+            };
+            let Some(item) = core.item(&p.id) else {
+                continue;
+            };
+            self.set(window, label, download_title(&item.file_name, percent(p)));
+        }
+    }
+
+    /// A download that stopped or finished: its name alone again.
+    pub fn item(&mut self, app: &AppHandle, item: &DownloadItem) {
+        if item.status.is_active() {
+            return;
+        }
+        for kind in ONE_PER_DOWNLOAD {
+            let label = format!("{kind}-{}", item.id);
+            if let Some(window) = app.get_webview_window(&label) {
+                self.set(&window, &label, download_title(&item.file_name, None));
+            }
+        }
+    }
+
+    fn set(&mut self, window: &WebviewWindow, label: &str, title: String) {
+        if title.is_empty() || self.0.get(label) == Some(&title) {
+            return;
+        }
+        let _ = window.set_title(&title);
+        self.0.insert(label.to_string(), title);
+    }
+}
+
+fn percent(p: &Progress) -> Option<u64> {
+    let share = match (p.fraction, p.size) {
+        (Some(f), _) => f,
+        (None, Some(size)) if size > 0 => p.downloaded as f64 / size as f64,
+        _ => return None,
+    };
+    share
+        .is_finite()
+        .then(|| (share.clamp(0.0, 1.0) * 100.0).floor() as u64)
+}
+
+fn download_title(name: &str, percent: Option<u64>) -> String {
+    match percent {
+        Some(p) => format!("{p}% {name}"),
+        None => name.to_string(),
+    }
 }
 
 /// What a request for a window does, given the windows that are open and being built.
@@ -453,7 +527,11 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     );
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .initialization_script(&init)
-        .title(sp.title)
+        .title(
+            download_name(app, kind, label)
+                .as_deref()
+                .unwrap_or(sp.title),
+        )
         .inner_size(width, height)
         .min_inner_size(min_w, min_h)
         .resizable(sp.resizable)
@@ -983,6 +1061,25 @@ mod tests {
         width: 2560,
         height: 1392,
     };
+
+    #[test]
+    fn a_download_window_is_named_after_its_progress() {
+        use super::{download_title, percent};
+        use prism_core::model::Progress;
+        let p = |downloaded, size, fraction| Progress {
+            downloaded,
+            size,
+            fraction,
+            ..Default::default()
+        };
+        assert_eq!(percent(&p(39, Some(1000), None)), Some(3));
+        assert_eq!(percent(&p(1000, Some(1000), None)), Some(100));
+        assert_eq!(percent(&p(39, None, None)), None);
+        assert_eq!(percent(&p(39, Some(0), None)), None);
+        assert_eq!(percent(&p(0, None, Some(0.5))), Some(50));
+        assert_eq!(download_title("ubuntu.iso", Some(3)), "3% ubuntu.iso");
+        assert_eq!(download_title("ubuntu.iso", None), "ubuntu.iso");
+    }
 
     #[test]
     fn text_size_makes_windows_bigger_within_what_windows_offers() {

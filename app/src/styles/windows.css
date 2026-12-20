@@ -175,6 +175,11 @@
 .panel__conn { padding: 0 16px 10px; overflow-y: auto; min-height: 0; }
 .panel__speed { border-inline-start: 1px solid var(--divider); padding: 0 16px 12px 14px; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
 .panel__speed .chart { flex: 1; min-height: 100px; }
+.details .panel--single .panel__speed { border-inline-start: 0; padding: 0 16px 10px; gap: 8px; }
+.details .panel--single .panel__speed .chart { min-height: 0; }
+.ph.ph--tabs { justify-content: flex-start; gap: 2px; margin-inline-start: -10px; flex: none; }
+.ph--tabs .pane__tab { height: 100%; }
+.ph--tabs .pane__tab.on::after { bottom: 3px; }
 .ph { display: flex; align-items: center; justify-content: space-between; height: 36px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
 .ph span { font-weight: 400; font-size: 11px; color: var(--text-tertiary); }
 .details .sstats { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -211,8 +211,9 @@ export function handleEvent(e: CoreEvent) {
       st.applySettings(e.payload);
       break;
     case "playSound":
-      // On Linux the app plays it (once), not each window.
-      if (!NATIVE_SOUNDS) playSound(e.payload.kind);
+      // The main window plays it, once: every open window did, at the same moment. Without a
+      // main window (Prism in the tray), and on Linux always, the app does (sound.rs).
+      if (!NATIVE_SOUNDS && parseRoute(location.hash).name === "main") playSound(e.payload.kind);
       break;
     case "postActionPending":
       useApp.setState({

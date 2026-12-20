@@ -250,6 +250,18 @@ impl Engine {
         resume: Option<ResumeState>,
         extra_limiters: Vec<Arc<RateLimiter>>,
     ) -> DownloadHandle {
+        self.start_media_with(req, resume, extra_limiters, None)
+    }
+
+    /// [`Engine::start_media`]; `find_ffmpeg` runs when the stream's sound is in a track of its
+    /// own and the configured ffmpeg isn't there.
+    pub fn start_media_with(
+        &self,
+        req: MediaRequest,
+        resume: Option<ResumeState>,
+        extra_limiters: Vec<Arc<RateLimiter>>,
+        find_ffmpeg: Option<media::FindFfmpeg>,
+    ) -> DownloadHandle {
         let (job, cmd_rx) = JobShared::new(req.url.clone(), ResumeKind::Media, req.speed_limit);
         let handle = DownloadHandle {
             shared: job.clone(),
@@ -257,7 +269,16 @@ impl Engine {
         let engine = self.inner.clone();
         tokio::spawn(async move {
             let (result, state) = if matches!(req.url.scheme(), "http" | "https") {
-                media::run(engine, job.clone(), req, resume, extra_limiters, cmd_rx).await
+                media::run(
+                    engine,
+                    job.clone(),
+                    req,
+                    resume,
+                    extra_limiters,
+                    find_ffmpeg,
+                    cmd_rx,
+                )
+                .await
             } else {
                 (
                     Err(EngineError::InvalidUrl {

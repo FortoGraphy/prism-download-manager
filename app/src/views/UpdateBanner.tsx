@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { Icon } from "../design/icons";
 import { api, inTauri, onAppEvent, type UpdateInfo } from "../lib/api";
-import { t } from "../lib/i18n";
+import { t, tk } from "../lib/i18n";
 import { openUrl, REPO_URL } from "../lib/links";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
@@ -11,6 +11,9 @@ import { scheduleUpdateChecks, windowEnv } from "../lib/update-schedule";
 
 const SITE = "https://prismdl.site/#download";
 const RELEASES = `${REPO_URL}/releases`;
+
+/** Sent by the app (`updates.rs`) on a Mac that runs Prism from a read-only place. */
+tk("Prism runs from a place where it can't be replaced. Move it to the Applications folder, open it from there and update again.");
 
 interface UpdateState {
   info: UpdateInfo | null;
@@ -74,7 +77,7 @@ async function install() {
   try {
     await api.installUpdate(); // on success the app restarts and never gets here
   } catch (e) {
-    toast(t("The update couldn't be installed"), { kind: "error", body: String(e) });
+    toast(t("The update couldn't be installed"), { kind: "error", body: t(String(e)) });
     useUpdate.setState({ phase: "idle" });
   } finally {
     off();

@@ -12,7 +12,6 @@ mod i18n;
 mod integration;
 mod packaged;
 mod send;
-#[cfg(target_os = "linux")]
 mod sound;
 mod tray;
 mod updates;
@@ -66,7 +65,10 @@ fn main() {
     #[cfg(unix)]
     raise_open_file_limit();
     #[cfg(windows)]
-    leave_windows_folder();
+    {
+        leave_windows_folder();
+        std::thread::spawn(keep_explorerframe_loaded);
+    }
     match prism_core::platform::desktop_session() {
         Some(session) => tracing::info!(%session, "Prism {} starting", prism_core::APP_VERSION),
         None => tracing::info!("Prism {} starting", prism_core::APP_VERSION),
@@ -266,6 +268,7 @@ fn main() {
             commands::batch_from_pattern,
             commands::batch_from_text,
             commands::get_batch,
+            commands::batch_link_size,
             commands::confirm_batch,
             commands::cancel_batch,
             commands::get_video,
@@ -611,6 +614,27 @@ fn window_theme(theme: prism_core::settings::Theme) -> Option<tauri::Theme> {
     }
 }
 
+/// The system's folder and file pickers live in explorerframe.dll. Windows 11 unloads it some time
+/// after a picker closes while a part of it is still called, and the whole app goes down with it
+/// ("explorerframe.dll_unloaded", #411; other apps with such pickers too). A reference that is never
+/// given back keeps it in memory.
+#[cfg(windows)]
+fn keep_explorerframe_loaded() {
+    use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    let name: Vec<u16> = "explorerframe.dll\0".encode_utf16().collect();
+    // SAFETY: a NUL-terminated name that outlives the call; the library comes from System32 only.
+    let library = unsafe {
+        LoadLibraryExW(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    };
+    if library.is_null() {
+        tracing::warn!("explorerframe.dll: {}", std::io::Error::last_os_error());
+    }
+}
+
 /// macOS gives an app 256 open files and sockets, Linux usually 1024. Twenty torrents with their
 /// peers and files need more, and nothing in Prism works once they run out (#408).
 #[cfg(unix)]
@@ -781,6 +805,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
         // to the same event independently and race to open duplicate windows.
         let mut opened_progress = std::collections::HashSet::<String>::new();
         let mut bursts = Bursts::default();
+        let mut titles = windows::DownloadTitles::default();
         loop {
             let event = match rx.recv().await {
                 Ok(e) => e,
@@ -802,6 +827,11 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                 &mut opened_progress,
                 &mut bursts,
             );
+            match &event {
+                CoreEvent::Progress(list) => titles.progress(&app, &core, list),
+                CoreEvent::ItemUpdated(item) => titles.item(&app, item),
+                _ => {}
+            }
             let _ = app.emit("core", &event);
         }
     });
@@ -825,7 +855,6 @@ struct Bursts {
     /// "Open when finished" (#391): a list of files finishing at once opens a few, not a
     /// window for each.
     opens: Burst,
-    #[cfg(target_os = "linux")]
     sound: Burst,
 }
 
@@ -1072,10 +1101,14 @@ fn side_effects(
                 }
             }
         }
-        // Linux plays sounds here, once, instead of in every window (#41); each one starts a
-        // player, so a burst of finished downloads plays one sound a second at most (#153).
-        #[cfg(target_os = "linux")]
-        CoreEvent::PlaySound { kind } if settings.sounds.enabled => {
+        // Linux plays sounds here instead of in the main window (#41), and so does every system
+        // while the main window isn't there: some time after Prism went to the tray it's closed
+        // to free memory (#11). Each sound starts a player, so a burst of finished downloads
+        // plays one a second at most (#153).
+        CoreEvent::PlaySound { kind }
+            if settings.sounds.enabled
+                && (cfg!(target_os = "linux") || app.get_webview_window("main").is_none()) =>
+        {
             if bursts.sound.allow(1, std::time::Duration::from_secs(1)) {
                 sound::play(
                     kind,
@@ -1145,7 +1178,10 @@ fn side_effects(
     // When nothing runs any more the progress stream stops; reset the tray.
     if matches!(
         event,
-        CoreEvent::Completed(_) | CoreEvent::Failed(_) | CoreEvent::ItemUpdated(_)
+        CoreEvent::Completed(_)
+            | CoreEvent::Failed(_)
+            | CoreEvent::ItemUpdated(_)
+            | CoreEvent::ItemsRemoved(_)
     ) {
         let active = core.active_count();
         if active == 0 && *was_active == Some(true) {

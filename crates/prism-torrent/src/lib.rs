@@ -8,9 +8,9 @@ use anyhow::{Context, Result};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ByteBufOwned, ConnectionOptions,
-    ManagedTorrent, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
-    TorrentStatsState, ValidatedTorrentMetaV1Info,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ConnectionOptions, ManagedTorrent,
+    PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig, TorrentStatsState,
+    ValidatedTorrentMetaV1Info,
 };
 use librqbit::{ListenerMode, ListenerOptions};
 use std::str::FromStr;
@@ -41,6 +41,7 @@ use std::collections::HashMap;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Where a torrent comes from.
@@ -68,6 +69,31 @@ impl TorrentSource {
             TorrentSource::Url(u) => (AddTorrent::from_url(u.clone()), extra),
             TorrentSource::File(b) => (AddTorrent::from_bytes(b.clone()), extra),
         }
+    }
+
+    /// The torrent's info-hash, when the source itself says it (a `.torrent` file, a magnet
+    /// link); `None` for a link to a `.torrent` file.
+    pub fn info_hash(&self) -> Option<String> {
+        match self {
+            TorrentSource::Url(u) if is_magnet(u) => librqbit::Magnet::parse(u.trim())
+                .ok()?
+                .as_id20()
+                .map(|id| id.as_string()),
+            TorrentSource::Url(_) => None,
+            TorrentSource::File(b) => librqbit::torrent_from_bytes(b)
+                .ok()
+                .map(|t| t.info_hash.as_string()),
+        }
+    }
+
+    /// A `.torrent` file's layout, read without a session.
+    pub fn file_layout(&self) -> Option<TorrentMeta> {
+        let TorrentSource::File(b) = self else {
+            return None;
+        };
+        let t = librqbit::torrent_from_bytes(b).ok()?;
+        let info = t.info.data.validate().ok()?;
+        Some(meta_from_info(t.info_hash.as_string(), &info))
     }
 }
 
@@ -184,6 +210,10 @@ pub struct TorrentEngine {
     inspected: Mutex<HashMap<String, TorrentMeta>>,
     /// Trackers added to every torrent next to its own (the user's list, #175).
     extra_trackers: Mutex<Vec<String>>,
+    /// The number the next torrent gets in the session. librqbit picks "the highest saved one
+    /// plus one" itself, then waits: torrents added at the same moment got the same number, and
+    /// all but the first were answered with the first one's torrent (#434).
+    next_id: AtomicUsize,
 }
 
 impl TorrentEngine {
@@ -305,6 +335,10 @@ impl TorrentEngine {
     }
 
     async fn with_options(default_output: PathBuf, mut opts: SessionOptions) -> Result<Self> {
+        let next_id = match &opts.persistence {
+            Some(SessionPersistenceConfig::Json { folder: Some(dir) }) => first_free_id(dir),
+            _ => 0,
+        };
         let proxy_url = opts.connect.take().and_then(|c| c.proxy_url);
         opts.connect = Some(ConnectionOptions {
             proxy_url,
@@ -321,6 +355,7 @@ impl TorrentEngine {
             session,
             inspected: Mutex::new(HashMap::new()),
             extra_trackers: Mutex::new(Vec::new()),
+            next_id: AtomicUsize::new(next_id),
         })
     }
 
@@ -415,11 +450,7 @@ impl TorrentEngine {
                 f.path
             );
         }
-        let folder = if meta.files.len() >= 2 {
-            content_path(output_folder, &meta)
-        } else {
-            output_folder.to_path_buf()
-        };
+        let folder = files_root(output_folder, &meta);
         let (add, trackers) = source.to_add(&self.extra_trackers());
         let opts = AddTorrentOptions {
             paused,
@@ -428,11 +459,17 @@ impl TorrentEngine {
             overwrite: true,
             trackers,
             initial_peers: peers,
+            preferred_id: Some(self.next_id.fetch_add(1, Ordering::Relaxed)),
             ..Default::default()
         };
         let resp = self.session.add_torrent(add, Some(opts)).await?;
         let handle = resp.into_handle().context("torrent was not added")?;
-        Ok(handle.info_hash().as_string())
+        let hash = handle.info_hash().as_string();
+        // Never tie a download to a torrent that isn't its own.
+        if hash != meta.info_hash {
+            anyhow::bail!("the torrent could not be added; try again");
+        }
+        Ok(hash)
     }
 
     fn handle(&self, info_hash: &str) -> Option<ManagedTorrentHandle> {
@@ -729,6 +766,73 @@ fn prepare_saved(state_dir: &Path, keep: &dyn Fn(&str) -> bool) {
     }
 }
 
+/// One more than the highest number a saved torrent has in the session.
+fn first_free_id(state_dir: &Path) -> usize {
+    let saved = std::fs::read_to_string(state_dir.join("session.json")).unwrap_or_default();
+    serde_json::from_str::<serde_json::Value>(&saved)
+        .ok()
+        .and_then(|doc| {
+            doc.get("torrents")?
+                .as_object()?
+                .keys()
+                .filter_map(|id| id.parse::<usize>().ok())
+                .max()
+        })
+        .map_or(0, |id| id + 1)
+}
+
+/// The files of `meta` (indexes) that aren't in `picked` and don't exist in `output_folder`
+/// yet: the session creates every file of a torrent, the ones not asked for too.
+pub fn unpicked_new_files(
+    output_folder: &Path,
+    meta: &TorrentMeta,
+    picked: &[usize],
+) -> Vec<usize> {
+    let root = files_root(output_folder, meta);
+    meta.files
+        .iter()
+        .filter(|f| !picked.contains(&f.index))
+        .filter(|f| stays_inside(&f.path) && !root.join(&f.path).exists())
+        .map(|f| f.index)
+        .collect()
+}
+
+/// Deletes the torrent's `files` (indexes) in `output_folder`, then the folders of the torrent
+/// that are empty because of it. Nothing else in those folders is touched.
+pub fn delete_files(output_folder: &Path, meta: &TorrentMeta, files: &[usize]) {
+    let root = files_root(output_folder, meta);
+    let mut folders = std::collections::BTreeSet::new();
+    for f in &meta.files {
+        if !files.contains(&f.index) || !stays_inside(&f.path) {
+            continue;
+        }
+        let path = root.join(&f.path);
+        if let Err(e) = std::fs::remove_file(&path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("could not delete a torrent's file: {e}");
+        }
+        let mut dir = path.parent();
+        while let Some(d) = dir.filter(|d| d.starts_with(&root) && *d != output_folder) {
+            folders.insert(d.to_path_buf());
+            dir = d.parent();
+        }
+    }
+    // The deepest first; a folder with anything left in it stays.
+    for d in folders.iter().rev() {
+        let _ = std::fs::remove_dir(d);
+    }
+}
+
+/// The folder the paths of the torrent's files start from.
+fn files_root(output_folder: &Path, meta: &TorrentMeta) -> PathBuf {
+    if meta.files.len() >= 2 {
+        content_path(output_folder, meta)
+    } else {
+        output_folder.to_path_buf()
+    }
+}
+
 /// Where a torrent's content ends up inside `output_folder`: its own folder (named after the
 /// torrent) when it has several files, else the single file.
 pub fn content_path(output_folder: &Path, meta: &TorrentMeta) -> PathBuf {
@@ -785,9 +889,9 @@ fn meta_from_handle(handle: &ManagedTorrentHandle) -> Option<TorrentMeta> {
         .ok()
 }
 
-fn meta_from_info(
+fn meta_from_info<B: AsRef<[u8]>>(
     info_hash: String,
-    info: &ValidatedTorrentMetaV1Info<ByteBufOwned>,
+    info: &ValidatedTorrentMetaV1Info<B>,
 ) -> TorrentMeta {
     let files = info
         .iter_file_details()

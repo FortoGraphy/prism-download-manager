@@ -1130,6 +1130,97 @@ async fn browser_downloads_only_a_browser_can_get_are_left_to_it() {
     core.shutdown().await;
 }
 
+/// #426: Firefox doesn't always tell the extension a download's size, so the app checks "Minimum
+/// size" too, once it has tried the link.
+#[tokio::test]
+async fn small_browser_downloads_stay_in_the_browser() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"capture": {"minSizeKb": 60 * 1024}}))
+        .unwrap();
+    let msg = |size: u64, source: &str| {
+        let url = server.url(&format!("/file/a{size}.zip?size={size}&seed=1&throttle=1M"));
+        serde_json::json!({
+            "id": "1", "type": "download", "url": url, "filename": "a.zip",
+            "method": "GET", "source": source,
+        })
+    };
+    let small = core.handle(msg(5 << 20, "capture")).await;
+    assert_eq!(small["ok"], true, "{small}");
+    assert_eq!(small["accepted"], false, "{small}");
+    assert!(core.bootstrap().items.is_empty(), "nothing added");
+    // Large enough, and "Download with Prism" on a small file: taken.
+    let large = core.handle(msg(61 << 20, "capture")).await;
+    assert_eq!(large["accepted"], true, "{large}");
+    let asked = core.handle(msg(5 << 20, "contextMenu")).await;
+    assert_eq!(asked["accepted"], true, "{asked}");
+    core.shutdown().await;
+}
+
+/// #440: a list of links asks their servers for the sizes the page didn't give; the size comes
+/// along to the download. #443: adding makes a sound, once for the whole list, when it's on.
+#[tokio::test]
+async fn links_added_together_show_their_sizes() {
+    use prism_core::events::BatchEntry;
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let one = server.url("/file/one.zip?size=70000&seed=1");
+    let two = server.url("/file/two.bin?size=90000&seed=2");
+    let gone = server.url("/status/404");
+    let entry = |url: &str, size| BatchEntry {
+        url: url.into(),
+        size,
+        ..Default::default()
+    };
+    let video = "https://www.youtube.com/watch?v=aaaaaaaaaaa";
+    let batch = core.open_batch(
+        "Links".into(),
+        None,
+        vec![
+            entry(&one, None),
+            entry(&two, Some(5)),
+            entry(&gone, None),
+            entry(video, None),
+        ],
+    );
+    assert_eq!(core.batch_link_size(&batch.id, &one).await, Some(70_000));
+    // What the page said stays; a server that has nothing, a video's page and an address that
+    // isn't in the list say nothing.
+    assert_eq!(core.batch_link_size(&batch.id, &two).await, Some(5));
+    assert_eq!(core.batch_link_size(&batch.id, &gone).await, None);
+    assert_eq!(core.batch_link_size(&batch.id, video).await, None);
+    let other = server.url("/file/other.bin?size=1&seed=1");
+    assert_eq!(core.batch_link_size(&batch.id, &other).await, None);
+    assert_eq!(core.batch_link_size("gone", &one).await, None);
+
+    core.update_settings(&serde_json::json!({"sounds": {"onAdded": true}}))
+        .unwrap();
+    let mut rx = core.subscribe();
+    let items = core
+        .confirm_batch(prism_core::manager::BatchDecision {
+            id: batch.id.clone(),
+            urls: vec![one.clone(), two.clone()],
+            save_dir: None,
+            mode: StartMode::Later,
+            names: Default::default(),
+        })
+        .unwrap();
+    assert_eq!(
+        items.iter().find(|i| i.url == one).unwrap().size,
+        Some(70_000)
+    );
+    let mut sounds = 0;
+    while let Ok(e) = rx.try_recv() {
+        if matches!(&e, CoreEvent::PlaySound { kind } if kind == "added") {
+            sounds += 1;
+        }
+    }
+    assert_eq!(sounds, 1);
+    core.shutdown().await;
+}
+
 /// Settings › General › "Remove downloads whose files were deleted" (like ABDM): off by default;
 /// when on, a finished download whose file was deleted leaves the list, while one whose whole
 /// folder is gone (an unplugged drive) and one whose file is still there stay.
@@ -2150,4 +2241,83 @@ async fn finished_files_open_only_when_asked_and_never_programs() {
         prism_core::manager::open_choice(&core.item(&items[0].id).unwrap()),
         None
     );
+}
+
+/// #392, #433: two rows with the same file name (the first try failed, then the link was added
+/// again). Deleting the failed row with its files deleted the file the other one was writing, and
+/// its download ended at 100% with "The system cannot find the file specified".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deleting_a_failed_row_leaves_its_twins_files_alone() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let size = 6 << 20;
+    let add = |url: String| {
+        let new = NewItem {
+            url,
+            ..Default::default()
+        };
+        core.add_items(vec![new], StartMode::Now).unwrap()[0]
+            .id
+            .clone()
+    };
+    let mut failed = Vec::new();
+    for _ in 0..3 {
+        let id = add(server.url("/missing/same.iso"));
+        wait_event(&mut rx, 30, |ev| match ev {
+            CoreEvent::Failed(item) if item.id == id => Some(()),
+            _ => None,
+        })
+        .await;
+        assert_eq!(core.item(&id).unwrap().file_name, "same.iso");
+        failed.push(id);
+    }
+    let twin = add(server.url(&format!("/file/same.iso?size={size}&seed=41&throttle=1M")));
+    wait_downloaded(&core, &twin, 1 << 20).await;
+    let part = tmp.path().join("dl").join("same.iso.prismpart");
+    assert!(part.exists());
+    // With its files, and without them (which still cleans up what's unfinished).
+    core.delete_items(&failed[..1], true, true).await.unwrap();
+    assert!(part.exists());
+    core.delete_items(&failed[1..2], false, true).await.unwrap();
+    assert!(part.exists());
+    let path = wait_completed(&mut rx, &twin).await;
+    assert_eq!(path, tmp.path().join("dl").join("same.iso"));
+    // The finished file belongs to the row that downloaded it.
+    core.delete_items(&failed[2..], true, true).await.unwrap();
+    assert_eq!(sha256_file(&path), expected_sha256(41, size));
+    core.delete_items(&[twin], true, true).await.unwrap();
+    assert!(!path.exists());
+}
+
+/// "Download again" while it runs: the old job's end must not take the new job off the list, nor
+/// its file away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloading_again_while_it_runs_finishes() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let size = 6 << 20;
+    let new = NewItem {
+        url: server.url(&format!("/file/twice.iso?size={size}&seed=42&throttle=1M")),
+        ..Default::default()
+    };
+    let id = core.add_items(vec![new], StartMode::Now).unwrap()[0]
+        .id
+        .clone();
+    for _ in 0..4 {
+        wait_downloaded(&core, &id, 256 << 10).await;
+        core.redownload(&id).unwrap();
+    }
+    wait_downloaded(&core, &id, 1 << 20).await;
+    assert!(
+        core.item_details(&id).unwrap().progress.is_some(),
+        "the list knows it is running"
+    );
+    let path = wait_completed(&mut rx, &id).await;
+    assert_eq!(sha256_file(&path), expected_sha256(42, size));
+    let left = std::fs::read_dir(tmp.path().join("dl")).unwrap().count();
+    assert_eq!(left, 1, "nothing unfinished stays behind");
 }

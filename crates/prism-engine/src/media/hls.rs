@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use m3u8_rs::{
-    AlternativeMedia, AlternativeMediaType, KeyMethod, MediaPlaylist, Playlist, VariantStream,
+    AlternativeMedia, AlternativeMediaType, KeyMethod, MasterPlaylist, MediaPlaylist, Playlist,
+    VariantStream,
 };
 use url::Url;
 
@@ -175,16 +176,52 @@ pub(crate) fn list_variants(
     })
 }
 
-/// The audio rendition of `group` (default, then autoselect, then first) that has its own URI.
-fn choose_audio<'a>(alts: &'a [AlternativeMedia], group: &str) -> Option<&'a AlternativeMedia> {
-    let mut candidates: Vec<&AlternativeMedia> = alts
-        .iter()
-        .filter(|a| {
-            a.media_type == AlternativeMediaType::Audio && a.group_id == group && a.uri.is_some()
-        })
-        .collect();
+/// The playlist with the sound of variant `v`, when it isn't in the variant itself: from the
+/// variant's audio group, the default rendition, then an autoselected one, then the first. A
+/// rendition without an address is the sound the variant carries.
+///
+/// Some players' playlists list the sound but forget to say which variant it belongs to (no
+/// `AUDIO` anywhere, or a group that isn't there). The video would be silent (#447), so the sound
+/// is taken from any group then.
+fn choose_audio<'a>(master: &'a MasterPlaylist, v: &VariantStream) -> Option<&'a AlternativeMedia> {
+    let audio = |group: Option<&str>| -> Vec<&'a AlternativeMedia> {
+        master
+            .alternatives
+            .iter()
+            .filter(|a| a.media_type == AlternativeMediaType::Audio)
+            .filter(|a| group.is_none_or(|g| a.group_id == g))
+            .collect()
+    };
+    let mut candidates = v
+        .audio
+        .as_deref()
+        .map(|g| audio(Some(g)))
+        .unwrap_or_default();
+    if candidates.is_empty() {
+        let silent = v.codecs.as_deref().is_some_and(|c| !has_audio_codec(c));
+        let forgotten = !master.variants.iter().any(|v| v.audio.is_some());
+        if v.audio.is_some() || silent || forgotten {
+            candidates = audio(None);
+            candidates.retain(|a| a.uri.is_some());
+        }
+    }
     candidates.sort_by_key(|a| (!a.default, !a.autoselect));
-    candidates.first().copied()
+    match candidates.first() {
+        // The default one is in the variant itself.
+        Some(a) if a.uri.is_none() && a.default => None,
+        _ => candidates.into_iter().find(|a| a.uri.is_some()),
+    }
+}
+
+/// Whether a `CODECS` list names a sound codec.
+fn has_audio_codec(codecs: &str) -> bool {
+    const AUDIO: [&str; 10] = [
+        "mp4a", "ac-3", "ec-3", "ac-4", "opus", "vorbis", "flac", "alac", "dts", "mp3",
+    ];
+    codecs.split(',').any(|c| {
+        let c = c.trim().to_ascii_lowercase();
+        AUDIO.iter().any(|a| c.starts_with(a))
+    })
 }
 
 fn extension_for(url: &Url, fmp4: bool, kind: TrackKind) -> &'static str {
@@ -384,11 +421,7 @@ pub(crate) async fn plan(
                 &media_of(&vtext)?,
                 &vfinal,
             )?];
-            if let Some(alt) = v
-                .audio
-                .as_deref()
-                .and_then(|g| choose_audio(&master.alternatives, g))
-            {
+            if let Some(alt) = choose_audio(&master, v) {
                 let aurl = url
                     .join(alt.uri.as_deref().expect("filtered"))
                     .map_err(|e| hls_err(format!("bad audio URI: {e}")))?;
@@ -644,8 +677,46 @@ mod tests {
         );
         assert_eq!(choose_variant(&v, VariantSelection::Index(0)).unwrap(), 0);
         assert!(choose_variant(&v, VariantSelection::Index(3)).is_err());
-        assert_eq!(choose_audio(&m.alternatives, "a").unwrap().name, "en");
-        assert!(choose_audio(&m.alternatives, "zzz").is_none());
+        assert_eq!(choose_audio(&m, v[0]).unwrap().name, "en");
+    }
+
+    /// #447: which playlist holds the sound, for masters that don't say so properly.
+    #[test]
+    fn the_sound_is_found_when_the_master_forgets_it() {
+        let name = |text: &str, variant: usize| {
+            let Playlist::MasterPlaylist(m) = parse(text).unwrap() else {
+                panic!()
+            };
+            choose_audio(&m, &m.variants[variant]).map(|a| a.name.clone())
+        };
+        let media = "#EXTM3U\n\
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"ita\",URI=\"ita.m3u8\"\n\
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"eng\",DEFAULT=YES,URI=\"eng.m3u8\"\n";
+        // No variant names a group.
+        let text = format!("{media}#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow.m3u8\n");
+        assert_eq!(name(&text, 0).as_deref(), Some("eng"));
+        // A group that isn't there.
+        let text = format!("{media}#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"zzz\"\nlow.m3u8\n");
+        assert_eq!(name(&text, 0).as_deref(), Some("eng"));
+        // Another variant names the group: this one without it has its own sound, unless its
+        // codecs say it has none.
+        let text = format!(
+            "{media}#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"a\"\nhigh.m3u8\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=300000,CODECS=\"avc1.42e00a,mp4a.40.2\"\nlow.m3u8\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=200000,CODECS=\"avc1.42e00a\"\nmute.m3u8\n"
+        );
+        assert_eq!(name(&text, 0).as_deref(), Some("eng"));
+        assert_eq!(name(&text, 1), None);
+        assert_eq!(name(&text, 2).as_deref(), Some("eng"));
+        // The default language is in the video's own stream: not replaced by a commentary.
+        let text = "#EXTM3U\n\
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"eng\",DEFAULT=YES\n\
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"note\",URI=\"note.m3u8\"\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"a\"\nlow.m3u8\n";
+        assert_eq!(name(text, 0), None);
+        // Nothing to take.
+        let text = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS=\"avc1.42e00a\"\nlow.m3u8\n";
+        assert_eq!(name(text, 0), None);
     }
 
     #[test]

@@ -29,6 +29,39 @@ type Change = {
  */
 const CHANGES: Change[] = [
   {
+    since: "1.4.2",
+    icon: "torrent",
+    title: tk("Torrents added together"),
+    body: tk("Adding several at once no longer mixes up their files, and files you left out stay left out."),
+  },
+  {
+    since: "1.4.2",
+    icon: "shield",
+    title: tk("Finished files stay safe"),
+    body: tk("A download could fail at 100% when another one had the same file name. Prism now keeps them apart."),
+  },
+  {
+    since: "1.4.2",
+    icon: "queue",
+    title: tk("Easier queues"),
+    body: tk("Make a new queue from a download's menu, drag its downloads into order, and sort them in Scheduler."),
+    credit: "EbiDevSharp",
+  },
+  {
+    since: "1.4.2",
+    icon: "batch",
+    title: tk("Sizes in lists of links"),
+    body: tk("Prism asks how big each file is before you download, and the taskbar shows a download's progress."),
+  },
+  {
+    since: "1.4.2",
+    icon: "sound",
+    title: tk("A sound for new downloads"),
+    body: tk("Turn it on in Settings › Notifications & sounds. Sounds now also play while Prism is in the tray."),
+    action: "sounds",
+  },
+  // 1.4.1
+  {
     since: "1.4.1",
     icon: "bolt",
     title: tk("Faster from slow-starting servers"),
@@ -77,50 +110,10 @@ const CHANGES: Change[] = [
   },
   {
     since: "1.4.0",
-    icon: "open-file",
-    title: tk("Open files when they finish"),
-    body: tk("Tick it in the download window, or turn it on for types like PDF in Settings › Downloads."),
-  },
-  {
-    since: "1.4.0",
-    icon: "bolt",
-    title: tk("Lightweight mode"),
-    body: tk("For older graphics cards and slow PCs: no glass, shadows or animations. Download windows also draw less while they download."),
-    action: "appearance",
-  },
-  {
-    since: "1.4.0",
     icon: "puzzle",
     title: tk("Browser extension 1.4.0"),
     body: tk("Magnet links, hold a key to send a download to Prism, a video button you can move, Kick and Douyin, and no double downloads in Firefox."),
     credit: "limburatorul, EbiDevSharp, JlassiRafet, tousifnehal",
-  },
-  {
-    since: "1.4.0",
-    icon: "move",
-    title: tk("Drag to move"),
-    body: tk("A finished file dragged into a folder can be moved as well as copied, and Prism follows it."),
-  },
-  {
-    since: "1.4.0",
-    icon: "stats",
-    title: tk("Leave sites out of the statistics"),
-    body: tk("Statistics can skip the sites you list."),
-    credit: "abid112",
-    action: "statistics",
-  },
-  {
-    since: "1.4.0",
-    icon: "bell",
-    title: tk("Announcements"),
-    body: tk("Now and then, news from Prism's authors, like a new community. Settings › General turns them off."),
-  },
-  {
-    since: "1.4.0",
-    icon: "globe",
-    title: tk("Armenian"),
-    body: tk("Prism speaks Armenian."),
-    action: "language",
   },
 ];
 
@@ -151,7 +144,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Faster downloads from slow-starting servers, windows that stand out and a way to our Discord.")}</p>
+          <p className="text-secondary">{t("Safer torrents and finished files, easier queues, and sizes in lists of links.")}</p>
         </div>
       </header>
 

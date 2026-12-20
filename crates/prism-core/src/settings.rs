@@ -682,6 +682,8 @@ pub struct Sounds {
     pub on_complete: bool,
     pub on_failed: bool,
     pub on_queue_done: bool,
+    /// When a download is added to the list (#443), off unless asked for.
+    pub on_added: bool,
     pub volume: f32,
     /// The "download complete" sound: "classic", one of the app's `complete-<id>.wav`, or
     /// "custom" for `custom_complete`.
@@ -691,6 +693,7 @@ pub struct Sounds {
     pub custom_complete: String,
     pub custom_failed: String,
     pub custom_queue: String,
+    pub custom_added: String,
 }
 
 /// Audio files a sound of one's own can be.
@@ -698,12 +701,13 @@ pub const SOUND_FILE_EXTENSIONS: &[&str] =
     &["wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus"];
 
 impl Sounds {
-    /// The user's own file for `kind` ("complete", "failed", "queue"), if one is set; for
+    /// The user's own file for `kind` ("complete", "failed", "queue", "added"), if one is set; for
     /// "complete", `complete_sound` (the setting, or another one being previewed) picks it.
     pub fn custom_file(&self, kind: &str, complete_sound: &str) -> Option<&str> {
         let f = match kind {
             "failed" => &self.custom_failed,
             "queue" => &self.custom_queue,
+            "added" => &self.custom_added,
             _ if complete_sound == "custom" => &self.custom_complete,
             _ => return None,
         };
@@ -717,6 +721,7 @@ impl Sounds {
                 &self.custom_complete,
                 &self.custom_failed,
                 &self.custom_queue,
+                &self.custom_added,
             ]
             .iter()
             .any(|f| f.as_str() == path)
@@ -730,11 +735,13 @@ impl Default for Sounds {
             on_complete: true,
             on_failed: true,
             on_queue_done: true,
+            on_added: false,
             volume: 0.6,
             complete_sound: "classic".into(),
             custom_complete: String::new(),
             custom_failed: String::new(),
             custom_queue: String::new(),
+            custom_added: String::new(),
         }
     }
 }

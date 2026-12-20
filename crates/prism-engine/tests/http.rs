@@ -1615,3 +1615,76 @@ async fn a_server_that_hangs_up_on_a_browser_name_is_asked_as_prism() {
     );
     assert_eq!(refused.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+/// #392, #433: another program (a cleaner, an antivirus) deleted the unfinished file while it
+/// downloaded, and at 100% everything was lost: "The system cannot find the file specified".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_survives_its_part_file_being_deleted() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 12 * MIB + 7;
+    let url = srv.url(&format!("/file/big.iso?size={size}&seed=31&throttle=2M"));
+    let h = engine().start(request(&url, dir.path(), 4), None, vec![]);
+    wait_for_progress(&h, MIB).await;
+    let part = h.part_path().unwrap();
+    std::fs::remove_file(&part).unwrap();
+    assert!(!h.is_finished() && !part.exists());
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(done.path, dir.path().join("big.iso"));
+    assert_eq!(sha256_file(&done.path), expected_sha256(31, size));
+    let left = std::fs::read_dir(dir.path()).unwrap().count();
+    assert_eq!(left, 1, "only the finished file");
+}
+
+/// A cancelled download deletes its part file late, once its connections stopped. The same file
+/// started again meanwhile has the same name: it keeps its part file (#433).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancelled_download_leaves_the_next_ones_file_alone() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 8 * MIB;
+    let url = srv.url(&format!("/file/again.iso?size={size}&seed=32&throttle=2M"));
+    let engine = engine();
+    for _ in 0..3 {
+        let old = engine.start(request(&url, dir.path(), 16), None, vec![]);
+        wait_for_progress(&old, MIB / 2).await;
+        // What deleting it from the list does.
+        let part = old.part_path().unwrap();
+        old.cancel(true);
+        prism_engine::remove_part_file(&part);
+        let new = engine.start(request(&url, dir.path(), 16), None, vec![]);
+        let done = wait(&new, 60).await.unwrap();
+        assert_eq!(wait(&old, 10).await.unwrap_err(), EngineError::Cancelled);
+        assert_eq!(done.path, dir.path().join("again.iso"));
+        assert_eq!(sha256_file(&done.path), expected_sha256(32, size));
+        std::fs::remove_file(&done.path).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+}
+
+/// A paused download whose part file is gone must not continue in the file of another download
+/// that has the same name by now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resume_never_shares_another_downloads_part_file() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 8 * MIB;
+    let url = srv.url(&format!("/file/twin.iso?size={size}&seed=33&throttle=1M"));
+    let engine = engine();
+    let first = engine.start(request(&url, dir.path(), 2), None, vec![]);
+    wait_for_progress(&first, MIB / 2).await;
+    let state = first.pause().await.unwrap();
+    prism_engine::remove_part_file(&state.part_path);
+    let second = engine.start(request(&url, dir.path(), 4), None, vec![]);
+    wait_for_progress(&second, MIB / 2).await;
+    assert_eq!(second.part_path().unwrap(), state.part_path);
+    let first = engine.start(request(&url, dir.path(), 4), Some(state), vec![]);
+    let (a, b) = (
+        wait(&first, 60).await.unwrap(),
+        wait(&second, 60).await.unwrap(),
+    );
+    assert_ne!(a.path, b.path);
+    for done in [a, b] {
+        assert_eq!(sha256_file(&done.path), expected_sha256(33, size));
+    }
+}

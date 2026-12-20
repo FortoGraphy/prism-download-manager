@@ -428,6 +428,11 @@ impl Core {
             items.push(item);
         }
         self.insert_items(items.clone())?;
+        if !items.is_empty() && settings.sounds.enabled && settings.sounds.on_added {
+            self.emit(CoreEvent::PlaySound {
+                kind: "added".into(),
+            });
+        }
         match mode {
             StartMode::Now => {
                 self.start_items(&items.iter().map(|i| i.id.clone()).collect::<Vec<_>>())
@@ -832,8 +837,16 @@ impl Core {
         {
             let st = self.0.state.lock();
             for e in &mut entries {
+                let video = is_video_page(&e.url);
                 if e.file_name.is_empty() {
-                    e.file_name = name_from_url(&e.url);
+                    e.file_name = if video {
+                        video_page_label(&e.url)
+                    } else {
+                        name_from_url(&e.url)
+                    };
+                }
+                if video {
+                    e.category = "video".into();
                 }
                 if e.category.is_empty() {
                     e.category = categories::classify(&st.categories, &e.file_name);
@@ -861,6 +874,49 @@ impl Core {
         self.0.state.lock().batches.get(id).cloned()
     }
 
+    /// The size of one link of an open batch, asked from its server when the page didn't say it
+    /// (#440). `None` when the server doesn't tell, or when asking could do harm or say nothing:
+    /// links good for one request, video pages, streams and torrents.
+    pub async fn batch_link_size(&self, id: &str, url: &str) -> Option<u64> {
+        let (entry, page_url) = {
+            let st = self.0.state.lock();
+            let batch = st.batches.get(id)?;
+            let entry = batch.entries.iter().find(|e| e.url == url)?.clone();
+            (entry, batch.page_url.clone())
+        };
+        if entry.size.is_some() {
+            return entry.size;
+        }
+        let parsed = url::Url::parse(url).ok()?;
+        let path = parsed.path().to_ascii_lowercase();
+        if is_video_page(url)
+            || is_torrent_link(url)
+            || path.ends_with(".m3u8")
+            || path.ends_with(".mpd")
+            || prism_engine::one_request_only(&parsed)
+        {
+            return None;
+        }
+        let settings = self.settings();
+        let n = NewItem {
+            url: entry.url,
+            file_name: Some(entry.file_name),
+            referer: entry.referer.or(page_url),
+            ..Default::default()
+        };
+        let found = jobs::probe(self, &n, &settings).await.ok()?;
+        if stream_kind(ItemKind::Http, found.mime.as_deref()).is_some() {
+            return None;
+        }
+        let size = found.size.filter(|s| *s > 0)?;
+        if let Some(batch) = self.0.state.lock().batches.get_mut(id) {
+            for e in batch.entries.iter_mut().filter(|e| e.url == url) {
+                e.size = Some(size);
+            }
+        }
+        Some(size)
+    }
+
     pub fn confirm_batch(&self, d: BatchDecision) -> Result<Vec<DownloadItem>> {
         let batch = self
             .0
@@ -871,6 +927,7 @@ impl Core {
             .ok_or_else(|| anyhow!("batch expired"))?;
         let wanted: std::collections::HashSet<&String> = d.urls.iter().collect();
         let categories = self.0.state.lock().categories.clone();
+        let settings = self.settings();
         let entries: Vec<NewItem> = batch
             .entries
             .iter()
@@ -879,7 +936,9 @@ impl Core {
                 let typed = d
                     .names
                     .get(&e.url)
-                    .map(|n| super::sanitize_name(n.trim()))
+                    .map(|n| n.trim())
+                    .filter(|n| *n != e.file_name)
+                    .map(super::sanitize_name)
                     .filter(|n| !n.is_empty() && *n != e.file_name);
                 // A new name with another extension can belong to another category.
                 let category = match &typed {
@@ -895,15 +954,36 @@ impl Core {
                 };
                 (e, file_name, category)
             })
-            .map(|(e, file_name, category)| NewItem {
-                url: e.url.clone(),
-                file_name,
-                save_dir: d.save_dir.clone(),
-                category: Some(category),
-                referer: e.referer.clone().or(batch.page_url.clone()),
-                size: e.size,
-                conflict: Some(ConflictAction::Rename),
-                ..Default::default()
+            .map(|(e, file_name, category)| {
+                // A video's page: the video in the usual quality (Settings › Video), not the
+                // page's HTML (#430). Its title comes once the page is read.
+                if is_video_page(&e.url) {
+                    let (choice, options) = (serde_json::Value::Null, serde_json::json!({}));
+                    let url = e.url.clone();
+                    let mut n = self.video_item(
+                        &settings, url, &choice, &options, None, None, None, None, None,
+                    );
+                    let ext = jobs::video_ext(&choice, &options, &settings);
+                    if let Some(name) = file_name
+                        .filter(|n| *n != e.file_name)
+                        .and_then(|f| typed_video_name(&f, &ext))
+                    {
+                        n.file_name = Some(name);
+                    }
+                    n.save_dir = d.save_dir.clone();
+                    n.conflict = Some(ConflictAction::Rename);
+                    return n;
+                }
+                NewItem {
+                    url: e.url.clone(),
+                    file_name,
+                    save_dir: d.save_dir.clone(),
+                    category: Some(category),
+                    referer: e.referer.clone().or(batch.page_url.clone()),
+                    size: e.size,
+                    conflict: Some(ConflictAction::Rename),
+                    ..Default::default()
+                }
             })
             .collect();
         self.add_items(entries, d.mode)
@@ -1343,7 +1423,10 @@ impl Core {
         let engine = self.torrent_engine().await?;
         let meta = match jobs::torrent_hash(&item).and_then(|h| engine.meta(&h)) {
             Some(meta) => meta,
-            None => engine.layout(&jobs::torrent_source(&item)?).await?,
+            None => match jobs::torrent_layout(&item) {
+                Some(meta) => meta,
+                None => engine.layout(&jobs::torrent_source(&item)?).await?,
+            },
         };
         let selected = item
             .request
@@ -1388,6 +1471,14 @@ impl Core {
         let only = (files.len() < meta.files.len()).then_some(files);
         self.with_item(id, |i| {
             if let Some(r) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                // Asked for now, so no longer one to clean up at the end.
+                if let Some(made) = r.get_mut("placeholders").and_then(|m| m.as_array_mut()) {
+                    made.retain(|f| {
+                        f.as_u64().is_none_or(|f| {
+                            only.as_ref().is_some_and(|o| !o.contains(&(f as usize)))
+                        })
+                    });
+                }
                 r.insert("onlyFiles".into(), serde_json::json!(only));
             }
             i.size = Some(size);
@@ -1739,6 +1830,14 @@ impl Core {
                 // Check the destination before the deadline check: a network folder can be slow.
                 let torrent = is_get(&n) && is_torrent_link(&n.url);
                 let probe = probed.as_ref().and_then(|p| p.as_ref().ok());
+                // "Minimum size" (#426): the extension can't tell when the browser doesn't know
+                // the size yet (Firefox often doesn't), or hasn't heard of the setting so far.
+                let size = probe.and_then(|p| p.size).or(n.size).filter(|s| *s > 0);
+                let min = settings.capture.min_size_kb * 1024;
+                if captured && !torrent && size.is_some_and(|s| s < min) {
+                    tracing::info!("left to the browser: smaller than the minimum size");
+                    return serde_json::json!({"ok": true, "accepted": false, "reason": "minSize"});
+                }
                 let show_dialog = !torrent && self.show_browser_dialog(&settings, &n, probe).await;
                 // The extension stops waiting at its deadline and lets the browser download the
                 // file: past it, a dialog would start the same download a second time (#130, #98).
@@ -2346,6 +2445,22 @@ pub(crate) fn site_matches(url: &str, pattern: &str) -> bool {
         return wildcard(bare, &host);
     }
     host == bare || host.ends_with(&format!(".{bare}"))
+}
+
+/// What the Download links window calls a video's page before its title is known: the end of its
+/// address, with the id YouTube keeps in the query (`watch?v=aqz-KE-bpKQ`).
+fn video_page_label(url: &str) -> String {
+    let Ok(u) = url::Url::parse(url) else {
+        return name_from_url(url);
+    };
+    let last = u
+        .path_segments()
+        .and_then(|mut s| s.rfind(|p| !p.is_empty()));
+    let last = last.map_or_else(|| u.host_str().unwrap_or(url).to_string(), str::to_string);
+    match u.query_pairs().find(|(k, _)| k == "v" || k == "list") {
+        Some((k, v)) => format!("{last}?{k}={v}"),
+        None => last,
+    }
 }
 
 /// Is this a page on a known video site (as opposed to a direct media file)?
@@ -3065,6 +3180,62 @@ mod file_name_tests {
         assert_eq!(items[0].category, "video");
         assert_eq!(items[1].file_name, "b.zip");
         assert_eq!(items[1].category, "compressed");
+        core.shutdown().await;
+    }
+
+    /// #430: YouTube links in "Download links" were saved as the pages' HTML. They are videos in
+    /// the usual quality, like the ones of a playlist.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn video_pages_in_a_batch_are_videos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let (a, b, file) = (
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=3",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://example.com/a.zip",
+        );
+        let batch = core.open_batch(
+            "Links".into(),
+            None,
+            [a, b, file]
+                .into_iter()
+                .map(|u| BatchEntry {
+                    url: u.into(),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+        assert_eq!(batch.entries[0].file_name, "watch?v=aqz-KE-bpKQ");
+        assert_eq!(batch.entries[1].file_name, "dQw4w9WgXcQ");
+        assert_eq!(batch.entries[0].category, "video");
+        let items = core
+            .confirm_batch(BatchDecision {
+                id: batch.id,
+                urls: vec![a.into(), b.into(), file.into()],
+                mode: StartMode::Later,
+                // Left as it was shown (clicked into, not changed), and one typed.
+                names: [
+                    (a.to_string(), "watch?v=aqz-KE-bpKQ".to_string()),
+                    (b.to_string(), "My clip".to_string()),
+                ]
+                .into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(items[0].kind, ItemKind::Video);
+        assert_eq!(items[0].url, a);
+        assert_eq!(items[0].category, "video");
+        // As a playlist's video without a title: the job names it once the page is read.
+        assert!(items[0].media.as_ref().unwrap().title.is_none());
+        assert!(
+            items[0].file_name.starts_with("Video"),
+            "{}",
+            items[0].file_name
+        );
+        assert_eq!(items[1].kind, ItemKind::Video);
+        assert_eq!(items[1].file_name, "My clip.mp4");
+        assert_eq!(items[2].kind, ItemKind::Http);
+        assert_eq!(items[2].file_name, "a.zip");
         core.shutdown().await;
     }
 

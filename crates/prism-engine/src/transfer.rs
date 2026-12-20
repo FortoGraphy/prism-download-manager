@@ -213,7 +213,11 @@ pub(crate) async fn finalize(
     run_started: Instant,
 ) -> Result<Completed, EngineError> {
     job.set_state(DownloadState::Finalizing);
-    writer.close(true).await?;
+    let saved = writer.finish(part_path).await?;
+    let part_path = saved.as_deref().unwrap_or(part_path);
+    if saved.is_some() {
+        crate::parts::claim(part_path, job.id);
+    }
     let size = std::fs::metadata(part_path)
         .map_err(|e| EngineError::from_io(&e, 0))?
         .len();
@@ -327,7 +331,7 @@ pub(crate) async fn finalize(
 fn check_cancelled(job: &JobShared, part_path: &Path) -> Result<(), EngineError> {
     if let Some(StopReason::Cancel { delete_file }) = job.stop_reason() {
         if delete_file {
-            let _ = std::fs::remove_file(part_path);
+            crate::parts::remove(part_path, job.id);
         }
         return Err(EngineError::Cancelled);
     }
@@ -400,7 +404,7 @@ pub(crate) async fn end_job(
         Ok(Outcome::Stopped(StopReason::Cancel { delete_file: true })) => {
             // Nothing to keep: no flush or fsync of data that is deleted right away.
             writer.discard().await;
-            let _ = std::fs::remove_file(&paths.part);
+            crate::parts::remove(&paths.part, job.id);
             return (Err(EngineError::Cancelled), None);
         }
         Ok(Outcome::Stopped(StopReason::Pause)) => EngineError::Paused,
@@ -423,7 +427,7 @@ pub(crate) async fn end_job(
     // A cancel can also arrive while the writer flushes.
     match job.stop_reason() {
         Some(StopReason::Cancel { delete_file: true }) => {
-            let _ = std::fs::remove_file(&paths.part);
+            crate::parts::remove(&paths.part, job.id);
             (Err(EngineError::Cancelled), None)
         }
         Some(StopReason::Cancel { delete_file: false }) => (Err(EngineError::Cancelled), state),
@@ -446,6 +450,7 @@ mod tests {
         let writer = Writer::spawn(file, table, budget, 1 << 20, 64 << 10).unwrap();
         let url = url::Url::parse("http://example.test/file").unwrap();
         let (job, _) = JobShared::new(url, crate::resume::ResumeKind::Http, 0);
+        crate::parts::claim(part, job.id);
         (job, writer)
     }
 

@@ -39,6 +39,7 @@ mod http;
 mod job;
 mod limiter;
 mod media;
+mod parts;
 mod progress;
 mod request;
 mod resume;
@@ -55,10 +56,12 @@ pub use config::EngineConfig;
 pub use engine::Engine;
 pub use error::EngineError;
 pub use hostlimits::HostLimit;
+pub use http::one_request_only;
 pub use http::remote::{RemoteFile, RemoteStream};
 pub use job::DownloadHandle;
 pub use limiter::{MAX_ACQUIRE, RateLimiter};
-pub use media::{VariantInfo, list_variants};
+pub use media::{FindFfmpeg, VariantInfo, list_variants};
+pub use parts::remove_part_file;
 pub use progress::{
     Completed, DownloadEvent, DownloadState, ProbeInfo, ProgressSnapshot, SegmentStatus,
     SegmentView,
