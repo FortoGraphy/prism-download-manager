@@ -64,6 +64,8 @@ const PIECE_RUNS: usize = 160;
 
 pub(crate) struct JobOutcome {
     pub id: String,
+    /// Which job of the item ended ([`Job::serial`]).
+    pub serial: u64,
     pub result: JobResult,
 }
 
@@ -91,13 +93,36 @@ pub(crate) enum Job {
     Torrent(Arc<TorrentJob>),
 }
 
+/// A number no other job has: an item started again has a new job while its old one still stops.
+fn next_serial() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) struct EngineJob {
+    serial: u64,
     handle: DownloadHandle,
     /// Status detail shown in the list ("Retrying in 4 s", "Server allows 4 connections").
     detail: Mutex<Option<String>>,
 }
 
 impl Job {
+    pub fn serial(&self) -> u64 {
+        match self {
+            Job::Engine(j) => j.serial,
+            Job::Video(j) => j.serial,
+            Job::Torrent(j) => j.serial,
+        }
+    }
+
+    /// The unfinished file (or a stream's work folder) the job writes, once it has one.
+    pub fn part_path(&self) -> Option<PathBuf> {
+        match self {
+            Job::Engine(j) => j.handle.part_path(),
+            Job::Video(_) | Job::Torrent(_) => None,
+        }
+    }
+
     pub fn progress(&self, item: &DownloadItem) -> Progress {
         match self {
             Job::Engine(j) => {
@@ -552,6 +577,26 @@ pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
         .map(String::from)
 }
 
+/// The files (indexes) Prism made for a torrent without being asked for them: the session
+/// creates every file of a torrent. They go once the torrent is finished.
+fn placeholder_files(item: &DownloadItem) -> Vec<usize> {
+    item.request
+        .as_ref()
+        .and_then(|r| r.get("placeholders"))
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// What a torrent item's files are called, also when the session doesn't have the torrent (any
+/// more): from its `.torrent` file, else (a magnet link, a link to a `.torrent`) as noted when
+/// it was added.
+pub(crate) fn torrent_layout(item: &DownloadItem) -> Option<prism_torrent::TorrentMeta> {
+    if let Some(v) = item.request.as_ref().and_then(|r| r.get("layout")) {
+        return serde_json::from_value(v.clone()).ok();
+    }
+    torrent_source(item).ok()?.file_layout()
+}
+
 pub(crate) fn video_temp_dir(item: &DownloadItem) -> PathBuf {
     item.save_dir
         .join(format!(".prism-{}", &item.id[..item.id.len().min(12)]))
@@ -765,7 +810,18 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         {
             m.variant = sel;
         }
-        core.0.engine.start_media(m, resume, limiters)
+        let core = core.clone();
+        let engine = core.0.engine.clone();
+        // Asked for only when the sound is in a track of its own and there's no ffmpeg (#447).
+        let find = Box::pin(async move {
+            if let Err(e) = core.ensure_ffmpeg().await {
+                tracing::warn!("the sound stays in a file of its own, without ffmpeg: {e:#}");
+                return None;
+            }
+            core.sync_ffmpeg_path().await;
+            core.0.ffmpeg_path.lock().clone()
+        });
+        engine.start_media_with(m, resume, limiters, Some(find))
     } else {
         core.0.engine.start(req, resume, limiters)
     };
@@ -773,7 +829,9 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
 }
 
 pub(super) fn track_engine(core: &Core, item: &DownloadItem, handle: DownloadHandle) -> Job {
+    let serial = next_serial();
     let job = Arc::new(EngineJob {
+        serial,
         handle: handle.clone(),
         detail: Mutex::new(None),
     });
@@ -846,7 +904,7 @@ pub(super) fn track_engine(core: &Core, item: &DownloadItem, handle: DownloadHan
                 resumable: matches!(e, EngineError::RangeNotSupported).then_some(false),
             },
         };
-        let _ = core3.0.outcomes.send(JobOutcome { id, result });
+        let _ = core3.0.outcomes.send(JobOutcome { id, serial, result });
     });
     Job::Engine(job)
 }
@@ -873,6 +931,7 @@ struct VideoState {
 }
 
 pub(crate) struct VideoJob {
+    serial: u64,
     state: Mutex<VideoState>,
     /// Engine handles of the accelerated streams currently downloading.
     handles: Mutex<Vec<DownloadHandle>>,
@@ -883,6 +942,7 @@ pub(crate) struct VideoJob {
 impl VideoJob {
     fn spawn(core: &Core, item: &DownloadItem) -> Job {
         let job = Arc::new(VideoJob {
+            serial: next_serial(),
             state: Mutex::new(VideoState {
                 status: Status::Connecting,
                 detail: Some("Resolving formats".into()),
@@ -902,7 +962,10 @@ impl VideoJob {
             let result = match (result, stop) {
                 (_, Some(StopKind::Pause)) => JobResult::Paused { resume },
                 (_, Some(StopKind::Cancel | StopKind::CancelDelete)) => {
-                    if stop == Some(StopKind::CancelDelete) {
+                    // Started again meanwhile: the new job works in the same folder.
+                    if stop == Some(StopKind::CancelDelete)
+                        && !core.started_again(&item.id, j.serial)
+                    {
                         let _ = tokio::fs::remove_dir_all(video_temp_dir(&item)).await;
                     }
                     JobResult::Cancelled
@@ -916,6 +979,7 @@ impl VideoJob {
             };
             let _ = core.0.outcomes.send(JobOutcome {
                 id: item.id.clone(),
+                serial: j.serial,
                 result,
             });
         });
@@ -1020,7 +1084,27 @@ impl VideoJob {
         (!states.is_empty()).then(|| serde_json::json!({ "streams": states }))
     }
 
+    /// Runs the job; a site that turned an outdated yt-dlp away gets a second try with a newer
+    /// one, if there is one.
     async fn run(&self, core: &Core, item: &DownloadItem) -> Result<(PathBuf, u64)> {
+        match self.run_once(core, item).await {
+            Err(e)
+                if self.stop.lock().is_none()
+                    && outdated_ytdlp(&format!("{e:#}"))
+                    && core.newer_ytdlp().await
+                    && self.stop.lock().is_none() =>
+            {
+                tracing::info!("{e:#}; trying again with a newer yt-dlp");
+                self.handles.lock().clear();
+                // The name may have been filled in by the first try.
+                let item = core.item(&item.id).unwrap_or_else(|| item.clone());
+                self.run_once(core, &item).await
+            }
+            done => done,
+        }
+    }
+
+    async fn run_once(&self, core: &Core, item: &DownloadItem) -> Result<(PathBuf, u64)> {
         let settings = core.settings();
         let spec = item.request.clone().unwrap_or_default();
         let page_url = spec
@@ -1379,6 +1463,14 @@ fn room_to_merge(needed: u64, free: Option<u64>) -> std::result::Result<(), NotE
     }
 }
 
+/// Whether yt-dlp failed in a way a newer one often fixes: YouTube refusing the file (its
+/// addresses change every few weeks), or an error yt-dlp itself calls unexpected.
+fn outdated_ytdlp(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    m.contains("yt-dlp failed")
+        && (m.contains("http error 403") || m.contains("confirm you are on the latest version"))
+}
+
 /// Installs yt-dlp and deno on first use, and Prism's own yt-dlp when the system's is too old for
 /// YouTube (#43). Offline, an old yt-dlp still works for other sites, so only a tool that is
 /// still missing is an error.
@@ -1648,6 +1740,7 @@ fn pick_choice(choices: &[Choice], stored: Option<&Choice>, settings: &Settings)
 // ----- torrent ------------------------------------------------------------------------------
 
 pub(crate) struct TorrentJob {
+    serial: u64,
     hash: Mutex<Option<String>>,
     stop: CancellationToken,
     last: Mutex<Option<prism_torrent::TorrentProgress>>,
@@ -1694,6 +1787,7 @@ impl PeerRates {
 impl TorrentJob {
     fn spawn(core: &Core, item: &DownloadItem) -> Job {
         let job = Arc::new(TorrentJob {
+            serial: next_serial(),
             hash: Mutex::new(torrent_hash(item)),
             stop: CancellationToken::new(),
             last: Mutex::new(None),
@@ -1715,6 +1809,7 @@ impl TorrentJob {
             };
             let _ = core.0.outcomes.send(JobOutcome {
                 id: item.id.clone(),
+                serial: j.serial,
                 result,
             });
         });
@@ -1783,7 +1878,14 @@ impl TorrentJob {
     async fn run(&self, core: &Core, item: &DownloadItem) -> Result<Option<(PathBuf, u64)>> {
         let engine = core.torrent_engine().await?;
         let spec = item.request.clone().unwrap_or_default();
-        let existing = self.hash.lock().clone();
+        // Up to 1.4.1, torrents added at the same moment could all be noted as the first one of
+        // them (#434): the source says which torrent this is.
+        let own = torrent_source(item).ok().and_then(|s| s.info_hash());
+        let existing = self
+            .hash
+            .lock()
+            .clone()
+            .filter(|h| own.as_ref().is_none_or(|o| o.eq_ignore_ascii_case(h)));
         // The files the torrent downloads, as far as this job knows (`None`: not known, as
         // after a resume). A choice saved since (#314) is applied once the torrent runs.
         let mut applied: Option<Option<Vec<usize>>> = None;
@@ -1795,8 +1897,39 @@ impl TorrentJob {
             None => {
                 let source = torrent_source(item)?;
                 let only = only_files(&spec);
-                applied = Some(only.clone());
                 tokio::fs::create_dir_all(&item.save_dir).await?;
+                let meta = tokio::select! {
+                    r = engine.layout(&source) => r?,
+                    _ = self.stop.cancelled() => return Ok(None),
+                };
+                // In the session already though this row didn't know it: it is paused, with the
+                // files it was added with (#427). With no other row using it, it is this one's.
+                let left = engine.is_managed(&meta.info_hash)
+                    && !core.torrent_in_use(&meta.info_hash, &item.id);
+                if left {
+                    let _ = engine.remove(&meta.info_hash, false).await;
+                }
+                applied = Some(only.clone());
+                let mut made = placeholder_files(item);
+                if let Some(only) = &only {
+                    made.extend(prism_torrent::unpicked_new_files(
+                        &item.save_dir,
+                        &meta,
+                        only,
+                    ));
+                    made.sort_unstable();
+                    made.dedup();
+                }
+                core.with_item(&item.id, |i| {
+                    if let Some(obj) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                        if !made.is_empty() {
+                            obj.insert("placeholders".into(), serde_json::json!(made));
+                        }
+                        if matches!(source, prism_torrent::TorrentSource::Url(_)) {
+                            obj.insert("layout".into(), serde_json::json!(meta));
+                        }
+                    }
+                });
                 let h = tokio::select! {
                     r = engine.add(&source, &item.save_dir, only, false) => r?,
                     _ = self.stop.cancelled() => return Ok(None),
@@ -1862,8 +1995,19 @@ impl TorrentJob {
                     // Personal use: stop seeding once complete. The torrent leaves the session
                     // (its files stay): only pausing it kept the files open, and the session
                     // loaded it again at the next start and brought deleted files back (#82).
+                    let meta = engine.meta(&hash);
                     if engine.remove(&hash, false).await.is_err() {
                         let _ = engine.pause(&hash).await;
+                    } else if let (Some(meta), Some(now)) = (meta, core.item(&item.id))
+                        && !core.torrent_in_use(&hash, &item.id)
+                    {
+                        // Files nobody asked for: empty, or with a bit of a neighbour's data (#427).
+                        let picked = now.request.as_ref().and_then(only_files);
+                        let mut made = placeholder_files(&now);
+                        made.retain(|f| picked.as_ref().is_some_and(|p| !p.contains(f)));
+                        if !made.is_empty() {
+                            prism_torrent::delete_files(&item.save_dir, &meta, &made);
+                        }
                     }
                     *self.hash.lock() = None;
                     return Ok(Some((path, p.total)));
@@ -1878,7 +2022,10 @@ impl TorrentJob {
                     }
                 }
                 *self.last.lock() = Some(p);
-            } else if started.elapsed() > Duration::from_secs(5) && !engine.is_managed(&hash) {
+            } else if started.elapsed() > Duration::from_secs(5)
+                && !self.stop.is_cancelled()
+                && !engine.is_managed(&hash)
+            {
                 return Err(anyhow!("the torrent was removed"));
             }
             tokio::select! {
@@ -2169,6 +2316,31 @@ impl Core {
         Ok(serde_json::to_value(outcome)?)
     }
 
+    /// Looks for a newer yt-dlp after a video failed; `true` when one was installed. At most once
+    /// an hour: the daily check gets the rest, and a site that refuses everybody would ask for
+    /// every video. Not when the user keeps yt-dlp as it is (Settings › Video).
+    async fn newer_ytdlp(&self) -> bool {
+        const PAUSE: Duration = Duration::from_secs(60 * 60);
+        if !self.settings().video.auto_update {
+            return false;
+        }
+        {
+            let mut last = self.0.ytdlp_checked.lock();
+            if last.is_some_and(|t| t.elapsed() < PAUSE) {
+                return false;
+            }
+            *last = Some(Instant::now());
+        }
+        match self.0.video.update_ytdlp().await {
+            Ok(prism_video::UpdateOutcome::Updated { .. }) => true,
+            Ok(_) => false,
+            Err(e) => {
+                tracing::warn!("looking for a newer yt-dlp: {e}");
+                false
+            }
+        }
+    }
+
     /// Point the engine's HLS/DASH remuxer at the ffmpeg the video service resolved.
     pub async fn sync_ffmpeg_path(&self) {
         let status = self.0.video.tool_status().await;
@@ -2203,6 +2375,25 @@ mod tests {
         let o = output_options(&spec, &item, &settings);
         assert!(o.write_subtitles);
         assert_eq!(o.subtitle_format, SubtitleFiles::Original);
+    }
+
+    #[test]
+    fn only_errors_a_newer_ytdlp_fixes_ask_for_one() {
+        for yes in [
+            "yt-dlp failed (exit code 1): unable to download video data: HTTP Error 403: Forbidden",
+            "yt-dlp failed (exit code 1): [youtube] x: Unable to extract; please report this issue \
+             on https://github.com/yt-dlp/yt-dlp/issues . Confirm you are on the latest version",
+        ] {
+            assert!(outdated_ytdlp(yes), "{yes}");
+        }
+        for no in [
+            "yt-dlp failed (exit code 1): [youtube] x: Video unavailable",
+            "yt-dlp failed (exit code 1): HTTP Error 404: Not Found",
+            "server answered HTTP error 403",
+            "Not enough free disk space to put the video together",
+        ] {
+            assert!(!outdated_ytdlp(no), "{no}");
+        }
     }
 
     #[test]

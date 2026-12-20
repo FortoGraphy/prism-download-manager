@@ -34,8 +34,17 @@ pub(crate) fn prepare_destination(
     suffix: &str,
     size: Option<u64>,
     fixed: Option<&Path>,
+    job: uuid::Uuid,
 ) -> Result<Prepared, EngineError> {
     let io_err = |e: std::io::Error| EngineError::from_io(&e, size.unwrap_or(0));
+    let overwrite_part = |path: &Path| {
+        if !crate::parts::try_claim(path, job) {
+            return Err(EngineError::FileExists {
+                path: path.to_path_buf(),
+            });
+        }
+        storage::create_part_file(path, size, false).map_err(io_err)
+    };
     if let Some(final_path) = fixed {
         let dir = final_path
             .parent()
@@ -44,7 +53,7 @@ pub(crate) fn prepare_destination(
         std::fs::create_dir_all(&dir).map_err(io_err)?;
         storage::check_free_space(&dir, size.unwrap_or(0))?;
         let part_path = part_path_for(final_path, suffix);
-        let file = storage::create_part_file(&part_path, size, false).map_err(io_err)?;
+        let file = overwrite_part(&part_path)?;
         return Ok(Prepared {
             final_path: final_path.to_path_buf(),
             part_path,
@@ -61,7 +70,7 @@ pub(crate) fn prepare_destination(
         ConflictPolicy::Overwrite => {
             let final_path = dest.dir.join(&name);
             let part_path = part_path_for(&final_path, suffix);
-            let file = storage::create_part_file(&part_path, size, false).map_err(io_err)?;
+            let file = overwrite_part(&part_path)?;
             Ok(Prepared {
                 final_path,
                 part_path,
@@ -213,7 +222,11 @@ pub(crate) async fn finalize(
     run_started: Instant,
 ) -> Result<Completed, EngineError> {
     job.set_state(DownloadState::Finalizing);
-    writer.close(true).await?;
+    let saved = writer.finish(part_path).await?;
+    let part_path = saved.as_deref().unwrap_or(part_path);
+    if saved.is_some() {
+        crate::parts::claim(part_path, job.id);
+    }
     let size = std::fs::metadata(part_path)
         .map_err(|e| EngineError::from_io(&e, 0))?
         .len();
@@ -327,7 +340,7 @@ pub(crate) async fn finalize(
 fn check_cancelled(job: &JobShared, part_path: &Path) -> Result<(), EngineError> {
     if let Some(StopReason::Cancel { delete_file }) = job.stop_reason() {
         if delete_file {
-            let _ = std::fs::remove_file(part_path);
+            crate::parts::remove(part_path, job.id);
         }
         return Err(EngineError::Cancelled);
     }
@@ -400,7 +413,7 @@ pub(crate) async fn end_job(
         Ok(Outcome::Stopped(StopReason::Cancel { delete_file: true })) => {
             // Nothing to keep: no flush or fsync of data that is deleted right away.
             writer.discard().await;
-            let _ = std::fs::remove_file(&paths.part);
+            crate::parts::remove(&paths.part, job.id);
             return (Err(EngineError::Cancelled), None);
         }
         Ok(Outcome::Stopped(StopReason::Pause)) => EngineError::Paused,
@@ -423,7 +436,7 @@ pub(crate) async fn end_job(
     // A cancel can also arrive while the writer flushes.
     match job.stop_reason() {
         Some(StopReason::Cancel { delete_file: true }) => {
-            let _ = std::fs::remove_file(&paths.part);
+            crate::parts::remove(&paths.part, job.id);
             (Err(EngineError::Cancelled), None)
         }
         Some(StopReason::Cancel { delete_file: false }) => (Err(EngineError::Cancelled), state),
@@ -446,6 +459,7 @@ mod tests {
         let writer = Writer::spawn(file, table, budget, 1 << 20, 64 << 10).unwrap();
         let url = url::Url::parse("http://example.test/file").unwrap();
         let (job, _) = JobShared::new(url, crate::resume::ResumeKind::Http, 0);
+        crate::parts::claim(part, job.id);
         (job, writer)
     }
 
@@ -505,12 +519,14 @@ mod tests {
             file_name: None,
             conflict,
         };
+        let job = uuid::Uuid::new_v4();
         let p = prepare_destination(
             &dest(ConflictPolicy::Rename),
             "a.bin",
             ".prismpart",
             Some(10),
             None,
+            job,
         )
         .unwrap();
         assert_eq!(p.final_path, dir.path().join("a.bin"));
@@ -522,6 +538,7 @@ mod tests {
             ".prismpart",
             None,
             None,
+            job,
         )
         .unwrap();
         assert_eq!(p2.final_path, dir.path().join("a (1).bin"));
@@ -533,7 +550,8 @@ mod tests {
                 "b.bin",
                 ".prismpart",
                 None,
-                None
+                None,
+                job,
             ),
             Err(EngineError::FileExists { .. })
         ));
@@ -543,8 +561,20 @@ mod tests {
             ".prismpart",
             None,
             None,
+            job,
         )
         .unwrap();
+        assert!(matches!(
+            prepare_destination(
+                &dest(ConflictPolicy::Overwrite),
+                "b.bin",
+                ".prismpart",
+                None,
+                None,
+                uuid::Uuid::new_v4(),
+            ),
+            Err(EngineError::FileExists { .. })
+        ));
         drop(o.file);
         assert_eq!(
             place_file(&o.part_path, &o.final_path, ConflictPolicy::Overwrite).unwrap(),
@@ -557,6 +587,7 @@ mod tests {
             ".prismpart",
             None,
             None,
+            job,
         )
         .unwrap();
         drop(r.file);
@@ -568,8 +599,9 @@ mod tests {
         // Explicit file names are sanitized.
         let mut d = dest(ConflictPolicy::Rename);
         d.file_name = Some("x:y?.txt".into());
-        let s = prepare_destination(&d, "ignored", ".prismpart", None, None).unwrap();
+        let s = prepare_destination(&d, "ignored", ".prismpart", None, None, job).unwrap();
         assert_eq!(s.final_path, dir.path().join("x_y_.txt"));
+        crate::parts::release(job);
     }
 
     #[test]

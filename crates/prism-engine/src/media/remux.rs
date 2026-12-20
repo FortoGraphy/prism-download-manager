@@ -64,16 +64,19 @@ async fn knows_movie_timescale(ffmpeg: &Path) -> bool {
     known
 }
 
-/// The ffmpeg arguments for [`mux`]; `timescale`: the ffmpeg knows `-movie_timescale`.
-fn mux_args(inputs: &[PathBuf], out: &Path, timescale: bool) -> Vec<OsString> {
+/// The ffmpeg arguments for [`mux`]; `timescale`: the ffmpeg knows `-movie_timescale`. `audio`:
+/// the streams to take the sound from.
+fn mux_args(inputs: &[PathBuf], audio: &[&str], out: &Path, timescale: bool) -> Vec<OsString> {
     let mut a: Vec<OsString> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
         .map(OsString::from)
         .into();
     for i in inputs {
         a.extend(["-i".into(), i.into()]);
     }
-    let audio_from = if inputs.len() == 1 { "0:a?" } else { "1:a?" };
-    a.extend(["-map", "0:v?", "-map", audio_from].map(OsString::from));
+    a.extend(["-map", "0:v?"].map(OsString::from));
+    for from in audio {
+        a.extend(["-map", from].map(OsString::from));
+    }
     a.extend(["-c", "copy"].map(OsString::from));
     if timescale {
         // ffmpeg 9.1's automatic movie timescale breaks the audio of long files on Apple's
@@ -88,8 +91,29 @@ fn mux_args(inputs: &[PathBuf], out: &Path, timescale: bool) -> Vec<OsString> {
 /// Muxes one track (video, possibly with audio) or two tracks (video + separate audio) into
 /// an MP4 at `out` without re-encoding.
 pub(crate) async fn mux(ffmpeg: &Path, inputs: &[PathBuf], out: &Path) -> Result<(), EngineError> {
+    if inputs.len() == 1 {
+        return run_mux(ffmpeg, inputs, &["0:a?"], out).await;
+    }
+    // The second track must give the sound. When it has none, whatever sound there is goes in:
+    // a video that came out silent must not pass for a good one (#447).
+    match run_mux(ffmpeg, inputs, &["1:a"], out).await {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            tracing::warn!("no sound from the stream's audio track: {e}");
+            run_mux(ffmpeg, inputs, &["0:a?", "1:a?"], out).await
+        }
+    }
+}
+
+async fn run_mux(
+    ffmpeg: &Path,
+    inputs: &[PathBuf],
+    audio: &[&str],
+    out: &Path,
+) -> Result<(), EngineError> {
+    let timescale = knows_movie_timescale(ffmpeg).await;
     let output = command(ffmpeg)
-        .args(mux_args(inputs, out, knows_movie_timescale(ffmpeg).await))
+        .args(mux_args(inputs, audio, out, timescale))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .output()
@@ -126,6 +150,7 @@ mod tests {
         // Apple's players truncate, cutting the audio short.
         let a = mux_args(
             &[PathBuf::from("v.mp4"), PathBuf::from("a.m4a")],
+            &["1:a"],
             Path::new("o.mp4"),
             true,
         );
@@ -146,7 +171,12 @@ mod tests {
         );
         assert_eq!(&a[5..9], ["-i", "v.mp4", "-i", "a.m4a"]);
         // ffmpeg 4.4 doesn't know the option and writes 1000 anyway.
-        let a = mux_args(&[PathBuf::from("v.mp4")], Path::new("o.mp4"), false);
+        let a = mux_args(
+            &[PathBuf::from("v.mp4")],
+            &["0:a?"],
+            Path::new("o.mp4"),
+            false,
+        );
         assert!(!a.iter().any(|s| s == "-movie_timescale"));
         assert!(a.iter().any(|s| s == "+faststart"));
     }

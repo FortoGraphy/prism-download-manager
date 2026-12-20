@@ -63,7 +63,7 @@ export interface DownloadItem {
   media?: MediaInfo | null;
   /** How it was fetched; also what became of its archive (`archive`, #339) and the download
    * window's "Open when finished" (`openWhenFinished`, #391). */
-  request?: { archive?: ArchiveNote; openWhenFinished?: boolean } | null;
+  request?: { sourcePage?: string; archive?: ArchiveNote; openWhenFinished?: boolean } | null;
 }
 
 /** What became of a finished archive's extraction (Settings › Downloads › Archives, #339). */
@@ -361,6 +361,8 @@ export interface Settings {
     onComplete: boolean;
     onFailed: boolean;
     onQueueDone: boolean;
+    /** When a download is added to the list (#443). */
+    onAdded?: boolean;
     volume: number;
     /** "classic", a built-in complete-<id>, or "custom" for customComplete. */
     completeSound: string;
@@ -368,6 +370,7 @@ export interface Settings {
     customComplete: string;
     customFailed: string;
     customQueue: string;
+    customAdded?: string;
   };
   clipboard: { monitor: boolean; ask: boolean };
   /** AI agents (MCP) and scripts may control Prism (#232); missing in settings from before 1.3.0. */

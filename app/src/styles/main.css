@@ -226,6 +226,12 @@
 .row[aria-rowindex="1"]::before, .row:hover::before, .row.is-selected::before { display: none; }
 .row--new { animation: row-in var(--dur-slow) var(--ease-out) both; }
 .row--new::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent-soft); animation: row-flash 1.6s var(--ease-out) both; pointer-events: none; }
+.row--dragging { opacity: 0.45; }
+.row--drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.row--drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.row__dh { flex: none; display: inline-grid; place-items: center; color: var(--text-disabled); cursor: grab; opacity: 0.45; margin-inline-start: -4px; margin-inline-end: -4px; transition: opacity var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard); }
+.row:hover .row__dh, .row.is-selected .row__dh { opacity: 1; color: var(--text-tertiary); }
+.row__dh:active { cursor: grabbing; }
 @keyframes row-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: 0 0; } }
 @keyframes row-flash { from { opacity: 1; } to { opacity: 0; } }
 

@@ -13,6 +13,7 @@
 //! bytes that are not durably on disk.
 
 use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -47,7 +48,10 @@ enum Msg {
     Close {
         /// Every byte is written: the file can stop being sparse.
         complete: bool,
-        reply: oneshot::Sender<Result<(), EngineError>>,
+        /// Where the finished file should be. If it isn't there any more (another program
+        /// deleted it), its data is saved next to it and the reply says where.
+        place: Option<PathBuf>,
+        reply: oneshot::Sender<Result<Option<PathBuf>, EngineError>>,
     },
     /// The file is about to be deleted: drop what's buffered and close it without syncing.
     Discard { reply: oneshot::Sender<()> },
@@ -186,11 +190,39 @@ impl Writer {
     /// Flushes, fsyncs, closes the file and joins the thread. Further submits fail. `complete`
     /// is for a finished download only (see [`storage::finish_file`]).
     pub(crate) async fn close(&self, complete: bool) -> Result<(), EngineError> {
+        self.close_at(complete, None).await.map(|_| ())
+    }
+
+    /// [`Writer::close`] for a finished download whose part file is `part`. When another program
+    /// deleted that file meanwhile (a cleaner, an antivirus), the data is still there as long as
+    /// the file is open: it is saved again instead of being lost at 100% (#392, #433). Returns
+    /// where the file is when it couldn't get its name back.
+    pub(crate) async fn finish(&self, part: &Path) -> Result<Option<PathBuf>, EngineError> {
+        let Some(saved) = self.close_at(true, Some(part.to_path_buf())).await? else {
+            return Ok(None);
+        };
+        match storage::rename_no_replace(&saved, part) {
+            Ok(true) => Ok(None),
+            _ => Ok(Some(saved)),
+        }
+    }
+
+    async fn close_at(
+        &self,
+        complete: bool,
+        place: Option<PathBuf>,
+    ) -> Result<Option<PathBuf>, EngineError> {
         let Ok(tx) = self.sender() else {
-            return self.error().map_or(Ok(()), Err);
+            return self.error().map_or(Ok(None), Err);
         };
         let (reply, rx) = oneshot::channel();
-        let sent = tx.send(Msg::Close { complete, reply }).is_ok();
+        let sent = tx
+            .send(Msg::Close {
+                complete,
+                place,
+                reply,
+            })
+            .is_ok();
         drop(tx);
         self.tx.lock().expect("writer tx lock").take();
         let result = if sent {
@@ -295,14 +327,25 @@ impl WriterThread {
                     });
                     let _ = reply.send(r);
                 }
-                Ok(Msg::Close { complete, reply }) => {
+                Ok(Msg::Close {
+                    complete,
+                    place,
+                    reply,
+                }) => {
                     self.flush_all();
                     let r = self.check().and_then(|()| {
                         self.file.sync_all().map_err(|e| self.fail(&e))?;
+                        if let Some(path) = place.filter(|p| storage::is_deleted(&self.file, p)) {
+                            tracing::warn!(
+                                "another program deleted {}; saving the finished download again",
+                                path.display()
+                            );
+                            return storage::save_again(&self.file, &path).map(Some);
+                        }
                         if complete {
                             storage::finish_file(&self.file);
                         }
-                        Ok(())
+                        Ok(None)
                     });
                     let _ = reply.send(r);
                     return;

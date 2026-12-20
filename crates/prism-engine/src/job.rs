@@ -80,6 +80,13 @@ pub(crate) struct JobShared {
     result: watch::Sender<Option<Result<Completed, EngineError>>>,
 }
 
+impl Drop for JobShared {
+    fn drop(&mut self) {
+        // A prepared refresh can be dropped before it starts or calls finish.
+        crate::parts::release(self.id);
+    }
+}
+
 impl JobShared {
     pub(crate) fn new(
         url: Url,
@@ -281,6 +288,7 @@ impl JobShared {
         final_state: Option<ResumeState>,
     ) {
         *self.final_state.lock().expect("final state lock") = final_state;
+        crate::parts::release(self.id);
         let state = match &result {
             Ok(_) => DownloadState::Completed,
             Err(EngineError::Paused) => DownloadState::Paused,
@@ -381,6 +389,11 @@ impl DownloadHandle {
     /// Current progress.
     pub fn snapshot(&self) -> ProgressSnapshot {
         self.shared.snapshot()
+    }
+
+    /// The part file the job writes, once it has one.
+    pub fn part_path(&self) -> Option<PathBuf> {
+        self.shared.meta().part_path.clone()
     }
 
     /// Lifecycle state.

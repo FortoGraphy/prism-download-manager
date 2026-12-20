@@ -81,6 +81,18 @@ export function progressOf(item: DownloadItem, progress?: Progress | null) {
   return { done, total, fraction: pct == null ? null : pct / 100, pct };
 }
 
+/**
+ * How many places a queue's download `from` moves to take the place of `to`, counted in the whole
+ * queue: the list on screen can hide some of it (a search). 0 when one of them isn't there.
+ */
+export function queueDistance(items: DownloadItem[], from: string, to: string): number {
+  const queueId = items.find((i) => i.id === from)?.queueId;
+  if (!queueId) return 0;
+  const order = items.filter((i) => i.queueId === queueId && !i.trashed).sort((a, b) => a.position - b.position);
+  const at = (id: string) => order.findIndex((i) => i.id === id);
+  return at(from) < 0 || at(to) < 0 ? 0 : at(to) - at(from);
+}
+
 export function formatPct(pct: number | null): string {
   if (pct == null) return "—";
   if (pct >= 100) return "100%";

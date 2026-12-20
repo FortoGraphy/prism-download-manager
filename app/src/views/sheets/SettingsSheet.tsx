@@ -700,6 +700,12 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Queue finished sound")}>
               <SoundSelect label={t("Queue finished sound")} kind="queue" file={s.sounds.customQueue} value={s.sounds.customQueue ? "custom" : "default"} onPick={(v, file) => save({ sounds: { customQueue: v === "custom" ? (file ?? s.sounds.customQueue) : "" } })} />
             </Row>
+            <Toggle title={t("Download added")} value={s.sounds.onAdded ?? false} onChange={(v) => save({ sounds: { onAdded: v } })} />
+            {s.sounds.onAdded && (
+              <Row title={t("Download added sound")}>
+                <SoundSelect label={t("Download added sound")} kind="added" file={s.sounds.customAdded ?? ""} value={s.sounds.customAdded ? "custom" : "default"} onPick={(v, file) => save({ sounds: { customAdded: v === "custom" ? (file ?? s.sounds.customAdded ?? "") : "" } })} />
+              </Row>
+            )}
             <Row title={t("Volume")}>
               <div className="inline">
                 <Slider value={s.sounds.volume} label={t("Volume")} onChange={(v) => save({ sounds: { volume: v } })} />
@@ -1284,11 +1290,10 @@ function BrowserIntegration() {
           </div>
         </div>
         <span className="spacer" />
-        {needsRepair(status) && (
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void repairNow()}>
-            <Icon name="refresh-url" size={15} /> {busy ? t("Repairing…") : t("Repair")}
-          </button>
-        )}
+        {/* Always there: the extension sends people here to click it, whatever Prism thinks (#432). */}
+        <button type="button" className={`btn${needsRepair(status) ? " btn--primary" : ""}`} disabled={busy} onClick={() => void repairNow()}>
+          <Icon name="refresh-url" size={15} /> {busy ? t("Repairing…") : t("Repair")}
+        </button>
       </div>
       <div className="group">
         <div className="group__t">{t("Install the extension")}</div>

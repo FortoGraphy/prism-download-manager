@@ -134,7 +134,7 @@ impl Core {
     }
 
     /// ffmpeg + ffprobe, downloaded now if there are none (progress as `ToolsProgress`).
-    async fn ensure_ffmpeg(&self) -> Result<()> {
+    pub(crate) async fn ensure_ffmpeg(&self) -> Result<()> {
         if self.0.video.ffmpeg_ready() {
             return Ok(());
         }

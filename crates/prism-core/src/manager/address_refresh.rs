@@ -126,7 +126,7 @@ impl Core {
             .items
             .get(id)
             .filter(|item| eligible(item))
-            .filter(|_| !state.jobs.contains_key(id))
+            .filter(|_| !state.jobs.contains_key(id) && !state.starting.contains(id))
             .ok_or_else(|| anyhow!("This download needs a manually entered address"))?;
         let req = item
             .request
@@ -345,6 +345,7 @@ impl Core {
                 .get(&item.id)
                 .is_some_and(|current| current == &item)
                 || state.jobs.contains_key(&item.id)
+                || state.starting.contains(&item.id)
             {
                 return declined(true);
             }
@@ -373,7 +374,8 @@ impl Core {
             let mut state = self.0.state.lock();
             let current = state.settings.capture.enabled
                 && state.items.get(&item.id) == Some(&item)
-                && !state.jobs.contains_key(&item.id);
+                && !state.jobs.contains_key(&item.id)
+                && !state.starting.contains(&item.id);
             let limit = state.settings.downloads.max_simultaneous as usize;
             let slot = limit == 0
                 || state
@@ -389,15 +391,14 @@ impl Core {
             }) else {
                 return declined(true);
             };
-            let Some(prepared) = prepared else {
+            let Some(prepared) = prepared
+                .filter(|_| current && slot && now_ms() < deadline)
+                .and_then(prism_engine::PreparedRefresh::reserve_part)
+            else {
                 session.phase = Phase::Failed;
                 return declined(true);
             };
-            if !current
-                || !slot
-                || now_ms() >= deadline
-                || self.0.db.upsert_download(&replacement).is_err()
-            {
+            if self.0.db.upsert_download(&replacement).is_err() {
                 session.phase = Phase::Failed;
                 return declined(true);
             }

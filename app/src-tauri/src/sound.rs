@@ -5,9 +5,12 @@
 //! from every open window at once. Here a sound plays once, in a process of its own, and a
 //! player that hangs can't take a window with it.
 //!
-//! Windows and macOS keep playing them in the window (`playSound` in app/src/lib/store.ts).
+//! Windows and macOS play them in the main window (`playSound` in app/src/lib/store.ts), and
+//! here while there's no main window: some time after Prism went to the tray it's closed to free
+//! memory (#11), and no sound played then.
 
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -78,6 +81,7 @@ pub fn sound_file(kind: &str, complete_sound: &str) -> &'static str {
     let name = match kind {
         "failed" => "failed".to_string(),
         "queue" => "queue".to_string(),
+        "added" => "complete-pop".to_string(),
         _ => format!("complete-{complete_sound}"),
     };
     SOUNDS
@@ -88,6 +92,17 @@ pub fn sound_file(kind: &str, complete_sound: &str) -> &'static str {
 }
 
 /// The players to try, in order, for `path` at `volume` (0–1).
+#[cfg(target_os = "macos")]
+fn players(path: &Path, volume: f32) -> Vec<(&'static str, Vec<String>)> {
+    let file = path.to_string_lossy().into_owned();
+    vec![(
+        "/usr/bin/afplay",
+        vec!["-v".into(), format!("{volume:.2}"), file],
+    )]
+}
+
+/// The players to try, in order, for `path` at `volume` (0–1).
+#[cfg(not(any(windows, target_os = "macos")))]
 fn players(path: &Path, volume: f32) -> Vec<(&'static str, Vec<String>)> {
     let file = path.to_string_lossy().into_owned();
     vec![
@@ -147,9 +162,57 @@ pub fn play(kind: &str, complete_sound: &str, volume: f32, custom: Option<PathBu
     });
 }
 
+/// Plays `path` through Windows itself (MCI, which plays what the system has codecs for); false
+/// if it can't. Stops as below.
+#[cfg(windows)]
+fn play_file(path: &Path, volume: f32, turn: u64, cap: Option<Duration>) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Media::Multimedia::mciSendStringW;
+    let send = |parts: &[&std::ffi::OsStr]| -> Option<String> {
+        let mut command: Vec<u16> = parts.iter().flat_map(|p| p.encode_wide()).collect();
+        command.push(0);
+        let mut answer = [0u16; 64];
+        // SAFETY: both strings are ours and NUL-terminated, the length is the buffer's, and no
+        // window is told about anything.
+        let error = unsafe {
+            mciSendStringW(
+                command.as_ptr(),
+                answer.as_mut_ptr(),
+                answer.len() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        let end = answer.iter().position(|c| *c == 0).unwrap_or(0);
+        (error == 0).then(|| String::from_utf16_lossy(&answer[..end]))
+    };
+    let say = |command: String| send(&[command.as_ref()]);
+    let name = format!("prism{turn}");
+    let close = format!("\" type mpegvideo alias {name}");
+    if send(&["open \"".as_ref(), path.as_os_str(), close.as_ref()]).is_none() {
+        return false;
+    }
+    // 0–1000.
+    say(format!(
+        "setaudio {name} volume to {}",
+        (volume * 1000.0).round() as u32
+    ));
+    let started = Instant::now();
+    let played = say(format!("play {name}")).is_some();
+    while played
+        && LATEST.load(Ordering::SeqCst) == turn
+        && started.elapsed() < cap.unwrap_or(PLAY_TIMEOUT)
+        && say(format!("status {name} mode")).is_some_and(|m| m == "playing")
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    say(format!("close {name}"));
+    played
+}
+
 /// Plays `path` with the first installed player that manages to; false if none did. A player
 /// still going after `cap` is stopped and counts as having played; one still going when a newer
 /// sound starts (`turn` is no longer the latest) is stopped too.
+#[cfg(not(windows))]
 fn play_file(path: &Path, volume: f32, turn: u64, cap: Option<Duration>) -> bool {
     for (exe, args) in players(path, volume) {
         let mut cmd = Command::new(exe);
@@ -205,11 +268,35 @@ mod tests {
         assert_eq!(sound_file("complete", "nope"), "complete");
         assert_eq!(sound_file("failed", "kalimba"), "failed");
         assert_eq!(sound_file("queue", "pop"), "queue");
+        assert_eq!(sound_file("added", "kalimba"), "complete-pop");
         for (name, bytes) in SOUNDS {
             assert!(bytes.starts_with(b"RIFF"), "{name} is a WAV file");
         }
     }
 
+    /// Windows plays a sound without any window (Prism in the tray). Silent here: volume 0.
+    #[cfg(windows)]
+    #[test]
+    fn windows_plays_a_file_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("zvuk přidání.wav");
+        let pop = SOUNDS.iter().find(|(n, _)| *n == "complete-pop").unwrap().1;
+        std::fs::write(&path, pop).unwrap();
+        let text = dir.path().join("not a sound.wav");
+        std::fs::write(&text, "nothing").unwrap();
+        assert!(!play_file(&text, 0.0, u64::MAX, None));
+        assert!(!play_file(
+            &dir.path().join("gone.wav"),
+            0.0,
+            u64::MAX,
+            None
+        ));
+        if !play_file(&path, 0.0, u64::MAX, None) {
+            eprintln!("SKIPPED: this computer has no sound device");
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     #[test]
     fn players_get_the_volume_they_understand() {
         let p = players(Path::new("/tmp/a.wav"), 0.6);

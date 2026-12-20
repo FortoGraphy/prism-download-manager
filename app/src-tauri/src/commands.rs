@@ -133,6 +133,16 @@ pub async fn get_batch(core: State<'_, Core>, id: String) -> CmdResult<Option<Ba
     Ok(core.pending_batch(&id))
 }
 
+/// The size of one link in the batch window (`None`: the server doesn't tell).
+#[tauri::command]
+pub async fn batch_link_size(
+    core: State<'_, Core>,
+    id: String,
+    url: String,
+) -> CmdResult<Option<u64>> {
+    Ok(core.batch_link_size(&id, &url).await)
+}
+
 #[tauri::command]
 pub async fn confirm_batch(core: State<'_, Core>, decision: BatchDecision) -> CmdResult<usize> {
     core.confirm_batch(decision).map(|v| v.len()).map_err(err)

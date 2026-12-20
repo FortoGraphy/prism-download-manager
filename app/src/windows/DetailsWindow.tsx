@@ -32,6 +32,12 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
     setFewerState(on);
     saveFewer(kind, on);
   };
+  // The progress window has room for one of the two; it remembers which (the details show both).
+  const [speedShown, setSpeedShownState] = useState(() => readJson(PANEL_KEY)[kind] === "speed");
+  const setSpeedShown = (on: boolean) => {
+    setSpeedShownState(on);
+    writeJson(PANEL_KEY, kind, on ? "speed" : "connections");
+  };
   // The state and an error banner change how tall the content is: fit the window again.
   const shape = `${useApp((s) => s.progress[id]?.status ?? s.items[id]?.status)}|${!!item?.error}`;
   useFitDetails(kind, fewer, !!item, shape);
@@ -61,6 +67,27 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
   const speed = progress?.speed ?? 0;
   const samples = history.length ? [...history.slice(0, -1), speed || history[history.length - 1]] : [];
   const avg = history.length ? history.reduce((a, b) => a + b, 0) / history.length : 0;
+
+  const speedPanel = (
+    <>
+      <SpeedChart samples={samples} height={simple ? 96 : 150} />
+      <div className="sstats">
+        <div className="sstat">
+          <div className="k">{t("Now")}</div>
+          <div className="v tnum">{formatSpeed(speed)}</div>
+        </div>
+        <div className="sstat">
+          <div className="k">{t("Average")}</div>
+          <div className="v tnum">{formatSpeed(avg)}</div>
+        </div>
+        <div className="sstat">
+          <div className="k">{t("Peak")}</div>
+          <div className="v tnum">{formatSpeed(Math.max(0, ...history))}</div>
+        </div>
+      </div>
+    </>
+  );
+  const connectionsName = isTorrent ? t("Peers") : t("Connections");
 
   const setLimit = (bps: number) => {
     setLimitDraft(bps);
@@ -168,9 +195,21 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
 
       {!fewer && (
         <div className={`panel${simple ? " panel--single" : ""}`}>
-          <div className="panel__conn">
-            <div className="ph">{isTorrent ? t("Peers") : t("Connections")}</div>
-            {status === "completed" ? (
+          <div className={simple && speedShown ? "panel__speed" : "panel__conn"}>
+            {simple ? (
+              <div className="ph ph--tabs" role="tablist">
+                {[false, true].map((on) => (
+                  <button key={String(on)} type="button" role="tab" aria-selected={speedShown === on} className={`pane__tab${speedShown === on ? " on" : ""}`} onClick={() => setSpeedShown(on)}>
+                    {on ? t("Speed") : connectionsName}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="ph">{connectionsName}</div>
+            )}
+            {simple && speedShown ? (
+              speedPanel
+            ) : status === "completed" ? (
               <p className="lanes__empty">{t("Download complete.")}</p>
             ) : isTorrent ? (
               <PeerLanes peers={torrent?.peers ?? []} max={12} />
@@ -183,21 +222,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
               <div className="ph">
                 {t("Speed")} <span>{t("last 60 s")}</span>
               </div>
-              <SpeedChart samples={samples} height={150} />
-              <div className="sstats">
-                <div className="sstat">
-                  <div className="k">{t("Now")}</div>
-                  <div className="v tnum">{formatSpeed(speed)}</div>
-                </div>
-                <div className="sstat">
-                  <div className="k">{t("Average")}</div>
-                  <div className="v tnum">{formatSpeed(avg)}</div>
-                </div>
-                <div className="sstat">
-                  <div className="k">{t("Peak")}</div>
-                  <div className="v tnum">{formatSpeed(Math.max(0, ...history))}</div>
-                </div>
-              </div>
+              {speedPanel}
             </div>
           )}
         </div>
@@ -255,6 +280,7 @@ const SHOW_EVERY_MS = 500;
 
 const FEWER_KEY = "prism.details.fewer";
 const HEIGHT_KEY = "prism.details.height";
+const PANEL_KEY = "prism.details.panel";
 /** The smallest size of each kind with every detail shown (as in `src-tauri/src/windows.rs`). */
 const FULL_MIN: Record<string, [number, number]> = { details: [640, 480], progress: [640, 340] };
 

@@ -418,7 +418,17 @@ pub(crate) async fn run(
 
     // Resume or fresh start.
     let mut fixed = None;
+    let mut destination = req.destination.clone();
     let resume = match resume {
+        // Another download has this name by now (this one's part file was deleted): starting over
+        // under a new name, or both would write into one file.
+        Some(r) if !crate::parts::try_claim(&r.part_path, job.id) => {
+            destination.conflict = crate::ConflictPolicy::Rename;
+            job.emit(DownloadEvent::Restarted {
+                reason: "the unfinished file is gone; starting over".into(),
+            });
+            None
+        }
         Some(r) if r.kind == ResumeKind::Ftp && r.resumable && probe.resumable => {
             let same = r.total_size == probe.size
                 && (r.last_modified.is_none()
@@ -433,7 +443,7 @@ pub(crate) async fn run(
                     job.emit(DownloadEvent::Restarted {
                         reason: e.to_string(),
                     });
-                    let _ = std::fs::remove_file(&r.part_path);
+                    crate::parts::remove(&r.part_path, job.id);
                     fixed = Some(r.final_path.clone());
                     None
                 }
@@ -443,7 +453,7 @@ pub(crate) async fn run(
             job.emit(DownloadEvent::Restarted {
                 reason: "the download cannot be resumed; starting over".into(),
             });
-            let _ = std::fs::remove_file(&r.part_path);
+            crate::parts::remove(&r.part_path, job.id);
             fixed = Some(r.final_path.clone());
             None
         }
@@ -474,11 +484,12 @@ pub(crate) async fn run(
         }
         None => {
             let prepared = match transfer::prepare_destination(
-                &req.destination,
+                &destination,
                 &probe.info.file_name,
                 &cfg.temp_suffix,
                 probe.size.filter(|_| ranged),
                 fixed.as_deref(),
+                job.id,
             ) {
                 Ok(p) => p,
                 Err(e) => return (Err(e), None),
@@ -502,6 +513,7 @@ pub(crate) async fn run(
         m.last_modified = probe.info.last_modified.clone();
         m.resumable = ranged;
         m.part_path = Some(paths.part.clone());
+        crate::parts::claim(&paths.part, job.id);
         m.final_path = Some(paths.final_path.clone());
     }
     let writer = match Writer::spawn(

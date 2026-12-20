@@ -6,7 +6,8 @@
 //! are written into a hidden work folder first, which becomes that folder only when everything
 //! is out, so a half-extracted folder never shows up and a failure leaves nothing behind.
 //!
-//! Every entry's path is checked: `..`, roots and drives make it skip, as do links (a link is
+//! Every entry's path is checked: `..` makes it skip, a root or a drive in front is dropped (as
+//! 7-Zip and WinRAR do), and links are skipped (a link is
 //! never created, so nothing written later can follow one out of the folder). Nothing is
 //! overwritten: two entries with the same name keep both (`a (2).txt`). An archive that would
 //! unpack to far more than it weighs, to more files than any real one holds, or to more than the
@@ -290,12 +291,22 @@ fn next_part_name(parts: &[PathBuf]) -> String {
     last
 }
 
-/// Deletes an archive's files (after everything in it was extracted).
+/// Deletes an archive's files (after everything in it was extracted). Windows: an antivirus or a
+/// preview may hold one for a moment, so it is tried for a few seconds. Blocking.
 pub fn delete_parts(parts: &[PathBuf]) -> io::Result<()> {
     for p in parts {
-        match fs::remove_file(p) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
+        let mut tries = 0u64;
+        loop {
+            match fs::remove_file(p) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    tries += 1;
+                    if tries > 10 {
+                        return Err(e);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100 * tries));
+                }
+                _ => break,
+            }
         }
     }
     Ok(())
@@ -478,7 +489,9 @@ impl Job<'_> {
             ),
             Format::TarZst => untar(ZstdFrames::new(BufReader::new(self.source()?)), &mut out),
         };
-        let done = result.and_then(|()| Ok(move_into_place(&work, parent, &self.detected.stem)?));
+        let done = result
+            .and_then(|()| out.anything())
+            .and_then(|()| Ok(move_into_place(&work, parent, &self.detected.stem)?));
         match done {
             Ok(folder) => Ok(Extracted {
                 folder,
@@ -521,8 +534,8 @@ impl Job<'_> {
                 .name()
                 .map(|n| n.into_owned())
                 .unwrap_or_else(|_| String::from_utf8_lossy(entry.name_raw()).into_owned());
-            let rel = match (entry.enclosed_name(), safe_relative(&name)) {
-                (Some(_), Some(rel)) if !entry.is_symlink() => rel,
+            let rel = match safe_relative(&name) {
+                Some(rel) if !entry.is_symlink() => rel,
                 _ => {
                     out.skip(&name);
                     continue;
@@ -700,7 +713,23 @@ impl Out {
         Ok(())
     }
 
+    /// An archive nothing came out of isn't a success: it left an empty folder behind (#439).
+    fn anything(&self) -> Res<()> {
+        match (self.files, self.entries, self.skipped) {
+            (0, 0, _) => Err(ExtractError::Damaged("there is nothing in it".into())),
+            (0, _, n) if n > 0 => Err(ExtractError::Unsupported(
+                "it has only links or files that belong outside its folder".into(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     fn skip(&mut self, name: &str) {
+        // `./` (`tar czf x.tar.gz .` starts with it) is the folder itself: nothing is left out,
+        // and the archive may be deleted after extracting (#439).
+        if name.split(['/', '\\']).all(|p| matches!(p, "" | ".")) {
+            return;
+        }
         tracing::warn!("extract: skipped {name:?} (a link or a path outside the folder)");
         self.skipped += 1;
     }
@@ -820,24 +849,21 @@ fn set_mode(path: &Path, exec: bool) {
 #[cfg(not(unix))]
 fn set_mode(_: &Path, _: bool) {}
 
-/// An entry's path made safe to put under the folder: `\` and `/` both separate folders, `.` is
-/// dropped, and `..`, a root or a drive make it `None`. Each name is made valid on every system
-/// (no `:` or `?`, no `CON`).
+/// An entry's path made safe to put under the folder: `\` and `/` both separate folders, `.`, a
+/// root and a drive in front are dropped, and `..` makes it `None`. Each name is made valid on
+/// every system (no `:` or `?`, no `CON`).
 fn safe_relative(name: &str) -> Option<PathBuf> {
     let unified = name.replace('\\', "/");
-    if unified.starts_with('/') {
-        return None;
-    }
     let mut out = PathBuf::new();
-    for part in unified.split('/') {
+    for (i, part) in unified.split('/').enumerate() {
         match part {
             "" | "." => continue,
             ".." => return None,
             _ => {}
         }
         // "C:" at the start: a drive ("C:x" is made "C_x" below).
-        if out.as_os_str().is_empty() && part.len() == 2 && part.as_bytes()[1] == b':' {
-            return None;
+        if i == 0 && part.len() == 2 && part.as_bytes()[1] == b':' {
+            continue;
         }
         let clean = prism_engine::filename::sanitize(part);
         let mut comps = Path::new(&clean).components();
@@ -895,21 +921,52 @@ fn clear_read_only(dir: &Path) {
 #[cfg(not(windows))]
 fn clear_read_only(_: &Path) {}
 
-/// Renames the work folder to the archive's name. Windows: a scanner may still be reading a file
-/// that was just written, which holds the folder for a moment.
+/// Renames the work folder to the archive's name. Windows: an antivirus may still be reading a
+/// file that was just written (or Explorer shows the folder), which holds the folder. When that
+/// takes too long, its contents are moved one by one; giving up here deleted the extracted files
+/// and left an empty folder (#439).
 fn move_into_place(work: &Path, parent: &Path, stem: &str) -> io::Result<PathBuf> {
-    let mut tries = 0u64;
-    loop {
+    let mut last = None;
+    for pause in MOVE_PAUSES {
+        std::thread::sleep(std::time::Duration::from_millis(pause));
         let folder = free_folder(parent, stem);
         match fs::rename(work, &folder) {
             Ok(()) => return Ok(folder),
-            Err(e) if tries < 6 && e.kind() == io::ErrorKind::PermissionDenied => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(100 * tries));
-            }
-            Err(e) => return Err(e),
+            Err(e) => last = Some(e),
         }
     }
+    if let Some(e) = last {
+        tracing::info!("extract: the folder is in use ({e}); moving the files one by one");
+    }
+    let folder = free_folder(parent, stem);
+    fs::create_dir(&folder)?;
+    if let Err(e) = move_contents(work, &folder) {
+        remove_work_folder(&folder);
+        return Err(e);
+    }
+    remove_work_folder(work);
+    Ok(folder)
+}
+
+/// Waits before each try to rename the work folder, in ms.
+const MOVE_PAUSES: [u64; 8] = [0, 50, 100, 200, 300, 400, 500, 800];
+
+/// Moves what is in `from` into the folder `to`; a file another program holds is copied.
+fn move_contents(from: &Path, to: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (path, target) = (entry.path(), to.join(entry.file_name()));
+        if fs::rename(&path, &target).is_ok() {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::create_dir(&target)?;
+            move_contents(&path, &target)?;
+        } else {
+            fs::copy(&path, &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// `name`, or `name (2)`, `name (3)`… whichever doesn't exist yet.
@@ -1092,9 +1149,14 @@ mod rar {
         Ok(any)
     }
 
-    /// A link (a Unix one keeps its type in the mode; Windows ones are reparse points).
+    /// A link (a Unix one keeps its type in the mode; Windows ones are reparse points). 0x400 in a
+    /// Unix mode (a file's or a folder's) is setgid, not a link.
     fn is_link(attr: u32) -> bool {
-        attr & 0xF000 == 0xA000 || attr & 0x400 != 0
+        match attr & 0xF000 {
+            0xA000 => true,
+            0x8000 | 0x4000 => false,
+            _ => attr & 0x400 != 0,
+        }
     }
 
     pub(super) fn extract(first: &Path, out: &mut Out, password: Option<&str>) -> Res<()> {
@@ -1328,11 +1390,20 @@ mod tests {
         assert_eq!(safe_relative("./a//b"), Some(PathBuf::from("a").join("b")));
         assert_eq!(safe_relative("../etc/passwd"), None);
         assert_eq!(safe_relative("a/../../b"), None);
-        assert_eq!(safe_relative("/etc/passwd"), None);
-        assert_eq!(safe_relative("\\\\server\\share\\x"), None);
-        assert_eq!(safe_relative("C:\\Windows\\x.dll"), None);
-        assert_eq!(safe_relative("C:/x.dll"), None);
+        assert_eq!(safe_relative("/../etc/passwd"), None);
+        assert_eq!(safe_relative("C:\\..\\x.dll"), None);
+        assert_eq!(safe_relative("C:"), None);
+        assert_eq!(safe_relative("/"), None);
         assert_eq!(safe_relative(""), None);
+        // A root or a drive in front is dropped: the file goes into the folder all the same.
+        let inside = |a: &str, b: &str| Some(PathBuf::from(a).join(b));
+        assert_eq!(safe_relative("/etc/passwd"), inside("etc", "passwd"));
+        assert_eq!(safe_relative("\\\\server\\x"), inside("server", "x"));
+        assert_eq!(
+            safe_relative("C:\\Windows\\x.dll"),
+            inside("Windows", "x.dll")
+        );
+        assert_eq!(safe_relative("C:/x.dll"), Some(PathBuf::from("x.dll")));
         // Names Windows can't have are made valid instead.
         assert_eq!(safe_relative("CON"), Some(PathBuf::from("_CON")));
         assert_eq!(safe_relative("a:b?.txt"), Some(PathBuf::from("a_b_.txt")));
@@ -1373,7 +1444,71 @@ mod tests {
         let out = extract(&a, &[]).unwrap();
         assert!(!dir.path().join("outside.txt").exists());
         assert!(out.folder.join("ok.txt").exists());
-        assert_eq!((out.files, out.skipped), (1, 2));
+        assert!(out.folder.join("abs.txt").exists());
+        assert_eq!((out.files, out.skipped), (2, 1));
+    }
+
+    /// #439: `tar czf x.tar.gz .` puts the folder itself (`./`) into the archive. It counted as left
+    /// out, so "Delete the archive after extracting" kept the archive.
+    #[test]
+    fn the_folder_itself_is_not_an_entry_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("dot.tar");
+        let mut w = tar::Builder::new(File::create(&a).unwrap());
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Directory);
+        h.set_mode(0o755);
+        h.set_size(0);
+        w.append_data(&mut h, "./", io::empty()).unwrap();
+        let mut h = tar::Header::new_gnu();
+        h.set_mode(0o644);
+        h.set_size(3);
+        w.append_data(&mut h, "./a.txt", &b"one"[..]).unwrap();
+        w.finish().unwrap();
+        drop(w);
+        let out = extract(&a, &[]).unwrap();
+        assert_eq!((out.files, out.skipped), (1, 0));
+        assert_eq!(names(&out.folder), ["a.txt"]);
+    }
+
+    /// #439: an archive nothing came out of left an empty folder named after it.
+    #[test]
+    fn an_archive_without_files_to_extract_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = dir.path().join("empty.zip");
+        zip_with(&empty, &[]);
+        assert!(matches!(
+            extract(&empty, &[]),
+            Err(ExtractError::Damaged(_))
+        ));
+        let outside = dir.path().join("outside.zip");
+        zip_with(&outside, &[("../a.txt", b"x"), ("../../b.txt", b"x")]);
+        assert!(matches!(
+            extract(&outside, &[]),
+            Err(ExtractError::Unsupported(_))
+        ));
+        assert_eq!(names(dir.path()), ["empty.zip", "outside.zip"]);
+    }
+
+    /// #439: another program (an antivirus, Explorer) keeps a file of the work folder open, so
+    /// Windows doesn't let the folder be renamed. The files still end up in place.
+    #[test]
+    fn a_folder_in_use_is_moved_file_by_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join(".a.prism-extract-00");
+        fs::create_dir_all(work.join("sub")).unwrap();
+        fs::write(work.join("a.txt"), b"one").unwrap();
+        fs::write(work.join("sub").join("b.txt"), b"two").unwrap();
+        let mut open = File::options();
+        open.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut open, 1);
+        let held = open.open(work.join("sub").join("b.txt")).unwrap();
+        let out = move_into_place(&work, dir.path(), "a").unwrap();
+        assert_eq!(out, dir.path().join("a"));
+        assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"one");
+        assert_eq!(fs::read(out.join("sub").join("b.txt")).unwrap(), b"two");
+        drop(held);
     }
 
     #[test]

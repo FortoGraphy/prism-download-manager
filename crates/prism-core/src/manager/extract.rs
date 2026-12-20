@@ -280,16 +280,18 @@ impl Core {
             Ok(done) => {
                 let settings = self.settings();
                 // Only when every entry came out.
-                let deleted = settings.archives.delete_after
-                    && done.skipped == 0
-                    && !torrent
-                    && match archive::delete_parts(&done.parts) {
-                        Ok(()) => true,
-                        Err(e) => {
-                            tracing::warn!("couldn't delete the extracted archive: {e}");
-                            false
-                        }
-                    };
+                let deleted = if settings.archives.delete_after && done.skipped == 0 && !torrent {
+                    let parts = done.parts.clone();
+                    let gone = tokio::task::spawn_blocking(move || archive::delete_parts(&parts))
+                        .await
+                        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+                    if let Err(e) = &gone {
+                        tracing::warn!("couldn't delete the extracted archive: {e}");
+                    }
+                    gone.is_ok()
+                } else {
+                    false
+                };
                 if remember
                     && let Some(p) = &password
                     && !settings.archives.passwords.contains(p)

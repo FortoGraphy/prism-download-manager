@@ -174,7 +174,7 @@ pub(crate) async fn prepare_refresh(
     }
     let mut probe_request = req.clone();
     probe_request.max_retries = Some(0);
-    setup(engine, job, &probe_request, Some(state), None).await
+    setup(engine, job, &probe_request, Some(state), None, true).await
 }
 
 /// Fetches `[0, 1)` of `url` and returns `(total, strong etag, final url)`.
@@ -282,7 +282,7 @@ pub(crate) async fn run(
         let mut setup = if let Some(prepared) = prepared.take() {
             prepared
         } else {
-            match setup(&engine, &job, &req, resume.take(), one_piece.clone()).await {
+            match setup(&engine, &job, &req, resume.take(), one_piece.clone(), false).await {
                 Ok(s) => s,
                 Err(e) => return (Err(e), None),
             }
@@ -320,7 +320,7 @@ pub(crate) async fn run(
                     .into(),
             });
             setup.writer.discard().await;
-            let _ = std::fs::remove_file(&setup.prepared_paths.part);
+            crate::parts::remove(&setup.prepared_paths.part, job.id);
             one_piece = Some(setup.prepared_paths.final_path.clone());
             continue;
         }
@@ -364,9 +364,9 @@ async fn transfer_once(
     // A link that expires within minutes refuses every connection opened later, so it gets the
     // one a browser uses, reading to the end in one request (#199: itch.io's links last a minute;
     // the extra connections were refused one by one and the download stopped at 15%).
-    let short_lived = super::expires_soon(&req.url) || one_piece;
+    let short_lived = super::one_request_only(&req.url) || one_piece;
     if short_lived {
-        tracing::info!("short-lived signed link: one connection, one request");
+        tracing::info!("a link for one request: one connection");
     }
     let requested = if ranged && !short_lived {
         engine.connections(req.connections)
@@ -427,7 +427,7 @@ pub(crate) struct Setup {
     table: Arc<SegmentTable>,
     writer: Arc<Writer>,
     first: Option<(HttpFetcher, InitialStream<super::fetcher::HttpStream>)>,
-    prepared_paths: Paths,
+    pub(crate) prepared_paths: Paths,
     /// Bytes the table had when the transfer started.
     downloaded_before: u64,
 }
@@ -440,6 +440,7 @@ async fn setup(
     req: &DownloadRequest,
     resume: Option<ResumeState>,
     one_piece: Option<PathBuf>,
+    preparing_refresh: bool,
 ) -> Result<Setup, EngineError> {
     let cfg = engine.config();
     let max_retries = req.max_retries.unwrap_or(cfg.max_retries);
@@ -447,19 +448,36 @@ async fn setup(
     if req.strict_resume {
         let state = resume.as_ref().ok_or(EngineError::ValidatorMismatch)?;
         validate_refresh_resume(req, state)?;
+        if if preparing_refresh {
+            crate::parts::is_taken(&state.part_path, job.id)
+        } else {
+            !crate::parts::try_claim(&state.part_path, job.id)
+        } {
+            return Err(EngineError::ValidatorMismatch);
+        }
         state.verify_against_disk()?;
     }
     // A verified refresh never falls back to deleting a partial and restarting.
     let mut fixed_path = one_piece;
+    let mut destination = req.destination.clone();
     let resume = match resume {
         resume if req.strict_resume => resume,
+        // Another download has this name by now (this one's part file was deleted): starting over
+        // under a new name, or both would write into one file.
+        Some(r) if !crate::parts::try_claim(&r.part_path, job.id) => {
+            destination.conflict = crate::ConflictPolicy::Rename;
+            job.emit(DownloadEvent::Restarted {
+                reason: "the unfinished file is gone; starting over".into(),
+            });
+            None
+        }
         Some(r) if r.kind == ResumeKind::Http && r.resumable => match r.verify_against_disk() {
             Ok(()) => Some(r),
             Err(e) => {
                 job.emit(DownloadEvent::Restarted {
                     reason: e.to_string(),
                 });
-                let _ = std::fs::remove_file(&r.part_path);
+                crate::parts::remove(&r.part_path, job.id);
                 fixed_path = Some(r.final_path.clone());
                 None
             }
@@ -468,7 +486,7 @@ async fn setup(
             job.emit(DownloadEvent::Restarted {
                 reason: "the download cannot be resumed; starting over".into(),
             });
-            let _ = std::fs::remove_file(&r.part_path);
+            crate::parts::remove(&r.part_path, job.id);
             fixed_path = Some(r.final_path.clone());
             None
         }
@@ -505,7 +523,7 @@ async fn setup(
         None => {
             let use_ranges = req.method == HttpMethod::Get && !single;
             // A link that expires within minutes is read in one request from the start (#199).
-            let short_lived = super::expires_soon(&req.url) || single;
+            let short_lived = super::one_request_only(&req.url) || single;
             let first_chunk = (!short_lived).then_some(min_request);
             let probe = with_retries!(job, max_retries, fetcher.probe(first_chunk, use_ranges))
                 .map_err(|e| match e {
@@ -528,11 +546,12 @@ async fn setup(
             });
             job.emit(DownloadEvent::Probed(probe.info.clone()));
             let prepared = transfer::prepare_destination(
-                &req.destination,
+                &destination,
                 &probe.info.file_name,
                 &cfg.temp_suffix,
                 total.filter(|_| ranged),
                 fixed_path.as_deref(),
+                job.id,
             )?;
             record_meta(job, &ctx, &probe.info, total, ranged, &prepared);
             let Prepared {
@@ -614,6 +633,7 @@ fn record_meta(
     m.resumable = ranged;
     m.part_path = Some(p.part_path.clone());
     m.final_path = Some(p.final_path.clone());
+    crate::parts::claim(&p.part_path, job.id);
 }
 
 #[allow(clippy::too_many_arguments)]

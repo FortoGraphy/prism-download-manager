@@ -549,3 +549,79 @@ async fn dash_real_stream_mux_with_ffmpeg() {
         "{streams:?}"
     );
 }
+
+/// #447: the picture and the sound are two streams, and there was no ffmpeg yet: the video came
+/// out silent, its sound in a file next to it. ffmpeg is fetched first now; and a stream whose
+/// sound track turns out to be empty keeps whatever sound the video has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_with_separate_sound_gets_an_ffmpeg() {
+    if !ffmpeg_available() {
+        eprintln!("SKIPPED: ffmpeg not found");
+        return;
+    }
+    let src = tempfile::tempdir().unwrap();
+    let picture = [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=duration=4:size=320x240:rate=25",
+    ];
+    let sound = ["-f", "lavfi", "-i", "sine=frequency=440:duration=4"];
+    let cut = ["-f", "segment", "-segment_time", "2"];
+    let run = |args: &[&[&str]]| ffmpeg(src.path(), &args.concat());
+    run(&[&picture, &["-c:v", "mpeg2video"], &cut, &["v%d.ts"]]);
+    run(&[&sound, &["-c:a", "aac"], &cut, &["a%d.aac"]]);
+    run(&[
+        &picture,
+        &sound,
+        &["-c:v", "mpeg2video", "-c:a", "aac"],
+        &cut,
+        &["both%d.ts"],
+    ]);
+    let read = |prefix: &str| -> Vec<Bytes> {
+        sorted_files(src.path(), prefix)
+            .iter()
+            .map(|p| Bytes::from(std::fs::read(p).unwrap()))
+            .collect()
+    };
+    // The sound track of the second stream holds only the picture.
+    for (video, audio) in [(read("v"), read("a")), (read("both"), read("v"))] {
+        let fixture = HlsFixture {
+            variants: vec![HlsVariant {
+                bandwidth: 500_000,
+                resolution: Some((320, 240)),
+                segments: video,
+                init: None,
+            }],
+            audio: Some(audio),
+            segment_duration: 2.0,
+            media_sequence: 0,
+            key: None,
+            explicit_iv: None,
+            byte_ranges: false,
+            encrypt_init: false,
+        };
+        let srv = server(ServerConfig {
+            hls: Some(fixture),
+            ..Default::default()
+        })
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let no_ffmpeg = prism_engine::Engine::new(prism_engine::EngineConfig {
+            ffmpeg_path: Some(dir.path().join("no-ffmpeg-here")),
+            ..Default::default()
+        });
+        let h = no_ffmpeg.start_media_with(
+            media_request(&srv.url("/hls/master.m3u8"), dir.path(), true),
+            None,
+            vec![],
+            Some(Box::pin(async { Some("ffmpeg".into()) })),
+        );
+        let done = wait(&h, 60).await.unwrap();
+        assert_eq!(done.path, dir.path().join("master.mp4"));
+        assert!(done.warning.is_none() && done.extra_files.is_empty());
+        let streams = ffprobe_streams(&done.path);
+        assert!(streams.contains(&"video".to_string()), "{streams:?}");
+        assert!(streams.contains(&"audio".to_string()), "{streams:?}");
+    }
+}

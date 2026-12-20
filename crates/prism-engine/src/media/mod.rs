@@ -647,6 +647,9 @@ fn stopped(job: &JobShared) -> EngineError {
     }
 }
 
+/// Gets an ffmpeg (say, by downloading it) when a stream can't do without one.
+pub type FindFfmpeg = std::pin::Pin<Box<dyn Future<Output = Option<PathBuf>> + Send>>;
+
 /// Entry point of a media job.
 pub(crate) async fn run(
     engine: Arc<EngineInner>,
@@ -654,11 +657,12 @@ pub(crate) async fn run(
     req: MediaRequest,
     resume: Option<ResumeState>,
     extra_limiters: Vec<Arc<RateLimiter>>,
+    find_ffmpeg: Option<FindFfmpeg>,
     mut cmd_rx: tokio::sync::mpsc::UnboundedReceiver<Command>,
 ) -> (Result<Completed, EngineError>, Option<ResumeState>) {
     let run_started = Instant::now();
     let r = tokio::select! {
-        r = run_inner(&engine, &job, &req, resume, extra_limiters, run_started) => r,
+        r = run_inner(&engine, &job, &req, resume, extra_limiters, find_ffmpeg, run_started) => r,
         // Media jobs accept no live commands except the speed limit (handled by the limiter);
         // reject URL changes explicitly.
         _ = async {
@@ -696,6 +700,7 @@ async fn run_inner(
     req: &MediaRequest,
     resume: Option<ResumeState>,
     extra_limiters: Vec<Arc<RateLimiter>>,
+    find_ffmpeg: Option<FindFfmpeg>,
     run_started: Instant,
 ) -> MediaResult {
     let cfg = engine.config();
@@ -745,8 +750,24 @@ async fn run_inner(
             message: "the stream has no segments".into(),
         }));
     }
-    let ffmpeg = remux::ffmpeg_path(cfg.ffmpeg_path.as_deref());
-    let can_remux = req.remux && remux::available(&ffmpeg).await;
+    let mut ffmpeg = remux::ffmpeg_path(cfg.ffmpeg_path.as_deref());
+    let mut can_remux = req.remux && remux::available(&ffmpeg).await;
+    // The picture and the sound are two streams: without ffmpeg the video would be silent, with
+    // the sound in a file of its own (#447).
+    if req.remux
+        && !can_remux
+        && plan.tracks.len() > 1
+        && let Some(find) = find_ffmpeg
+    {
+        let found = tokio::select! {
+            found = find => found,
+            _ = job.stop.cancelled() => return Err(Box::new((stopped(job), resume))),
+        };
+        if let Some(path) = found {
+            can_remux = remux::available(&path).await;
+            ffmpeg = path;
+        }
+    }
 
     // Destination and work directory.
     let (final_path, work_dir, done) = match resume.filter(|r| r.kind == ResumeKind::Media) {

@@ -105,6 +105,8 @@ pub(crate) struct State {
     pub categories: Vec<Category>,
     pub queues: Vec<Queue>,
     pub jobs: HashMap<String, Job>,
+    /// Items whose job is being made (see [`Core::start_item`]).
+    pub starting: HashSet<String>,
     pub captures: HashMap<String, capture::PendingCapture>,
     pub batches: HashMap<String, BatchInfo>,
     pub videos: HashMap<String, VideoCapture>,
@@ -138,6 +140,8 @@ pub(crate) struct Inner {
     pub ext_seen: std::sync::atomic::AtomicI64,
     /// ffmpeg resolved by the video service (managed or system), for the engine's remuxer.
     pub ffmpeg_path: Mutex<Option<PathBuf>>,
+    /// When a failed video last made Prism look for a newer yt-dlp.
+    pub ytdlp_checked: Mutex<Option<std::time::Instant>>,
     /// One `probe_video` per page at a time: a second request waits for the first's result.
     pub probe_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Version the browser extension reported in its last hello, and how the browser installed
@@ -235,6 +239,7 @@ impl Core {
             speed_history: HashMap::new(),
             dirty: HashSet::new(),
             queue_was_busy: HashSet::new(),
+            starting: HashSet::new(),
             last_schedule_tick: chrono::Local::now().naive_local(),
         };
         let core = Core(Arc::new(Inner {
@@ -258,6 +263,7 @@ impl Core {
                     .unwrap_or(0),
             ),
             ffmpeg_path: Mutex::new(None),
+            ytdlp_checked: Mutex::new(None),
             probe_locks: Mutex::new(HashMap::new()),
             ext_version: Mutex::new(ext_version),
             ext_install_type: Mutex::new(ext_install_type),
@@ -574,7 +580,7 @@ impl Core {
                 .get(id)
                 .cloned()
                 .ok_or_else(|| anyhow!("unknown item"))?;
-            if (job.is_some() || item.status.is_active())
+            if (job.is_some() || state.starting.contains(id) || item.status.is_active())
                 && item.kind == ItemKind::Http
                 && let Some(next) = &new_url
             {
@@ -691,30 +697,41 @@ impl Core {
     pub(crate) fn start_item(&self, id: &str) -> Result<()> {
         let item = {
             let mut st = self.0.state.lock();
-            if st.jobs.contains_key(id) {
+            // Two callers at once (a click and the queue) must not make two jobs for one file.
+            if st.jobs.contains_key(id) || st.starting.contains(id) {
                 return Ok(());
             }
             let item = st
                 .items
-                .get_mut(id)
+                .get(id)
+                .cloned()
                 .ok_or_else(|| anyhow!("unknown item"))?;
-            if item.trashed
-                || item.status.is_active()
-                || item.status == Status::Completed
-                || item.kind == ItemKind::Received
-            {
+            // A received file (Prism Send) has nothing to download.
+            if item.trashed || item.status == Status::Completed || item.kind == ItemKind::Received {
                 return Ok(());
             }
-            item.status = Status::Connecting;
-            item.error = None;
-            item.last_try_at = Some(now_ms());
-            item.clone()
+            st.starting.insert(id.to_string());
+            item
         };
-        self.with_item(id, |_| {});
-        let job = jobs::spawn(self, &item)?;
-        self.0.state.lock().jobs.insert(id.to_string(), job);
+        self.with_item(id, |i| {
+            i.status = Status::Connecting;
+            i.error = None;
+            i.last_try_at = Some(now_ms());
+        });
+        let job = jobs::spawn(self, &item);
+        {
+            let mut st = self.0.state.lock();
+            st.starting.remove(id);
+            st.jobs.insert(id.to_string(), job?);
+        }
         platform_keep_awake(self);
         Ok(())
+    }
+
+    /// Whether the item has a newer job than `serial`.
+    pub(crate) fn started_again(&self, id: &str, serial: u64) -> bool {
+        let st = self.0.state.lock();
+        st.starting.contains(id) || st.jobs.get(id).is_some_and(|j| j.serial() != serial)
     }
 
     pub fn pause_items(&self, ids: &[String]) {
@@ -873,21 +890,26 @@ impl Core {
                 if let Some(job) = job {
                     job.cancel(delete_files);
                 }
-                if item.kind == ItemKind::Torrent
-                    && let (Some(t), Some(hash)) = (self.0.torrent.get(), jobs::torrent_hash(&item))
-                {
-                    let _ = t.remove(&hash, delete_files).await;
+                if item.kind == ItemKind::Torrent {
+                    self.forget_torrent(&item, delete_files).await;
                 }
-            } else if let Some(job) = self.0.state.lock().jobs.get(id) {
+            } else {
                 // Into the trash: pause (not cancel) so the resume point is saved and the
                 // download continues where it stopped once it is restored.
-                job.pause();
+                if let Some(job) = self.0.state.lock().jobs.get(id) {
+                    job.pause();
+                }
+                // A torrent leaves the session, or it keeps its files open and the next start
+                // loads it again (#428). Restored, it is added again and its data checked.
+                if item.kind == ItemKind::Torrent {
+                    self.forget_torrent(&item, false).await;
+                }
             }
             if delete_files {
-                remove_item_files(&item);
+                remove_item_files(&item, &self.files_of_others(&item));
             } else if leaving_list && item.status != Status::Completed {
                 // A partial file can't be resumed once its item is gone: don't leave it behind.
-                remove_partial_files(&item);
+                remove_partial_files(&item, &self.files_of_others(&item));
             }
             if !leaving_list {
                 self.with_item(id, |i| {
@@ -913,6 +935,67 @@ impl Core {
             self.emit(CoreEvent::ItemsRemoved(removed));
         }
         Ok(())
+    }
+
+    /// The files on disk that belong to the list's other items. Two items can have the same name
+    /// (one failed or its file was moved away, then the other came): deleting one used to delete
+    /// the file the other was still writing (#392, #433).
+    fn files_of_others(&self, item: &DownloadItem) -> FilesOfOthers {
+        let st = self.0.state.lock();
+        let mut files = FilesOfOthers::default();
+        for other in st.items.values().filter(|o| o.id != item.id) {
+            let running = st.jobs.get(&other.id).and_then(Job::part_path);
+            files.0.extend(
+                running
+                    .or_else(|| resume_part_path(other))
+                    .map(|p| path_key(&p)),
+            );
+            let newer = item.status != Status::Completed || other.finished_at > item.finished_at;
+            if other.status == Status::Completed && newer && !other.file_name.is_empty() {
+                files.0.insert(path_key(&other.path()));
+            }
+        }
+        files
+    }
+
+    /// Takes an item's torrent out of the session and, when asked, deletes its files. Another
+    /// item with the same torrent keeps it.
+    async fn forget_torrent(&self, item: &DownloadItem, delete_files: bool) {
+        let hash = jobs::torrent_hash(item);
+        if hash
+            .as_ref()
+            .is_some_and(|h| self.torrent_in_use(h, &item.id))
+        {
+            return;
+        }
+        let removed = match (self.0.torrent.get(), hash) {
+            (Some(t), Some(hash)) => t.remove(&hash, delete_files).await.is_ok(),
+            _ => false,
+        };
+        // Finished, trashed before, or Prism just started: the session doesn't know it, and a
+        // torrent with several files is a folder, not one file.
+        if delete_files
+            && !removed
+            && let Some(meta) = jobs::torrent_layout(item)
+        {
+            let dir = item.save_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let all: Vec<usize> = meta.files.iter().map(|f| f.index).collect();
+                prism_torrent::delete_files(&dir, &meta, &all);
+            })
+            .await;
+        }
+    }
+
+    /// Whether another download in the list (not finished, not in the trash) has this torrent.
+    pub(crate) fn torrent_in_use(&self, hash: &str, but: &str) -> bool {
+        self.0.state.lock().items.values().any(|i| {
+            i.id != but
+                && i.kind == ItemKind::Torrent
+                && !i.trashed
+                && i.status != Status::Completed
+                && jobs::torrent_hash(i).is_some_and(|h| h.eq_ignore_ascii_case(hash))
+        })
     }
 
     pub fn restore_items(&self, ids: &[String]) {
@@ -979,7 +1062,7 @@ impl Core {
         if item.kind == ItemKind::Received {
             return Err(anyhow!("A received file can't be downloaded again"));
         }
-        remove_item_files(&item);
+        remove_item_files(&item, &self.files_of_others(&item));
         self.with_item(id, |i| {
             i.downloaded = 0;
             i.resume = None;
@@ -1129,6 +1212,14 @@ impl Core {
 
     async fn handle_outcome(&self, outcome: JobOutcome) {
         let id = outcome.id.clone();
+        // A job can end before `start_item` has put it on the list.
+        while self.0.state.lock().starting.contains(&id) {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        if self.started_again(&id, outcome.serial) {
+            // "Download again" while it ran: the old job's end says nothing about the new one.
+            return;
+        }
         self.0.state.lock().jobs.remove(&id);
         platform_keep_awake(self);
         match outcome.result {
@@ -1285,8 +1376,8 @@ impl Core {
     }
 
     /// Which saved torrents the session should load again: the ones of downloads that aren't
-    /// finished. A finished torrent loaded again holds its files open and brings deleted ones
-    /// back (#82). Torrents no download knows are dropped too, unless an unfinished torrent's
+    /// finished or in the trash (#428). Such a torrent loaded again holds its files open and
+    /// brings deleted ones back (#82). Torrents no download knows are dropped too, unless an unfinished torrent's
     /// hash isn't known yet (it might be that one).
     fn torrents_to_keep(&self) -> impl Fn(&str) -> bool + Send + Sync + 'static {
         let mut active = std::collections::HashSet::new();
@@ -1296,7 +1387,10 @@ impl Core {
             if i.kind != ItemKind::Torrent {
                 continue;
             }
-            match (jobs::torrent_hash(i), i.status == Status::Completed) {
+            match (
+                jobs::torrent_hash(i),
+                i.status == Status::Completed || i.trashed,
+            ) {
                 (Some(h), false) => {
                     active.insert(h.to_ascii_lowercase());
                 }
@@ -1576,11 +1670,30 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-fn remove_item_files(item: &DownloadItem) {
-    if file_name_stays_inside(item) {
+/// See [`Core::files_of_others`].
+#[derive(Default)]
+struct FilesOfOthers(HashSet<PathBuf>);
+
+impl FilesOfOthers {
+    fn has(&self, path: &Path) -> bool {
+        self.0.contains(&path_key(path))
+    }
+}
+
+/// The path as the file systems of Windows and macOS compare it.
+fn path_key(path: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn remove_item_files(item: &DownloadItem, others: &FilesOfOthers) {
+    if file_name_stays_inside(item) && !others.has(&item.path()) {
         let _ = std::fs::remove_file(item.path());
     }
-    remove_partial_files(item);
+    remove_partial_files(item, others);
 }
 
 /// Whether the item's file name, joined to its folder, stays in that folder. A name can come
@@ -1640,8 +1753,8 @@ fn resume_part_path(item: &DownloadItem) -> Option<PathBuf> {
 }
 
 /// The in-progress file, its sidecar directory and a video's temp folder.
-fn remove_partial_files(item: &DownloadItem) {
-    if let Some(part) = resume_part_path(item) {
+fn remove_partial_files(item: &DownloadItem, others: &FilesOfOthers) {
+    if let Some(part) = resume_part_path(item).filter(|p| !others.has(p)) {
         // Only Prism's own partial files/folders (the path may come from an imported list).
         let name = part
             .file_name()
@@ -1650,22 +1763,30 @@ fn remove_partial_files(item: &DownloadItem) {
         if name.ends_with(".prismpart.d") && part.is_dir() {
             let _ = std::fs::remove_dir_all(&part);
         } else if name.ends_with(".prismpart") {
-            let _ = std::fs::remove_file(&part);
+            prism_engine::remove_part_file(&part);
         }
     }
     if file_name_stays_inside(item) {
         let mut part = item.path().into_os_string();
         part.push(".prismpart");
         let part = PathBuf::from(part);
-        let _ = std::fs::remove_file(&part);
+        if !others.has(&part) {
+            prism_engine::remove_part_file(&part);
+        }
         let mut side = part.into_os_string();
         side.push(".d");
-        let _ = std::fs::remove_dir_all(PathBuf::from(side));
+        let side = PathBuf::from(side);
+        if !others.has(&side) {
+            let _ = std::fs::remove_dir_all(side);
+        }
     }
     if item.kind == ItemKind::Video {
         let _ = std::fs::remove_dir_all(jobs::video_temp_dir(item));
     }
 }
+
+#[cfg(test)]
+mod torrent_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1741,19 +1862,19 @@ mod tests {
         hostile.push(outside.to_string_lossy().into_owned());
         for name in &hostile {
             assert!(!file_name_stays_inside(&item(name)), "{name}");
-            remove_item_files(&item(name));
+            remove_item_files(&item(name), &FilesOfOthers::default());
             assert!(outside.exists(), "{name} removed a file outside the folder");
         }
         // The item's own file still goes.
         let own = save_dir.join("file.zip");
         std::fs::write(&own, "x").unwrap();
         assert!(file_name_stays_inside(&item("file.zip")));
-        remove_item_files(&item("file.zip"));
+        remove_item_files(&item("file.zip"), &FilesOfOthers::default());
         assert!(!own.exists());
         // So does its partial file.
         let part = save_dir.join("next.zip.prismpart");
         std::fs::write(&part, "x").unwrap();
-        remove_item_files(&item("next.zip"));
+        remove_item_files(&item("next.zip"), &FilesOfOthers::default());
         assert!(!part.exists());
     }
 }

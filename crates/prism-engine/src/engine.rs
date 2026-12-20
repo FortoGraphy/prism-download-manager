@@ -26,23 +26,41 @@ pub struct PreparedRefresh {
 }
 
 impl PreparedRefresh {
-    /// Continue the existing partial file using the validated response.
+    /// Reserve the validated part file immediately before publishing the replacement.
+    pub fn reserve_part(self) -> Option<ReservedRefresh> {
+        crate::parts::try_claim(&self.setup.prepared_paths.part, self.job.id)
+            .then_some(ReservedRefresh(self))
+    }
+}
+
+/// A prepared refresh with exclusive ownership of its partial file.
+pub struct ReservedRefresh(PreparedRefresh);
+
+impl ReservedRefresh {
+    /// Continue the existing partial file using the validated response after reserving it.
     pub fn start(self, limiters: Vec<Arc<RateLimiter>>) -> DownloadHandle {
+        let PreparedRefresh {
+            engine,
+            job,
+            commands,
+            req,
+            setup,
+        } = self.0;
         let handle = DownloadHandle {
-            shared: self.job.clone(),
+            shared: job.clone(),
         };
         tokio::spawn(async move {
             let (result, state) = http::download::run(
-                self.engine,
-                self.job.clone(),
-                self.req,
+                engine,
+                job.clone(),
+                req,
                 None,
                 limiters,
-                self.commands,
-                Some(self.setup),
+                commands,
+                Some(setup),
             )
             .await;
-            self.job.finish(result, state);
+            job.finish(result, state);
         });
         handle
     }
@@ -307,6 +325,18 @@ impl Engine {
         resume: Option<ResumeState>,
         extra_limiters: Vec<Arc<RateLimiter>>,
     ) -> DownloadHandle {
+        self.start_media_with(req, resume, extra_limiters, None)
+    }
+
+    /// [`Engine::start_media`]; `find_ffmpeg` runs when the stream's sound is in a track of its
+    /// own and the configured ffmpeg isn't there.
+    pub fn start_media_with(
+        &self,
+        req: MediaRequest,
+        resume: Option<ResumeState>,
+        extra_limiters: Vec<Arc<RateLimiter>>,
+        find_ffmpeg: Option<media::FindFfmpeg>,
+    ) -> DownloadHandle {
         let (job, cmd_rx) = JobShared::new(req.url.clone(), ResumeKind::Media, req.speed_limit);
         let handle = DownloadHandle {
             shared: job.clone(),
@@ -314,7 +344,16 @@ impl Engine {
         let engine = self.inner.clone();
         tokio::spawn(async move {
             let (result, state) = if matches!(req.url.scheme(), "http" | "https") {
-                media::run(engine, job.clone(), req, resume, extra_limiters, cmd_rx).await
+                media::run(
+                    engine,
+                    job.clone(),
+                    req,
+                    resume,
+                    extra_limiters,
+                    find_ffmpeg,
+                    cmd_rx,
+                )
+                .await
             } else {
                 (
                     Err(EngineError::InvalidUrl {
