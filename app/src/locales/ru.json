@@ -1643,5 +1643,14 @@
   "Several connections between Prisms": "Несколько соединений между Prism",
   "Big files go faster when the other device runs Prism too.": "Большие файлы передаются быстрее, если на другом устройстве тоже Prism.",
   "Accepted without asking": "Принимаются без вопроса",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Всё передаётся в зашифрованном виде напрямую между двумя устройствами и никогда не идёт через интернет."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Всё передаётся в зашифрованном виде напрямую между двумя устройствами и никогда не идёт через интернет.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Введите скорость, например 5 MB/s или 10 Mbps",
+  "Speed unit": "Единица скорости",
+  "How download speeds and limits are shown": "Как отображаются скорость загрузки и ограничения",
+  "{count} links exported": "Экспортировано ссылок: {count}",
+  "Link list (.txt)": "Список ссылок (.txt)",
+  "Plain text file with one download address per line": "Обычный текстовый файл с одним адресом в строке",
+  "Export or import links": "Экспорт или импорт ссылок",
+  "Export links (.txt)…": "Экспорт ссылок (.txt)…",
+  "Import links (.txt)…": "Импорт ссылок (.txt)…"
 }

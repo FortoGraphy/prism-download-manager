@@ -1571,5 +1571,14 @@
   "Several connections between Prisms": "Nhiều kết nối giữa các Prism",
   "Big files go faster when the other device runs Prism too.": "Tệp lớn truyền nhanh hơn khi thiết bị kia cũng chạy Prism.",
   "Accepted without asking": "Được nhận mà không cần hỏi",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Mọi thứ đều được mã hóa, truyền thẳng giữa hai thiết bị, không bao giờ đi qua Internet."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Mọi thứ đều được mã hóa, truyền thẳng giữa hai thiết bị, không bao giờ đi qua Internet.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Nhập tốc độ như 5 MB/s hoặc 10 Mbps",
+  "Speed unit": "Đơn vị tốc độ",
+  "How download speeds and limits are shown": "Cách hiển thị tốc độ tải xuống và giới hạn",
+  "{count} links exported": "Đã xuất {count} liên kết",
+  "Link list (.txt)": "Danh sách liên kết (.txt)",
+  "Plain text file with one download address per line": "Tệp văn bản thuần với một địa chỉ mỗi dòng",
+  "Export or import links": "Xuất hoặc nhập liên kết",
+  "Export links (.txt)…": "Xuất liên kết (.txt)…",
+  "Import links (.txt)…": "Nhập liên kết (.txt)…"
 }

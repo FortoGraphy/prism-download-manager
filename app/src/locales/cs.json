@@ -1643,5 +1643,14 @@
   "Several connections between Prisms": "Více připojení mezi Prismy",
   "Big files go faster when the other device runs Prism too.": "Velké soubory jdou rychleji, když i na druhém zařízení běží Prism.",
   "Accepted without asking": "Přijímání bez dotazu",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Vše se přenáší šifrovaně, přímo mezi oběma zařízeními, nikdy přes internet."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Vše se přenáší šifrovaně, přímo mezi oběma zařízeními, nikdy přes internet.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Zadejte rychlost, např. 5 MB/s nebo 10 Mbps",
+  "Speed unit": "Jednotka rychlosti",
+  "How download speeds and limits are shown": "Jak se zobrazuje rychlost stahování a limity",
+  "{count} links exported": "Exportováno odkazů: {count}",
+  "Link list (.txt)": "Seznam odkazů (.txt)",
+  "Plain text file with one download address per line": "Textový soubor s jednou adresou na řádek",
+  "Export or import links": "Exportovat nebo importovat odkazy",
+  "Export links (.txt)…": "Exportovat odkazy (.txt)…",
+  "Import links (.txt)…": "Importovat odkazy (.txt)…"
 }

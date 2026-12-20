@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { MenuHost } from "./components/MenuHost";
 import { ToastHost } from "./components/ToastHost";
 import { TooltipHost } from "./components/TooltipHost";
+import { setSpeedUnit } from "./lib/format";
 import { setCalendar, setLanguage, t } from "./lib/i18n";
 import { applyPreviewParams } from "./lib/previewParams";
 import { type Route, parseRoute } from "./lib/route";
@@ -94,9 +95,10 @@ export function App() {
   const ready = useApp((s) => s.ready);
   // Lightweight mode (#396) reduces motion too.
   const reduced = useApp((s) => (s.settings?.appearance.lightweight ? "reduced" : s.settings?.appearance.motion));
-  // Set before the views render; changing the language or calendar remounts them in the new one.
+  // Set before the views render; changing the language, calendar or speed unit remounts them.
   const lang = setLanguage(useApp((s) => s.settings?.general.language));
   const cal = setCalendar(useApp((s) => s.settings?.general.calendar));
+  const speedUnit = setSpeedUnit(useApp((s) => s.settings?.downloads.speedUnit));
   useZoomKeys();
 
   useEffect(() => {
@@ -120,7 +122,7 @@ export function App() {
     <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>
       {ready && (
         <Suspense fallback={null}>
-          <View key={`${lang}-${cal}`} route={route} />
+          <View key={`${lang}-${cal}-${speedUnit}`} route={route} />
         </Suspense>
       )}
       <TooltipHost />

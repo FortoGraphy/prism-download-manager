@@ -354,6 +354,14 @@ pub enum SecondaryDownloadAction {
     },
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeedUnit {
+    #[default]
+    Bytes,
+    Bits,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Downloads {
@@ -374,6 +382,8 @@ pub struct Downloads {
     pub speed_limiter_enabled: bool,
     /// Limits offered by the status bar's Limit menu, fastest first.
     pub speed_presets: Vec<u64>,
+    /// How download speeds and limits are shown (bytes/s or bits/s).
+    pub speed_unit: SpeedUnit,
     /// Start again what was downloading (or waiting in a queue) when Prism closed (#213).
     pub continue_on_start: bool,
     /// Folders downloads were saved to lately, newest first (the save-folder menus, #212).
@@ -408,6 +418,7 @@ impl Default for Downloads {
             speed_limit: 5 * 1024 * 1024,
             speed_limiter_enabled: false,
             speed_presets: vec![10 << 20, 2 << 20, 256 << 10],
+            speed_unit: SpeedUnit::default(),
             continue_on_start: false,
             recent_dirs: Vec::new(),
             verify_checksums: true,
@@ -1154,5 +1165,16 @@ mod tests {
         assert!(!s.appearance.material());
         s.appearance.lightweight = false;
         assert!(s.appearance.material());
+    }
+
+    #[test]
+    fn speed_unit_defaults_and_patches() {
+        let mut s = Settings::default();
+        assert_eq!(s.downloads.speed_unit, SpeedUnit::Bytes);
+        s.apply_patch(&serde_json::json!({"downloads": {"speedUnit": "bits"}}))
+            .unwrap();
+        assert_eq!(s.downloads.speed_unit, SpeedUnit::Bits);
+        let old: Downloads = serde_json::from_str(r#"{"maxConnections":16}"#).unwrap();
+        assert_eq!(old.speed_unit, SpeedUnit::Bytes);
     }
 }

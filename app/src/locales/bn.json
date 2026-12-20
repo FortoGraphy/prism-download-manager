@@ -1595,5 +1595,14 @@
   "Several connections between Prisms": "Prism-এর মধ্যে একাধিক সংযোগ",
   "Big files go faster when the other device runs Prism too.": "অন্য ডিভাইসেও Prism চললে বড় ফাইল দ্রুত যায়।",
   "Accepted without asking": "জিজ্ঞেস না করেই গ্রহণ করা হয়",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "সবকিছু এনক্রিপ্ট করে সরাসরি দুই ডিভাইসের মধ্যে যায়, কখনো ইন্টারনেটের মাধ্যমে নয়।"
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "সবকিছু এনক্রিপ্ট করে সরাসরি দুই ডিভাইসের মধ্যে যায়, কখনো ইন্টারনেটের মাধ্যমে নয়।",
+  "Enter a speed like 5 MB/s or 10 Mbps": "5 MB/s বা 10 Mbps-এর মতো গতি লিখুন",
+  "Speed unit": "গতির একক",
+  "How download speeds and limits are shown": "ডাউনলোড গতি এবং সীমা যেভাবে দেখানো হবে",
+  "{count} links exported": "{count}টি লিংক এক্সপোর্ট হয়েছে",
+  "Link list (.txt)": "লিংক তালিকা (.txt)",
+  "Plain text file with one download address per line": "প্রতি লাইনে একটি ডাউনলোড ঠিকানাসহ সাধারণ টেক্সট ফাইল",
+  "Export or import links": "লিংক এক্সপোর্ট বা ইমপোর্ট",
+  "Export links (.txt)…": "লিংক এক্সপোর্ট (.txt)…",
+  "Import links (.txt)…": "লিংক ইমপোর্ট (.txt)…"
 }

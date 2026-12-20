@@ -1595,5 +1595,14 @@
   "Several connections between Prisms": "Πολλές συνδέσεις μεταξύ Prism",
   "Big files go faster when the other device runs Prism too.": "Τα μεγάλα αρχεία πηγαίνουν πιο γρήγορα όταν και η άλλη συσκευή έχει Prism.",
   "Accepted without asking": "Αποδοχή χωρίς ερώτηση",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Όλα ταξιδεύουν κρυπτογραφημένα, απευθείας μεταξύ των δύο συσκευών, ποτέ μέσω του διαδικτύου."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Όλα ταξιδεύουν κρυπτογραφημένα, απευθείας μεταξύ των δύο συσκευών, ποτέ μέσω του διαδικτύου.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Εισαγάγετε ταχύτητα όπως 5 MB/s ή 10 Mbps",
+  "Speed unit": "Μονάδα ταχύτητας",
+  "How download speeds and limits are shown": "Πώς εμφανίζονται οι ταχύτητες λήψης και τα όρια",
+  "{count} links exported": "Εξήχθησαν {count} σύνδεσμοι",
+  "Link list (.txt)": "Λίστα συνδέσμων (.txt)",
+  "Plain text file with one download address per line": "Απλό αρχείο κειμένου με μία διεύθυνση ανά γραμμή",
+  "Export or import links": "Εξαγωγή ή εισαγωγή συνδέσμων",
+  "Export links (.txt)…": "Εξαγωγή συνδέσμων (.txt)…",
+  "Import links (.txt)…": "Εισαγωγή συνδέσμων (.txt)…"
 }

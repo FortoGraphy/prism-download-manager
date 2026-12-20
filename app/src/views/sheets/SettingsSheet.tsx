@@ -18,7 +18,7 @@ import { DISCORD_URL, openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
-import type { Calendar, Settings } from "../../lib/types";
+import type { Calendar, Settings, SpeedUnit } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { copyText, pickFile, pickFolder, pickSavePath } from "../../lib/win";
 import { scheduleSummary } from "./SchedulerSheet";
@@ -1133,6 +1133,18 @@ function SpeedQueues({ s }: { s: Settings }) {
         <Row title={t("Limit")}>
           <RateField value={s.downloads.speedLimit} onCommit={(v) => save({ downloads: { speedLimit: v } })} label={t("Speed limit")} width={150} />
         </Row>
+        <Row title={t("Speed unit")} hint={t("How download speeds and limits are shown")}>
+          <Segmented<SpeedUnit>
+            size="sm"
+            label={t("Speed unit")}
+            value={s.downloads.speedUnit ?? "bytes"}
+            onChange={(v) => save({ downloads: { speedUnit: v } })}
+            options={[
+              { value: "bytes", label: "MB/s" },
+              { value: "bits", label: "Mbps" },
+            ]}
+          />
+        </Row>
         <Row title={t("Quick limits")} hint={t("In the Limit menu of the status bar")}>
           <div className="inline">
             {[0, 1, 2].map((i) => {
@@ -1526,17 +1538,32 @@ function Advanced({ s }: { s: Settings }) {
   const dataDir = useApp((st) => st.dataDir);
   const date = new Date().toISOString().slice(0, 10);
   const json = [{ name: "JSON", extensions: ["json"] }];
-  const exp = async (kind: "list" | "settings" | "diagnostics") => {
-    const name = kind === "list" ? `prism-downloads-${date}.json` : kind === "settings" ? `prism-settings-${date}.json` : `prism-diagnostics-${date}.zip`;
-    const path = await pickSavePath(name, kind === "diagnostics" ? [{ name: "Zip", extensions: ["zip"] }] : json);
+  const txt = [{ name: "Text", extensions: ["txt"] }];
+  const jsonOrTxt = [{ name: "JSON / Text", extensions: ["json", "txt"] }];
+  const exp = async (kind: "list" | "urls" | "settings" | "diagnostics") => {
+    const name =
+      kind === "list"
+        ? `prism-downloads-${date}.json`
+        : kind === "urls"
+          ? `prism-links-${date}.txt`
+          : kind === "settings"
+            ? `prism-settings-${date}.json`
+            : `prism-diagnostics-${date}.zip`;
+    const filters = kind === "diagnostics" ? [{ name: "Zip", extensions: ["zip"] }] : kind === "urls" ? txt : json;
+    const path = await pickSavePath(name, filters);
     if (!path) return;
+    if (kind === "urls") {
+      const n = await attempt(api.exportUrls(path), t("Export failed"));
+      if (n !== undefined) toast(t("{count} links exported", { count: n }), { kind: "success", body: path });
+      return;
+    }
     const job = kind === "list" ? api.exportList(path) : kind === "settings" ? api.exportSettings(path) : api.exportDiagnostics(path);
     if (await attempt(job.then(() => true), t("Export failed"))) toast(t("Exported"), { kind: "success", body: path });
   };
-  const imp = async (kind: "list" | "settings") => {
-    const path = await pickFile(json);
+  const imp = async (kind: "list" | "urls" | "settings") => {
+    const path = await pickFile(kind === "settings" ? json : kind === "urls" ? txt : jsonOrTxt);
     if (!path) return;
-    if (kind === "list") {
+    if (kind === "list" || kind === "urls") {
       const n = await attempt(api.importList(path), t("Import failed"));
       if (n !== undefined) toast(t("{count} downloads imported", { count: n }), { kind: "success" });
     } else {
@@ -1556,6 +1583,16 @@ function Advanced({ s }: { s: Settings }) {
               <Icon name="export" size={14} /> {t("Export…")}
             </button>
             <button type="button" className="btn btn--sm" onClick={() => imp("list")}>
+              <Icon name="import" size={14} /> {t("Import…")}
+            </button>
+          </div>
+        </Row>
+        <Row title={t("Link list (.txt)")} hint={t("Plain text file with one download address per line")}>
+          <div className="inline">
+            <button type="button" className="btn btn--sm" onClick={() => exp("urls")}>
+              <Icon name="export" size={14} /> {t("Export…")}
+            </button>
+            <button type="button" className="btn btn--sm" onClick={() => imp("urls")}>
               <Icon name="import" size={14} /> {t("Import…")}
             </button>
           </div>

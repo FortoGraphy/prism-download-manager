@@ -1595,5 +1595,14 @@
   "Several connections between Prisms": "Մի քանի միացում Prism-ների միջեւ",
   "Big files go faster when the other device runs Prism too.": "Մեծ նիշքերն ավելի արագ են փոխանցվում, երբ մյուս սարքում նույնպես Prism է աշխատում։",
   "Accepted without asking": "Ընդունվում են առանց հարցնելու",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Ամեն ինչ փոխանցվում է գաղտնագրված՝ ուղիղ երկու սարքերի միջեւ, երբեք ինտերնետով։"
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Ամեն ինչ փոխանցվում է գաղտնագրված՝ ուղիղ երկու սարքերի միջեւ, երբեք ինտերնետով։",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Մուտքագրեք արագություն, օր.՝ 5 MB/s կամ 10 Mbps",
+  "Speed unit": "Արագության միավոր",
+  "How download speeds and limits are shown": "Ինչպես են ցուցադրվում ներբեռնման արագությունները և սահմանափակումները",
+  "{count} links exported": "Արտահանվել է {count} հղում",
+  "Link list (.txt)": "Հղումների ցուցակ (.txt)",
+  "Plain text file with one download address per line": "Սովորական տեքստային ֆայլ՝ ամեն տողում մեկ հասցեով",
+  "Export or import links": "Արտահանել կամ ներմուծել հղումներ",
+  "Export links (.txt)…": "Արտահանել հղումները (.txt)…",
+  "Import links (.txt)…": "Ներմուծել հղումներ (.txt)…"
 }

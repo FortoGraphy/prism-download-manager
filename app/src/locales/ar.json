@@ -1691,5 +1691,14 @@
   "Several connections between Prisms": "عدة اتصالات بين نسخ Prism",
   "Big files go faster when the other device runs Prism too.": "تنتقل الملفات الكبيرة أسرع عندما يشغّل الجهاز الآخر Prism أيضًا.",
   "Accepted without asking": "تُقبل دون سؤال",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "كل شيء ينتقل مشفّرًا، مباشرةً بين الجهازين، ولا يمر عبر الإنترنت أبدًا."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "كل شيء ينتقل مشفّرًا، مباشرةً بين الجهازين، ولا يمر عبر الإنترنت أبدًا.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "أدخل سرعة مثل 5 MB/s أو 10 Mbps",
+  "Speed unit": "وحدة السرعة",
+  "How download speeds and limits are shown": "كيفية عرض سرعات التنزيل والحدود",
+  "{count} links exported": "تم تصدير {count} رابط",
+  "Link list (.txt)": "قائمة الروابط (.txt)",
+  "Plain text file with one download address per line": "ملف نصي بسيط بعنوان تنزيل واحد في كل سطر",
+  "Export or import links": "تصدير أو استيراد الروابط",
+  "Export links (.txt)…": "تصدير الروابط (.txt)…",
+  "Import links (.txt)…": "استيراد الروابط (.txt)…"
 }

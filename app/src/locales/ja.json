@@ -1571,5 +1571,14 @@
   "Several connections between Prisms": "Prism 同士では複数の接続を使う",
   "Big files go faster when the other device runs Prism too.": "相手のデバイスも Prism を使っていると、大きなファイルが速く届きます。",
   "Accepted without asking": "確認なしで受け入れるデバイス",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "すべて暗号化され、インターネットを経由せずにデバイス間で直接やり取りされます。"
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "すべて暗号化され、インターネットを経由せずにデバイス間で直接やり取りされます。",
+  "Enter a speed like 5 MB/s or 10 Mbps": "5 MB/s や 10 Mbps のように入力してください",
+  "Speed unit": "速度の単位",
+  "How download speeds and limits are shown": "ダウンロード速度と制限値の表示方法",
+  "{count} links exported": "{count} 件のリンクを書き出しました",
+  "Link list (.txt)": "リンク一覧 (.txt)",
+  "Plain text file with one download address per line": "1 行に 1 つのダウンロード URL を書いたテキストファイル",
+  "Export or import links": "リンクの書き出し / 読み込み",
+  "Export links (.txt)…": "リンクを書き出し (.txt)…",
+  "Import links (.txt)…": "リンクを読み込み (.txt)…"
 }

@@ -1571,5 +1571,14 @@
   "Several connections between Prisms": "Beberapa koneksi antar-Prism",
   "Big files go faster when the other device runs Prism too.": "File besar terkirim lebih cepat jika perangkat lain juga menjalankan Prism.",
   "Accepted without asking": "Diterima tanpa bertanya",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Semuanya dikirim terenkripsi, langsung antara kedua perangkat, tidak pernah melalui internet."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Semuanya dikirim terenkripsi, langsung antara kedua perangkat, tidak pernah melalui internet.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Masukkan kecepatan seperti 5 MB/s atau 10 Mbps",
+  "Speed unit": "Satuan kecepatan",
+  "How download speeds and limits are shown": "Cara kecepatan unduhan dan batas ditampilkan",
+  "{count} links exported": "{count} tautan diekspor",
+  "Link list (.txt)": "Daftar tautan (.txt)",
+  "Plain text file with one download address per line": "Berkas teks biasa dengan satu alamat unduhan per baris",
+  "Export or import links": "Ekspor atau impor tautan",
+  "Export links (.txt)…": "Ekspor tautan (.txt)…",
+  "Import links (.txt)…": "Impor tautan (.txt)…"
 }

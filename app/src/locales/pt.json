@@ -1619,5 +1619,14 @@
   "Several connections between Prisms": "Várias conexões entre dois Prism",
   "Big files go faster when the other device runs Prism too.": "Arquivos grandes vão mais rápido quando o outro dispositivo também usa o Prism.",
   "Accepted without asking": "Aceitos sem perguntar",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Tudo viaja criptografado, direto entre os dois dispositivos, nunca pela internet."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Tudo viaja criptografado, direto entre os dois dispositivos, nunca pela internet.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Digite uma velocidade como 5 MB/s ou 10 Mbps",
+  "Speed unit": "Unidade de velocidade",
+  "How download speeds and limits are shown": "Como as velocidades e limites de download são exibidos",
+  "{count} links exported": "{count} links exportados",
+  "Link list (.txt)": "Lista de links (.txt)",
+  "Plain text file with one download address per line": "Arquivo de texto simples com um endereço por linha",
+  "Export or import links": "Exportar ou importar links",
+  "Export links (.txt)…": "Exportar links (.txt)…",
+  "Import links (.txt)…": "Importar links (.txt)…"
 }

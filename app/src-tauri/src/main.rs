@@ -332,6 +332,7 @@ fn main() {
             commands::delete_grabber_project,
             commands::download_grabbed,
             commands::export_list,
+            commands::export_urls,
             commands::import_list,
             commands::export_settings,
             commands::import_settings,

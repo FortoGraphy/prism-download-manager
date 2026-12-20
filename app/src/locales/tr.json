@@ -1595,5 +1595,14 @@
   "Several connections between Prisms": "Prism'ler arasında birden çok bağlantı",
   "Big files go faster when the other device runs Prism too.": "Diğer cihazda da Prism çalışıyorsa büyük dosyalar daha hızlı gider.",
   "Accepted without asking": "Sormadan kabul edilenler",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "Her şey şifreli olarak, doğrudan iki cihaz arasında gider; asla internet üzerinden geçmez."
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "Her şey şifreli olarak, doğrudan iki cihaz arasında gider; asla internet üzerinden geçmez.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "5 MB/s veya 10 Mbps gibi bir hız girin",
+  "Speed unit": "Hız birimi",
+  "How download speeds and limits are shown": "İndirme hızlarının ve sınırlarının nasıl gösterileceği",
+  "{count} links exported": "{count} bağlantı dışa aktarıldı",
+  "Link list (.txt)": "Bağlantı listesi (.txt)",
+  "Plain text file with one download address per line": "Satır başına bir indirme adresi içeren düz metin dosyası",
+  "Export or import links": "Bağlantıları dışa veya içe aktar",
+  "Export links (.txt)…": "Bağlantıları dışa aktar (.txt)…",
+  "Import links (.txt)…": "Bağlantıları içe aktar (.txt)…"
 }

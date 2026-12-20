@@ -1571,5 +1571,14 @@
   "Several connections between Prisms": "Prism 之间使用多个连接",
   "Big files go faster when the other device runs Prism too.": "如果对方设备也运行 Prism，大文件传输会更快。",
   "Accepted without asking": "无需询问即接受",
-  "Everything travels encrypted, straight between the two devices, never through the internet.": "所有内容都经过加密，直接在两台设备之间传输，绝不经过互联网。"
+  "Everything travels encrypted, straight between the two devices, never through the internet.": "所有内容都经过加密，直接在两台设备之间传输，绝不经过互联网。",
+  "Enter a speed like 5 MB/s or 10 Mbps": "请输入如 5 MB/s 或 10 Mbps 的速度",
+  "Speed unit": "速度单位",
+  "How download speeds and limits are shown": "下载速度和限制值的显示方式",
+  "{count} links exported": "已导出 {count} 个链接",
+  "Link list (.txt)": "链接列表 (.txt)",
+  "Plain text file with one download address per line": "每行一个下载地址的纯文本文件",
+  "Export or import links": "导出或导入链接",
+  "Export links (.txt)…": "导出链接 (.txt)…",
+  "Import links (.txt)…": "导入链接 (.txt)…"
 }

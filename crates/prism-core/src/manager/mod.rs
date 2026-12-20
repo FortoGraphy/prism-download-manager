@@ -1372,6 +1372,38 @@ impl Core {
 
     // ----- import / export -----------------------------------------------------------------------
 
+    /// Export non-trashed download URLs as plain text (one address per line).
+    /// When `ids` is `Some`, exports only those items in the given order.
+    pub fn export_urls(&self, ids: Option<&[String]>) -> (String, usize) {
+        let st = self.0.state.lock();
+        let urls: Vec<String> = match ids {
+            Some(ids) => ids
+                .iter()
+                .filter_map(|id| st.items.get(id))
+                .filter(|i| !i.trashed && i.kind != ItemKind::Received && !i.url.trim().is_empty())
+                .map(|i| i.url.trim().to_string())
+                .collect(),
+            None => {
+                let mut items: Vec<&DownloadItem> = st
+                    .items
+                    .values()
+                    .filter(|i| {
+                        !i.trashed && i.kind != ItemKind::Received && !i.url.trim().is_empty()
+                    })
+                    .collect();
+                items.sort_by_key(|i| i.added_at);
+                items.into_iter().map(|i| i.url.trim().to_string()).collect()
+            }
+        };
+        let count = urls.len();
+        let text = if urls.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", urls.join("\n"))
+        };
+        (text, count)
+    }
+
     /// Export the download list (without resume data) as JSON.
     pub fn export_list(&self) -> Result<String> {
         let st = self.0.state.lock();
