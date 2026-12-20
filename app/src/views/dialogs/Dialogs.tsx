@@ -9,7 +9,7 @@ import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
 import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
 import { useApp, useCategoriesShown } from "../../lib/store";
-import type { Category } from "../../lib/types";
+import type { Category, Queue } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
 import { pickFolder } from "../../lib/win";
 import { propertiesTitle, showInFolderLabel } from "../../lib/platform";
@@ -28,6 +28,7 @@ export function Dialogs() {
       <RefreshUrlDialog id={dialog?.kind === "refreshUrl" ? dialog.id : null} onClose={close} />
       <RedownloadDialog ids={dialog?.kind === "redownload" ? dialog.ids : null} onClose={close} />
       <ArchivePasswordDialog id={dialog?.kind === "archivePassword" ? dialog.id : null} onClose={close} />
+      <NewQueueDialog ids={dialog?.kind === "newQueue" ? dialog.ids : null} onClose={close} />
     </>
   );
 }
@@ -574,6 +575,68 @@ function ArchivePasswordDialog({ id, onClose }: { id: string | null; onClose: ()
       <p className="dialog-text">{t("{name} is protected by a password.", { name: item?.fileName ?? "" })}</p>
       <Field label={t("Password")} hint={wrong ? t("That password didn’t fit. Try another one.") : undefined}>
         <TextField value={password} onChange={(v) => { setPassword(v); setWrong(false); }} label={t("Password")} type="password" icon="key" invalid={wrong} autoFocus onEnter={save} />
+      </Field>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+function NewQueueDialog({ ids, onClose }: { ids: string[] | null; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [maxConcurrent, setMaxConcurrent] = useState(2);
+  useEffect(() => {
+    if (!ids) return;
+    setName("");
+    setMaxConcurrent(2);
+  }, [ids]);
+  const save = async () => {
+    if (!ids?.length || !name.trim()) return;
+    const queues = useApp.getState().queues;
+    const q: Queue = {
+      id: `q-${Date.now().toString(36)}`,
+      name: name.trim(),
+      maxConcurrent,
+      speedLimit: 0,
+      position: queues.length,
+      builtin: false,
+      running: false,
+      schedule: { enabled: false, startTime: "01:00", stopTime: null, days: [], onceDate: null, retryFailed: true, onComplete: { type: "none" }, wake: false },
+    };
+    const res = await attempt(api.upsertQueue(q), t("Could not save the queue"));
+    if (res) {
+      useApp.setState({ queues: res });
+      actions.moveToQueue(ids, q.id);
+      onClose();
+    }
+  };
+  return (
+    <Modal
+      open={!!ids?.length}
+      onClose={onClose}
+      width={420}
+      title={t("New queue")}
+      icon={<Icon name="queue" size={18} className="text-accent" />}
+      footer={
+        <>
+          <span className="spacer" />
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="btn btn--primary" disabled={!name.trim()} onClick={save}>
+            {t("Create queue")}
+          </button>
+        </>
+      }
+    >
+      <Field label={t("Queue name")}>
+        <TextField value={name} onChange={setName} label={t("Queue name")} autoFocus onEnter={save} />
+      </Field>
+      <Field label={t("Simultaneous")}>
+        <div className="inline">
+          <Stepper value={maxConcurrent} min={1} max={16} label={t("simultaneous downloads")} onChange={setMaxConcurrent} />
+          <span className="hint">{t("downloads at a time")}</span>
+        </div>
       </Field>
     </Modal>
   );

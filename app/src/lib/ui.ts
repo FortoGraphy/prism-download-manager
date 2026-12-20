@@ -22,7 +22,8 @@ export type Dialog =
   | { kind: "speedLimit"; ids: string[] }
   | { kind: "refreshUrl"; id: string }
   | { kind: "redownload"; ids: string[] }
-  | { kind: "archivePassword"; id: string };
+  | { kind: "archivePassword"; id: string }
+  | { kind: "newQueue"; ids: string[] };
 
 export type MenuEntry =
   | {
