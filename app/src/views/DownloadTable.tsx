@@ -28,6 +28,8 @@ export function DownloadTable() {
   const ids = useVisibleIds();
   const visible = useApp((s) => s.settings?.appearance.visibleColumns);
   const density = useApp((s) => s.settings?.appearance.density ?? "comfortable");
+  const canReorder = useApp((s) => s.view.kind === "queue" && s.sort.key === "added");
+  const [rowDrag, setRowDrag] = useState<{ from: number; over: number } | null>(null);
   const widths = useUi((s) => s.widths);
   const selection = useApp((s) => s.selection);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -69,6 +71,11 @@ export function DownloadTable() {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const st = useApp.getState();
+    if (canReorder && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && st.selection.length) {
+      e.preventDefault();
+      actions.moveInQueue(st.selection, e.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
     const keys: Record<string, MoveKey> = { ArrowUp: "up", ArrowDown: "down", Home: "home", End: "end", PageUp: "pageUp", PageDown: "pageDown" };
     const move = keys[e.key];
     if (move) {
@@ -197,6 +204,18 @@ export function DownloadTable() {
                 selected={selected.has(id)}
                 fresh={fresh.has(id)}
                 compact={density === "compact"}
+                reorderable={canReorder}
+                dragging={rowDrag?.from === v.index}
+                dropPos={rowDrag && rowDrag.over === v.index && rowDrag.from !== v.index ? (rowDrag.from < v.index ? "after" : "before") : null}
+                onReorderStart={(from) => setRowDrag({ from, over: from })}
+                onReorderOver={(over) => setRowDrag((cur) => (cur && cur.over !== over ? { ...cur, over } : cur))}
+                onReorderDrop={(to) => {
+                  if (rowDrag && rowDrag.from !== to && ids[rowDrag.from]) {
+                    actions.moveInQueue([ids[rowDrag.from]], to - rowDrag.from);
+                  }
+                  setRowDrag(null);
+                }}
+                onReorderEnd={() => setRowDrag(null)}
                 onMouseDown={onRowMouseDown}
                 onContextMenu={onContextMenu}
               />
@@ -331,6 +350,13 @@ interface RowProps {
   selected: boolean;
   fresh: boolean;
   compact: boolean;
+  reorderable?: boolean;
+  dragging?: boolean;
+  dropPos?: "before" | "after" | null;
+  onReorderStart?: (index: number) => void;
+  onReorderOver?: (index: number) => void;
+  onReorderDrop?: (index: number) => void;
+  onReorderEnd?: () => void;
   onMouseDown: (e: React.MouseEvent, id: string) => void;
   onContextMenu: (e: React.MouseEvent, id: string) => void;
 }
@@ -367,7 +393,24 @@ function dragOutProps(id: string) {
   };
 }
 
-const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, onMouseDown, onContextMenu }: RowProps) {
+const Row = memo(function Row({
+  id,
+  index,
+  top,
+  cols,
+  selected,
+  fresh,
+  compact,
+  reorderable,
+  dragging,
+  dropPos,
+  onReorderStart,
+  onReorderOver,
+  onReorderDrop,
+  onReorderEnd,
+  onMouseDown,
+  onContextMenu,
+}: RowProps) {
   const item = useApp((s) => s.items[id]);
   const progress = useApp((s) => s.progress[id]);
   const categories = useApp((s) => s.categories);
@@ -392,6 +435,23 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
       case "name":
         return (
           <div className="namecell" key="name">
+            {reorderable && (
+              <span
+                className="row__dh"
+                draggable
+                onMouseDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/x-prism-row", id);
+                  onReorderStart?.(index);
+                }}
+                onDragEnd={() => onReorderEnd?.()}
+                aria-hidden="true"
+              >
+                <Icon name="drag-handle" size={14} />
+              </span>
+            )}
             <span
               className={`row-lead${missing && compact ? " row-lead--missing" : ""}${dragOut ? " is-draggable" : ""}`}
               data-tip={missing && compact ? t("Moved or deleted since it was downloaded.") : undefined}
@@ -509,7 +569,7 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
 
   return (
     <div
-      className={`row cols${selected ? " is-selected" : ""}${fresh ? " row--new" : ""}`}
+      className={`row cols${selected ? " is-selected" : ""}${fresh ? " row--new" : ""}${dragging ? " row--dragging" : ""}${dropPos === "before" ? " row--drop-before" : ""}${dropPos === "after" ? " row--drop-after" : ""}`}
       role="row"
       aria-rowindex={index + 1}
       aria-selected={selected}
@@ -518,6 +578,25 @@ const Row = memo(function Row({ id, index, top, cols, selected, fresh, compact, 
       onMouseDown={(e) => onMouseDown(e, id)}
       onDoubleClick={() => actions.activate(id)}
       onContextMenu={(e) => onContextMenu(e, id)}
+      onDragOver={
+        reorderable
+          ? (e) => {
+              if (!e.dataTransfer.types.includes("text/x-prism-row")) return;
+              e.preventDefault();
+              onReorderOver?.(index);
+            }
+          : undefined
+      }
+      onDrop={
+        reorderable
+          ? (e) => {
+              if (!e.dataTransfer.types.includes("text/x-prism-row")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onReorderDrop?.(index);
+            }
+          : undefined
+      }
     >
       {/* The row selects on mouse-down; the checkbox toggles on click. Without stopping the
           mouse-down here a click would select the row and then immediately unselect it. */}
