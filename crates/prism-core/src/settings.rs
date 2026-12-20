@@ -247,6 +247,15 @@ pub enum MotionPref {
     Reduced,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ColumnFilterPersistence {
+    View,
+    #[default]
+    Session,
+    Remember,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
@@ -285,6 +294,10 @@ pub struct Appearance {
     /// Interface size in percent (#86): every window's page is zoomed by it, apart from the
     /// system's display scaling. See [`Self::ui_zoom`].
     pub ui_scale: u32,
+    /// Show a per-column filter button on each column header in the main download list.
+    pub column_filters: bool,
+    /// How long active column filters stay applied.
+    pub column_filter_persistence: ColumnFilterPersistence,
 }
 
 impl Appearance {
@@ -325,6 +338,8 @@ impl Default for Appearance {
             hidden_tools: Vec::new(),
             hidden_sidebar: Vec::new(),
             ui_scale: 100,
+            column_filters: true,
+            column_filter_persistence: ColumnFilterPersistence::default(),
         }
     }
 }
@@ -1154,5 +1169,34 @@ mod tests {
         assert!(!s.appearance.material());
         s.appearance.lightweight = false;
         assert!(s.appearance.material());
+    }
+
+    #[test]
+    fn column_filters_setting_defaults_and_patches() {
+        let mut s = Settings::default();
+        assert!(s.appearance.column_filters);
+        assert_eq!(
+            s.appearance.column_filter_persistence,
+            ColumnFilterPersistence::Session
+        );
+        s.apply_patch(&serde_json::json!({
+            "appearance": {
+                "columnFilters": false,
+                "columnFilterPersistence": "remember"
+            }
+        }))
+        .unwrap();
+        assert!(!s.appearance.column_filters);
+        assert_eq!(
+            s.appearance.column_filter_persistence,
+            ColumnFilterPersistence::Remember
+        );
+        // Older settings without column filter fields deserialize cleanly to defaults.
+        let old: Appearance = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(old.column_filters);
+        assert_eq!(
+            old.column_filter_persistence,
+            ColumnFilterPersistence::Session
+        );
     }
 }

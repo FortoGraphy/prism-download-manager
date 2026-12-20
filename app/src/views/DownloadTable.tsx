@@ -1,12 +1,14 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Checkbox } from "../components/Controls";
+import { ColumnFilterPopover } from "../components/ColumnFilterPopover";
 import { IconButton } from "../components/IconButton";
 import { openMenuAt } from "../components/MenuHost";
 import { FileTile, ProgressBar } from "../components/Visuals";
 import { Icon } from "../design/icons";
 import { actions, patchSettings } from "../lib/actions";
-import { type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns } from "../lib/columns";
+import { activeFilterKeys, describeColumnFilter, hasColumnFilters, isColumnFilterActive } from "../lib/columnFilters";
+import { COLUMNS, type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns } from "../lib/columns";
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, statusView } from "../lib/present";
@@ -27,6 +29,8 @@ const ROW = { comfortable: 44, compact: 30 } as const;
 export function DownloadTable() {
   const ids = useVisibleIds();
   const visible = useApp((s) => s.settings?.appearance.visibleColumns);
+  const columnFiltersEnabled = useApp((s) => s.settings?.appearance.columnFilters ?? true);
+  const columnFilters = useUi((s) => s.columnFilters);
   const density = useApp((s) => s.settings?.appearance.density ?? "comfortable");
   const widths = useUi((s) => s.widths);
   const selection = useApp((s) => s.selection);
@@ -166,6 +170,7 @@ export function DownloadTable() {
 
   return (
     <section className="table" style={{ ["--grid" as string]: template, ["--row-min" as string]: `${minWidth}px`, ["--row-h" as string]: `${rowH}px` }}>
+      {columnFiltersEnabled && hasColumnFilters(columnFilters) && <ActiveFilterBar />}
       <div
         ref={scrollRef}
         className="table__body"
@@ -209,8 +214,47 @@ export function DownloadTable() {
   );
 }
 
+function ActiveFilterBar() {
+  const filters = useUi((s) => s.columnFilters);
+  const clearColumnFilter = useUi((s) => s.clearColumnFilter);
+  const clearColumnFilters = useUi((s) => s.clearColumnFilters);
+  const categories = useApp((s) => s.categories);
+  const keys = activeFilterKeys(filters);
+  if (!keys.length) return null;
+  return (
+    <div className="cfilter-bar" role="region" aria-label={t("Active filters")}>
+      <Icon name="filter" size={13} className="cfilter-bar__icon" />
+      {keys.map((key) => {
+        const col = COLUMNS.find((c) => c.key === key);
+        const label = col ? t(col.label) : key;
+        const summary = describeColumnFilter(key, filters, categories);
+        return (
+          <span key={key} className="cfilter-chip">
+            <span className="cfilter-chip__label">{label}:</span>
+            <span className="cfilter-chip__val">{summary}</span>
+            <button
+              type="button"
+              className="cfilter-chip__x"
+              aria-label={t("Remove {column} filter", { column: label })}
+              onClick={() => clearColumnFilter(key)}
+            >
+              <Icon name="close" size={11} strokeWidth={2.4} />
+            </button>
+          </span>
+        );
+      })}
+      <button type="button" className="linkbtn cfilter-bar__clear" onClick={clearColumnFilters}>
+        {t("Clear filters")}
+      </button>
+    </div>
+  );
+}
+
 function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
   const sort = useApp((s) => s.sort);
+  const columnFiltersEnabled = useApp((s) => s.settings?.appearance.columnFilters ?? true);
+  const columnFilters = useUi((s) => s.columnFilters);
+  const [openFilter, setOpenFilter] = useState<{ key: ColumnKey; anchor: HTMLElement } | null>(null);
   // How many of the listed downloads are selected, for the select-all box (#227).
   const picked = useApp((s) => {
     if (!s.selection.length) return 0;
@@ -301,24 +345,54 @@ function Header({ cols, ids }: { cols: ColumnDef[]; ids: string[] }) {
       </div>
       {cols.map((c, i) => {
         const active = c.sort && sort.key === c.sort;
+        const filtered = columnFiltersEnabled && isColumnFilterActive(columnFilters, c.key);
+        const filterOpen = openFilter?.key === c.key;
         return (
           <div
             key={c.key}
             role="columnheader"
             aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : undefined}
             data-col={c.key}
-            className={`th${c.align ? " num" : ""}${active ? " sorted" : ""}${c.sort ? " sortable" : ""}${drag?.from === c.key ? " th--drag" : ""}${drag && drag.drop === c.key && drag.from !== c.key ? (cols.findIndex((x) => x.key === drag.from) < cols.findIndex((x) => x.key === c.key) ? " th--drop th--drop-after" : " th--drop") : ""}`}
+            className={`th${c.align ? " num" : ""}${active ? " sorted" : ""}${c.sort ? " sortable" : ""}${filtered ? " th--filtered" : ""}${filterOpen ? " th--filter-open" : ""}${drag?.from === c.key ? " th--drag" : ""}${drag && drag.drop === c.key && drag.from !== c.key ? (cols.findIndex((x) => x.key === drag.from) < cols.findIndex((x) => x.key === c.key) ? " th--drop th--drop-after" : " th--drop") : ""}`}
             onPointerDown={(e) => startReorder(e, c)}
             onClick={() => !dragged.current && c.sort && useApp.getState().setSort(c.sort)}
           >
             <span className="th__label">{t(c.label)}</span>
             {active && <Icon name={sort.dir === 1 ? "chevron-up" : "chevron-down"} size={12} strokeWidth={2.2} />}
+            {columnFiltersEnabled && (
+              <button
+                type="button"
+                className={`th__filter${filtered ? " th__filter--active" : ""}`}
+                aria-label={t("Filter {column}", { column: t(c.label) })}
+                aria-haspopup="dialog"
+                aria-expanded={filterOpen}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const anchor = e.currentTarget;
+                  setOpenFilter((cur) => (cur?.key === c.key ? null : { key: c.key, anchor }));
+                }}
+              >
+                <Icon name="filter" size={11} strokeWidth={2} />
+              </button>
+            )}
             {/* The last column's end is the list's own edge: it's resized from the edge before it. */}
             {i < cols.length - 1 && <span className="th__resize" onPointerDown={(e) => startResize(e, i)} onClick={(e) => e.stopPropagation()} aria-hidden="true" />}
           </div>
         );
       })}
       <div role="columnheader" aria-label={t("Actions")} />
+      {columnFiltersEnabled && openFilter && (
+        <ColumnFilterPopover
+          column={openFilter.key}
+          anchor={openFilter.anchor}
+          onClose={() => {
+            const anchor = openFilter.anchor;
+            setOpenFilter(null);
+            anchor?.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </div>
   );
 }

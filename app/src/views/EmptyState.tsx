@@ -1,5 +1,6 @@
 import { Icon, type IconName } from "../design/icons";
 import { actions } from "../lib/actions";
+import { hasColumnFilters } from "../lib/columnFilters";
 import { t } from "../lib/i18n";
 import { displayName } from "../lib/present";
 import { useApp } from "../lib/store";
@@ -10,6 +11,8 @@ export function EmptyState() {
   const view = useApp((s) => s.view);
   const search = useApp((s) => s.search.trim());
   const filter = useUi((s) => s.filter);
+  const columnFilters = useUi((s) => s.columnFilters);
+  const columnFiltersEnabled = useApp((s) => s.settings?.appearance.columnFilters ?? true);
   const queueName = useApp((s) => (s.view.kind === "queue" ? s.queues.find((q) => q.id === (s.view as { id: string }).id)?.name : undefined));
   const queueLabel = queueName && displayName(queueName);
 
@@ -23,6 +26,11 @@ export function EmptyState() {
     title = t("No matches for “{search}”", { search });
     text = t("Search looks at file names, addresses and descriptions.");
     cta = { label: t("Clear search"), run: () => useApp.getState().setSearch("") };
+  } else if (columnFiltersEnabled && hasColumnFilters(columnFilters)) {
+    icon = "filter";
+    title = t("Nothing here with these filters");
+    text = t("Clear the column filters to see every download in this view.");
+    cta = { label: t("Clear filters"), run: () => useUi.getState().clearColumnFilters() };
   } else if (filter !== "all") {
     icon = "filter";
     title = t("Nothing here with this filter");
