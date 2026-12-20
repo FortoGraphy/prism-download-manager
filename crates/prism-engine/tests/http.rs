@@ -1634,6 +1634,26 @@ async fn browser_refresh_requires_a_usable_resume_range_and_strong_validator() {
 
     let mut fresh = request(&url, dir.path(), 1);
     fresh.strict_resume = true;
+    // Match the replacement's ETag deliberately, so only Content-Range's total
+    // can reject a response for a differently sized representation.
+    let larger = request(&url.replace("size=16M", "size=17M"), dir.path(), 1);
+    let mut expected = state.clone();
+    expected.etag = Some(engine.probe(&larger).await.unwrap().etag.unwrap());
+    let mut larger = larger;
+    larger.strict_resume = true;
+    assert!(matches!(
+        engine.prepare_refresh(larger, expected).await,
+        Err(EngineError::ValidatorMismatch)
+    ));
+    assert_eq!(sha256_file(&state.part_path), saved_part);
+
+    srv.set_version("guard.bin", 1);
+    assert!(matches!(
+        engine.prepare_refresh(fresh.clone(), state.clone()).await,
+        Err(EngineError::ValidatorMismatch)
+    ));
+    srv.set_version("guard.bin", 0);
+
     let mut no_validator = state.clone();
     no_validator.etag = None;
     assert!(

@@ -189,9 +189,10 @@ it). `magnet:` links come as `contextMenu` downloads without cookies.
 
 ### Browser-assisted address refresh
 
-Prism's **Refresh download address** dialog can reopen the recorded source page for a
-paused or failed direct HTTP download with a resumable partial file. Initiate the
-same download in the tab Prism opens. Capture rules and the bypass key still apply.
+In Prism's **Refresh download address** dialog, select **Open in browser** to reopen the
+recorded source page for a paused or failed direct HTTP download with a resumable
+partial file. Initiate the same download in the tab Prism opens. Capture rules and
+the bypass key still apply.
 Prism resumes the existing item after checking the resource, strong ETag, and range
 response. The refresh tab leaves unrelated downloads and failed or uncertain handoffs
 in the browser. Downloads in other tabs follow their usual capture rules. The dialog

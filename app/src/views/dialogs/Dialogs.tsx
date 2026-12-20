@@ -25,7 +25,7 @@ export function Dialogs() {
       <DeleteDialog state={dialog?.kind === "delete" ? dialog : null} onClose={close} />
       <BatchDialog open={dialog?.kind === "batch"} onClose={close} />
       <SpeedLimitDialog ids={dialog?.kind === "speedLimit" ? dialog.ids : null} onClose={close} />
-      <RefreshUrlDialog id={dialog?.kind === "refreshUrl" ? dialog.id : null} onClose={close} />
+      <RefreshUrlDialog key={dialog?.kind === "refreshUrl" ? dialog.id : null} id={dialog?.kind === "refreshUrl" ? dialog.id : null} onClose={close} />
       <RedownloadDialog ids={dialog?.kind === "redownload" ? dialog.ids : null} onClose={close} />
       <ArchivePasswordDialog id={dialog?.kind === "archivePassword" ? dialog.id : null} onClose={close} />
     </>
@@ -480,15 +480,14 @@ function SpeedLimitDialog({ ids, onClose }: { ids: string[] | null; onClose: () 
 
 // ---------------------------------------------------------------------------------------
 
-function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   const item = useApp((s) => (id ? s.items[id] : undefined));
   const [url, setUrl] = useState("");
   const [phase, setPhase] = useState("manual");
+  const [browserRequested, setBrowserRequested] = useState(false);
   const [token, setToken] = useState<string>();
   useEffect(() => {
-    setUrl("");
-    setToken(undefined);
-    if (!id || !inTauri) {
+    if (!id || !inTauri || !browserRequested) {
       setPhase("manual");
       return;
     }
@@ -501,7 +500,6 @@ function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => v
       setPhase(state);
       if (state !== "accepted" && state !== "failed") timer = setTimeout(() => void poll(token), 500);
     };
-    setPhase("opening");
     void api.beginAddressRefresh(id).then((token) => {
       if (disposed) {
         void api.cancelAddressRefresh(token).catch(() => {});
@@ -518,7 +516,7 @@ function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => v
       clearTimeout(timer);
       if (activeToken) void api.cancelAddressRefresh(activeToken).catch(() => {});
     };
-  }, [id]);
+  }, [id, browserRequested]);
   const save = async () => {
     if (!item || !url.trim() || phase === "accepted" || (phase === "opening" && !token)) return;
     if (token) {
@@ -544,6 +542,14 @@ function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => v
       icon={<Icon name="refresh-url" size={18} className="text-accent" />}
       footer={
         <>
+          {inTauri && !browserRequested && (
+            <button type="button" className="btn btn--ghost" onClick={() => {
+              setPhase("opening");
+              setBrowserRequested(true);
+            }}>
+              {t("Open in browser")}
+            </button>
+          )}
           <span className="spacer" />
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             {phase === "accepted" ? t("Close") : t("Cancel")}
