@@ -94,14 +94,16 @@ describe("t()", () => {
     expect(resolveLanguage("", ["pt-PT"])).toBe("pt");
     expect(resolveLanguage("", ["ko-KR"])).toBe("en");
     expect(resolveLanguage("xx", ["cs"])).toBe("en");
-    // Simplified Chinese for a Simplified (or plain) Chinese system, not for Traditional.
+    // Chinese splits by script: Simplified (or plain) is zh, Traditional is zh-TW.
     expect(resolveLanguage("", ["zh-CN"])).toBe("zh");
     expect(resolveLanguage("", ["zh"])).toBe("zh");
     expect(resolveLanguage("", ["zh-Hans-HK"])).toBe("zh");
-    expect(resolveLanguage("", ["zh-TW", "en"])).toBe("en");
-    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("ja");
-    expect(resolveLanguage("", ["zh_HK"])).toBe("en");
+    expect(resolveLanguage("", ["zh-TW", "en"])).toBe("zh-TW");
+    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("zh-TW");
+    expect(resolveLanguage("", ["zh_HK"])).toBe("zh-TW");
+    expect(resolveLanguage("", ["zh-MO"])).toBe("zh-TW");
     expect(resolveLanguage("zh", ["zh-TW"])).toBe("zh");
+    expect(resolveLanguage("zh-TW", ["en"])).toBe("zh-TW");
   });
 
   it("falls back to the English text and fills placeholders", () => {

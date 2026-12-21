@@ -46,13 +46,14 @@ fn lookup(lang: &str, key: &str) -> Option<&'static str> {
         "fa" => 15,
         "bn" => 16,
         "hy" => 17,
+        "zh-TW" => 18,
         _ => return None,
     };
     Some(row[column])
 }
 
-/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali, Armenian.
-const TEXTS: &[[&str; 18]] = &[
+/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali, Armenian, Traditional Chinese.
+const TEXTS: &[[&str; 19]] = &[
     [
         "Open Prism",
         "Otevřít Prism",
@@ -72,6 +73,7 @@ const TEXTS: &[[&str; 18]] = &[
         "باز کردن Prism",
         "Prism খুলুন",
         "Բացել Prism-ը",
+        "開啟 Prism",
     ],
     [
         "Add URL…",
@@ -92,6 +94,7 @@ const TEXTS: &[[&str; 18]] = &[
         "افزودن نشانی…",
         "URL যোগ করুন…",
         "Ավելացնել URL…",
+        "新增 URL…",
     ],
     [
         "Pause all",
@@ -112,6 +115,7 @@ const TEXTS: &[[&str; 18]] = &[
         "توقف موقت همه",
         "সবগুলোতে বিরতি দিন",
         "Դադարեցնել բոլորը",
+        "全部暫停",
     ],
     [
         "Resume all",
@@ -132,6 +136,7 @@ const TEXTS: &[[&str; 18]] = &[
         "ادامه همه",
         "সব আবার শুরু করুন",
         "Շարունակել բոլորը",
+        "全部繼續",
     ],
     [
         "Speed limiter",
@@ -152,6 +157,7 @@ const TEXTS: &[[&str; 18]] = &[
         "محدودکننده سرعت",
         "গতিসীমা",
         "Արագության սահմանափակիչ",
+        "限速",
     ],
     [
         "Mini window",
@@ -172,6 +178,7 @@ const TEXTS: &[[&str; 18]] = &[
         "پنجره کوچک",
         "মিনি উইন্ডো",
         "Փոքր պատուհան",
+        "迷你視窗",
     ],
     [
         "Drop zone",
@@ -192,6 +199,7 @@ const TEXTS: &[[&str; 18]] = &[
         "ناحیه رهاسازی",
         "ড্রপ জোন",
         "Քաշելու գոտի",
+        "拖放區",
     ],
     [
         "Hide tray icon",
@@ -212,6 +220,7 @@ const TEXTS: &[[&str; 18]] = &[
         "پنهان کردن آیکون سینی سیستم",
         "ট্রে আইকন লুকান",
         "Թաքցնել ծանուցումների տարածքի պատկերակը",
+        "隱藏托盤圖示",
     ],
     [
         "Hide menu bar icon",
@@ -232,6 +241,7 @@ const TEXTS: &[[&str; 18]] = &[
         "پنهان کردن آیکون نوار منو",
         "মেনু বারের আইকন লুকান",
         "Թաքցնել ընտրացանկի տողի պատկերակը",
+        "隱藏選單欄圖示",
     ],
     [
         "Quit Prism",
@@ -252,6 +262,7 @@ const TEXTS: &[[&str; 18]] = &[
         "خروج از Prism",
         "Prism বন্ধ করুন",
         "Փակել Prism-ը",
+        "退出 Prism",
     ],
     [
         "Prism — idle",
@@ -272,6 +283,7 @@ const TEXTS: &[[&str; 18]] = &[
         "Prism — آماده به کار",
         "Prism — নিষ্ক্রিয়",
         "Prism — սպասման մեջ",
+        "Prism — 空閒",
     ],
     [
         "Prism — {count} downloading · {speed}",
@@ -292,6 +304,7 @@ const TEXTS: &[[&str; 18]] = &[
         "Prism — {count} در حال دانلود · {speed}",
         "Prism — {count}টি ডাউনলোড হচ্ছে · {speed}",
         "Prism — ներբեռնվում է՝ {count} · {speed}",
+        "Prism — {count} 個正在下載 · {speed}",
     ],
     [
         "Download added",
@@ -312,6 +325,7 @@ const TEXTS: &[[&str; 18]] = &[
         "دانلود اضافه شد",
         "ডাউনলোড যোগ করা হয়েছে",
         "Ներբեռնումն ավելացվեց",
+        "已新增下載",
     ],
     [
         "Download complete",
@@ -332,6 +346,7 @@ const TEXTS: &[[&str; 18]] = &[
         "دانلود کامل شد",
         "ডাউনলোড সম্পন্ন",
         "Ներբեռնումն ավարտվեց",
+        "下載完成",
     ],
     [
         "Download failed",
@@ -352,6 +367,7 @@ const TEXTS: &[[&str; 18]] = &[
         "دانلود ناموفق بود",
         "ডাউনলোড ব্যর্থ হয়েছে",
         "Ներբեռնումը ձախողվեց",
+        "下載失敗",
     ],
     [
         "Queue finished",
@@ -372,6 +388,7 @@ const TEXTS: &[[&str; 18]] = &[
         "صف به پایان رسید",
         "কিউ শেষ",
         "Հերթն ավարտվեց",
+        "佇列已完成",
     ],
     [
         "{name} has no more downloads.",
@@ -392,6 +409,7 @@ const TEXTS: &[[&str; 18]] = &[
         "دیگر دانلودی در صف «{name}» باقی نمانده است.",
         "‘{name}’ কিউতে আর কোনো ডাউনলোড নেই।",
         "«{name}» հերթում այլևս ներբեռնումներ չկան։",
+        "佇列“{name}”中已沒有待下載的專案。",
     ],
     [
         "Added to the list",
@@ -412,6 +430,7 @@ const TEXTS: &[[&str; 18]] = &[
         "به فهرست اضافه شد",
         "তালিকায় যোগ করা হয়েছে",
         "Ավելացվեց ցանկին",
+        "已新增到列表",
     ],
     [
         "Downloading in the browser",
@@ -432,6 +451,7 @@ const TEXTS: &[[&str; 18]] = &[
         "در حال دانلود در مرورگر",
         "ব্রাউজারে ডাউনলোড হচ্ছে",
         "Ներբեռնվում է դիտարկիչում",
+        "正在瀏覽器中下載",
     ],
     [
         "{host} lets only a web browser download this file, so the browser is downloading it.",
@@ -452,6 +472,7 @@ const TEXTS: &[[&str; 18]] = &[
         "{host} فقط به مرورگر وب اجازه دانلود این فایل را می‌دهد، بنابراین مرورگر آن را دانلود می‌کند.",
         "{host} শুধু ওয়েব ব্রাউজার দিয়ে এই ফাইল ডাউনলোড করতে দেয়। তাই ফাইলটি ব্রাউজারে ডাউনলোড হচ্ছে।",
         "{host} կայքը թույլ է տալիս այս ֆայլը ներբեռնել միայն վեբ դիտարկիչով, ուստի այն ներբեռնում է դիտարկիչը։",
+        "{host} 只允許網頁瀏覽器下載此檔案，因此改由瀏覽器下載。",
     ],
     [
         "Conversion finished",
@@ -472,6 +493,7 @@ const TEXTS: &[[&str; 18]] = &[
         "تبدیل به پایان رسید",
         "রূপান্তর সম্পন্ন",
         "Փոխարկումն ավարտվեց",
+        "轉換完成",
     ],
     [
         "Smaller file ready",
@@ -492,6 +514,7 @@ const TEXTS: &[[&str; 18]] = &[
         "فایل کم‌حجم‌تر آماده است",
         "ছোট ফাইল প্রস্তুত",
         "Փոքրացված ֆայլը պատրաստ է",
+        "縮小後的檔案已就緒",
     ],
     [
         "ZIP file ready",
@@ -512,6 +535,7 @@ const TEXTS: &[[&str; 18]] = &[
         "فایل ZIP آماده است",
         "ZIP ফাইল প্রস্তুত",
         "ZIP ֆայլը պատրաստ է",
+        "ZIP 檔案已就緒",
     ],
     [
         "Conversion failed",
@@ -532,6 +556,7 @@ const TEXTS: &[[&str; 18]] = &[
         "تبدیل ناموفق بود",
         "রূপান্তর ব্যর্থ হয়েছে",
         "Փոխարկումը ձախողվեց",
+        "轉換失敗",
     ],
 ];
 
@@ -577,6 +602,8 @@ mod tests {
             tr("{name} has no more downloads.", &[("name", "夜间")]),
             "队列“夜间”中已没有待下载的项目。"
         );
+        set_language("zh-TW");
+        assert_eq!(tr("Pause all", &[]), "全部暫停");
         set_language("ru");
         assert_eq!(tr("Pause all", &[]), "Приостановить все");
         assert_eq!(

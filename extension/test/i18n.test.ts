@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import en from '../static/_locales/en/messages.json';
 import fa from '../static/_locales/fa/messages.json';
 import ja from '../static/_locales/ja/messages.json';
+import zhTW from '../static/_locales/zh_TW/messages.json';
 import { getLanguage, isRtl, resolveLanguage, setLanguage, t } from '../src/shared/i18n';
 import { normalizeState } from '../src/shared/settings';
 
@@ -15,6 +16,7 @@ describe('extension translations', () => {
   for (const [code, catalog] of [
     ['ja', ja],
     ['fa', fa],
+    ['zh-TW', zhTW],
   ] as const) {
     it(`keeps every key and placeholder in the ${code} catalog`, () => {
       expect(Object.keys(catalog).sort()).toEqual(Object.keys(en).sort());
@@ -51,6 +53,12 @@ describe('extension translations', () => {
     expect(resolveLanguage('', 'ja-JP')).toBe('ja');
     expect(resolveLanguage('', 'de-DE')).toBe('en');
     expect(resolveLanguage(undefined, undefined)).toBe('en');
+    // Traditional Chinese has its own catalog; Simplified falls back to English.
+    expect(resolveLanguage('zh-TW', 'en-US')).toBe('zh-TW');
+    expect(resolveLanguage('', 'zh-TW')).toBe('zh-TW');
+    expect(resolveLanguage('', 'zh-Hant-HK')).toBe('zh-TW');
+    expect(resolveLanguage('zh', 'zh-TW')).toBe('en');
+    expect(resolveLanguage('', 'zh-CN')).toBe('en');
   });
 
   it('preserves the app language in normalized extension state', () => {

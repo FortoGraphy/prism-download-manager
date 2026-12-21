@@ -1,0 +1,399 @@
+{
+  "extensionName": {
+    "message": "Prism 下載管理員"
+  },
+  "extensionDescription": {
+    "message": "將下載、影片和連結交給 Prism 下載管理員處理。"
+  },
+  "extensionOptions": {
+    "message": "Prism — 擴充功能選項"
+  },
+  "downloadManager": {
+    "message": "下載管理員"
+  },
+  "connected": {
+    "message": "已連線"
+  },
+  "checking": {
+    "message": "檢查中…"
+  },
+  "notConnected": {
+    "message": "未連線"
+  },
+  "integrationMissing": {
+    "message": "尚未安裝瀏覽器整合"
+  },
+  "prismUnreachable": {
+    "message": "無法連線到 Prism"
+  },
+  "repairHint": {
+    "message": "修復方式：開啟 Prism › 設定 › 瀏覽器整合，然後點選「修復」。"
+  },
+  "startOrRepairHint": {
+    "message": "請啟動 Prism，或開啟 Prism › 設定 › 瀏覽器整合 › 修復。在此之前，下載會留在瀏覽器中。"
+  },
+  "details": {
+    "message": "詳細資料：$value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "startPrism": {
+    "message": "啟動 Prism"
+  },
+  "retry": {
+    "message": "重試"
+  },
+  "captureDownloads": {
+    "message": "攔截下載"
+  },
+  "disabledInSettings": {
+    "message": "已在設定中停用"
+  },
+  "capturePaused": {
+    "message": "已暫停 — 由瀏覽器自行下載檔案"
+  },
+  "matchingOpenInPrism": {
+    "message": "符合條件的檔案會在 Prism 中開啟"
+  },
+  "pauseCapture": {
+    "message": "暫停攔截"
+  },
+  "mediaOnPage": {
+    "message": "此頁面上的媒體"
+  },
+  "download": {
+    "message": "下載"
+  },
+  "noMedia": {
+    "message": "尚未偵測到媒體"
+  },
+  "playMediaHint": {
+    "message": "播放頁面上的影片或音訊後，就會顯示在這裡。"
+  },
+  "allLinks": {
+    "message": "所有連結"
+  },
+  "allImages": {
+    "message": "所有圖片"
+  },
+  "allVideos": {
+    "message": "所有影片"
+  },
+  "openPrism": {
+    "message": "開啟 Prism"
+  },
+  "options": {
+    "message": "選項"
+  },
+  "sentToPrism": {
+    "message": "已傳送到 Prism"
+  },
+  "sentOne": {
+    "message": "已將 1 個項目傳送到 Prism"
+  },
+  "sentMany": {
+    "message": "已將 $value1$ 個項目傳送到 Prism",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "nothingFound": {
+    "message": "在此頁面上找不到任何項目"
+  },
+  "somethingWentWrong": {
+    "message": "發生錯誤"
+  },
+  "extensionRestarting": {
+    "message": "Prism 擴充功能正在重新啟動 — 請再試一次"
+  },
+  "browserIntegration": {
+    "message": "Prism 瀏覽器整合"
+  },
+  "settingsFollowApp": {
+    "message": "設定會跟隨 Prism 應用程式。"
+  },
+  "syncFromPrism": {
+    "message": "從 Prism 同步"
+  },
+  "captureHint": {
+    "message": "將符合條件的瀏覽器下載交給 Prism。"
+  },
+  "showVideoButton": {
+    "message": "在影片上顯示「下載」按鈕"
+  },
+  "showVideoButtonHint": {
+    "message": "將滑鼠移到影片上時會出現浮動按鈕。"
+  },
+  "smallButton": {
+    "message": "小按鈕"
+  },
+  "smallButtonHint": {
+    "message": "只顯示圓形的 Prism 圖示，遮住的影片範圍較小。"
+  },
+  "movableButton": {
+    "message": "讓我移動影片按鈕"
+  },
+  "movableButtonHint": {
+    "message": "將按鈕拖曳到不會遮住播放器控制項的位置。Prism 會記住每個網站的位置。"
+  },
+  "savedPositions": {
+    "message": "已儲存的按鈕位置"
+  },
+  "savedPositionsHint": {
+    "message": "你移動過影片按鈕的網站。"
+  },
+  "removeSelected": {
+    "message": "移除所選項目"
+  },
+  "dragToMove": {
+    "message": "拖曳以移動"
+  },
+  "bypassKey": {
+    "message": "略過按鍵"
+  },
+  "bypassKeyHint": {
+    "message": "點選連結時按住此鍵，讓瀏覽器自行下載。"
+  },
+  "holdToCapture": {
+    "message": "只在按住按鍵時攔截"
+  },
+  "holdToCaptureHint": {
+    "message": "平常由瀏覽器下載；點選連結時按住按鍵，才會傳送到 Prism。需要在上方選擇「無」以外的按鍵。"
+  },
+  "none": {
+    "message": "無"
+  },
+  "captureFileTypes": {
+    "message": "要攔截的檔案類型"
+  },
+  "captureFileTypesHint": {
+    "message": "副檔名以空格分隔。可使用萬用字元（例如 $value1$）。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureMimeTypes": {
+    "message": "要攔截的 MIME 類型"
+  },
+  "captureMimeTypesHint": {
+    "message": "每行一項。以 $value1$、$value2$ 或 $value3$ 結尾的項目為前綴。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "minSize": {
+    "message": "最小大小 (KB)"
+  },
+  "minSizeHint": {
+    "message": "較小的下載（在已知大小時）會留在瀏覽器中。0 = 不限制。"
+  },
+  "excludeSites": {
+    "message": "永遠不要在這些網站攔截"
+  },
+  "excludeSitesHint": {
+    "message": "每行一項：$value1$、$value2$ 或 $value3$。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "videoSites": {
+    "message": "由 Prism 解析的網站（畫質選擇器）"
+  },
+  "videoSitesHint": {
+    "message": "在這些網站上，影片按鈕會向應用程式查詢可用格式。"
+  },
+  "resetDefaults": {
+    "message": "重設為預設值"
+  },
+  "save": {
+    "message": "儲存"
+  },
+  "localOverridesApp": {
+    "message": "設定會跟隨 Prism 應用程式$value1$。在此儲存會在本機覆寫這些設定。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "usingLocalSettings": {
+    "message": "正在使用本機設定。「從 Prism 同步」可回到應用程式的設定。"
+  },
+  "saved": {
+    "message": "已儲存。"
+  },
+  "couldNotSave": {
+    "message": "無法儲存。"
+  },
+  "defaultsRestored": {
+    "message": "已還原預設值 — 點選「儲存」以保留。"
+  },
+  "askingPrism": {
+    "message": "正在詢問 Prism…"
+  },
+  "settingsSynced": {
+    "message": "已從 Prism 同步設定。"
+  },
+  "syncFailed": {
+    "message": "無法連線到 Prism：$value1$。應用程式是否正在執行？",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "noAnswer": {
+    "message": "沒有回應"
+  },
+  "downloadWithPrism": {
+    "message": "使用 Prism 下載"
+  },
+  "downloadSelectionWithPrism": {
+    "message": "使用 Prism 下載所選範圍中的連結"
+  },
+  "downloadAllLinksWithPrism": {
+    "message": "使用 Prism 下載所有連結"
+  },
+  "downloadAllImagesWithPrism": {
+    "message": "使用 Prism 下載所有圖片"
+  },
+  "downloadAllVideosWithPrism": {
+    "message": "使用 Prism 下載所有影片"
+  },
+  "downloadThisVideo": {
+    "message": "使用 Prism 下載此影片"
+  },
+  "hidePrismForVideo": {
+    "message": "為此影片隱藏 Prism"
+  },
+  "hidePrismUntilReload": {
+    "message": "為此影片隱藏 Prism，直到重新載入頁面"
+  },
+  "findingQualities": {
+    "message": "正在尋找畫質…"
+  },
+  "bestQuality": {
+    "message": "最佳畫質"
+  },
+  "downloadBeforeList": {
+    "message": "立即下載，不等清單載入"
+  },
+  "detected": {
+    "message": "已偵測"
+  },
+  "overlayRestarting": {
+    "message": "Prism 擴充功能正在重新啟動 — 請稍候再試。"
+  },
+  "thisVideo": {
+    "message": "此影片"
+  },
+  "video": {
+    "message": "影片"
+  },
+  "audioOnly": {
+    "message": "僅音訊"
+  },
+  "audio": {
+    "message": "音訊"
+  },
+  "stream": {
+    "message": "串流"
+  },
+  "otherStreams": {
+    "message": "此頁面上的其他串流"
+  },
+  "streamsOnPage": {
+    "message": "此頁面上的串流"
+  },
+  "noStreams": {
+    "message": "尚未找到可下載的串流 — 請開始播放後再試一次。"
+  },
+  "sending": {
+    "message": "傳送中…"
+  },
+  "prismUnavailable": {
+    "message": "Prism 無法使用"
+  },
+  "failed": {
+    "message": "失敗"
+  },
+  "couldNotReachPrism": {
+    "message": "無法連線到 Prism"
+  },
+  "badgeUnreachable": {
+    "message": "無法連線"
+  },
+  "badgeMissing": {
+    "message": "尚未安裝瀏覽器整合"
+  },
+  "downloadKept": {
+    "message": "下載保留在瀏覽器中 ($value1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "videoIntegrationMissing": {
+    "message": "尚未安裝瀏覽器整合 — 請開啟 Prism › 設定 › 瀏覽器整合。"
+  },
+  "videoPrismNotRunning": {
+    "message": "Prism 未在執行 — 顯示在此頁面上找到的串流。"
+  },
+  "videoProbeTimeout": {
+    "message": "Prism 讀取此頁面花了太久 — 顯示在此頁面上找到的串流。"
+  },
+  "videoCookiesFailed": {
+    "message": "Prism 無法讀取瀏覽器的 Cookie（設定 › 影片與串流 › 從瀏覽器取得 Cookie）— 顯示在此頁面上找到的串流。"
+  },
+  "videoLoginRequired": {
+    "message": "此影片需要登入：請在此瀏覽器登入該網站後再試一次。"
+  },
+  "videoFormatsFailed": {
+    "message": "Prism 無法取得此影片的格式 — 顯示在此頁面上找到的串流（有些可能只有影片或音訊）。"
+  },
+  "videoSiteExcluded": {
+    "message": "Prism 在此網站已停用（永遠不要在這些網站攔截）。"
+  },
+  "videoNoFormats": {
+    "message": "Prism 在此頁面上找不到可下載的格式。"
+  },
+  "videoDeclined": {
+    "message": "Prism 已拒絕此影片"
+  },
+  "mediaGone": {
+    "message": "媒體項目已消失（頁面已跳轉？）"
+  },
+  "clearMedia": {
+    "message": "清除"
+  },
+  "clearMediaHint": {
+    "message": "清除清單。頁面接下來播放的媒體會再次顯示。"
+  },
+  "quality": {
+    "message": "畫質"
+  }
+}

@@ -1,6 +1,7 @@
 import english from '../../static/_locales/en/messages.json';
 import japanese from '../../static/_locales/ja/messages.json';
 import persian from '../../static/_locales/fa/messages.json';
+import traditionalChinese from '../../static/_locales/zh_TW/messages.json';
 import { api } from './api';
 import { STATE_KEY } from './settings';
 
@@ -14,15 +15,26 @@ import { STATE_KEY } from './settings';
 type Message = keyof typeof english;
 type Catalog = Record<string, { message: string }>;
 
-export const EXTENSION_LANGUAGES = ['en', 'ja', 'fa'] as const;
+export const EXTENSION_LANGUAGES = ['en', 'ja', 'fa', 'zh-TW'] as const;
 export type ExtensionLanguage = (typeof EXTENSION_LANGUAGES)[number];
 
-export const CATALOGS: Record<ExtensionLanguage, Catalog> = { en: english, ja: japanese, fa: persian };
+export const CATALOGS: Record<ExtensionLanguage, Catalog> = {
+  en: english,
+  ja: japanese,
+  fa: persian,
+  'zh-TW': traditionalChinese,
+};
 
 /** Written right to left: the pages mirror (`<html dir="rtl">`). */
 const RTL: readonly ExtensionLanguage[] = ['fa'];
 
-const code = (tag: string | undefined): string => (tag ?? '').split(/[-_]/)[0]?.toLowerCase() ?? '';
+const code = (tag: string | undefined): string => {
+  const t = tag ?? '';
+  // Traditional Chinese (Taiwan, Hong Kong, Macau, Hant) has its own catalog; other
+  // Chinese falls back to English, as the extension has no Simplified catalog.
+  if (/^zh[-_](hant|tw|hk|mo)\b/i.test(t)) return 'zh-TW';
+  return t.split(/[-_]/)[0]?.toLowerCase() ?? '';
+};
 const known = (c: string): c is ExtensionLanguage => (EXTENSION_LANGUAGES as readonly string[]).includes(c);
 
 /**

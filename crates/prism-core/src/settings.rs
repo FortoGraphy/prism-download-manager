@@ -168,7 +168,7 @@ pub struct General {
     /// Finished downloads leave the list this many days after they finished (0 = never, #224);
     /// their files stay, and so do downloads kept with "Keep in list".
     pub remove_finished_after_days: u32,
-    /// UI language code ("en", "cs", "de", "el", "es", "fa", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
+    /// UI language code ("en", "cs", "de", "el", "es", "fa", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "zh-TW", "ar"); empty =
     /// the system's language.
     pub language: String,
     /// Calendar used for dates and date pickers when the UI language is Persian.
