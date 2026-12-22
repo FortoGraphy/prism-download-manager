@@ -80,6 +80,19 @@
         </footer>
       </form>
 
+      <section id="bridge-card" class="glass card">
+        <section class="field">
+          <label for="bridgeCode" data-i18n="bridgeSectionTitle">Connection &amp; Local Bridge</label>
+          <p class="muted small" id="bridge-hint"></p>
+          <div class="bridge-controls">
+            <input id="bridgeCode" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="bridgePlaceholder" placeholder="prism1:47291:…" />
+            <button class="btn primary" type="button" id="bridge-connect" data-i18n="bridgeConnect">Connect</button>
+            <button class="btn" type="button" id="bridge-disconnect" data-i18n="bridgeDisconnect" hidden>Disconnect bridge</button>
+          </div>
+          <p id="bridge-status" class="muted small" role="status"></p>
+        </section>
+      </section>
+
       <section id="button-card" class="glass card">
         <section class="field toggle">
           <div><label for="movableButton" data-i18n="movableButton">Let me move the video button</label><p class="muted small" data-i18n="movableButtonHint">Drag the button to where it doesn't cover the player's own controls. Prism remembers the place for each site.</p></div>
