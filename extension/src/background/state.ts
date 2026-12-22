@@ -1,6 +1,6 @@
 import { api } from '../shared/api';
 import type { NativeError } from '../shared/correlator';
-import type { ConnectionInfo } from '../shared/messages';
+import type { ConnectionInfo, TransportKind } from '../shared/messages';
 import type { CaptureSettings } from '../shared/protocol';
 import { STATE_KEY, type StoredState, defaultState, normalizeSettings, normalizeState } from '../shared/settings';
 
@@ -68,9 +68,10 @@ export function onConnectionChange(l: (c: ConnectionInfo) => void): void {
   connectionListeners.push(l);
 }
 
-export function markConnected(appVersion?: string): void {
-  const changed = connection.state !== 'connected';
+export function markConnected(appVersion?: string, transport?: TransportKind): void {
+  const changed = connection.state !== 'connected' || (transport !== undefined && connection.transport !== transport);
   connection.state = 'connected';
+  if (transport) connection.transport = transport;
   if (appVersion) connection.appVersion = appVersion;
   delete connection.error;
   delete connection.errorCode;
@@ -79,7 +80,7 @@ export function markConnected(appVersion?: string): void {
 }
 
 /** Records a failed exchange. Only transport/app-availability errors change the state. */
-export function markFailure(err: NativeError): void {
+export function markFailure(err: NativeError, transport?: TransportKind): void {
   let state: ConnectionInfo['state'];
   switch (err.code) {
     case 'host_missing':
@@ -97,8 +98,9 @@ export function markFailure(err: NativeError): void {
     default:
       return; // an app-level error means the app is reachable
   }
-  const changed = connection.state !== state;
+  const changed = connection.state !== state || (transport !== undefined && connection.transport !== transport);
   connection.state = state;
+  if (transport) connection.transport = transport;
   connection.error = err.message;
   connection.errorCode = err.code;
   connection.checkedAt = Date.now();
