@@ -190,16 +190,27 @@ impl RegisterOptions {
     }
 }
 
+/// Sandboxed packaging format detected for a browser on Linux.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SandboxKind {
+    Snap,
+    Flatpak,
+}
+
 /// Per-browser registration state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserStatus {
     pub browser: Browser,
     pub name: String,
-    /// The browser (its profile dir) was detected for this user.
+    /// The browser (its profile dir or native executable) was detected for this user.
     pub installed: bool,
-    /// `false` for setups native messaging can't reach (e.g. Flatpak browsers).
+    /// `false` for setups native messaging can't reach (e.g. Flatpak/Snap Chromium browsers).
     pub supported: bool,
+    /// Sandboxed package kind (`snap` or `flatpak`) when detected on Linux.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<SandboxKind>,
     /// A valid `dev.prism.host` manifest is registered for this browser.
     pub registered: bool,
     pub manifest_path: Option<PathBuf>,
@@ -356,6 +367,56 @@ fn selected(browsers: &[Browser]) -> Vec<Browser> {
     }
 }
 
+/// Returns `true` when `root` holds real browser profile data rather than a bare folder left
+/// behind by another app's native-messaging installer (e.g. only `NativeMessagingHosts/` or
+/// `Crash Reports/`).
+pub(crate) fn has_real_profile(b: Browser, root: &Path) -> bool {
+    if !root.is_dir() {
+        return false;
+    }
+    if b.is_firefox() {
+        if root.join("profiles.ini").is_file() || root.join("installs.ini").is_file() {
+            return true;
+        }
+        if let Ok(entries) = fs::read_dir(root) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir()
+                    && (p.join("prefs.js").is_file() || p.join("compatibility.ini").is_file())
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    // Chromium-family user data markers (Opera stores Preferences directly in its root).
+    if root.join("Local State").is_file()
+        || root.join("First Run").is_file()
+        || root.join("Preferences").is_file()
+    {
+        return true;
+    }
+    let default_dir = root.join("Default");
+    if default_dir.join("Preferences").is_file()
+        || default_dir.join("History").is_file()
+        || default_dir.join("Extensions").is_dir()
+    {
+        return true;
+    }
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with("Profile ")
+                && entry.path().join("Preferences").is_file()
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 // ---------------------------------------------------------------------------
 // Windows
 
@@ -411,33 +472,96 @@ mod platform {
         Ok(manifest_dir(loc)?.join(name))
     }
 
-    fn installed(b: Browser) -> bool {
+    fn app_path_exists(exe: &str) -> bool {
+        let key = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
+        [
+            HKEY_CURRENT_USER,
+            winreg::enums::HKEY_LOCAL_MACHINE,
+        ]
+        .into_iter()
+        .any(|root| {
+            RegKey::predef(root)
+                .open_subkey_with_flags(&key, KEY_READ)
+                .ok()
+                .and_then(|k| k.get_value::<String, _>("").ok())
+                .is_some_and(|v| PathBuf::from(v.trim_matches('"')).exists())
+        })
+    }
+
+    fn has_native_executable(b: Browser) -> bool {
+        let under = |var: &str, rel: &str| {
+            std::env::var_os(var)
+                .map(|d| PathBuf::from(d).join(rel))
+                .is_some_and(|p| p.exists())
+        };
+        match b {
+            Browser::Chrome => app_path_exists("chrome.exe"),
+            Browser::ChromeForTesting => false,
+            Browser::Chromium => app_path_exists("chromium.exe"),
+            Browser::Edge => app_path_exists("msedge.exe"),
+            Browser::Brave => app_path_exists("brave.exe"),
+            Browser::Vivaldi => app_path_exists("vivaldi.exe"),
+            Browser::Opera => app_path_exists("opera.exe"),
+            Browser::Helium => {
+                under("LOCALAPPDATA", r"imput\Helium\Application\chrome.exe")
+                    || under("ProgramFiles", r"imput\Helium\Application\chrome.exe")
+            }
+            Browser::Thorium => app_path_exists("thorium.exe"),
+            Browser::Firefox => app_path_exists("firefox.exe"),
+            Browser::Zen => {
+                app_path_exists("zen.exe") || under("ProgramFiles", r"Zen Browser\zen.exe")
+            }
+            Browser::Waterfox => {
+                app_path_exists("waterfox.exe") || under("ProgramFiles", r"Waterfox\waterfox.exe")
+            }
+        }
+    }
+
+    fn installed(b: Browser, loc: &Locations) -> bool {
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
-        let p = match b {
-            Browser::Chrome => local.map(|d| d.join("Google\\Chrome\\User Data")),
-            Browser::ChromeForTesting => {
-                local.map(|d| d.join("Google\\Chrome for Testing\\User Data"))
-            }
-            Browser::Chromium => local.map(|d| d.join("Chromium\\User Data")),
-            Browser::Edge => local.map(|d| d.join("Microsoft\\Edge\\User Data")),
+        let profile_found = match b {
+            Browser::Chrome => local
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Google\\Chrome\\User Data"))),
+            Browser::ChromeForTesting => local.as_ref().is_some_and(|d| {
+                has_real_profile(b, &d.join("Google\\Chrome for Testing\\User Data"))
+            }),
+            Browser::Chromium => local
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Chromium\\User Data"))),
+            Browser::Edge => local
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Microsoft\\Edge\\User Data"))),
             // Brave and Brave Origin (all channels) read Google Chrome's registry key on Windows.
-            Browser::Brave => {
-                return BRAVE_CHANNELS.iter().any(|p| {
-                    local
-                        .as_ref()
-                        .is_some_and(|d| d.join("BraveSoftware").join(p).join("User Data").exists())
-                });
-            }
-            Browser::Vivaldi => local.map(|d| d.join("Vivaldi\\User Data")),
-            Browser::Opera => roaming.map(|d| d.join("Opera Software\\Opera Stable")),
-            Browser::Helium => local.map(|d| d.join("imput\\Helium\\User Data")),
-            Browser::Thorium => local.map(|d| d.join("Thorium\\User Data")),
-            Browser::Firefox => roaming.map(|d| d.join("Mozilla\\Firefox")),
-            Browser::Zen => roaming.map(|d| d.join("zen")),
-            Browser::Waterfox => roaming.map(|d| d.join("Waterfox")),
+            Browser::Brave => BRAVE_CHANNELS.iter().any(|p| {
+                local.as_ref().is_some_and(|d| {
+                    has_real_profile(b, &d.join("BraveSoftware").join(p).join("User Data"))
+                })
+            }),
+            Browser::Vivaldi => local
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Vivaldi\\User Data"))),
+            Browser::Opera => roaming
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Opera Software\\Opera Stable"))),
+            Browser::Helium => local
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("imput\\Helium\\User Data"))),
+            Browser::Thorium => local
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Thorium\\User Data"))),
+            Browser::Firefox => roaming
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Mozilla\\Firefox"))),
+            Browser::Zen => roaming
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("zen"))),
+            Browser::Waterfox => roaming
+                .as_ref()
+                .is_some_and(|d| has_real_profile(b, &d.join("Waterfox"))),
         };
-        p.is_some_and(|p| p.exists())
+        profile_found || (loc.registry_root.is_none() && has_native_executable(b))
     }
 
     fn reg_err(key: &str) -> impl FnOnce(std::io::Error) -> RegistrationError + '_ {
@@ -516,8 +640,9 @@ mod platform {
         let mut st = BrowserStatus {
             browser: b,
             name: b.display_name().into(),
-            installed: installed(b),
+            installed: installed(b, loc),
             supported: true,
+            sandbox: None,
             registered: false,
             manifest_path: None,
             points_to_this_host: false,
@@ -579,12 +704,15 @@ mod platform {
                 // dir, so Chrome Dev/Beta/Canary need their own copy.
                 Browser::Chrome => {
                     let google = base.join("Google");
-                    channel_dirs(vec![
-                        google.join("Chrome"),
-                        google.join("Chrome Dev"),
-                        google.join("Chrome Beta"),
-                        google.join("Chrome Canary"),
-                    ])
+                    channel_dirs(
+                        b,
+                        vec![
+                            google.join("Chrome"),
+                            google.join("Chrome Dev"),
+                            google.join("Chrome Beta"),
+                            google.join("Chrome Canary"),
+                        ],
+                    )
                 }
                 Browser::ChromeForTesting => (
                     base.join("Google/Chrome for Testing"),
@@ -616,12 +744,15 @@ mod platform {
             Ok(match b {
                 // Chrome channels: stable, beta, dev (`google-chrome-unstable`) and canary
                 // (Chromium's docs/user_data_dir.md).
-                Browser::Chrome => channel_dirs(vec![
-                    config.join("google-chrome"),
-                    config.join("google-chrome-beta"),
-                    config.join("google-chrome-unstable"),
-                    config.join("google-chrome-canary"),
-                ]),
+                Browser::Chrome => channel_dirs(
+                    b,
+                    vec![
+                        config.join("google-chrome"),
+                        config.join("google-chrome-beta"),
+                        config.join("google-chrome-unstable"),
+                        config.join("google-chrome-canary"),
+                    ],
+                ),
                 Browser::ChromeForTesting => (
                     config.join("google-chrome-for-testing"),
                     vec![nmh("google-chrome-for-testing")],
@@ -669,15 +800,69 @@ mod platform {
     /// own folder that reads native messaging manifests from there.
     fn brave(base: &Path) -> (PathBuf, Vec<PathBuf>) {
         let vendor = base.join("BraveSoftware");
-        channel_dirs(BRAVE_CHANNELS.iter().map(|c| vendor.join(c)).collect())
+        channel_dirs(
+            Browser::Brave,
+            BRAVE_CHANNELS.iter().map(|c| vendor.join(c)).collect(),
+        )
+    }
+
+    /// Every possible `NativeMessagingHosts` dir for `b` (including all channels), used when
+    /// cleaning up stale manifests for browsers that are not installed.
+    fn all_candidate_nmh_dirs(b: Browser, loc: &Locations) -> Result<Vec<PathBuf>, RegistrationError> {
+        let home = home(loc)?;
+        if cfg!(target_os = "macos") {
+            let base = home.join("Library").join("Application Support");
+            match b {
+                Browser::Chrome => {
+                    let google = base.join("Google");
+                    Ok(["Chrome", "Chrome Dev", "Chrome Beta", "Chrome Canary"]
+                        .iter()
+                        .map(|c| google.join(c).join("NativeMessagingHosts"))
+                        .collect())
+                }
+                Browser::Brave => {
+                    let vendor = base.join("BraveSoftware");
+                    Ok(BRAVE_CHANNELS
+                        .iter()
+                        .map(|c| vendor.join(c).join("NativeMessagingHosts"))
+                        .collect())
+                }
+                _ => Ok(dirs(b, loc)?.1),
+            }
+        } else {
+            let config = config_home(loc, &home);
+            match b {
+                Browser::Chrome => Ok([
+                    "google-chrome",
+                    "google-chrome-beta",
+                    "google-chrome-unstable",
+                    "google-chrome-canary",
+                ]
+                .iter()
+                .map(|c| config.join(c).join("NativeMessagingHosts"))
+                .collect()),
+                Browser::Brave => {
+                    let vendor = config.join("BraveSoftware");
+                    Ok(BRAVE_CHANNELS
+                        .iter()
+                        .map(|c| vendor.join(c).join("NativeMessagingHosts"))
+                        .collect())
+                }
+                _ => Ok(dirs(b, loc)?.1),
+            }
+        }
     }
 
     /// Browsers with one profile dir per channel or build (Chrome stable, Dev, Beta, Canary;
     /// Brave and Brave Origin), each reading native messaging manifests only from its own dir:
-    /// every one that exists, or the first when none does, so `status` still has a path and
-    /// nothing is created for a browser that isn't there.
-    fn channel_dirs(roots: Vec<PathBuf>) -> (PathBuf, Vec<PathBuf>) {
-        let mut found: Vec<PathBuf> = roots.iter().filter(|r| r.exists()).cloned().collect();
+    /// every one with real profile data, or the first when none does, so `status` still has a
+    /// path and nothing is created for a browser that isn't there.
+    fn channel_dirs(b: Browser, roots: Vec<PathBuf>) -> (PathBuf, Vec<PathBuf>) {
+        let mut found: Vec<PathBuf> = roots
+            .iter()
+            .filter(|r| has_real_profile(b, r))
+            .cloned()
+            .collect();
         if found.is_empty() {
             found.push(roots[0].clone());
         }
@@ -686,6 +871,154 @@ mod platform {
             .map(|r| r.join("NativeMessagingHosts"))
             .collect();
         (found.remove(0), nmh)
+    }
+
+    /// Whether `path` (or its canonical target) is a Snap or Flatpak shim/binary rather than a
+    /// native system install. Also checks small shell wrappers (such as Ubuntu's transitional
+    /// `/usr/bin/firefox` and `/usr/bin/chromium-browser`) that delegate to `snap run`.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn is_sandboxed_exec(path: &Path) -> bool {
+        let check_path = |p: &Path| {
+            let s = p.to_string_lossy();
+            s.starts_with("/snap/")
+                || s.starts_with("/var/lib/snapd/")
+                || s.starts_with("/var/lib/flatpak/")
+                || s.contains("/.local/share/flatpak/")
+                || p.file_name().and_then(|n| n.to_str()) == Some("snap")
+        };
+        if check_path(path) {
+            return true;
+        }
+        if let Ok(canon) = fs::canonicalize(path)
+            && check_path(&canon)
+        {
+            return true;
+        }
+        // Small shell wrapper (e.g. Ubuntu's transitional deb calling `snap run` or `/snap/bin/`).
+        if let Ok(meta) = fs::metadata(path)
+            && meta.len() < 8192
+            && let Ok(bytes) = fs::read(path)
+            && bytes.starts_with(b"#!")
+        {
+            let text = String::from_utf8_lossy(&bytes);
+            if text.contains("/snap/bin/") || text.contains("snap run") || text.contains("flatpak run") {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn is_executable_file(path: &Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn has_native_executable(b: Browser, _home: &Path) -> bool {
+        let (names, extras): (&[&str], &[&str]) = match b {
+            Browser::Chrome => (
+                &[
+                    "google-chrome",
+                    "google-chrome-stable",
+                    "google-chrome-beta",
+                    "google-chrome-unstable",
+                    "google-chrome-canary",
+                ],
+                &[
+                    "/opt/google/chrome/chrome",
+                    "/opt/google/chrome-beta/chrome",
+                    "/opt/google/chrome-unstable/chrome",
+                ],
+            ),
+            Browser::ChromeForTesting => (&["chrome-for-testing", "google-chrome-for-testing"], &[]),
+            Browser::Chromium => (&["chromium", "chromium-browser"], &[]),
+            Browser::Edge => (
+                &[
+                    "microsoft-edge",
+                    "microsoft-edge-stable",
+                    "microsoft-edge-beta",
+                    "microsoft-edge-dev",
+                ],
+                &["/opt/microsoft/msedge/msedge"],
+            ),
+            Browser::Brave => (
+                &[
+                    "brave-browser",
+                    "brave-browser-stable",
+                    "brave-browser-beta",
+                    "brave-browser-nightly",
+                    "brave-origin",
+                    "brave",
+                ],
+                &[
+                    "/opt/brave.com/brave/brave-browser",
+                    "/opt/brave.com/brave-beta/brave-browser",
+                    "/opt/brave.com/brave-nightly/brave-browser",
+                ],
+            ),
+            Browser::Vivaldi => (
+                &["vivaldi", "vivaldi-stable", "vivaldi-snapshot"],
+                &["/opt/vivaldi/vivaldi"],
+            ),
+            Browser::Opera => (&["opera", "opera-beta", "opera-developer"], &[]),
+            Browser::Helium => (&["helium", "helium-browser"], &[]),
+            Browser::Thorium => (&["thorium-browser", "thorium"], &[]),
+            Browser::Firefox => (
+                &["firefox", "firefox-esr", "firefox-developer-edition"],
+                &[],
+            ),
+            Browser::Zen => (&["zen-browser", "zen"], &[]),
+            Browser::Waterfox => (&["waterfox", "waterfox-g"], &[]),
+        };
+        for p in extras.iter().map(Path::new) {
+            if is_executable_file(p) && !is_sandboxed_exec(p) {
+                return true;
+            }
+        }
+        if let Some(path_var) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                for name in names {
+                    let cand = dir.join(name);
+                    if is_executable_file(&cand) && !is_sandboxed_exec(&cand) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    #[cfg(target_os = "macos")]
+    fn has_native_executable(b: Browser, home: &Path) -> bool {
+        let bundles: &[&str] = match b {
+            Browser::Chrome => &[
+                "Google Chrome.app",
+                "Google Chrome Dev.app",
+                "Google Chrome Beta.app",
+                "Google Chrome Canary.app",
+            ],
+            Browser::ChromeForTesting => &["Google Chrome for Testing.app"],
+            Browser::Chromium => &["Chromium.app"],
+            Browser::Edge => &["Microsoft Edge.app"],
+            Browser::Brave => &[
+                "Brave Browser.app",
+                "Brave Browser Beta.app",
+                "Brave Browser Nightly.app",
+                "Brave Origin.app",
+            ],
+            Browser::Vivaldi => &["Vivaldi.app"],
+            Browser::Opera => &["Opera.app"],
+            Browser::Helium => &["Helium.app"],
+            Browser::Thorium => &["Thorium.app"],
+            Browser::Firefox => &["Firefox.app"],
+            Browser::Zen => &["Zen.app", "Zen Browser.app"],
+            Browser::Waterfox => &["Waterfox.app"],
+        };
+        let roots = [PathBuf::from("/Applications"), home.join("Applications")];
+        roots
+            .iter()
+            .any(|r| bundles.iter().any(|app| r.join(app).exists()))
     }
 
     /// `$XDG_CONFIG_HOME` when set and absolute, else `~/.config` (always the latter in tests,
@@ -771,7 +1104,7 @@ mod platform {
             keep.extend(dirs(*o, loc)?.1);
         }
         for b in browsers {
-            for d in dirs(*b, loc)?.1 {
+            for d in all_candidate_nmh_dirs(*b, loc)? {
                 if keep.contains(&d) {
                     continue;
                 }
@@ -786,12 +1119,53 @@ mod platform {
         Ok(())
     }
 
+    /// Removes stale `dev.prism.host.json` files from non-installed browser directories while
+    /// preserving every directory shared by an active (installed & supported) browser.
+    pub fn cleanup_stale(active: &[Browser], loc: &Locations) {
+        let mut keep = Vec::new();
+        for b in active {
+            if let Ok((_, nmh_dirs)) = dirs(*b, loc) {
+                keep.extend(nmh_dirs);
+            }
+        }
+        for b in Browser::ALL {
+            if active.contains(&b) {
+                continue;
+            }
+            let Ok(candidates) = all_candidate_nmh_dirs(b, loc) else {
+                continue;
+            };
+            for d in candidates {
+                if keep.contains(&d) {
+                    continue;
+                }
+                let f = d.join(manifest_name());
+                if f.is_file() {
+                    let _ = fs::remove_file(f);
+                }
+            }
+        }
+    }
+
+    fn has_snap_install(name: &str, home: &Path, check_system: bool) -> bool {
+        home.join("snap").join(name).exists()
+            || (check_system && Path::new("/snap").join(name).join("current").exists())
+    }
+
+    fn has_flatpak_install(id: &str, home: &Path, check_system: bool) -> bool {
+        home.join(".var/app").join(id).exists()
+            || (check_system
+                && (Path::new("/var/lib/flatpak/app").join(id).exists()
+                    || home.join(".local/share/flatpak/app").join(id).exists()))
+    }
+
     pub fn status_one(b: Browser, host: &Path, loc: &Locations) -> BrowserStatus {
         let mut st = BrowserStatus {
             browser: b,
             name: b.display_name().into(),
             installed: false,
             supported: true,
+            sandbox: None,
             registered: false,
             manifest_path: None,
             points_to_this_host: false,
@@ -799,11 +1173,22 @@ mod platform {
             location: String::new(),
             note: None,
         };
+        let Ok(h) = home(loc) else {
+            st.note = Some("home directory not found".into());
+            return st;
+        };
         let Ok((profile, nmh_dirs)) = dirs(b, loc) else {
             st.note = Some("home directory not found".into());
             return st;
         };
-        st.installed = profile.exists() || other_profiles(b, loc).iter().any(|p| p.exists());
+        let check_system = loc.home.is_none();
+        let profile_installed = has_real_profile(b, &profile)
+            || other_profiles(b, loc)
+                .iter()
+                .any(|p| has_real_profile(b, p));
+        let native_installed =
+            profile_installed || (check_system && has_native_executable(b, &h));
+        st.installed = native_installed;
         st.location = nmh_dirs[0].to_string_lossy().into();
         for d in &nmh_dirs {
             let f = d.join(manifest_name());
@@ -823,32 +1208,36 @@ mod platform {
                 break;
             }
         }
-        if let (Some(id), Ok(h)) = (flatpak_id(b), home(loc))
+        if let Some(id) = flatpak_id(b)
             && !st.installed
-            && h.join(".var/app").join(id).exists()
+            && has_flatpak_install(id, &h, check_system)
         {
             st.installed = true;
             st.supported = false;
+            st.sandbox = Some(SandboxKind::Flatpak);
             st.note = Some(format!(
                 "Flatpak browser ({id}): native messaging is not supported inside the Flatpak sandbox"
             ));
         }
-        if let (Some(name), Ok(h)) = (snap_name(b), home(loc))
+        if let Some(name) = snap_name(b)
             && !st.installed
-            && h.join("snap").join(name).exists()
+            && has_snap_install(name, &h, check_system)
         {
             st.installed = true;
             st.supported = false;
+            st.sandbox = Some(SandboxKind::Snap);
             st.note = Some(format!(
                 "Snap browser ({name}): native messaging is not supported inside the Snap sandbox; install the .deb or .rpm package"
             ));
         }
         if b == Browser::Firefox
-            && let Ok(h) = home(loc)
             && !cfg!(target_os = "macos")
-            && h.join("snap/firefox").exists()
+            && has_snap_install("firefox", &h, check_system)
         {
             st.installed = true;
+            if !native_installed {
+                st.sandbox = Some(SandboxKind::Snap);
+            }
             st.note = Some(
                 "Snap Firefox: works through the WebExtensions portal (a consent prompt is shown)"
                     .into(),
@@ -870,15 +1259,23 @@ mod platform {
 pub fn register(opts: &RegisterOptions) -> Result<Vec<BrowserStatus>, RegistrationError> {
     let explicit = !opts.browsers.is_empty();
     let list = selected(&opts.browsers);
+    let mut active = Vec::new();
     for b in &list {
         if !cfg!(windows) && !explicit {
             let st = platform::status_one(*b, &opts.host_path, &opts.locations);
             if !st.installed || !st.supported {
                 continue;
             }
+            active.push(*b);
         }
         platform::register_one(*b, opts)?;
     }
+    #[cfg(not(windows))]
+    if !explicit {
+        platform::cleanup_stale(&active, &opts.locations);
+    }
+    #[cfg(windows)]
+    let _ = &active;
     Ok(status(&list, &opts.host_path, &opts.locations))
 }
 
@@ -1045,6 +1442,7 @@ mod tests {
         fs::create_dir_all(home.join("snap/brave/current")).unwrap();
         let st = &status(&[Browser::Brave], &host, &loc)[0];
         assert!(st.installed && !st.supported, "{st:?}");
+        assert_eq!(st.sandbox, Some(SandboxKind::Snap));
         assert!(
             st.note
                 .as_deref()
@@ -1056,9 +1454,14 @@ mod tests {
         register(&opts).unwrap();
         assert!(!home.join(".config/BraveSoftware").exists());
         // A regular install next to the snap is served as usual.
-        fs::create_dir_all(home.join(".config/BraveSoftware/Brave-Browser")).unwrap();
+        let native_brave = home.join(".config/BraveSoftware/Brave-Browser");
+        fs::create_dir_all(&native_brave).unwrap();
+        fs::write(native_brave.join("Local State"), "{}").unwrap();
         let st = &status(&[Browser::Brave], &host, &loc)[0];
-        assert!(st.installed && st.supported && st.note.is_none(), "{st:?}");
+        assert!(
+            st.installed && st.supported && st.sandbox.is_none() && st.note.is_none(),
+            "{st:?}"
+        );
         // Chrome has no snap: nothing changes for it.
         fs::create_dir_all(home.join("snap/google-chrome")).unwrap();
         assert!(!status(&[Browser::Chrome], &host, &loc)[0].installed);
@@ -1074,6 +1477,7 @@ mod tests {
         fs::write(&host, b"").unwrap();
         let home = dir.path().join("home");
         fs::create_dir_all(home.join(".waterfox")).unwrap();
+        fs::write(home.join(".waterfox/profiles.ini"), "[General]\n").unwrap();
         let loc = Locations {
             home: Some(home.clone()),
             ..Default::default()
@@ -1218,6 +1622,7 @@ mod tests {
         for profile in [".config/zen", ".config/mozilla/firefox"] {
             let _ = fs::remove_dir_all(&home);
             fs::create_dir_all(home.join(profile)).unwrap();
+            fs::write(home.join(profile).join("profiles.ini"), "[General]\n").unwrap();
             register(&opts).unwrap();
             assert!(manifest.is_file(), "{profile}: manifest not written");
             let b = if profile.ends_with("zen") {
@@ -1258,6 +1663,7 @@ mod tests {
 
         // Only Brave Origin: registered there, no Brave folder created.
         fs::create_dir_all(&origin).unwrap();
+        fs::write(origin.join("Local State"), "{}").unwrap();
         register(&opts).unwrap();
         assert!(manifest(&origin).is_file());
         assert!(!brave.exists(), "nothing created for plain Brave");
@@ -1269,6 +1675,7 @@ mod tests {
 
         // Both: both folders get the manifest; unregistering removes both.
         fs::create_dir_all(&brave).unwrap();
+        fs::write(brave.join("Local State"), "{}").unwrap();
         register(&opts).unwrap();
         assert!(manifest(&brave).is_file() && manifest(&origin).is_file());
         unregister(&[Browser::Brave], &loc).unwrap();
@@ -1309,6 +1716,7 @@ mod tests {
                 .join(format!("{HOST_NAME}.json"))
         };
         fs::create_dir_all(&dev).unwrap();
+        fs::write(dev.join("Local State"), "{}").unwrap();
         let mut opts = RegisterOptions::new(&host);
         opts.locations = loc.clone();
         register(&opts).unwrap();
@@ -1352,6 +1760,7 @@ mod tests {
 
         // Only Brave Origin Nightly installed: registered there without creating other dirs.
         fs::create_dir_all(&origin_nightly).unwrap();
+        fs::write(origin_nightly.join("Local State"), "{}").unwrap();
         let mut opts = RegisterOptions::new(&host);
         opts.locations = loc.clone();
         register(&opts).unwrap();
@@ -1368,9 +1777,110 @@ mod tests {
 
         // Both Nightly channels installed: both get manifests, unregister removes both.
         fs::create_dir_all(&browser_nightly).unwrap();
+        fs::write(browser_nightly.join("Local State"), "{}").unwrap();
         register(&opts).unwrap();
         assert!(manifest(&origin_nightly).is_file() && manifest(&browser_nightly).is_file());
         unregister(&[Browser::Brave], &loc).unwrap();
         assert!(!manifest(&origin_nightly).exists() && !manifest(&browser_nightly).exists());
+    }
+
+    /// Ghost directories containing only `NativeMessagingHosts/` (created by other apps such as
+    /// FDM) or `Crash Reports/` must never count as installed browsers or mask Snap installs.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ghost_native_messaging_dirs_are_not_detected_as_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = dir.path().join(crate::HOST_BINARY_NAME);
+        fs::write(&host, b"").unwrap();
+        let home = dir.path().join("home");
+        let loc = Locations {
+            manifest_dir: None,
+            home: Some(home.clone()),
+            registry_root: None,
+        };
+        // Simulate FDM creating NativeMessagingHosts for Chrome & Brave, plus CFT Crash Reports.
+        let chrome_nmh = home.join(".config/google-chrome/NativeMessagingHosts");
+        let brave_nmh = home.join(".config/BraveSoftware/Brave-Browser/NativeMessagingHosts");
+        let cft_crash = home.join(".config/google-chrome-for-testing/Crash Reports");
+        fs::create_dir_all(&chrome_nmh).unwrap();
+        fs::create_dir_all(&brave_nmh).unwrap();
+        fs::create_dir_all(&cft_crash).unwrap();
+        fs::write(chrome_nmh.join("org.example.other.json"), "{}").unwrap();
+        fs::write(brave_nmh.join("org.example.other.json"), "{}").unwrap();
+        // Actual Snap Brave install.
+        fs::create_dir_all(home.join("snap/brave/current")).unwrap();
+
+        let chrome = &status(&[Browser::Chrome], &host, &loc)[0];
+        assert!(!chrome.installed, "{chrome:?}");
+        let cft = &status(&[Browser::ChromeForTesting], &host, &loc)[0];
+        assert!(!cft.installed, "{cft:?}");
+        let brave = &status(&[Browser::Brave], &host, &loc)[0];
+        assert!(brave.installed && !brave.supported, "{brave:?}");
+        assert_eq!(brave.sandbox, Some(SandboxKind::Snap));
+    }
+
+    /// Repair (`register` with empty browser list) cleans up stale `dev.prism.host.json` files
+    /// from ghost non-installed browser dirs without touching third-party manifests or dirs
+    /// shared by installed browsers.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn repair_removes_stale_prism_manifests_from_ghost_dirs_without_touching_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = dir.path().join(crate::HOST_BINARY_NAME);
+        fs::write(&host, b"").unwrap();
+        let home = dir.path().join("home");
+        let loc = Locations {
+            manifest_dir: None,
+            home: Some(home.clone()),
+            registry_root: None,
+        };
+        let chrome_nmh = home.join(".config/google-chrome/NativeMessagingHosts");
+        let brave_nmh = home.join(".config/BraveSoftware/Brave-Browser/NativeMessagingHosts");
+        fs::create_dir_all(&chrome_nmh).unwrap();
+        fs::create_dir_all(&brave_nmh).unwrap();
+        let fdm_chrome = chrome_nmh.join("org.freedownloadmanager.fdm5.cnh.json");
+        let stale_chrome = chrome_nmh.join(format!("{HOST_NAME}.json"));
+        let stale_brave = brave_nmh.join(format!("{HOST_NAME}.json"));
+        fs::write(&fdm_chrome, "{}").unwrap();
+        fs::write(&stale_chrome, "{}").unwrap();
+        fs::write(&stale_brave, "{}").unwrap();
+        // Snap Brave + Snap Firefox installed.
+        fs::create_dir_all(home.join("snap/brave/current")).unwrap();
+        fs::create_dir_all(home.join("snap/firefox/current")).unwrap();
+
+        let mut opts = RegisterOptions::new(&host);
+        opts.locations = loc.clone();
+        let st = register(&opts).unwrap();
+        assert!(!stale_chrome.exists(), "stale Chrome manifest not cleaned");
+        assert!(!stale_brave.exists(), "stale Brave manifest not cleaned");
+        assert!(fdm_chrome.exists(), "third-party manifest must be untouched");
+        assert!(
+            home.join(format!(".mozilla/native-messaging-hosts/{HOST_NAME}.json"))
+                .is_file(),
+            "Snap Firefox manifest must be preserved"
+        );
+        let chrome = st.iter().find(|s| s.browser == Browser::Chrome).unwrap();
+        assert!(!chrome.installed && !chrome.registered, "{chrome:?}");
+        let brave = st.iter().find(|s| s.browser == Browser::Brave).unwrap();
+        assert!(
+            brave.installed && !brave.supported && brave.sandbox == Some(SandboxKind::Snap),
+            "{brave:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn snap_binary_and_wrapper_are_excluded_from_native_detection() {
+        assert!(platform::is_sandboxed_exec(Path::new("/snap/bin/brave")));
+        assert!(platform::is_sandboxed_exec(Path::new(
+            "/var/lib/flatpak/exports/bin/com.brave.Browser"
+        )));
+        let dir = tempfile::tempdir().unwrap();
+        let wrapper = dir.path().join("chromium-browser");
+        fs::write(&wrapper, "#!/bin/sh\nexec /snap/bin/chromium \"$@\"\n").unwrap();
+        assert!(platform::is_sandboxed_exec(&wrapper));
+        let real = dir.path().join("brave-browser");
+        fs::write(&real, "#!/bin/sh\nexec /opt/brave.com/brave/brave \"$@\"\n").unwrap();
+        assert!(!platform::is_sandboxed_exec(&real));
     }
 }
