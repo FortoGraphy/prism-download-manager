@@ -1,7 +1,9 @@
 import { initLanguage, localizeDocument, onLanguageChange, t } from '../shared/i18n';
-import { api, sendInternal } from '../shared/api';
+import { IS_FIREFOX, api, sendInternal } from '../shared/api';
+import { detectWindowBrowser, formatBrowserName } from '../shared/browser';
 import { MOVABLE_KEY, POSITIONS_KEY, type SavedSpots, normalizeSpots, withoutSites } from '../shared/button-position';
 import { prismMark } from '../shared/icons';
+import type { ActionResult, BridgeInfo } from '../shared/messages';
 import type { CaptureSettings } from '../shared/protocol';
 import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
 
@@ -146,13 +148,88 @@ api.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes[MOVABLE_KEY] || changes[POSITIONS_KEY])) void loadMovable();
 });
 
+// ---- Local Bridge (Snap/Flatpak Chromium) ---------------------------------------------------
+
+const bridgeCard = $<HTMLElement>('bridge-card');
+const bridgeHint = $<HTMLElement>('bridge-hint');
+const bridgeCode = $<HTMLInputElement>('bridgeCode');
+const bridgeConnect = $<HTMLButtonElement>('bridge-connect');
+const bridgeDisconnect = $<HTMLButtonElement>('bridge-disconnect');
+const bridgeStatus = $<HTMLElement>('bridge-status');
+
+function setBridgeMsg(text: string, kind: '' | 'ok' | 'bad' = ''): void {
+  bridgeStatus.textContent = text;
+  bridgeStatus.className = `muted small ${kind}`;
+}
+
+async function loadBridge(): Promise<void> {
+  if (IS_FIREFOX) {
+    bridgeCard.hidden = true;
+    return;
+  }
+  const info = await sendInternal<BridgeInfo>({ kind: 'bridgeStatus' });
+  if (!info) return;
+  const browserName = formatBrowserName(info.browser);
+  const tr =
+    info.connection.state === 'connected'
+      ? info.connection.transport === 'bridge'
+        ? ` · ${t('transportBridge')}`
+        : ` · ${t('transportNative')}`
+      : '';
+  bridgeHint.textContent = t('bridgeSectionHint', `${browserName}${tr}`);
+  bridgeDisconnect.hidden = !info.paired;
+  if (info.paired && info.port) {
+    setBridgeMsg(
+      info.connection.state === 'connected' && info.connection.transport === 'bridge'
+        ? `${t('bridgeConnected')} (127.0.0.1:${info.port})`
+        : `127.0.0.1:${info.port}`,
+      info.connection.state === 'connected' && info.connection.transport === 'bridge' ? 'ok' : '',
+    );
+  }
+}
+
+bridgeConnect.addEventListener('click', async () => {
+  const code = bridgeCode.value.trim();
+  if (!code) return;
+  bridgeConnect.disabled = true;
+  setBridgeMsg(t('askingPrism'));
+  try {
+    const r = await sendInternal<ActionResult>({ kind: 'saveBridge', code });
+    if (r?.ok) {
+      bridgeCode.value = '';
+      setBridgeMsg(t('bridgeConnected'), 'ok');
+      await loadBridge();
+      await load();
+    } else {
+      setBridgeMsg(r?.error ?? t('somethingWentWrong'), 'bad');
+    }
+  } finally {
+    bridgeConnect.disabled = false;
+  }
+});
+
+bridgeDisconnect.addEventListener('click', async () => {
+  bridgeDisconnect.disabled = true;
+  try {
+    await sendInternal<ActionResult>({ kind: 'clearBridge' });
+    setBridgeMsg(t('bridgeDisconnected'));
+    await loadBridge();
+  } finally {
+    bridgeDisconnect.disabled = false;
+  }
+});
+
 onLanguageChange(() => {
   localizeDocument();
   void load();
+  void loadBridge();
 });
 
-void initLanguage().then(() => {
+void initLanguage().then(async () => {
   localizeDocument();
+  const detected = await detectWindowBrowser(IS_FIREFOX);
+  if (detected) await sendInternal({ kind: 'reportBrowser', browser: detected });
   void loadMovable();
+  void loadBridge();
   return load();
 });
