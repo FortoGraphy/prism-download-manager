@@ -119,6 +119,30 @@ pub(crate) struct State {
     pub last_schedule_tick: chrono::NaiveDateTime,
 }
 
+/// One browser extension that has checked in with Prism.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectedBrowser {
+    pub browser: String,
+    pub last_seen: i64,
+    pub version: Option<String>,
+    pub install_type: Option<String>,
+    pub transport: crate::ipc::IpcTransport,
+}
+
+/// Status of the Linux-only local loopback bridge for sandboxed (Snap/Flatpak) browsers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalBridgeStatus {
+    /// `true` on Linux; `false` on Windows and macOS (hidden in UI).
+    pub available: bool,
+    pub running: bool,
+    pub mode: crate::settings::LocalBridgeMode,
+    pub port: Option<u16>,
+    pub pairing_code: Option<String>,
+    pub auto_detected: bool,
+}
+
 pub(crate) struct Inner {
     pub db: Db,
     pub state: Mutex<State>,
@@ -132,10 +156,18 @@ pub(crate) struct Inner {
     pub outcomes: mpsc::UnboundedSender<JobOutcome>,
     pub data_dir: PathBuf,
     pub ipc: Mutex<Option<crate::ipc::IpcServer>>,
+    #[cfg(target_os = "linux")]
+    pub local_bridge: Mutex<Option<crate::ipc::LocalBridgeServer>>,
+    #[cfg(target_os = "linux")]
+    pub bridge_auto_needed: std::sync::atomic::AtomicBool,
+    #[cfg(target_os = "linux")]
+    pub bridge_lock: tokio::sync::Mutex<()>,
     pub clipboard: Mutex<Option<crate::clipboard::ClipboardMonitor>>,
     pub post_action_cancel: Mutex<Option<tokio_util::sync::CancellationToken>>,
     /// Last time the browser extension talked to us (ms since epoch, 0 = never).
     pub ext_seen: std::sync::atomic::AtomicI64,
+    /// Per-browser extension check-in history (`browser id -> ConnectedBrowser`).
+    pub ext_browsers: Mutex<HashMap<String, ConnectedBrowser>>,
     /// ffmpeg resolved by the video service (managed or system), for the engine's remuxer.
     pub ffmpeg_path: Mutex<Option<PathBuf>>,
     /// When a failed video last made Prism look for a newer yt-dlp.
@@ -221,6 +253,11 @@ impl Core {
             .map(|l| Some(l.trim().to_string()).filter(|l| !l.is_empty()));
         let (ext_version, ext_install_type) =
             (ext_seen.next().flatten(), ext_seen.next().flatten());
+        let ext_browsers: HashMap<String, ConnectedBrowser> =
+            std::fs::read_to_string(opts.data_dir.join("extension-browsers.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
 
         let state = State {
             settings,
@@ -251,6 +288,12 @@ impl Core {
             outcomes: outcome_tx,
             data_dir: opts.data_dir.clone(),
             ipc: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            local_bridge: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            bridge_auto_needed: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            bridge_lock: tokio::sync::Mutex::new(()),
             clipboard: Mutex::new(None),
             post_action_cancel: Mutex::new(None),
             ext_seen: std::sync::atomic::AtomicI64::new(
@@ -259,6 +302,7 @@ impl Core {
                     .and_then(|t| t.trim().parse().ok())
                     .unwrap_or(0),
             ),
+            ext_browsers: Mutex::new(ext_browsers),
             ffmpeg_path: Mutex::new(None),
             ytdlp_checked: Mutex::new(None),
             probe_locks: Mutex::new(HashMap::new()),
@@ -372,6 +416,116 @@ impl Core {
 
     pub fn ipc_port(&self) -> Option<u16> {
         self.0.ipc.lock().as_ref().map(|s| s.info.port)
+    }
+
+    /// Per-browser extension check-in history, newest first.
+    pub fn connected_browsers(&self) -> Vec<ConnectedBrowser> {
+        let mut list: Vec<ConnectedBrowser> = self.0.ext_browsers.lock().values().cloned().collect();
+        list.sort_by(|a, b| b.last_seen.cmp(&a.last_seen).then_with(|| a.browser.cmp(&b.browser)));
+        list
+    }
+
+    /// Status of the Linux-only local loopback bridge.
+    pub fn local_bridge_status(&self) -> LocalBridgeStatus {
+        let mode = self.settings().capture.local_bridge;
+        #[cfg(target_os = "linux")]
+        {
+            let guard = self.0.local_bridge.lock();
+            let auto_detected = self
+                .0
+                .bridge_auto_needed
+                .load(std::sync::atomic::Ordering::Relaxed);
+            LocalBridgeStatus {
+                available: true,
+                running: guard.is_some(),
+                mode,
+                port: guard.as_ref().map(|s| s.port),
+                pairing_code: guard.as_ref().map(|s| s.pairing_code()),
+                auto_detected,
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            LocalBridgeStatus {
+                available: false,
+                running: false,
+                mode,
+                port: None,
+                pairing_code: None,
+                auto_detected: false,
+            }
+        }
+    }
+
+    /// Starts or stops the Linux-only local bridge based on `settings.capture.local_bridge` and
+    /// whether a Snap/Flatpak Chromium browser was detected (`auto_needed`).
+    pub async fn sync_local_bridge(&self, auto_needed: Option<bool>) -> Result<LocalBridgeStatus> {
+        #[cfg(target_os = "linux")]
+        {
+            use crate::settings::LocalBridgeMode;
+            let _lock = self.0.bridge_lock.lock().await;
+            if let Some(needed) = auto_needed {
+                self.0
+                    .bridge_auto_needed
+                    .store(needed, std::sync::atomic::Ordering::Relaxed);
+            }
+            let mode = self.settings().capture.local_bridge;
+            let auto = self
+                .0
+                .bridge_auto_needed
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let want = match mode {
+                LocalBridgeMode::Auto => auto,
+                LocalBridgeMode::Enabled => true,
+                LocalBridgeMode::Disabled => false,
+            };
+            let running = self.0.local_bridge.lock().is_some();
+            if want && !running {
+                let token_path = self.0.data_dir.join(crate::ipc::BRIDGE_TOKEN_FILE);
+                let token = crate::ipc::load_or_create_bridge_token(&token_path)
+                    .context("load bridge token")?;
+                let handler: Arc<dyn crate::ipc::IpcHandler> = Arc::new(self.clone());
+                let server = crate::ipc::LocalBridgeServer::start(
+                    handler,
+                    token,
+                    crate::ipc::BRIDGE_PORTS,
+                )
+                .await
+                .context("start local bridge")?;
+                *self.0.local_bridge.lock() = Some(server);
+            } else if !want && running {
+                *self.0.local_bridge.lock() = None;
+                tracing::info!("local bridge server stopped");
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = auto_needed;
+        Ok(self.local_bridge_status())
+    }
+
+    /// Generates a new pairing token on Linux and restarts the bridge listener if running,
+    /// immediately revoking previously paired extensions.
+    pub async fn rotate_local_bridge_token(&self) -> Result<LocalBridgeStatus> {
+        #[cfg(target_os = "linux")]
+        {
+            let _lock = self.0.bridge_lock.lock().await;
+            let token_path = self.0.data_dir.join(crate::ipc::BRIDGE_TOKEN_FILE);
+            let token = crate::ipc::rotate_bridge_token_file(&token_path)
+                .context("rotate bridge token")?;
+            let was_running = self.0.local_bridge.lock().take().is_some();
+            if was_running {
+                let handler: Arc<dyn crate::ipc::IpcHandler> = Arc::new(self.clone());
+                let server = crate::ipc::LocalBridgeServer::start(
+                    handler,
+                    token,
+                    crate::ipc::BRIDGE_PORTS,
+                )
+                .await
+                .context("restart local bridge")?;
+                *self.0.local_bridge.lock() = Some(server);
+            }
+        }
+        Ok(self.local_bridge_status())
     }
 
     pub fn bootstrap(&self) -> Bootstrap {
