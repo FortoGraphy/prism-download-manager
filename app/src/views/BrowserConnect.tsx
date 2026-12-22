@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "../design/icons";
 import { api, type BrowserIntegration, type IntegrationStatus } from "../lib/api";
 import { t, tr } from "../lib/i18n";
+import { FIREFOX_FAMILY, resolveBrowserConnectState } from "../lib/integration";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
 import { copyText } from "../lib/win";
@@ -35,9 +36,6 @@ const PAGE: Record<string, string> = {
   zen: "about:debugging#/runtime/this-firefox",
   waterfox: "about:debugging#/runtime/this-firefox",
 };
-/** Firefox-based browsers: Firefox's extension, from Firefox Add-ons. */
-const FIREFOX_FAMILY = ["firefox", "zen", "waterfox"];
-
 /** Prism's extension in the Chrome Web Store: Chrome, Edge, Brave, Opera, Vivaldi, Helium and Chromium install it from there. */
 export const EXTENSION_STORE_URL = "https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl";
 /** Prism's add-on in Firefox Add-ons: Firefox and Zen install it from there. */
@@ -87,7 +85,7 @@ function pickDefault(browsers: BrowserIntegration[]): string {
  * Button and setting names of the browser itself ("Add to Chrome", "Developer mode", …) stay in
  * English inside the translated sentences: the browser shows them in its own language.
  */
-export function BrowserConnect({ status, connected, hideOwnStatus }: { status: IntegrationStatus | null; connected: boolean; hideOwnStatus?: boolean }) {
+export function BrowserConnect({ status, connected, hideOwnStatus, requireStore }: { status: IntegrationStatus | null; connected: boolean; hideOwnStatus?: boolean; requireStore?: boolean }) {
   const browsers = useMemo(() => {
     const list = status?.browsers ?? [];
     const supported = ORDER.filter((id) => list.some((b) => b.browser === id && b.installed && b.supported !== false));
@@ -99,7 +97,7 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
   const current = browser ?? (status ? pickDefault(status.browsers) : "chrome");
   const currentInfo = status?.browsers.find((b) => b.browser === current);
   const currentSandboxed = !!(currentInfo?.installed && currentInfo.supported === false);
-  const firefox = FIREFOX_FAMILY.includes(current);
+  const firefox = (FIREFOX_FAMILY as readonly string[]).includes(current);
   // "Prefer to add it by hand?" (below the store guide): the unpacked extension Prism ships.
   const [byHand, setByHand] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
@@ -108,7 +106,15 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
   }, [firefox, byHand]);
   // A Prism extension someone loaded by hand earlier ("Load unpacked"): the store version
   // updates by itself, but the browser won't add it while the old one is still installed.
-  const manual = !firefox && !byHand && status?.extensionInstallType === "development";
+  const state = resolveBrowserConnectState({
+    status,
+    browser: current,
+    connectedFallback: connected,
+    byHand,
+    hideOwnStatus,
+    requireStore,
+  });
+  const manual = state.showRemoveManual;
   // Store steps start after the "remove the copy added by hand" step when that one shows.
   const step = manual ? 1 : 0;
 
@@ -256,7 +262,7 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
       </ol>
 
       <AnimatePresence mode="wait" initial={false}>
-        {hideOwnStatus && connected && !manual ? null : connected && !manual ? (
+        {state.statusKind === "hidden" ? null : state.statusKind === "connected" ? (
           <motion.div
             key="ok"
             className="bstatus bstatus--ok"
@@ -274,10 +280,10 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
             </div>
           </motion.div>
         ) : (
-          <motion.div key="wait" className="bstatus" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <motion.div key={state.statusKind} className="bstatus" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             <span className="bstatus__spin" aria-hidden="true" />
             <div>
-              {manual ? t("Waiting for the store version…") : t("Waiting for the extension…")} <span className="text-tertiary">{t("this turns green as soon as it's installed.")}</span>
+              {state.statusKind === "waiting-store" ? t("Waiting for the store version…") : t("Waiting for the extension…")} <span className="text-tertiary">{t("this turns green as soon as it's installed.")}</span>
             </div>
           </motion.div>
         )}

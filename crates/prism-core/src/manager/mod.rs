@@ -166,6 +166,8 @@ pub(crate) struct Inner {
     pub post_action_cancel: Mutex<Option<tokio_util::sync::CancellationToken>>,
     /// Last time the browser extension talked to us (ms since epoch, 0 = never).
     pub ext_seen: std::sync::atomic::AtomicI64,
+    /// Last `ext_seen` timestamp persisted to `extension-seen`.
+    pub ext_seen_persisted: std::sync::atomic::AtomicI64,
     /// Per-browser extension check-in history (`browser id -> ConnectedBrowser`).
     pub ext_browsers: Mutex<HashMap<String, ConnectedBrowser>>,
     /// ffmpeg resolved by the video service (managed or system), for the engine's remuxer.
@@ -258,6 +260,14 @@ impl Core {
                 .ok()
                 .and_then(|t| serde_json::from_str(&t).ok())
                 .unwrap_or_default();
+        let persisted_seen: i64 = std::fs::read_to_string(opts.data_dir.join("extension-seen"))
+            .ok()
+            .and_then(|t| t.trim().parse().ok())
+            .unwrap_or(0);
+        let initial_seen = ext_browsers
+            .values()
+            .map(|b| b.last_seen)
+            .fold(persisted_seen, i64::max);
 
         let state = State {
             settings,
@@ -296,12 +306,8 @@ impl Core {
             bridge_lock: tokio::sync::Mutex::new(()),
             clipboard: Mutex::new(None),
             post_action_cancel: Mutex::new(None),
-            ext_seen: std::sync::atomic::AtomicI64::new(
-                std::fs::read_to_string(opts.data_dir.join("extension-seen"))
-                    .ok()
-                    .and_then(|t| t.trim().parse().ok())
-                    .unwrap_or(0),
-            ),
+            ext_seen: std::sync::atomic::AtomicI64::new(initial_seen),
+            ext_seen_persisted: std::sync::atomic::AtomicI64::new(persisted_seen),
             ext_browsers: Mutex::new(ext_browsers),
             ffmpeg_path: Mutex::new(None),
             ytdlp_checked: Mutex::new(None),

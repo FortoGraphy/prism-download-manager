@@ -1455,7 +1455,7 @@ function BrowserIntegration() {
       <LocalBridgePanel status={status} onUpdated={() => live.refresh()} />
       <div className="group">
         <div className="group__t">{t("Install the extension")}</div>
-        <BrowserConnect status={status} connected={live.connected} hideOwnStatus />
+        <BrowserConnect status={status} connected={!!status?.extensionConnected} hideOwnStatus />
       </div>
       <div className="group">
         <div className="group__t">{t("Browsers")}</div>

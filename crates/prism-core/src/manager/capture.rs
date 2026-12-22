@@ -1709,13 +1709,26 @@ impl Core {
             drop_session(&mut msg);
         }
         let now = now_ms();
-        let before = self
-            .0
-            .ext_seen
-            .swap(now, std::sync::atomic::Ordering::Relaxed);
+        self.0.ext_seen.store(now, std::sync::atomic::Ordering::Relaxed);
         // Remember it across restarts (at most once a minute), so the app doesn't claim the
-        // browser is disconnected until the extension's next hello.
-        if now - before > 60_000 {
+        // browser is disconnected until the extension's next hello. Compare against the last
+        // timestamp actually written so frequent messages never freeze `extension-seen` on disk.
+        let last_persisted = self
+            .0
+            .ext_seen_persisted
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if now - last_persisted > 60_000
+            && self
+                .0
+                .ext_seen_persisted
+                .compare_exchange(
+                    last_persisted,
+                    now,
+                    std::sync::atomic::Ordering::Relaxed,
+                    std::sync::atomic::Ordering::Relaxed,
+                )
+                .is_ok()
+        {
             let _ = std::fs::write(self.0.data_dir.join("extension-seen"), now.to_string());
         }
         let ty = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -1728,18 +1741,24 @@ impl Core {
         if let Some(browser) = s("browser").map(|b| b.trim().to_ascii_lowercase()) {
             let version = s("version");
             let install_type = s("installType");
+            let is_hello = ty == "hello";
             let mut browsers = self.0.ext_browsers.lock();
             let persist = match browsers.get_mut(&browser) {
                 Some(entry) => {
+                    let install_changed = if is_hello {
+                        entry.install_type != install_type
+                    } else {
+                        install_type.is_some() && entry.install_type != install_type
+                    };
                     let meta_changed = (version.is_some() && entry.version != version)
-                        || (install_type.is_some() && entry.install_type != install_type)
+                        || install_changed
                         || entry.transport != transport;
                     let stale = now - entry.last_seen > 60_000;
                     entry.last_seen = now;
                     if version.is_some() {
                         entry.version = version;
                     }
-                    if install_type.is_some() {
+                    if is_hello || install_type.is_some() {
                         entry.install_type = install_type;
                     }
                     entry.transport = transport;
@@ -3758,6 +3777,77 @@ mod file_name_tests {
         assert_eq!(br_entry.transport, crate::ipc::IpcTransport::Bridge);
         assert_eq!(br_entry.install_type.as_deref(), Some("development"));
         assert!(core.data_dir().join("extension-browsers.json").is_file());
+        core.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn recovers_extension_seen_from_browsers_and_updates_install_type_on_hello_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let fresh_ts = now_ms() - 5_000;
+        let stale_ts = fresh_ts - 3_600_000;
+        std::fs::write(data_dir.join("extension-seen"), stale_ts.to_string()).unwrap();
+        let browsers = serde_json::json!({
+            "brave": {
+                "browser": "brave",
+                "lastSeen": fresh_ts,
+                "version": "1.4.2",
+                "installType": "normal",
+                "transport": "bridge"
+            }
+        });
+        std::fs::write(
+            data_dir.join("extension-browsers.json"),
+            serde_json::to_vec(&browsers).unwrap(),
+        )
+        .unwrap();
+
+        let core = core_in(tmp.path()).await;
+        assert_eq!(core.extension_last_seen(), Some(fresh_ts));
+
+        // Non-hello message without installType keeps the recorded installType.
+        core.handle_message_with_transport(
+            json!({
+                "type": "status",
+                "browser": "brave",
+                "version": "1.4.2",
+            }),
+            crate::ipc::IpcTransport::Bridge,
+        )
+        .await;
+        let br = core
+            .connected_browsers()
+            .into_iter()
+            .find(|b| b.browser == "brave")
+            .unwrap();
+        assert_eq!(br.install_type.as_deref(), Some("normal"));
+
+        // A hello without installType (pre-1.0.7 extension) clears stale installType.
+        core.handle_message_with_transport(
+            json!({
+                "type": "hello",
+                "browser": "brave",
+                "version": "1.0.0",
+            }),
+            crate::ipc::IpcTransport::Bridge,
+        )
+        .await;
+        let br = core
+            .connected_browsers()
+            .into_iter()
+            .find(|b| b.browser == "brave")
+            .unwrap();
+        assert_eq!(br.install_type, None);
+        assert_eq!(br.version.as_deref(), Some("1.0.0"));
+
+        // Because ext_seen_persisted starts at stale_ts, the next message refreshes extension-seen on disk.
+        let disk_seen: i64 = std::fs::read_to_string(data_dir.join("extension-seen"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(disk_seen >= fresh_ts);
         core.shutdown().await;
     }
 }

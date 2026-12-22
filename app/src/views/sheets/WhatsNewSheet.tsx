@@ -4,6 +4,7 @@ import { Icon, type IconName } from "../../design/icons";
 import { patchSettings } from "../../lib/actions";
 import { api } from "../../lib/api";
 import { getLanguage, t, tk } from "../../lib/i18n";
+import { hasStoreExtension } from "../../lib/integration";
 import { openUrl, REPO_URL } from "../../lib/links";
 import { openSend, openTools } from "../../lib/tools";
 import { useApp } from "../../lib/store";
@@ -137,7 +138,7 @@ const RELEASES_URL = `${REPO_URL}/releases`;
 export function WhatsNewSheet() {
   const version = useApp((s) => s.version);
   const { status, connected } = useExtensionStatus();
-  const fromStore = connected && status?.extensionInstallType === "normal";
+  const fromStore = hasStoreExtension(status, connected);
   return (
     <div className="whatsnew">
       <header className="whatsnew__head">
@@ -168,7 +169,7 @@ export function WhatsNewSheet() {
             </div>
           </div>
         ) : (
-          <BrowserConnect status={status} connected={connected} />
+          <BrowserConnect status={status} connected={connected} requireStore />
         )}
       </section>
 
