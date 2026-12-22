@@ -251,6 +251,10 @@ export function applyAppearance(s: Settings) {
   root.dataset.accent = custom ? "custom" : a.accent || "prism";
   setCustomAccent(root, custom, theme === "light" ? "light" : "dark");
   root.dataset.density = a.density;
+  // A font from the settings goes first; Prism's own ones fill in what it lacks (#475).
+  const font = (a.uiFont ?? "").replace(/["\\;{}\n]/g, "").trim();
+  if (font) root.style.setProperty("--font-sans", `"${font}", var(--font-prism)`);
+  else root.style.removeProperty("--font-sans");
   // Lightweight mode (#396): no glass, material, shadows or animations, whatever the settings
   // under it say (they keep their values for when it's off again).
   const light = !!a.lightweight;

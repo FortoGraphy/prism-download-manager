@@ -608,12 +608,17 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     let fallback = window.clone();
     let what = label.to_string();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        if !fallback.is_visible().unwrap_or(true) {
-            tracing::warn!("window {what} did not show itself; showing it");
-            let _ = fallback.show();
-            let _ = fallback.set_focus();
+        // One that has been there and hid itself again (the finished window while Windows asks
+        // about the file, #466) stays hidden.
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(50));
+            if fallback.is_visible().unwrap_or(true) {
+                return;
+            }
         }
+        tracing::warn!("window {what} did not show itself; showing it");
+        let _ = fallback.show();
+        let _ = fallback.set_focus();
     });
     tracing::info!("opened window {label}");
     Ok(())

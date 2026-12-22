@@ -168,7 +168,7 @@ pub struct General {
     /// Finished downloads leave the list this many days after they finished (0 = never, #224);
     /// their files stay, and so do downloads kept with "Keep in list".
     pub remove_finished_after_days: u32,
-    /// UI language code ("en", "cs", "de", "el", "es", "fa", "fr", "it", "id", "ja", "pt", "ru", "tr", "vi", "zh", "ar"); empty =
+    /// UI language code ("en", "cs", "de", "el", "es", "fa", "fr", "it", "id", "ja", "pl", "pt", "ru", "tr", "vi", "zh", "zh-TW", "ar"); empty =
     /// the system's language.
     pub language: String,
     /// Calendar used for dates and date pickers when the UI language is Persian.
@@ -285,6 +285,8 @@ pub struct Appearance {
     /// Interface size in percent (#86): every window's page is zoomed by it, apart from the
     /// system's display scaling. See [`Self::ui_zoom`].
     pub ui_scale: u32,
+    /// The name of an installed font for the interface (#475). Empty: Prism's own (Inter).
+    pub ui_font: String,
 }
 
 impl Appearance {
@@ -325,6 +327,7 @@ impl Default for Appearance {
             hidden_tools: Vec::new(),
             hidden_sidebar: Vec::new(),
             ui_scale: 100,
+            ui_font: String::new(),
         }
     }
 }
@@ -518,6 +521,13 @@ pub struct Connection {
     /// Trackers added to every torrent next to its own (#175), as the user typed them; see
     /// [`Connection::extra_trackers`].
     pub torrent_trackers: Vec<String>,
+    /// The port other peers call Prism on (0 = Prism's own choice). Read when the torrent
+    /// session starts.
+    pub torrent_port: u16,
+    /// Where torrents are saved ("" = by category, like everything else, #456).
+    pub torrent_folder: String,
+    /// `.torrent` files that appear in this folder are added by themselves ("" = off, #419).
+    pub torrent_watch: String,
 }
 
 impl Connection {
@@ -546,6 +556,9 @@ impl Default for Connection {
             http_version: HttpVersion::Http1,
             max_connections_per_host: 0,
             torrent_trackers: Vec::new(),
+            torrent_port: 0,
+            torrent_folder: String::new(),
+            torrent_watch: String::new(),
         }
     }
 }

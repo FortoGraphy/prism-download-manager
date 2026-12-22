@@ -285,6 +285,8 @@ export interface Settings {
     hiddenSidebar?: string[];
     /** Interface size in percent (#86), see `lib/zoom.ts`. */
     uiScale?: number;
+    /** The name of an installed font for the interface (#475); empty is Prism's own. */
+    uiFont?: string;
   };
   downloads: {
     secondaryAction: SecondaryDownloadAction;
@@ -329,6 +331,9 @@ export interface Settings {
     maxConnectionsPerHost: number;
     /** Trackers added to every torrent next to its own (#175). */
     torrentTrackers?: string[];
+    torrentPort?: number;
+    torrentFolder?: string;
+    torrentWatch?: string;
   };
   proxy: {
     mode: "none" | "system" | "http" | "socks5";

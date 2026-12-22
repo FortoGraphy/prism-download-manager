@@ -1508,6 +1508,10 @@ impl Core {
         let category = category
             .filter(|c| self.0.state.lock().categories.iter().any(|k| &k.id == c))
             .unwrap_or_else(|| "other".into());
+        let save_dir = save_dir.or_else(|| {
+            let own = self.settings().connection.torrent_folder;
+            (!own.trim().is_empty()).then(|| PathBuf::from(own.trim()))
+        });
         let url = match &source {
             prism_torrent::TorrentSource::Url(u) => u.clone(),
             prism_torrent::TorrentSource::File(_) => format!("torrent:{name}"),

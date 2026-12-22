@@ -40,6 +40,8 @@
 .srow > .input, .srow > label.input { width: 300px; flex: none; }
 .srow > .textarea { width: 340px; flex: none; }
 .srow .withbtn { width: 380px; flex: none; }
+.field--font { width: 130px; flex: none; }
+.srow .folder-row { display: flex; gap: 6px; flex: none; }
 .srow--actions { justify-content: flex-end; gap: 8px; }
 /* Text to copy under a setting (Settings › MCP & CLI). */
 .codebox { position: relative; margin-top: 8px; border-radius: 9px; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border-subtle); }

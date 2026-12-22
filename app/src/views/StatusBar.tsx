@@ -29,13 +29,18 @@ export function StatusBar() {
   const c = useMemo(() => {
     let active = 0;
     let queued = 0;
+    let left = 0;
     for (const i of Object.values(items)) {
       if (i.trashed) continue;
+      if (i.status !== "completed" && i.size) left += Math.max(0, i.size - (i.downloaded || 0));
       if (isActive(i.status)) active++;
       else if (i.status === "queued") queued++;
     }
-    return { active, queued };
+    return { active, queued, left };
   }, [items]);
+  const selection = useApp((s) => s.selection);
+  // Sizes that aren't known yet don't count.
+  const picked = useMemo(() => selection.reduce((sum, id) => sum + (items[id]?.size || 0), 0), [selection, items]);
 
   useEffect(() => {
     if (!dir) return;
@@ -62,6 +67,14 @@ export function StatusBar() {
         </span>
       )}
       <span className="sb">{tr("{active} active · {queued} queued", { active: <b>{c.active}</b>, queued: <b>{c.queued}</b> })}</span>
+      {c.left > 0 && selection.length < 2 && (
+        <span className="sb sb--left" data-tip={t("Still to download, of all unfinished downloads with a known size")}>
+          {tr("{size} to go", { size: <b>{formatBytes(c.left)}</b> })}
+        </span>
+      )}
+      {selection.length > 1 && (
+        <span className="sb">{tr("{n} selected · {size}", { n: <b>{selection.length}</b>, size: <b>{picked ? formatBytes(picked) : "—"}</b> })}</span>
+      )}
       {running.length > 0 && (
         <span className="sb">
           <Icon name="queue" size={12} strokeWidth={2} />

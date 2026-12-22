@@ -14,6 +14,7 @@ mod jobs;
 mod peek;
 mod queues;
 mod received;
+mod watch;
 
 pub(crate) use capture::wildcard;
 pub use capture::{
@@ -285,6 +286,7 @@ impl Core {
         if opts.clipboard {
             core.start_clipboard_monitor();
         }
+        core.start_torrent_watch();
         // Torrents that were active need the session; start it lazily in the background.
         if core
             .0
@@ -333,6 +335,17 @@ impl Core {
 
     pub(crate) fn emit(&self, event: CoreEvent) {
         let _ = self.0.events.send(event);
+    }
+
+    /// The "Download complete" sound for something the shell finished by itself: a Prism Send
+    /// transfer. Off when that sound is off.
+    pub fn sound_complete(&self) {
+        let s = self.settings().sounds;
+        if s.enabled && s.on_complete {
+            self.emit(CoreEvent::PlaySound {
+                kind: "complete".into(),
+            });
+        }
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -1320,6 +1333,7 @@ impl Core {
         let settings = self.settings();
         let default_dir = settings.downloads.default_dir.clone();
         let proxy = jobs::torrent_proxy_url(&settings);
+        let port = settings.connection.torrent_port;
         let keep = self.torrents_to_keep();
         let engine = self
             .0
@@ -1330,6 +1344,7 @@ impl Core {
                     default_dir,
                     &|hash| keep(hash),
                     proxy,
+                    port,
                 )
                 .await
             })

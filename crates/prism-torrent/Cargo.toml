@@ -7,7 +7,7 @@ rust-version.workspace = true
 description = "BitTorrent / magnet support for Prism (librqbit wrapper)."
 
 [dependencies]
-librqbit = { version = "9", default-features = false, features = ["default-tls"] }
+librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

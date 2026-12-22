@@ -191,11 +191,13 @@ export const LANGUAGE_PLACES: Record<string, readonly [number, number]> = {
   id: [106.8, -6.2],
   it: [12.5, 41.9],
   ja: [139.7, 35.7],
+  pl: [21, 52.2],
   pt: [-46.6, -23.5],
   ru: [37.6, 55.75],
   tr: [32.9, 39.9],
   vi: [105.8, 21],
   zh: [116.4, 39.9],
+  "zh-TW": [121.5, 25],
   ar: [31.2, 30],
   fa: [51.4, 35.7],
 };

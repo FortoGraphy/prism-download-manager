@@ -46,12 +46,26 @@ fn can_self_update() -> bool {
 /// Translated by the update banner (`UpdateBanner.tsx`).
 const READ_ONLY: &str = "Prism runs from a place where it can't be replaced. Move it to the Applications folder, open it from there and update again.";
 
+/// The same for a Prism that already is in Applications: macOS still runs it from a read-only
+/// copy while it carries the mark of a downloaded file (#450).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const QUARANTINED: &str = "macOS runs Prism from a read-only copy, although it is in the Applications folder. Quit Prism, run this in Terminal, then open Prism and update again: xattr -dr com.apple.quarantine /Applications/Prism.app";
+
+/// What to say when Prism can't replace itself on a Mac.
+fn read_only() -> &'static str {
+    if cfg!(target_os = "macos") && std::path::Path::new("/Applications/Prism.app").exists() {
+        QUARANTINED
+    } else {
+        READ_ONLY
+    }
+}
+
 /// Why an update couldn't be put in place: "Read-only file system" (Prism opened from the disk
 /// image or from Downloads) gets words that help.
 #[cfg_attr(windows, allow(dead_code))]
 fn install_error(e: &str) -> String {
     if e.contains("os error 30") || e.contains("Read-only file system") {
-        return READ_ONLY.into();
+        return read_only().into();
     }
     format!("Install failed: {e}")
 }
@@ -102,7 +116,7 @@ pub async fn install_update(app: AppHandle) -> CmdResult<()> {
     // macOS runs an app opened right from Downloads from a read-only copy (App Translocation):
     // nothing can be replaced there, so don't download the update first.
     if std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains("/AppTranslocation/")) {
-        return Err(READ_ONLY.into());
+        return Err(read_only().into());
     }
     let update = updater(&app)?
         .check()

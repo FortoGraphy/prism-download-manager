@@ -10,7 +10,10 @@ ShowInstDetails show
 ; reconnects on its own afterwards. Copies moved aside by an earlier update (see below) go too.
 !macro PRISM_STOP_HOST
   DetailPrint "Stopping the browser helper..."
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM prism-native-host.exe'
+  ; Without its output: when no browser runs it, "process not found" looked like a failed
+  ; installation in the log (#458).
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM prism-native-host.exe'
+  Pop $R9
   Sleep 300
   Delete "$INSTDIR\prism-native-host.old*.exe"
 !macroend

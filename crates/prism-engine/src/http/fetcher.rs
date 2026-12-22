@@ -615,6 +615,15 @@ impl HttpFetcher {
                         retry_after: retry_after(resp.headers()),
                     });
                 }
+                // A made-up code in the middle of a download (HTTP 468, #463): file hosts cut a
+                // connection this way after a while, and asking again goes on.
+                452..=499 if self.ctx.was_probed() => {
+                    return Err(FetchError {
+                        kind: FailKind::Transient,
+                        error: EngineError::Http { status },
+                        retry_after: retry_after(resp.headers()),
+                    });
+                }
                 s => return Err(FetchError::fatal(EngineError::Http { status: s })),
             }
         }

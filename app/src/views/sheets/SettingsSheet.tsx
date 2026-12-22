@@ -557,6 +557,11 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
           </Row>
         </Group>
         <Group title={t("Torrents")}>
+          <FolderRow title={t("Folder for torrents")} hint={t("Not set = by category, like other downloads")} value={s.connection.torrentFolder ?? ""} onPick={(v) => save({ connection: { torrentFolder: v } })} />
+          <FolderRow title={t("Watched folder")} hint={t("New .torrent files in it are added and start by themselves")} value={s.connection.torrentWatch ?? ""} onPick={(v) => save({ connection: { torrentWatch: v } })} />
+          <Row title={t("Port for other peers")} hint={t("0 = automatic. Set the port your router or VPN forwards; Prism uses it after a restart")}>
+            <NumberField value={s.connection.torrentPort ?? 0} min={0} max={65535} label={t("Port for other peers")} onCommit={(v) => save({ connection: { torrentPort: v } })} width={90} />
+          </Row>
           <Row title={t("Extra trackers")} hint={t("Added to every torrent next to its own; private torrents keep only theirs")} align="start">
             <ListField value={s.connection.torrentTrackers ?? []} onCommit={(v) => save({ connection: { torrentTrackers: v } })} label={t("Extra trackers")} placeholder="udp://tracker.example.org:1337/announce" rows={3} />
           </Row>
@@ -1063,6 +1068,11 @@ function Appearance({ s }: { s: Settings }) {
               options={UI_SCALES.map((n) => ({ value: n as number, label: new Intl.NumberFormat(getLocale(), { style: "percent" }).format(n / 100) }))}
               width={110}
             />
+          </Row>
+          <Row title={t("Font")} hint={t("The name of a font installed on this computer. Empty = Prism's own")}>
+            <div className="field--font">
+              <TextField value={s.appearance.uiFont ?? ""} onCommit={(v) => save({ appearance: { uiFont: v.trim() } })} label={t("Font")} placeholder="Inter" />
+            </div>
           </Row>
           <Toggle title={t("Compact view")} hint={t("Just the download list, without the sidebar, details pane and tips")} value={s.appearance.compactView} onChange={(v) => save({ appearance: { compactView: v } })} />
           <Toggle title={t("Show categories")} hint={t("In the sidebar, the download windows and the list. To save everything into one folder, also turn off Sort into category folders in Downloads.")} value={s.appearance.showCategories} onChange={(v) => save({ appearance: { showCategories: v } })} />
@@ -1673,6 +1683,7 @@ function Automation({ s }: { s: Settings }) {
 
 export const SHORTCUTS: [string, string][] = [
   ["Ctrl N", tk("Add URL")],
+  ["Ctrl V", tk("Add the copied links")],
   ["Ctrl K / Ctrl F", tk("Search")],
   ["Ctrl A", tk("Select all")],
   ["Space", tk("Pause / resume selected")],
@@ -1731,5 +1742,23 @@ function About() {
       </button>
       <p className="t-small text-tertiary">{t("Inter and JetBrains Mono are used under the SIL Open Font License. yt-dlp, ffmpeg and librqbit are separate projects under their own licenses.")}</p>
     </div>
+  );
+}
+
+/** A folder that can be left unset. */
+function FolderRow({ title, hint, value, onPick }: { title: string; hint: string; value: string; onPick: (dir: string) => void }) {
+  return (
+    <Row title={title} hint={value || hint}>
+      <div className="folder-row">
+        {value && (
+          <button type="button" className="btn btn--ghost" onClick={() => onPick("")}>
+            {t("Remove")}
+          </button>
+        )}
+        <button type="button" className="btn" onClick={() => void pickFolder(value || undefined).then((p) => p && onPick(p))}>
+          <Icon name="folder-open" size={15} /> {t("Change…")}
+        </button>
+      </div>
+    </Row>
   );
 }

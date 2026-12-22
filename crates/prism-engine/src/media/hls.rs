@@ -197,8 +197,9 @@ fn choose_audio<'a>(master: &'a MasterPlaylist, v: &VariantStream) -> Option<&'a
         .as_deref()
         .map(|g| audio(Some(g)))
         .unwrap_or_default();
+    // The variant says itself that it has only a picture.
+    let silent = v.codecs.as_deref().is_some_and(|c| !has_audio_codec(c));
     if candidates.is_empty() {
-        let silent = v.codecs.as_deref().is_some_and(|c| !has_audio_codec(c));
         let forgotten = !master.variants.iter().any(|v| v.audio.is_some());
         if v.audio.is_some() || silent || forgotten {
             candidates = audio(None);
@@ -208,7 +209,7 @@ fn choose_audio<'a>(master: &'a MasterPlaylist, v: &VariantStream) -> Option<&'a
     candidates.sort_by_key(|a| (!a.default, !a.autoselect));
     match candidates.first() {
         // The default one is in the variant itself.
-        Some(a) if a.uri.is_none() && a.default => None,
+        Some(a) if a.uri.is_none() && a.default && !silent => None,
         _ => candidates.into_iter().find(|a| a.uri.is_some()),
     }
 }
@@ -714,6 +715,12 @@ mod tests {
             #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"note\",URI=\"note.m3u8\"\n\
             #EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"a\"\nlow.m3u8\n";
         assert_eq!(name(text, 0), None);
+        // The same, but the variant says it has only a picture: the default sound isn't in it.
+        let text = text.replace(
+            "BANDWIDTH=800000,",
+            "BANDWIDTH=800000,CODECS=\"avc1.42e00a\",",
+        );
+        assert_eq!(name(&text, 0).as_deref(), Some("note"));
         // Nothing to take.
         let text = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS=\"avc1.42e00a\"\nlow.m3u8\n";
         assert_eq!(name(text, 0), None);

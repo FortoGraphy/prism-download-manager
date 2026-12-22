@@ -6,8 +6,8 @@ use crate::windows;
 use prism_core::manager::Core;
 use prism_core::settings::SendFavourite;
 use prism_send::{
-    Device, HistoryEntry, IncomingRequest, SendConfig, SendEvent, SendItem, SendService, Status,
-    TransferInfo, names,
+    Device, Direction, HistoryEntry, IncomingRequest, SendConfig, SendEvent, SendItem, SendService,
+    Status, TransferInfo, TransferState, names,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -47,6 +47,54 @@ pub fn init(app: &AppHandle) {
     });
 }
 
+/// The end of a transfer of files: the "Download complete" sound, and a notification when the
+/// Prism Send window isn't the one in front. Each transfer once (its last state can come twice).
+fn finished(app: &AppHandle, t: &TransferInfo) {
+    use tauri_plugin_notification::NotificationExt;
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    if !matches!(t.state, TransferState::Done | TransferState::Partial) || t.text.is_some() {
+        return;
+    }
+    {
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.contains(&t.id) {
+            return;
+        }
+        if seen.len() > 200 {
+            seen.clear();
+        }
+        seen.push(t.id.clone());
+    }
+    let core = app.state::<Core>();
+    core.sound_complete();
+    let in_front = app
+        .get_webview_window("send")
+        .is_some_and(|w| w.is_focused().unwrap_or(false));
+    if in_front || !core.settings().general.notifications {
+        return;
+    }
+    let _ = app
+        .notification()
+        .builder()
+        .title("Prism Send")
+        .body(summary(t))
+        .show();
+}
+
+/// "video.mp4 (+2) → Blue Beam", or "← Blue Beam" for files that came in.
+fn summary(t: &TransferInfo) -> String {
+    let first = t.files.first().map(|f| f.name.as_str()).unwrap_or_default();
+    let more = match t.file_count {
+        0 | 1 => String::new(),
+        n => format!(" (+{})", n - 1),
+    };
+    let arrow = match t.direction {
+        Direction::Out => "→",
+        Direction::In => "←",
+    };
+    format!("{first}{more} {arrow} {}", t.device.alias)
+}
+
 fn on_event(app: &AppHandle, e: SendEvent) {
     match &e {
         SendEvent::Received { path, from, .. } => {
@@ -60,6 +108,7 @@ fn on_event(app: &AppHandle, e: SendEvent) {
                 );
             }
         }
+        SendEvent::Transfer(t) => finished(app, t),
         // Someone wants to send something: the window asks for attention if it's in the back.
         SendEvent::Request(_) | SendEvent::Message(_) => {
             if let Some(w) = app.get_webview_window("send")

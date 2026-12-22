@@ -25,6 +25,16 @@ const ZIP_TYPES = new Set(["application/zip", "application/x-zip-compressed", "a
 /** A ZIP over HTTP(S): its list of files can be read before downloading it. */
 const isZip = (c: CaptureInfo) => c.kind === "http" && (/\.zip$/i.test(c.fileName) || ZIP_TYPES.has((c.mime ?? "").split(";")[0].trim().toLowerCase()));
 
+/** Whether "Remember this folder" was ticked last time (#456: it came back unticked every time). */
+const REMEMBER_KEY = "prism.capture.remember";
+const remembered = () => {
+  try {
+    return localStorage.getItem(REMEMBER_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
 export default function CaptureWindow({ id }: { id: string }) {
   const [cap, setCap] = useState<CaptureInfo | null>(null);
   const [missing, setMissing] = useState(false);
@@ -35,7 +45,7 @@ export default function CaptureWindow({ id }: { id: string }) {
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
   const [conflict, setConflict] = useState<"rename" | "overwrite">("rename");
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(remembered);
   // "Put it in its own folder" (#223): Downloads/Example/Example.zip.
   const [ownFolder, setOwnFolder] = useState(false);
   // "Open when finished" (#391): as Settings › Downloads says for the type, until ticked here.
@@ -274,7 +284,14 @@ export default function CaptureWindow({ id }: { id: string }) {
         <div className="checks">
           <span className="checks__group">
             {showCats && (
-              <Checkbox checked={remember} onChange={setRemember}>
+              <Checkbox checked={remember} onChange={(on) => {
+                  setRemember(on);
+                  try {
+                    localStorage.setItem(REMEMBER_KEY, on ? "1" : "0");
+                  } catch {
+                    // Kept for this window only.
+                  }
+                }}>
                 {t("Remember this folder for {category}", { category: displayName(categories.find((c) => c.id === category)?.name ?? "") || t("this category") })}
               </Checkbox>
             )}

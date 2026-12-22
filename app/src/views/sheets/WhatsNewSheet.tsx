@@ -29,6 +29,46 @@ type Change = {
  */
 const CHANGES: Change[] = [
   {
+    since: "1.4.3",
+    icon: "torrent",
+    title: tk("More for torrents"),
+    body: tk("A folder of their own, a watched folder, and a port of your choice, in Settings › Connection."),
+  },
+  {
+    since: "1.4.3",
+    icon: "music",
+    title: tk("Better sound from sites"),
+    body: tk("Music is made from the best sound a site has, and you pick the language of dubbed videos."),
+  },
+  {
+    since: "1.4.3",
+    icon: "subtitle",
+    title: tk("Subtitles on their own"),
+    body: tk("Download just a video's subtitles, under More options in the video window."),
+  },
+  {
+    since: "1.4.3",
+    icon: "link",
+    title: tk("Paste links into the list"),
+    body: tk("Copy links and paste them into the list: one opens Add URL, several open together."),
+  },
+  {
+    since: "1.4.3",
+    icon: "send",
+    title: tk("A sign when Prism Send is done"),
+    body: tk("Prism plays a sound when a transfer ends, and shows a notification when its window isn't in front."),
+    action: "send",
+  },
+  {
+    since: "1.4.3",
+    icon: "globe",
+    title: tk("Two new languages"),
+    body: tk("Prism speaks Polish and Traditional Chinese."),
+    action: "language",
+    credit: "jason7773",
+  },
+  // 1.4.2
+  {
     since: "1.4.2",
     icon: "torrent",
     title: tk("Torrents added together"),
@@ -144,7 +184,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Safer torrents and finished files, easier queues, and sizes in lists of links.")}</p>
+          <p className="text-secondary">{t("More for torrents, better sound, links pasted into the list and two new languages.")}</p>
         </div>
       </header>
 

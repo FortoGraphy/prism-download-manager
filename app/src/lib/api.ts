@@ -215,6 +215,8 @@ export const api = {
   openVideoUrl: (url: string) => invoke<VideoCapture>("open_video_url", { url }),
   probeVideo: (url: string) => invoke<VideoProbe>("probe_video", { url }),
   confirmVideo: (decision: VideoDecision) => invoke<number>("confirm_video", { decision }),
+  /** A video's subtitles on their own, as a small download (#435). */
+  addSubtitles: (args: { url: string; fileName: string; referer?: string; saveDir?: string }) => invoke<number>("add_subtitles", { args }),
   /** Whether the video window's file is already in its folder (no folder: the category's). */
   videoFileExists: (saveDir: string | undefined, fileName: string, audio: boolean) =>
     invoke<boolean>("video_file_exists", { saveDir: saveDir || null, fileName, audio }),
@@ -413,6 +415,8 @@ export interface IntegrationStatus {
 export interface VideoChoice {
   id: string;
   kind: "video" | "audio";
+  /** The sound's language, when another than the original was picked. */
+  audioLang?: string;
   /** e.g. "2160p60 · HDR · AV1" */
   label: string;
   /** e.g. "MP4 · ~743 MB" */
@@ -445,6 +449,8 @@ export interface VideoInfo {
   kind: "video";
   id: string;
   title: string;
+  /** The languages of the sound when there are several, the original first (#476). */
+  audioLanguages?: string[];
   uploader?: string | null;
   channel?: string | null;
   duration?: number | null;

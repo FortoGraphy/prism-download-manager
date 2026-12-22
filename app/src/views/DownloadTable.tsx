@@ -10,7 +10,7 @@ import { type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, 
 import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, queueDistance, statusView } from "../lib/present";
-import { shortcutKey } from "../lib/platform";
+import { shortcutCtrl, shortcutKey } from "../lib/platform";
 import { clickSelect, dragSelect, type MoveKey, moveSelect } from "../lib/selection";
 import { api } from "../lib/api";
 import { archiveNote, archiveStatus, extractProblem } from "../lib/archive";
@@ -106,7 +106,7 @@ export function DownloadTable() {
     const focus = st.selection[st.selection.length - 1];
     if (e.key === "Enter" && focus) actions.activate(focus);
     else if (e.key === " " && st.selection.length) actions.toggle(st.selection);
-    else if ((e.ctrlKey || e.metaKey) && shortcutKey(e) === "c" && st.selection.length) void actions.copyLinks(st.selection);
+    else if (shortcutCtrl(e) && shortcutKey(e) === "c" && st.selection.length) void actions.copyLinks(st.selection);
     else if (e.key === "ContextMenu" && st.selection.length) {
       const row = scrollRef.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(focus)}"]`);
       const r = row?.getBoundingClientRect();
@@ -543,13 +543,13 @@ const Row = memo(function Row({
         );
       case "lastTry":
         return (
-          <div className="num muted cell-date" key="lastTry">
+          <div className="num muted cell-date" key="lastTry" title={formatDate(item.lastTryAt)}>
             {formatDate(item.lastTryAt)}
           </div>
         );
       case "added":
         return (
-          <div className="num muted cell-date" key="added">
+          <div className="num muted cell-date" key="added" title={formatDate(item.addedAt)}>
             {formatDate(item.addedAt)}
           </div>
         );

@@ -224,27 +224,31 @@ impl TorrentEngine {
     ///
     /// `proxy` (`socks5://[user:password@]host:port`) carries the connections to peers and the
     /// HTTP trackers' requests (#363). A session that won't start with it starts without.
+    ///
+    /// `port`: where peers call, for a port opened in the router or by a VPN; 0 = Prism's own.
     pub async fn start(
         state_dir: &Path,
         default_output: PathBuf,
         keep: &(dyn Fn(&str) -> bool + Send + Sync),
         proxy: Option<String>,
+        port: u16,
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
         prepare_saved(state_dir, keep);
         if let Some(url) = proxy {
-            match Self::start_with(state_dir, default_output.clone(), Some(url)).await {
+            match Self::start_with(state_dir, default_output.clone(), Some(url), port).await {
                 Ok(engine) => return Ok(engine),
                 Err(e) => tracing::warn!("torrent session didn't start with the proxy: {e:#}"),
             }
         }
-        Self::start_with(state_dir, default_output, None).await
+        Self::start_with(state_dir, default_output, None, port).await
     }
 
     async fn start_with(
         state_dir: &Path,
         default_output: PathBuf,
         proxy: Option<String>,
+        port: u16,
     ) -> Result<Self> {
         let opts = |listen| SessionOptions {
             connect: proxy.clone().map(|url| ConnectionOptions {
@@ -265,20 +269,22 @@ impl TorrentEngine {
             enable_upnp_port_forwarding: true,
             ..Default::default()
         };
-        Self::listening(default_output, opts, listener).await
+        let port = if port == 0 { LISTEN_PORT } else { port };
+        Self::listening(default_output, port, opts, listener).await
     }
 
     /// A session that peers can call: without it, Prism reaches only the peers that accept
     /// calls themselves, and the port it gives the trackers leads nowhere. It listens on
-    /// [`LISTEN_PORT`], else on a port the system picks (another program has it), else not
+    /// `port`, else on a port the system picks (another program has it), else not
     /// at all, rather than not starting.
     async fn listening(
         default_output: PathBuf,
+        port: u16,
         opts: impl Fn(Option<ListenerOptions>) -> SessionOptions,
         listener: impl Fn(u16) -> ListenerOptions,
     ) -> Result<Self> {
         let mut failed = None;
-        for port in [Some(LISTEN_PORT), Some(0), None] {
+        for port in [Some(port), Some(0), None] {
             match Self::with_options(default_output.clone(), opts(port.map(&listener))).await {
                 Ok(engine) => return Ok(engine),
                 Err(e) => {
@@ -1068,7 +1074,7 @@ mod tests {
         };
         // Whoever has the port, it is taken while the session starts.
         let taken = std::net::TcpListener::bind(("127.0.0.1", LISTEN_PORT));
-        let engine = TorrentEngine::listening(dir.path().to_path_buf(), opts, local)
+        let engine = TorrentEngine::listening(dir.path().to_path_buf(), LISTEN_PORT, opts, local)
             .await
             .unwrap();
         let addr = engine.listen_addr().expect("the session listens");

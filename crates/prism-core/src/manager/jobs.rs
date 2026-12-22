@@ -1120,6 +1120,13 @@ impl VideoJob {
         };
         // The formats for the container asked for (the dialog's, else Settings › Video): the
         // choice's container is what the file is merged into.
+        let stored_choice: Option<Choice> = spec
+            .get("choice")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok());
+        if let Some(lang) = stored_choice.as_ref().and_then(|c| c.audio_lang.as_deref()) {
+            prism_video::choices::keep_audio_language(&mut info.formats, lang);
+        }
         info.choices = video.choices(&info, wanted_container(spec.get("options"), &settings));
         let renamed = adopt_name(core, item, &info, &settings, &page_url);
         let item = &renamed;
@@ -1131,10 +1138,6 @@ impl VideoJob {
         {
             return Err(anyhow!("The chosen part starts after the end of the video"));
         }
-        let stored_choice: Option<Choice> = spec
-            .get("choice")
-            .cloned()
-            .and_then(|v| serde_json::from_value(v).ok());
         let choice = pick_choice(&info.choices, stored_choice.as_ref(), &settings)
             .ok_or_else(|| anyhow!("No downloadable format (DRM-protected or unsupported)"))?;
 

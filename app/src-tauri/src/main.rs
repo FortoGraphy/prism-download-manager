@@ -275,6 +275,7 @@ fn main() {
             commands::open_video_url,
             commands::probe_video,
             commands::confirm_video,
+            commands::add_subtitles,
             commands::video_file_exists,
             commands::set_pinned,
             commands::statistics,
@@ -469,10 +470,47 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
         sub.insert(&show, 1)?;
         sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
     }
+    // The system's "Close Window" does nothing in a window without the system title bar, and
+    // closes the whole window under an open Settings sheet (#453). Prism's own asks the window,
+    // which closes what is on top.
+    let mut has_shortcut = false;
+    for item in menu.items()? {
+        let Some(sub) = item.as_submenu() else {
+            continue;
+        };
+        for (i, entry) in sub.items()?.iter().enumerate() {
+            let Some(old) = entry.as_predefined_menuitem() else {
+                continue;
+            };
+            if old.text()?.replace('&', "") != "Close Window" {
+                continue;
+            }
+            sub.remove(old)?;
+            if !has_shortcut {
+                let close = MenuItem::with_id(
+                    app,
+                    "close-window",
+                    "Close Window",
+                    true,
+                    Some("CmdOrCtrl+W"),
+                )?;
+                sub.insert(&close, i)?;
+                has_shortcut = true;
+            }
+        }
+    }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         if event.id() == "show-main" {
             windows::show_main(app);
+        } else if event.id() == "close-window"
+            && let Some((label, _)) = app
+                .webview_windows()
+                .into_iter()
+                .find(|(_, w)| w.is_focused().unwrap_or(false))
+        {
+            // Every window hears it, so it says which one is meant.
+            let _ = app.emit("close-shortcut", label);
         }
     });
     Ok(())

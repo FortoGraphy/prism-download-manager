@@ -178,6 +178,38 @@ pub async fn confirm_video(core: State<'_, Core>, decision: VideoDecision) -> Cm
     core.confirm_video(decision).map(|v| v.len()).map_err(err)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleArgs {
+    pub url: String,
+    pub file_name: String,
+    pub referer: Option<String>,
+    pub save_dir: Option<String>,
+}
+
+/// A video's subtitles on their own (#435): a small download into the folder for videos.
+#[tauri::command]
+pub async fn add_subtitles(core: State<'_, Core>, args: SubtitleArgs) -> CmdResult<usize> {
+    if !(args.url.starts_with("https://") || args.url.starts_with("http://")) {
+        return Err("The address must start with http://, https://, ftp:// or magnet:".into());
+    }
+    let n = NewItem {
+        url: args.url,
+        kind: Some(ItemKind::Http),
+        file_name: Some(args.file_name),
+        save_dir: args
+            .save_dir
+            .filter(|d| !d.trim().is_empty())
+            .map(PathBuf::from),
+        category: Some("video".into()),
+        referer: args.referer,
+        ..Default::default()
+    };
+    core.add_items(vec![n], StartMode::Now)
+        .map(|v| v.len())
+        .map_err(err)
+}
+
 /// Finished downloads whose file is gone from its folder (#225).
 #[tauri::command]
 pub async fn missing_files(core: State<'_, Core>) -> CmdResult<Vec<String>> {

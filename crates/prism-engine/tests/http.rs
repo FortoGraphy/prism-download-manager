@@ -1688,3 +1688,67 @@ async fn a_resume_never_shares_another_downloads_part_file() {
         assert_eq!(sha256_file(&done.path), expected_sha256(33, size));
     }
 }
+
+/// #463: a file host that cuts every connection after a while and answers the next request with
+/// a made-up code (HTTP 468). Resume went on every time, so the download goes on by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_made_up_status_in_the_middle_is_asked_again() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const SIZE: u64 = 3 << 20;
+    const CUT: u64 = 512 << 10;
+    let body: Arc<Vec<u8>> = Arc::new((0..SIZE).map(|i| (i % 251) as u8).collect());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let refused = Arc::new(AtomicUsize::new(0));
+    let (data, count) = (body.clone(), refused.clone());
+    let server = tokio::spawn(async move {
+        let mut n = 0usize;
+        while let Ok((mut s, _)) = listener.accept().await {
+            n += 1;
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                if s.read_exact(&mut b).await.is_err() {
+                    break;
+                }
+                head.push(b[0]);
+            }
+            let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+            if n.is_multiple_of(2) {
+                count.fetch_add(1, Ordering::Relaxed);
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 468 Whatever\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+                continue;
+            }
+            let (from, to) = head
+                .lines()
+                .find_map(|l| l.strip_prefix("range: bytes="))
+                .and_then(|r| r.trim().split_once('-'))
+                .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap_or(SIZE - 1)))
+                .unwrap_or((0, SIZE - 1));
+            let to: u64 = to.min(SIZE - 1);
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{SIZE}\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                to - from + 1
+            );
+            let _ = s.write_all(head.as_bytes()).await;
+            let end = (to + 1).min(from + CUT);
+            let _ = s.write_all(&data[from as usize..end as usize]).await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine().start(
+        request(&format!("http://{addr}/big.bin"), dir.path(), 1),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    server.abort();
+    assert_eq!(std::fs::read(&done.path).unwrap(), *body);
+    assert!(refused.load(Ordering::Relaxed) >= 2);
+}

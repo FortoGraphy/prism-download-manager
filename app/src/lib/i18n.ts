@@ -23,11 +23,13 @@ import hy from "../locales/hy.json";
 import id from "../locales/id.json";
 import it from "../locales/it.json";
 import ja from "../locales/ja.json";
+import pl from "../locales/pl.json";
 import pt from "../locales/pt.json";
 import ru from "../locales/ru.json";
 import turkish from "../locales/tr.json";
 import vi from "../locales/vi.json";
 import zh from "../locales/zh.json";
+import zhTW from "../locales/zh-TW.json";
 
 export type PluralEntry = Partial<Record<Intl.LDMLPluralRule, string>>;
 export type Catalog = Record<string, string | PluralEntry>;
@@ -45,18 +47,20 @@ export const LANGUAGES = [
   { code: "id", name: "Bahasa Indonesia" },
   { code: "it", name: "Italiano" },
   { code: "ja", name: "日本語" },
+  { code: "pl", name: "Polski" },
   { code: "pt", name: "Português (Brasil)" },
   { code: "ru", name: "Русский" },
   { code: "tr", name: "Türkçe" },
   { code: "vi", name: "Tiếng Việt" },
   { code: "zh", name: "简体中文" },
+  { code: "zh-TW", name: "繁體中文" },
   { code: "ar", name: "العربية" },
   { code: "fa", name: "فارسی" },
 ] as const;
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, bn, cs, de, el, es, fr, hy, id, it, ja, pt, ru, tr: turkish, vi, zh, ar, fa };
+export const CATALOGS: Record<Language, Catalog> = { en, bn, cs, de, el, es, fr, hy, id, it, ja, pl, pt, ru, tr: turkish, vi, zh, "zh-TW": zhTW, ar, fa };
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
 const RTL: readonly Language[] = ["ar", "fa"];
@@ -67,13 +71,14 @@ let plurals = new Intl.PluralRules("en");
 
 /** The language to use for a setting value ("" = the system's language, else English). */
 export function resolveLanguage(setting: string | undefined, preferred: readonly string[] = navigatorLanguages()): Language {
-  const known = (code: string) => LANGUAGES.find((l) => l.code === code.toLowerCase().split(/[-_]/)[0])?.code;
+  const known = (code: string): Language | undefined => {
+    // Chinese splits by script: Traditional (Taiwan, Hong Kong, Macau, Hant) is zh-TW, Simplified
+    // (and a plain "zh") is zh.
+    if (/^zh[-_](hant|tw|hk|mo)\b/i.test(code)) return "zh-TW";
+    return LANGUAGES.find((l) => l.code === code.toLowerCase().split(/[-_]/)[0])?.code;
+  };
   if (setting) return known(setting) ?? "en";
   for (const p of preferred) {
-    // Prism has Simplified Chinese only: a system in Traditional Chinese (Taiwan, Hong Kong,
-    // Macau) goes on to its next language rather than switch script; Chinese can be picked in
-    // Settings.
-    if (/^zh[-_](hant|tw|hk|mo)\b/i.test(p)) continue;
     const k = known(p);
     if (k) return k;
   }
