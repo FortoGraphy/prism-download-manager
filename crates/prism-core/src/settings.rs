@@ -609,6 +609,20 @@ pub struct Capture {
     pub browser_session: SessionSharing,
     /// The sites for [`SessionSharing::Sites`], written like [`Self::excluded_sites`].
     pub session_sites: Vec<String>,
+    /// Linux-only local loopback bridge for sandboxed (Snap/Flatpak) Chromium browsers.
+    pub local_bridge: LocalBridgeMode,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LocalBridgeMode {
+    /// Auto-enable on Linux whenever a Snap or Flatpak Chromium browser is detected.
+    #[default]
+    Auto,
+    /// Always run the Linux local bridge.
+    Enabled,
+    /// Never run the Linux local bridge.
+    Disabled,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -671,6 +685,7 @@ impl Default for Capture {
             video_min_duration_secs: 0,
             browser_session: SessionSharing::All,
             session_sites: Vec::new(),
+            local_bridge: LocalBridgeMode::Auto,
         }
     }
 }
