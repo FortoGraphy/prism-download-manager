@@ -337,6 +337,9 @@ export const api = {
   updateYtdlp: () => invoke<unknown>("update_ytdlp"),
   integrationStatus: () => invoke<IntegrationStatus>("integration_status"),
   repairIntegration: () => invoke<IntegrationStatus>("repair_integration"),
+  setLocalBridgeMode: (mode: "auto" | "enabled" | "disabled") =>
+    invoke<IntegrationStatus>("set_local_bridge_mode", { mode }),
+  rotateLocalBridgeToken: () => invoke<IntegrationStatus>("rotate_local_bridge_token"),
   extensionDir: () => invoke<string | null>("extension_dir"),
 
   openDetails: (id: string) => invoke<void>("open_details", { id }),
@@ -378,11 +381,30 @@ export interface BrowserIntegration {
   /** Display name ("Microsoft Edge"); `browser` is the id. */
   name?: string;
   supported?: boolean;
+  sandbox?: "snap" | "flatpak" | null;
   note?: string | null;
   installed: boolean;
   registered: boolean;
   manifestPath?: string | null;
   pointsToThisHost: boolean;
+}
+
+export interface ConnectedBrowserInfo {
+  browser: string;
+  lastSeen: number;
+  connected: boolean;
+  version?: string | null;
+  installType?: string | null;
+  transport: "native" | "bridge";
+}
+
+export interface LocalBridgeStatus {
+  available: boolean;
+  running: boolean;
+  mode: "auto" | "enabled" | "disabled";
+  port?: number | null;
+  pairingCode?: string | null;
+  autoDetected: boolean;
 }
 
 export interface UpdateInfo {
@@ -407,6 +429,8 @@ export interface IntegrationStatus {
   extensionInstallType?: string | null;
   extensionOutdated?: boolean;
   appVersion?: string;
+  connectedBrowsers?: ConnectedBrowserInfo[];
+  localBridge?: LocalBridgeStatus | null;
 }
 
 /** One entry of the quality picker (`prism_video::Choice`, camelCase). Echo it back unchanged in confirmVideo. */
