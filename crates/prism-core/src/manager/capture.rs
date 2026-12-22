@@ -1690,7 +1690,17 @@ impl Core {
             .any(|u| patterns.iter().any(|p| site_matches(u, p)))
     }
 
-    async fn handle_message(&self, mut msg: serde_json::Value) -> serde_json::Value {
+    #[cfg(test)]
+    async fn handle_message(&self, msg: serde_json::Value) -> serde_json::Value {
+        self.handle_message_with_transport(msg, crate::ipc::IpcTransport::Native)
+            .await
+    }
+
+    async fn handle_message_with_transport(
+        &self,
+        mut msg: serde_json::Value,
+        transport: crate::ipc::IpcTransport,
+    ) -> serde_json::Value {
         // The browser's session (#268): a site without leave keeps its cookies and sign-in
         // headers out of everything below.
         let urls = ["url", "finalUrl", "pageUrl", "referrer"]
@@ -1715,6 +1725,46 @@ impl Core {
                 .filter(|v| !v.is_empty())
                 .map(String::from)
         };
+        if let Some(browser) = s("browser").map(|b| b.trim().to_ascii_lowercase()) {
+            let version = s("version");
+            let install_type = s("installType");
+            let mut browsers = self.0.ext_browsers.lock();
+            let persist = match browsers.get_mut(&browser) {
+                Some(entry) => {
+                    let meta_changed = (version.is_some() && entry.version != version)
+                        || (install_type.is_some() && entry.install_type != install_type)
+                        || entry.transport != transport;
+                    let stale = now - entry.last_seen > 60_000;
+                    entry.last_seen = now;
+                    if version.is_some() {
+                        entry.version = version;
+                    }
+                    if install_type.is_some() {
+                        entry.install_type = install_type;
+                    }
+                    entry.transport = transport;
+                    meta_changed || stale
+                }
+                None => {
+                    browsers.insert(
+                        browser.clone(),
+                        super::ConnectedBrowser {
+                            browser,
+                            last_seen: now,
+                            version,
+                            install_type,
+                            transport,
+                        },
+                    );
+                    true
+                }
+            };
+            if persist
+                && let Ok(bytes) = serde_json::to_vec(&*browsers)
+            {
+                let _ = std::fs::write(self.0.data_dir.join("extension-browsers.json"), bytes);
+            }
+        }
         let fail = |code: &str, message: String| serde_json::json!({"ok": false, "error": {"code": code, "message": message}});
         let app = serde_json::json!({"name": "Prism", "version": crate::APP_VERSION});
         match ty {
@@ -1734,12 +1784,13 @@ impl Core {
                     "ok": true,
                     "app": app,
                     "protocol": 1,
+                    "transport": transport,
                     "language": self.settings().general.language,
                     "settings": self.capture_rules(),
                 })
             }
             "status" | "ping" => {
-                serde_json::json!({"ok": true, "app": app, "captureEnabled": self.settings().capture.enabled})
+                serde_json::json!({"ok": true, "app": app, "transport": transport, "captureEnabled": self.settings().capture.enabled})
             }
             "open" | "show" => {
                 self.emit(CoreEvent::ShowMain);
@@ -2566,8 +2617,16 @@ fn header_list(v: Option<&serde_json::Value>) -> Vec<(String, String)> {
 
 impl IpcHandler for Core {
     fn handle(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value> {
+        self.handle_with_transport(message, crate::ipc::IpcTransport::Native)
+    }
+
+    fn handle_with_transport(
+        &self,
+        message: serde_json::Value,
+        transport: crate::ipc::IpcTransport,
+    ) -> BoxFuture<serde_json::Value> {
         let core = self.clone();
-        Box::pin(async move { core.handle_message(message).await })
+        Box::pin(async move { core.handle_message_with_transport(message, transport).await })
     }
 
     fn control(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value> {
@@ -3658,6 +3717,47 @@ mod file_name_tests {
         core.update_settings(&json!({"capture": {"browserSession": "off"}}))
             .unwrap();
         assert!(!core.session_allowed(&at("https://cdn.example.com/f")));
+        core.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn tracks_connected_browsers_with_transport_separately() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let ff = core
+            .handle_message_with_transport(
+                json!({
+                    "type": "hello",
+                    "browser": "firefox",
+                    "version": "1.4.2",
+                    "installType": "normal",
+                }),
+                crate::ipc::IpcTransport::Native,
+            )
+            .await;
+        assert_eq!(ff["transport"], "native");
+        let brave = core
+            .handle_message_with_transport(
+                json!({
+                    "type": "hello",
+                    "browser": "Brave",
+                    "version": "1.4.2",
+                    "installType": "development",
+                }),
+                crate::ipc::IpcTransport::Bridge,
+            )
+            .await;
+        assert_eq!(brave["transport"], "bridge");
+
+        let list = core.connected_browsers();
+        assert_eq!(list.len(), 2);
+        let ff_entry = list.iter().find(|b| b.browser == "firefox").unwrap();
+        assert_eq!(ff_entry.transport, crate::ipc::IpcTransport::Native);
+        assert_eq!(ff_entry.version.as_deref(), Some("1.4.2"));
+        let br_entry = list.iter().find(|b| b.browser == "brave").unwrap();
+        assert_eq!(br_entry.transport, crate::ipc::IpcTransport::Bridge);
+        assert_eq!(br_entry.install_type.as_deref(), Some("development"));
+        assert!(core.data_dir().join("extension-browsers.json").is_file());
         core.shutdown().await;
     }
 }
