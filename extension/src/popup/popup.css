@@ -15,6 +15,17 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .alert p { margin: 0; font-size: 11.5px; color: var(--text-2); }
 .alert .actions { grid-column: 2; display: flex; gap: 6px; margin-top: 6px; }
 .alert .actions .btn { height: 28px; font-size: 12px; }
+.alert .bridge-form { grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--glass-edge); display: flex; flex-direction: column; gap: 4px; }
+.alert .bridge-title { font-size: 11.5px; font-weight: 600; color: var(--text); }
+.alert .bridge-hint { font-size: 11px; color: var(--text-2); }
+.alert .bridge-row { display: flex; gap: 6px; margin-top: 2px; }
+.alert .bridge-row input {
+  flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--field-border); background: var(--field); color: var(--text);
+  font: 11.5px ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; outline: none;
+}
+.alert .bridge-row input:focus { border-color: var(--accent); }
+.alert .bridge-row .btn { height: 28px; font-size: 12px; flex: none; }
 .row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
 .row .tx { flex: 1; min-width: 0; }
 .row .tx b { display: block; font-size: 12.5px; }
