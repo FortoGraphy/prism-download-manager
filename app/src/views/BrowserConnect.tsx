@@ -73,8 +73,10 @@ export function useExtensionStatus(intervalMs = 2000) {
 }
 
 function pickDefault(browsers: BrowserIntegration[]): string {
-  const installed = ORDER.filter((id) => browsers.some((b) => b.browser === id && b.installed && b.supported !== false));
-  return installed[0] ?? "chrome";
+  const supported = ORDER.filter((id) => browsers.some((b) => b.browser === id && b.installed && b.supported !== false));
+  if (supported.length) return supported[0];
+  const anyInstalled = ORDER.filter((id) => browsers.some((b) => b.browser === id && b.installed));
+  return anyInstalled[0] ?? "chrome";
 }
 
 /**
@@ -88,11 +90,15 @@ function pickDefault(browsers: BrowserIntegration[]): string {
 export function BrowserConnect({ status, connected, hideOwnStatus }: { status: IntegrationStatus | null; connected: boolean; hideOwnStatus?: boolean }) {
   const browsers = useMemo(() => {
     const list = status?.browsers ?? [];
-    const shown = ORDER.filter((id) => list.some((b) => b.browser === id && b.installed && b.supported !== false));
+    const supported = ORDER.filter((id) => list.some((b) => b.browser === id && b.installed && b.supported !== false));
+    const sandboxed = ORDER.filter((id) => list.some((b) => b.browser === id && b.installed && b.supported === false));
+    const shown = [...supported, ...sandboxed];
     return shown.length ? shown : (["chrome", "edge", "firefox"] as string[]);
   }, [status]);
   const [browser, setBrowser] = useState<string | null>(null);
   const current = browser ?? (status ? pickDefault(status.browsers) : "chrome");
+  const currentInfo = status?.browsers.find((b) => b.browser === current);
+  const currentSandboxed = !!(currentInfo?.installed && currentInfo.supported === false);
   const firefox = FIREFOX_FAMILY.includes(current);
   // "Prefer to add it by hand?" (below the store guide): the unpacked extension Prism ships.
   const [byHand, setByHand] = useState(false);
@@ -163,12 +169,25 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
   return (
     <div className="bconnect">
       <div className="bconnect__pick" role="radiogroup" aria-label={t("Your browser")}>
-        {browsers.map((id) => (
-          <button key={id} type="button" role="radio" aria-checked={id === current} className={`bchip${id === current ? " on" : ""}`} onClick={() => setBrowser(id)}>
-            <Icon name="browser" size={14} /> {SHORT[id] ?? id}
-          </button>
-        ))}
+        {browsers.map((id) => {
+          const info = status?.browsers.find((b) => b.browser === id);
+          const tag = info?.installed && info.supported === false && info.sandbox ? ` (${info.sandbox === "snap" ? "Snap" : "Flatpak"})` : "";
+          return (
+            <button key={id} type="button" role="radio" aria-checked={id === current} className={`bchip${id === current ? " on" : ""}`} onClick={() => setBrowser(id)}>
+              <Icon name="browser" size={14} /> {SHORT[id] ?? id}
+              {tag}
+            </button>
+          );
+        })}
       </div>
+
+      {currentSandboxed && (
+        <p className="t-small text-tertiary" style={{ margin: "4px 0 8px" }}>
+          {t("{kind} blocks native messaging. Pair the extension with the Local Bridge below while Prism is running, or install the browser's .deb or .rpm package for automatic app launch.", {
+            kind: currentInfo?.sandbox === "flatpak" ? "Flatpak" : "Snap",
+          })}
+        </p>
+      )}
 
       <ol className="bsteps">
         {manual && (
