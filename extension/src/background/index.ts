@@ -3,16 +3,18 @@
  * All listeners are registered synchronously at top level.
  */
 import { IS_FIREFOX, api } from '../shared/api';
+import { normalizeBrowserName } from '../shared/browser';
 import type { NativeError } from '../shared/correlator';
-import type { ActionResult, InternalMessage, PopupState } from '../shared/messages';
+import type { ActionResult, BridgeInfo, InternalMessage, PopupState } from '../shared/messages';
 import { streamRowCount, visibleMedia } from '../shared/media';
 import { initLanguage, onLanguageChange } from '../shared/i18n';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
 import { reflectConnection, setTabCount } from './badge';
+import { clearBridgeConfig, parsePairingCode, saveBridgeConfig } from './bridge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
 import { collectAndSend } from './collect';
-import { EXTENSION_VERSION, actionTimeout, detectBrowser, tabInfo, userAgent } from './context';
+import { EXTENSION_VERSION, actionTimeout, detectBrowser, loadBrowserHint, saveBrowserHint, tabInfo, userAgent } from './context';
 import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus';
 import { native } from './native';
 import { initRequestTracking } from './requests';
@@ -25,12 +27,12 @@ export { isAllowedSender };
 
 // ---- wiring -------------------------------------------------------------------
 
-native.onResult((ok, err, reply) => {
+native.onResult((ok, err, reply, transport) => {
   if (ok) {
     const app = reply?.app as { version?: string } | undefined;
-    markConnected(app?.version);
+    markConnected(app?.version, transport);
   } else if (err) {
-    markFailure(err);
+    markFailure(err, transport);
   }
 });
 onConnectionChange(reflectConnection);
@@ -62,6 +64,7 @@ function installType(): Promise<string | undefined> {
 }
 
 async function hello(noLaunch = true, forceSettings = false): Promise<void> {
+  await loadBrowserHint();
   const kind = await installType();
   const reply = await native.request(
     { type: 'hello', protocol: PROTOCOL_VERSION, version: EXTENSION_VERSION, browser: detectBrowser(), userAgent: userAgent(), ...(kind ? { installType: kind } : {}) },
@@ -76,10 +79,12 @@ function helloQuietly(): void {
 
 api.runtime.onInstalled.addListener(() => {
   void createMenus();
+  native.probeNativeNow();
   helloQuietly();
 });
 api.runtime.onStartup.addListener(() => {
   void createMenus();
+  native.probeNativeNow();
   helloQuietly();
 });
 api.alarms?.create('prism-watchdog', { periodInMinutes: 1 });
@@ -102,21 +107,89 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       await sendVideo(msg.pageUrl, msg.title, msg.option, sender.tab);
       return { ok: true } satisfies ActionResult;
     case 'popupState': {
-      const [state, media, tab] = await Promise.all([getState(), getTabMedia(msg.tabId), tabInfo(msg.tabId)]);
+      const [state, media, tab, bridgeCfg] = await Promise.all([
+        getState(),
+        getTabMedia(msg.tabId),
+        tabInfo(msg.tabId),
+        native.initBridge(),
+        loadBrowserHint(),
+      ]);
       const visible = visibleMedia(media);
       setTabCount(msg.tabId, streamRowCount(media));
-      return { connection: getConnection(), media: visible, state, ...(tab?.url ? { tabUrl: tab.url } : {}) } satisfies PopupState;
+      return {
+        connection: getConnection(),
+        browser: detectBrowser(),
+        bridgePaired: bridgeCfg !== null,
+        ...(bridgeCfg ? { bridgePort: bridgeCfg.port } : {}),
+        media: visible,
+        state,
+        ...(tab?.url ? { tabUrl: tab.url } : {}),
+      } satisfies PopupState;
     }
     case 'refreshStatus':
+      native.probeNativeNow();
       try {
         const r = await native.request({ type: 'status' }, { noLaunch: true, timeoutMs: 2500 });
-        markConnected(r.app?.version);
+        markConnected(r.app?.version, native.transport ?? undefined);
         // Also refresh settings in the background.
         helloQuietly();
       } catch {
         /* state already updated by onResult */
       }
       return getConnection();
+    case 'reportBrowser': {
+      const normalized = normalizeBrowserName(msg.browser);
+      if (!normalized) return { ok: false, error: 'unknown browser' } satisfies ActionResult;
+      const changed = await saveBrowserHint(normalized);
+      if (changed) helloQuietly();
+      return { ok: true } satisfies ActionResult;
+    }
+    case 'saveBridge': {
+      const parsed = parsePairingCode(msg.code);
+      if (!parsed) {
+        return { ok: false, error: 'Invalid pairing code (expected prism1:<port>:<token>)' } satisfies ActionResult;
+      }
+      try {
+        await loadBrowserHint();
+        const kind = await installType();
+        const reply = await native.testBridge(
+          parsed,
+          {
+            type: 'hello',
+            protocol: PROTOCOL_VERSION,
+            version: EXTENSION_VERSION,
+            browser: detectBrowser(),
+            userAgent: userAgent(),
+            ...(kind ? { installType: kind } : {}),
+          },
+          4000,
+        );
+        await saveBridgeConfig(parsed);
+        native.setBridgeConfig(parsed);
+        markConnected(reply.app?.version, 'bridge');
+        await applyAppSettings(reply.settings, reply.app?.version, false, reply.language);
+        return { ok: true } satisfies ActionResult;
+      } catch (e) {
+        return { ok: false, error: String((e as Error)?.message ?? e) } satisfies ActionResult;
+      }
+    }
+    case 'clearBridge': {
+      await clearBridgeConfig();
+      native.setBridgeConfig(null);
+      native.probeNativeNow();
+      helloQuietly();
+      return { ok: true } satisfies ActionResult;
+    }
+    case 'bridgeStatus': {
+      await loadBrowserHint();
+      const cfg = await native.initBridge();
+      return {
+        paired: cfg !== null,
+        ...(cfg ? { port: cfg.port } : {}),
+        browser: detectBrowser(),
+        connection: getConnection(),
+      } satisfies BridgeInfo;
+    }
     case 'downloadMedia':
       await downloadMedia(msg.tabId, msg.key);
       return { ok: true } satisfies ActionResult;
