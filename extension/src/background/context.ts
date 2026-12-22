@@ -1,4 +1,5 @@
 import { IS_FIREFOX, api } from '../shared/api';
+import { BROWSER_HINT_KEY, detectBrowserFromEnv, normalizeBrowserName } from '../shared/browser';
 import { buildCookieHeader, mergeCookieHeaders, pickCookieStoreId, storeCookiesToAdd } from '../shared/cookies';
 import type { BrowserName } from '../shared/protocol';
 import { locksAccount } from '../shared/rules';
@@ -8,16 +9,40 @@ export const userAgent = (): string => navigator.userAgent;
 
 export const EXTENSION_VERSION = api.runtime.getManifest().version;
 
+let confirmedBrowser: BrowserName | null = null;
+
+export function setConfirmedBrowser(browser: BrowserName | null): void {
+  confirmedBrowser = browser;
+}
+
+export async function loadBrowserHint(): Promise<BrowserName | null> {
+  try {
+    const r = await api.storage?.local?.get(BROWSER_HINT_KEY);
+    const hint = normalizeBrowserName(r?.[BROWSER_HINT_KEY]);
+    if (hint) confirmedBrowser = hint;
+    return confirmedBrowser;
+  } catch {
+    return confirmedBrowser;
+  }
+}
+
+export async function saveBrowserHint(browser: BrowserName): Promise<boolean> {
+  const prev = detectBrowser();
+  confirmedBrowser = browser;
+  try {
+    await api.storage?.local?.set({ [BROWSER_HINT_KEY]: browser });
+  } catch {
+    /* ignore */
+  }
+  return detectBrowser() !== prev;
+}
+
 export function detectBrowser(): BrowserName {
-  if (IS_FIREFOX) return 'firefox';
-  const nav = navigator as Navigator & { userAgentData?: { brands?: Array<{ brand: string }> }; brave?: unknown };
-  const brands = (nav.userAgentData?.brands ?? []).map((b) => b.brand.toLowerCase());
-  if (brands.some((b) => b.includes('edge'))) return 'edge';
-  if (brands.some((b) => b.includes('opera'))) return 'opera';
-  if (nav.brave) return 'brave';
-  if (/vivaldi/i.test(navigator.userAgent)) return 'vivaldi';
-  if (brands.some((b) => b === 'google chrome')) return 'chrome';
-  return 'chromium';
+  return detectBrowserFromEnv(
+    IS_FIREFOX,
+    navigator as Navigator & { userAgentData?: { brands?: Array<{ brand: string }> }; brave?: unknown },
+    confirmedBrowser,
+  );
 }
 
 /**
