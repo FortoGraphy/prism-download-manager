@@ -188,11 +188,19 @@ fn main() {
                     windows::release_main_later(&handle);
                 }
             }
-            // Self-heal browser integration on every start (cheap, idempotent).
-            std::thread::spawn(|| {
+            // Self-heal browser integration on every start (cheap, idempotent), and auto-start
+            // the Linux local bridge if a Snap/Flatpak Chromium browser is detected.
+            let c_bridge = core.clone();
+            std::thread::spawn(move || {
                 if let Err(e) = integration::register() {
                     tracing::warn!("native messaging registration failed: {e}");
                 }
+                let sandboxed = integration::has_sandboxed_chromium_installed();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = c_bridge.sync_local_bridge(Some(sandboxed)).await {
+                        tracing::warn!("local bridge sync failed: {e:#}");
+                    }
+                });
             });
             // macOS and AppImage: bring the extension copy the browser loads up to this version.
             let h = handle.clone();
@@ -344,6 +352,8 @@ fn main() {
             commands::update_ytdlp,
             commands::integration_status,
             commands::repair_integration,
+            commands::set_local_bridge_mode,
+            commands::rotate_local_bridge_token,
             commands::extension_dir,
             commands::extension_folder,
             commands::open_browser,
