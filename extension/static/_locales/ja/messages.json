@@ -395,5 +395,46 @@
   },
   "quality": {
     "message": "画質"
+  },
+  "transportNative": {
+    "message": "ネイティブ"
+  },
+  "transportBridge": {
+    "message": "ローカルブリッジ"
+  },
+  "bridgeConnectTitle": {
+    "message": "ローカルブリッジで接続 (Snap / Flatpak)"
+  },
+  "bridgeConnectHint": {
+    "message": "Prism › 設定 › ブラウザ連携 のペアリングコードを貼り付けてください。"
+  },
+  "bridgePlaceholder": {
+    "message": "prism1:47291:…"
+  },
+  "bridgeConnect": {
+    "message": "接続"
+  },
+  "bridgeConnected": {
+    "message": "ローカルブリッジで接続しました"
+  },
+  "bridgeDisconnect": {
+    "message": "ブリッジを切断"
+  },
+  "bridgeDisconnected": {
+    "message": "ローカルブリッジを切断しました"
+  },
+  "bridgeAppNotRunningHint": {
+    "message": "ローカルブリッジで接続するには Prism を起動してください (Snap/Flatpak ブラウザは Prism を自動起動できません)。"
+  },
+  "bridgeSectionTitle": {
+    "message": "接続とローカルブリッジ"
+  },
+  "bridgeSectionHint": {
+    "message": "検出されたブラウザ: $value1$。Linux の Snap/Flatpak 版 Chromium ブラウザでは、Prism › 設定 › ブラウザ連携 のペアリングコードを貼り付けてください。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
   }
 }
