@@ -1,7 +1,15 @@
 import { api } from '../shared/api';
 import { Correlator, NativeError, classifyDisconnect } from '../shared/correlator';
+import type { TransportKind } from '../shared/messages';
 import type { AppRequest, ReplyMap } from '../shared/protocol';
 import { NATIVE_HOST_NAME } from '../shared/protocol';
+import {
+  BRIDGE_KEY,
+  BridgeClient,
+  type BridgeConfig,
+  loadBridgeConfig,
+  normalizeBridgeConfig,
+} from './bridge';
 
 type AnyReply = { id?: string | number; ok?: boolean; error?: { code?: string; message?: string } } & Record<string, unknown>;
 
@@ -11,16 +19,17 @@ export interface RequestOptions {
   noLaunch?: boolean;
 }
 
-type Listener = (ok: boolean, err?: NativeError, reply?: AnyReply) => void;
+type Listener = (ok: boolean, err?: NativeError, reply?: AnyReply, transport?: TransportKind) => void;
 
 /**
- * Long-lived native messaging port with request/response correlation.
+ * Long-lived native messaging port with request/response correlation and automatic fallback
+ * to the Linux Local Bridge when native messaging is unavailable (`host_missing`/`host_forbidden`)
+ * and a pairing config is stored.
  *
- * - Connects lazily on the first request and keeps the port open (this also
- *   keeps the Chrome MV3 service worker alive, Chrome 105+).
- * - Reconnects on the next request after a disconnect, with backoff when the
- *   host is missing so we don't spawn processes in a loop.
- * - Falls back to one-shot `sendNativeMessage` when the port dies mid-request.
+ * - Always prefers native messaging first so migrating from Snap/Flatpak to `.deb`/`.rpm`
+ *   upgrades seamlessly.
+ * - Keeps the native port open (which also keeps the Chrome MV3 service worker alive).
+ * - Falls back to one-shot `sendNativeMessage` when the native port dies mid-request.
  */
 export class NativeClient {
   private port: chrome.runtime.Port | null = null;
@@ -28,8 +37,21 @@ export class NativeClient {
   private hostMissingUntil = 0;
   private lastMissingError: NativeError | null = null;
   private listeners: Listener[] = [];
+  private bridgeConfig: BridgeConfig | null = null;
+  private bridgeLoaded = false;
+  private activeTransport: TransportKind | null = null;
 
-  constructor(private readonly hostName = NATIVE_HOST_NAME) {}
+  constructor(
+    private readonly hostName = NATIVE_HOST_NAME,
+    private readonly bridge = new BridgeClient(),
+  ) {
+    api.storage?.onChanged?.addListener((changes, area) => {
+      if (area === 'local' && changes[BRIDGE_KEY]) {
+        this.bridgeConfig = normalizeBridgeConfig(changes[BRIDGE_KEY].newValue);
+        this.bridgeLoaded = true;
+      }
+    });
+  }
 
   /** Observes every completed request (used for the connection indicator). */
   onResult(l: Listener): void {
@@ -37,13 +59,55 @@ export class NativeClient {
   }
 
   get connected(): boolean {
-    return this.port !== null;
+    return this.port !== null || (this.activeTransport === 'bridge' && this.bridgeConfig !== null);
   }
 
-  private emit(ok: boolean, err?: NativeError, reply?: AnyReply): void {
+  get transport(): TransportKind | null {
+    return this.activeTransport;
+  }
+
+  getBridgeConfig(): BridgeConfig | null {
+    return this.bridgeConfig;
+  }
+
+  setBridgeConfig(cfg: BridgeConfig | null): void {
+    this.bridgeConfig = cfg;
+    this.bridgeLoaded = true;
+    if (!cfg && this.activeTransport === 'bridge') this.activeTransport = null;
+  }
+
+  async initBridge(): Promise<BridgeConfig | null> {
+    if (!this.bridgeLoaded) {
+      this.bridgeConfig = await loadBridgeConfig();
+      this.bridgeLoaded = true;
+    }
+    return this.bridgeConfig;
+  }
+
+  /** Clears native-host missing backoff so the next request probes native first again. */
+  probeNativeNow(): void {
+    this.hostMissingUntil = 0;
+    this.lastMissingError = null;
+  }
+
+  /** Tests a candidate bridge config directly without altering native state. */
+  async testBridge<K extends AppRequest['type']>(
+    cfg: BridgeConfig,
+    msg: Extract<AppRequest, { type: K }>,
+    timeoutMs = 4000,
+  ): Promise<ReplyMap[K]> {
+    const id = this.corr.nextId();
+    const reply = await this.bridge.send(cfg, { ...msg, id, noLaunch: true }, timeoutMs);
+    if (reply.ok === false) {
+      throw new NativeError(reply.error?.code ?? 'app_error', reply.error?.message ?? 'request failed');
+    }
+    return reply as unknown as ReplyMap[K];
+  }
+
+  private emit(ok: boolean, err?: NativeError, reply?: AnyReply, transport?: TransportKind): void {
     for (const l of this.listeners) {
       try {
-        l(ok, err, reply);
+        l(ok, err, reply, transport);
       } catch {
         /* ignore */
       }
@@ -89,25 +153,47 @@ export class NativeClient {
     const timeoutMs = opts.timeoutMs ?? 3000;
     const id = this.corr.nextId();
     const envelope = { ...msg, id, ...(opts.noLaunch ? { noLaunch: true } : {}) };
+    const cfg = await this.initBridge();
+    let usedTransport: TransportKind = 'native';
     try {
-      if (Date.now() < this.hostMissingUntil && this.lastMissingError) throw this.lastMissingError;
       let reply: AnyReply;
-      try {
-        reply = await this.viaPort(id, envelope, timeoutMs);
-      } catch (e) {
-        const code = e instanceof NativeError ? e.code : 'disconnected';
-        if (code !== 'host_exited' && code !== 'disconnected') throw e;
-        // The port died under us: retry once as a one-shot message.
-        reply = await this.viaOneShot(envelope, timeoutMs);
+      const nativeBackedOff = Date.now() < this.hostMissingUntil && this.lastMissingError !== null;
+      if (nativeBackedOff) {
+        if (!cfg) throw this.lastMissingError!;
+        usedTransport = 'bridge';
+        reply = await this.bridge.send(cfg, envelope, timeoutMs);
+      } else {
+        try {
+          try {
+            reply = await this.viaPort(id, envelope, timeoutMs);
+          } catch (e) {
+            const code = e instanceof NativeError ? e.code : 'disconnected';
+            if (code !== 'host_exited' && code !== 'disconnected') throw e;
+            // The port died under us: retry once as a one-shot message.
+            reply = await this.viaOneShot(envelope, timeoutMs);
+          }
+        } catch (nativeErr) {
+          const code = nativeErr instanceof NativeError ? nativeErr.code : 'error';
+          if (
+            (code === 'host_missing' || code === 'host_forbidden' || code === 'host_exited' || code === 'disconnected') &&
+            cfg
+          ) {
+            usedTransport = 'bridge';
+            reply = await this.bridge.send(cfg, envelope, timeoutMs);
+          } else {
+            throw nativeErr;
+          }
+        }
       }
       if (reply.ok === false) {
         throw new NativeError(reply.error?.code ?? 'app_error', reply.error?.message ?? 'request failed');
       }
-      this.emit(true, undefined, reply);
+      this.activeTransport = usedTransport;
+      this.emit(true, undefined, reply, usedTransport);
       return reply as unknown as ReplyMap[K];
     } catch (e) {
       const err = e instanceof NativeError ? e : new NativeError('error', String((e as Error)?.message ?? e));
-      this.emit(false, err);
+      this.emit(false, err, undefined, usedTransport);
       throw err;
     }
   }
