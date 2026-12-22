@@ -89,6 +89,20 @@ pub fn status() -> serde_json::Value {
     })
 }
 
+/// Whether any Chromium-family browser on this system is installed as a sandboxed Snap/Flatpak
+/// that cannot launch native messaging hosts (used to auto-enable the Linux local bridge).
+pub fn has_sandboxed_chromium(browsers: &[registration::BrowserStatus]) -> bool {
+    browsers
+        .iter()
+        .any(|b| !b.browser.is_firefox() && b.installed && !b.supported && b.sandbox.is_some())
+}
+
+pub fn has_sandboxed_chromium_installed() -> bool {
+    let host = host_path();
+    let browsers = registration::status(&Browser::ALL, &host, &locations());
+    has_sandboxed_chromium(&browsers)
+}
+
 /// Folder with the unpacked extension builds (for "Load unpacked" instructions).
 pub fn extension_dir(app: &AppHandle) -> Option<PathBuf> {
     let res = app.path().resource_dir().ok()?.join("extension");
