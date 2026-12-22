@@ -1,12 +1,14 @@
 /** Messages between content scripts / popup / options and the background (field `kind`). */
 import type { ElementSource, MediaItem } from './media';
-import type { BatchKind, VideoStream } from './protocol';
+import type { BatchKind, BrowserName, VideoStream } from './protocol';
 import type { StoredState } from './settings';
 
 export type ConnectionState = 'unknown' | 'connected' | 'app_down' | 'host_missing' | 'error';
+export type TransportKind = 'native' | 'bridge';
 
 export interface ConnectionInfo {
   state: ConnectionState;
+  transport?: TransportKind;
   appVersion?: string;
   error?: string;
   errorCode?: string;
@@ -47,10 +49,24 @@ export type InternalMessage =
   | { kind: 'setPaused'; paused: boolean }
   | { kind: 'openApp'; page?: 'main' | 'browserIntegration' | 'settings' }
   | { kind: 'syncSettings' }
-  | { kind: 'saveSettings'; settings: unknown };
+  | { kind: 'saveSettings'; settings: unknown }
+  | { kind: 'reportBrowser'; browser: BrowserName }
+  | { kind: 'saveBridge'; code: string }
+  | { kind: 'clearBridge' }
+  | { kind: 'bridgeStatus' };
+
+export interface BridgeInfo {
+  paired: boolean;
+  port?: number;
+  browser: BrowserName;
+  connection: ConnectionInfo;
+}
 
 export interface PopupState {
   connection: ConnectionInfo;
+  browser: BrowserName;
+  bridgePaired: boolean;
+  bridgePort?: number;
   media: MediaItem[];
   state: StoredState;
   tabUrl?: string;
