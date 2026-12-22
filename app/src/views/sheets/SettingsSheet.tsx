@@ -1456,6 +1456,11 @@ function Video({ s }: { s: Settings }) {
         <Row title={t("Container")}>
           <Segmented size="sm" label={t("Container")} value={s.video.container} onChange={(v) => save({ video: { container: v } })} options={["mp4", "mkv", "webm"].map((c) => ({ value: c, label: c.toUpperCase() }))} />
         </Row>
+        <Toggle title={t("Save {format} downloads as MP4", { format: ".ts" })} hint={t("Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.")} value={s.video.remuxTs ?? false} onChange={(v) => save({ video: { remuxTs: v, ...(!v && !s.video.remuxMkv && { removeAfterRemux: false }) } })} />
+        <Toggle title={t("Save {format} downloads as MP4", { format: ".mkv" })} value={s.video.remuxMkv ?? false} onChange={(v) => save({ video: { remuxMkv: v, ...(!v && !s.video.remuxTs && { removeAfterRemux: false }) } })} />
+        {(s.video.remuxTs || s.video.remuxMkv) && (
+          <Toggle title={t("Permanently delete the original after verifying the MP4")} value={s.video.removeAfterRemux ?? false} onChange={(v) => save({ video: { removeAfterRemux: v } })} />
+        )}
         <Row title={t("Audio format")}>
           <Segmented size="sm" label={t("Audio format")} value={s.video.audioFormat} onChange={(v) => save({ video: { audioFormat: v } })} options={["mp3", "m4a", "opus", "flac"].map((c) => ({ value: c, label: c.toUpperCase() }))} />
         </Row>

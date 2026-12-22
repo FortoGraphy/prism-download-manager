@@ -840,6 +840,9 @@ pub struct Video {
     /// empty for Prism's usual order (#152).
     pub preferred_codec: String,
     pub container: String,
+    pub remux_ts: bool,
+    pub remux_mkv: bool,
+    pub remove_after_remux: bool,
     pub audio_format: String,
     pub embed_subtitles: bool,
     /// Also keep the subtitles as files next to the video (`.srt`/`.vtt`, #108).
@@ -874,6 +877,9 @@ impl Default for Video {
             preferred_height: 1080,
             preferred_codec: String::new(),
             container: "mp4".into(),
+            remux_ts: false,
+            remux_mkv: false,
+            remove_after_remux: false,
             audio_format: "m4a".into(),
             embed_subtitles: false,
             write_subtitles: false,
