@@ -33,6 +33,13 @@ pub async fn update_settings(
 ) -> CmdResult<Settings> {
     let settings = core.update_settings(&patch).map_err(err)?;
     crate::apply_shell_settings(&app, &settings);
+    if patch
+        .get("capture")
+        .and_then(|c| c.get("localBridge"))
+        .is_some()
+    {
+        let _ = core.sync_local_bridge(None).await;
+    }
     Ok(settings)
 }
 
@@ -930,22 +937,62 @@ pub async fn integration_status(core: State<'_, Core>) -> CmdResult<serde_json::
 
 #[tauri::command]
 pub async fn repair_integration(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
-    crate::integration::register()
-        .map(|s| with_extension_state(s, &core))
-        .map_err(err)
+    let status = crate::integration::register().map_err(err)?;
+    let _ = core
+        .sync_local_bridge(Some(crate::integration::has_sandboxed_chromium_installed()))
+        .await;
+    Ok(with_extension_state(status, &core))
+}
+
+#[tauri::command]
+pub async fn set_local_bridge_mode(
+    core: State<'_, Core>,
+    mode: prism_core::settings::LocalBridgeMode,
+) -> CmdResult<serde_json::Value> {
+    core.update_settings(&serde_json::json!({
+        "capture": { "localBridge": mode }
+    }))
+    .map_err(err)?;
+    core.sync_local_bridge(Some(crate::integration::has_sandboxed_chromium_installed()))
+        .await
+        .map_err(err)?;
+    Ok(with_extension_state(crate::integration::status(), &core))
+}
+
+#[tauri::command]
+pub async fn rotate_local_bridge_token(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
+    core.rotate_local_bridge_token().await.map_err(err)?;
+    Ok(with_extension_state(crate::integration::status(), &core))
 }
 
 fn with_extension_state(mut status: serde_json::Value, core: &Core) -> serde_json::Value {
+    let now = now_ms();
     let seen = core.extension_last_seen();
     status["lastSeen"] = serde_json::json!(seen);
     // The extension says hello on browser start and every few minutes while active.
     status["extensionConnected"] =
-        serde_json::json!(seen.is_some_and(|t| now_ms() - t < 10 * 60 * 1000));
+        serde_json::json!(seen.is_some_and(|t| now - t < 10 * 60 * 1000));
     // The browser keeps running an unpacked extension's old files until it is reloaded.
     status["extensionVersion"] = serde_json::json!(core.extension_version());
     status["extensionInstallType"] = serde_json::json!(core.extension_install_type());
     status["extensionOutdated"] = serde_json::json!(core.extension_outdated());
     status["appVersion"] = serde_json::json!(prism_core::APP_VERSION);
+    let connected_browsers: Vec<serde_json::Value> = core
+        .connected_browsers()
+        .into_iter()
+        .map(|b| {
+            serde_json::json!({
+                "browser": b.browser,
+                "lastSeen": b.last_seen,
+                "connected": now - b.last_seen < 10 * 60 * 1000,
+                "version": b.version,
+                "installType": b.install_type,
+                "transport": b.transport,
+            })
+        })
+        .collect();
+    status["connectedBrowsers"] = serde_json::json!(connected_browsers);
+    status["localBridge"] = serde_json::json!(core.local_bridge_status());
     status
 }
 
@@ -1145,9 +1192,19 @@ pub async fn clipboard_read() -> CmdResult<String> {
 
 #[tauri::command]
 pub async fn clipboard_write(text: String) -> CmdResult<()> {
-    arboard::Clipboard::new()
-        .and_then(|mut c| c.set_text(text))
-        .map_err(err)
+    // Keep the clipboard handle alive across calls: on Linux X11/XWayland, dropping
+    // `arboard::Clipboard` immediately clears the selection before other apps can paste it.
+    static CLIPBOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+    let mut guard = CLIPBOARD.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(cb) = guard.as_mut()
+        && cb.set_text(text.clone()).is_ok()
+    {
+        return Ok(());
+    }
+    let mut cb = arboard::Clipboard::new().map_err(err)?;
+    cb.set_text(text).map_err(err)?;
+    *guard = Some(cb);
+    Ok(())
 }
 
 #[tauri::command]
