@@ -1,5 +1,6 @@
 import { initLanguage, onLanguageChange, setDocumentLanguage, t } from '../shared/i18n';
-import { api, sendInternal } from '../shared/api';
+import { IS_FIREFOX, api, sendInternal } from '../shared/api';
+import { detectWindowBrowser, formatBrowserName } from '../shared/browser';
 import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, type StreamFamily, groupStreams, humanSize, variantLabel } from '../shared/media';
 import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
@@ -33,26 +34,54 @@ function toast(text: string, bad = false): void {
   t.dataset.timer = String(setTimeout(() => t!.classList.remove('show'), 2200));
 }
 
+function transportLabel(c: ConnectionInfo): string {
+  if (c.transport === 'bridge') return t('transportBridge');
+  if (c.transport === 'native') return t('transportNative');
+  return '';
+}
+
+function brandMeta(s: PopupState): string {
+  const browser = formatBrowserName(s.browser);
+  const tr = s.connection.state === 'connected' ? transportLabel(s.connection) : s.bridgePaired ? t('transportBridge') : '';
+  return tr ? `${browser} · ${tr}` : browser;
+}
+
 function chip(c: ConnectionInfo): string {
   if (c.state === 'connected') return `<span class="chip ok" id="conn" data-state="connected"><span class="dot"></span>${t('connected')}${c.appVersion ? ` · v${esc(c.appVersion)}` : ''}</span>`;
   if (c.state === 'unknown') return `<span class="chip unknown" id="conn" data-state="unknown"><span class="dot"></span>${t('checking')}</span>`;
   return `<span class="chip bad" id="conn" data-state="${c.state}"><span class="dot"></span>${t('notConnected')}</span>`;
 }
 
-function alertCard(c: ConnectionInfo): string {
+function alertCard(s: PopupState): string {
+  const c = s.connection;
   if (c.state === 'connected' || c.state === 'unknown') return '';
   const missing = c.state === 'host_missing';
+  const viaBridge = c.transport === 'bridge' || s.bridgePaired;
   const title = missing ? t('integrationMissing') : t('prismUnreachable');
   const hint = missing
     ? t('repairHint')
-    : t('startOrRepairHint');
+    : viaBridge
+      ? t('bridgeAppNotRunningHint')
+      : t('startOrRepairHint');
+  const showBridgeForm = !IS_FIREFOX;
+  const bridgeForm = showBridgeForm
+    ? `<form class="bridge-form" id="bridge-form">
+        <div class="bridge-title">${esc(t('bridgeConnectTitle'))}</div>
+        <div class="bridge-hint">${esc(t('bridgeConnectHint'))}</div>
+        <div class="bridge-row">
+          <input type="text" id="bridge-code" placeholder="${esc(t('bridgePlaceholder'))}" autocomplete="off" spellcheck="false" />
+          <button type="submit" class="btn primary" id="bridge-submit">${esc(t('bridgeConnect'))}</button>
+        </div>
+      </form>`
+    : '';
   return `<section class="alert glass" id="fix">
     <span class="ic">${icons.alert(18)}</span><b>${title}</b>
     <p>${hint}${c.error ? `<br><span class="small">${esc(t('details', c.error))}</span>` : ''}</p>
     <div class="actions">
-      ${missing ? '' : `<button class="btn primary" data-act="launch">${icons.external(14)}${t('startPrism')}</button>`}
+      ${missing || viaBridge ? '' : `<button class="btn primary" data-act="launch">${icons.external(14)}${t('startPrism')}</button>`}
       <button class="btn" data-act="retry">${icons.refresh(14)}${t('retry')}</button>
     </div>
+    ${bridgeForm}
   </section>`;
 }
 
@@ -100,15 +129,18 @@ function mediaSection(media: MediaItem[]): string {
 
 function render(): void {
   if (!state) return;
+  const prevInput = document.getElementById('bridge-code') as HTMLInputElement | null;
+  const savedBridgeCode = prevInput?.value ?? '';
+  const bridgeFocused = prevInput !== null && document.activeElement === prevInput;
   const { connection, media, state: st } = state;
   const capturing = st.settings.captureEnabled && !st.paused;
   app.innerHTML = `
     <header class="top">
       <span class="tile">${prismMark(24)}</span>
-      <div class="brand"><b>Prism</b><span class="muted">${t('downloadManager')}</span></div>
+      <div class="brand"><b>Prism</b><span class="muted" id="brand-meta">${esc(brandMeta(state))}</span></div>
       ${chip(connection)}
     </header>
-    ${alertCard(connection)}
+    ${alertCard(state)}
     <section class="row glass">
       <div class="tx"><b>${t('captureDownloads')}</b><span>${
         !st.settings.captureEnabled ? t('disabledInSettings') : st.paused ? t('capturePaused') : t('matchingOpenInPrism')
@@ -128,6 +160,9 @@ function render(): void {
       <span class="spacer"></span>
       <button class="btn ghost icon" data-act="options" title="${t('options')}" aria-label="${t('options')}">${icons.gear(16)}</button>
     </footer>`;
+  const nextInput = document.getElementById('bridge-code') as HTMLInputElement | null;
+  if (nextInput && savedBridgeCode) nextInput.value = savedBridgeCode;
+  if (nextInput && bridgeFocused) nextInput.focus();
 }
 
 async function load(): Promise<void> {
@@ -221,6 +256,29 @@ app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (el) void act(el);
 });
+app.addEventListener('submit', async (e) => {
+  const form = e.target as HTMLElement;
+  if (form.id !== 'bridge-form') return;
+  e.preventDefault();
+  const input = document.getElementById('bridge-code') as HTMLInputElement | null;
+  const btn = document.getElementById('bridge-submit') as HTMLButtonElement | null;
+  const code = input?.value.trim() ?? '';
+  if (!code || busy) return;
+  busy = true;
+  if (btn) btn.disabled = true;
+  try {
+    const r = await sendInternal<ActionResult>({ kind: 'saveBridge', code });
+    if (r?.ok) {
+      toast(t('bridgeConnected'));
+      await load();
+    } else {
+      toast(r?.error ?? t('somethingWentWrong'), true);
+    }
+  } finally {
+    busy = false;
+    if (btn) btn.disabled = false;
+  }
+});
 app.addEventListener('change', async (e) => {
   const t = e.target as HTMLInputElement;
   if (t instanceof HTMLSelectElement && t.dataset.fam) {
@@ -247,6 +305,8 @@ onLanguageChange(() => {
 (async () => {
   await initLanguage();
   setDocumentLanguage();
+  const detected = await detectWindowBrowser(IS_FIREFOX);
+  if (detected) void sendInternal({ kind: 'reportBrowser', browser: detected });
   const q = new URLSearchParams(location.search).get('tabId');
   if (q) tabId = Number(q);
   else {
