@@ -395,5 +395,46 @@
   },
   "quality": {
     "message": "کیفیت"
+  },
+  "transportNative": {
+    "message": "بومی"
+  },
+  "transportBridge": {
+    "message": "پل محلی"
+  },
+  "bridgeConnectTitle": {
+    "message": "اتصال از طریق پل محلی (Snap / Flatpak)"
+  },
+  "bridgeConnectHint": {
+    "message": "کد جفت‌سازی را از Prism › تنظیمات › یکپارچه‌سازی مرورگر وارد کنید."
+  },
+  "bridgePlaceholder": {
+    "message": "prism1:47291:…"
+  },
+  "bridgeConnect": {
+    "message": "اتصال"
+  },
+  "bridgeConnected": {
+    "message": "از طریق پل محلی متصل شد"
+  },
+  "bridgeDisconnect": {
+    "message": "قطع پل محلی"
+  },
+  "bridgeDisconnected": {
+    "message": "پل محلی قطع شد"
+  },
+  "bridgeAppNotRunningHint": {
+    "message": "برای اتصال از طریق پل محلی، Prism را اجرا کنید (مرورگرهای Snap/Flatpak نمی‌توانند Prism را خودکار اجرا کنند)."
+  },
+  "bridgeSectionTitle": {
+    "message": "اتصال و پل محلی"
+  },
+  "bridgeSectionHint": {
+    "message": "مرورگر شناسایی‌شده: $value1$. برای مرورگرهای کرومیوم Snap/Flatpak در لینوکس، کد جفت‌سازی را از Prism › تنظیمات › یکپارچه‌سازی مرورگر وارد کنید.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
   }
 }
