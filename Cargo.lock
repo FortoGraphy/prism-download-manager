@@ -4875,6 +4875,7 @@ dependencies = [
  "flate2",
  "fs4",
  "futures-util",
+ "http",
  "http-auth",
  "libunftp",
  "m3u8-rs",
