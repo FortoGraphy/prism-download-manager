@@ -395,5 +395,46 @@
   },
   "quality": {
     "message": "Quality"
+  },
+  "transportNative": {
+    "message": "Native"
+  },
+  "transportBridge": {
+    "message": "Local Bridge"
+  },
+  "bridgeConnectTitle": {
+    "message": "Connect via Local Bridge (Snap / Flatpak)"
+  },
+  "bridgeConnectHint": {
+    "message": "Paste the pairing code from Prism › Settings › Browser integration."
+  },
+  "bridgePlaceholder": {
+    "message": "prism1:47291:…"
+  },
+  "bridgeConnect": {
+    "message": "Connect"
+  },
+  "bridgeConnected": {
+    "message": "Connected via Local Bridge"
+  },
+  "bridgeDisconnect": {
+    "message": "Disconnect bridge"
+  },
+  "bridgeDisconnected": {
+    "message": "Local Bridge disconnected"
+  },
+  "bridgeAppNotRunningHint": {
+    "message": "Start Prism to connect via Local Bridge (Snap/Flatpak browsers can’t auto-launch Prism)."
+  },
+  "bridgeSectionTitle": {
+    "message": "Connection & Local Bridge"
+  },
+  "bridgeSectionHint": {
+    "message": "Detected browser: $value1$. For Snap/Flatpak Chromium browsers on Linux, paste the pairing code from Prism › Settings › Browser integration.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
   }
 }
