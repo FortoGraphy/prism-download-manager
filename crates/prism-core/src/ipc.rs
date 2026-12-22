@@ -15,6 +15,10 @@
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+#[cfg(target_os = "linux")]
+use axum::http::{HeaderValue, header};
+#[cfg(target_os = "linux")]
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -26,9 +30,29 @@ use std::sync::Arc;
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
+/// How a browser extension reached the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IpcTransport {
+    /// Through `prism-native-host` (native messaging stdio relay).
+    #[default]
+    Native,
+    /// Through the Linux-only local loopback bridge (for Snap/Flatpak Chromium browsers).
+    Bridge,
+}
+
 /// Something that answers browser messages (implemented by the manager).
 pub trait IpcHandler: Send + Sync + 'static {
     fn handle(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value>;
+
+    /// Like [`Self::handle`], carrying which transport delivered the message.
+    fn handle_with_transport(
+        &self,
+        message: serde_json::Value,
+        _transport: IpcTransport,
+    ) -> BoxFuture<serde_json::Value> {
+        self.handle(message)
+    }
 
     /// Requests from agents and scripts (`/v1/control`, #232).
     fn control(&self, _message: serde_json::Value) -> BoxFuture<serde_json::Value> {
@@ -244,7 +268,10 @@ async fn message(
         );
     }
     let id = body.get("id").cloned();
-    let mut reply = state.handler.handle(body).await;
+    let mut reply = state
+        .handler
+        .handle_with_transport(body, IpcTransport::Native)
+        .await;
     if let (Some(id), Some(obj)) = (id, reply.as_object_mut()) {
         obj.entry("id").or_insert(id);
     }
@@ -264,6 +291,328 @@ async fn control(
         );
     }
     (StatusCode::OK, Json(state.handler.control(body).await))
+}
+
+// ---------------------------------------------------------------------------
+// Linux-only local loopback bridge for sandboxed (Snap/Flatpak) Chromium browsers
+
+/// Stable Chromium extension ID allowed to use the Linux local bridge (matches
+/// `prism_native_host::CHROME_EXTENSION_ID`).
+#[cfg(target_os = "linux")]
+pub const BRIDGE_CHROME_EXTENSION_ID: &str = "mmcdeiglkbfbicdjboocmhehodogilfl";
+
+/// Deterministic loopback ports tried in order by [`LocalBridgeServer`].
+#[cfg(target_os = "linux")]
+pub const BRIDGE_PORTS: std::ops::RangeInclusive<u16> = 47291..=47295;
+
+/// File name inside Prism's data dir holding the persistent 256-bit bridge pairing token.
+#[cfg(target_os = "linux")]
+pub const BRIDGE_TOKEN_FILE: &str = "bridge-token";
+
+/// Whether `origin` belongs to Prism's browser extension (or an extra ID listed in
+/// `PRISM_EXTENSION_IDS`). Web pages (`http://`, `https://`), `null`, and unknown extensions
+/// are rejected.
+#[cfg(target_os = "linux")]
+pub fn is_allowed_extension_origin(origin: &str, extra_ids: &[String]) -> bool {
+    let origin = origin.trim().trim_end_matches('/');
+    if let Some(id) = origin.strip_prefix("chrome-extension://") {
+        if id.is_empty() || id.contains('/') {
+            return false;
+        }
+        return id == BRIDGE_CHROME_EXTENSION_ID
+            || extra_ids.iter().any(|e| {
+                let e = e
+                    .trim()
+                    .strip_prefix("chrome-extension://")
+                    .unwrap_or(e.trim())
+                    .trim_end_matches('/');
+                !e.is_empty() && e == id
+            });
+    }
+    if let Some(rest) = origin.strip_prefix("moz-extension://") {
+        return !rest.is_empty() && !rest.contains('/');
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn extra_extension_ids() -> Vec<String> {
+    std::env::var("PRISM_EXTENSION_IDS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Reads `<data_dir>/bridge-token`, creating a new owner-only (`0600`) 256-bit token if missing
+/// or invalid.
+#[cfg(target_os = "linux")]
+pub fn load_or_create_bridge_token(path: &Path) -> std::io::Result<String> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let tok = text.trim();
+        if tok.len() == 64 && tok.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(tok.to_ascii_lowercase());
+        }
+    }
+    rotate_bridge_token_file(path)
+}
+
+/// Generates a fresh 256-bit bridge token and writes it atomically with mode `0600`.
+#[cfg(target_os = "linux")]
+pub fn rotate_bridge_token_file(path: &Path) -> std::io::Result<String> {
+    let token = random_token();
+    write_secret_file(path, token.as_bytes())?;
+    Ok(token)
+}
+
+#[cfg(target_os = "linux")]
+fn write_secret_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+    f.write_all(data)?;
+    std::fs::rename(&tmp, path)
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+struct BridgeState {
+    token: Arc<String>,
+    extra_ids: Arc<Vec<String>>,
+    handler: Arc<dyn IpcHandler>,
+}
+
+/// Dedicated Linux-only loopback HTTP server for sandboxed (Snap/Flatpak) Chromium extensions.
+///
+/// Bound strictly to `127.0.0.1`, verifies `Origin`, enforces `X-Prism-Challenge` HMAC proof on
+/// `/v1/health`, authenticates `/v1/message` with a 256-bit Bearer token, and never exposes
+/// `/v1/control`.
+#[cfg(target_os = "linux")]
+pub struct LocalBridgeServer {
+    pub port: u16,
+    pub token: String,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+#[cfg(target_os = "linux")]
+impl LocalBridgeServer {
+    pub async fn start(
+        handler: Arc<dyn IpcHandler>,
+        token: String,
+        ports: std::ops::RangeInclusive<u16>,
+    ) -> std::io::Result<Self> {
+        let mut listener = None;
+        let mut last_err = None;
+        for port in ports {
+            match tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await {
+                Ok(l) => {
+                    listener = Some(l);
+                    break;
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+        let listener = listener.ok_or_else(|| {
+            last_err.unwrap_or_else(|| std::io::Error::other("no bridge port available"))
+        })?;
+        let port = listener.local_addr()?.port();
+        let state = BridgeState {
+            token: Arc::new(token.clone()),
+            extra_ids: Arc::new(extra_extension_ids()),
+            handler,
+        };
+        let app = Router::new()
+            .route("/v1/health", get(bridge_health).options(bridge_preflight))
+            .route("/v1/message", post(bridge_message).options(bridge_preflight))
+            .with_state(state);
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let server = axum::serve(listener, app).with_graceful_shutdown(async {
+                let _ = rx.await;
+            });
+            if let Err(e) = server.await {
+                tracing::error!("local bridge server stopped: {e}");
+            }
+        });
+        tracing::info!(port, "local bridge server listening");
+        Ok(Self {
+            port,
+            token,
+            shutdown: Some(tx),
+        })
+    }
+
+    pub fn pairing_code(&self) -> String {
+        format!("prism1:{}:{}", self.port, self.token)
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for LocalBridgeServer {
+    fn drop(&mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn check_bridge_origin(
+    state: &BridgeState,
+    headers: &HeaderMap,
+    require_origin: bool,
+) -> Result<Option<HeaderValue>, ()> {
+    if let Some(raw_hdr) = headers.get(header::ORIGIN) {
+        let raw = raw_hdr.to_str().map_err(|_| ())?.trim();
+        if !is_allowed_extension_origin(raw, &state.extra_ids) {
+            tracing::warn!(origin = raw, "local bridge rejected origin");
+            return Err(());
+        }
+        return HeaderValue::from_str(raw).map(Some).map_err(|_| ());
+    }
+    if require_origin {
+        return Err(());
+    }
+    // Chromium/Brave MV3 extensions with `host_permissions` omit `Origin` on GET requests (and
+    // sometimes POST). Block cross-site / web-page fetch metadata and HTTP(S) referers; responses
+    // without an `Origin` header omit `Access-Control-Allow-Origin` so web pages remain blocked
+    // by SOP, and `/v1/message` still enforces the 256-bit Bearer token.
+    if let Some(site) = headers
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+        && matches!(site.as_str(), "cross-site" | "same-site")
+    {
+        tracing::warn!(sec_fetch_site = %site, "local bridge rejected missing-origin request");
+        return Err(());
+    }
+    if let Some(referer) = headers.get(header::REFERER).and_then(|v| v.to_str().ok()) {
+        let r = referer.trim().to_ascii_lowercase();
+        if r.starts_with("http://") || r.starts_with("https://") {
+            tracing::warn!(referer = %referer, "local bridge rejected missing-origin web referer");
+            return Err(());
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+fn cors_headers(origin: HeaderValue) -> HeaderMap {
+    let mut h = HeaderMap::new();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Authorization, Content-Type, X-Prism-Challenge"),
+    );
+    h.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("600"),
+    );
+    h.insert(header::VARY, HeaderValue::from_static("Origin"));
+    h
+}
+
+#[cfg(target_os = "linux")]
+fn bridge_authorized(token: &str, headers: &HeaderMap) -> bool {
+    let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    let Some(supplied) = value.strip_prefix("Bearer ") else {
+        return false;
+    };
+    constant_time_eq(supplied.trim().as_bytes(), token.as_bytes())
+}
+
+#[cfg(target_os = "linux")]
+async fn bridge_preflight(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Ok(Some(origin)) = check_bridge_origin(&state, &headers, true) else {
+        return (
+            StatusCode::FORBIDDEN,
+            HeaderMap::new(),
+            Json(serde_json::json!({"ok": false, "error": "forbidden origin"})),
+        )
+            .into_response();
+    };
+    (StatusCode::NO_CONTENT, cors_headers(origin)).into_response()
+}
+
+#[cfg(target_os = "linux")]
+async fn bridge_health(State(state): State<BridgeState>, headers: HeaderMap) -> impl IntoResponse {
+    let Ok(origin) = check_bridge_origin(&state, &headers, false) else {
+        return (
+            StatusCode::FORBIDDEN,
+            HeaderMap::new(),
+            Json(serde_json::json!({"ok": false, "error": "forbidden origin"})),
+        );
+    };
+    let authed = bridge_authorized(&state.token, &headers);
+    let mut body = if authed {
+        serde_json::json!({"ok": true, "app": "prism", "version": env!("CARGO_PKG_VERSION")})
+    } else {
+        serde_json::json!({"ok": true, "app": "prism"})
+    };
+    if let Some(challenge) = headers
+        .get(CHALLENGE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .filter(|c| !c.is_empty() && c.len() <= MAX_CHALLENGE)
+    {
+        body["proof"] = serde_json::Value::String(health_proof(&state.token, challenge));
+    }
+    let resp_headers = origin.map(cors_headers).unwrap_or_default();
+    (StatusCode::OK, resp_headers, Json(body))
+}
+
+#[cfg(target_os = "linux")]
+async fn bridge_message(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let Ok(origin) = check_bridge_origin(&state, &headers, false) else {
+        return (
+            StatusCode::FORBIDDEN,
+            HeaderMap::new(),
+            Json(serde_json::json!({"ok": false, "error": "forbidden origin"})),
+        );
+    };
+    let cors = origin.map(cors_headers).unwrap_or_default();
+    if !bridge_authorized(&state.token, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            cors,
+            Json(serde_json::json!({"ok": false, "error": "unauthorized"})),
+        );
+    }
+    let id = body.get("id").cloned();
+    let mut reply = state
+        .handler
+        .handle_with_transport(body, IpcTransport::Bridge)
+        .await;
+    if let (Some(id), Some(obj)) = (id, reply.as_object_mut()) {
+        obj.entry("id").or_insert(id);
+    }
+    (StatusCode::OK, cors, Json(reply))
 }
 
 #[cfg(test)]
@@ -382,6 +731,190 @@ mod tests {
             let mode = std::fs::metadata(&file).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600, "{mode:o}");
         }
+        drop(server);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn local_bridge_enforces_origin_hmac_and_bearer_without_control() {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        struct TrackTransport(Arc<AtomicU8>);
+        impl IpcHandler for TrackTransport {
+            fn handle(&self, message: serde_json::Value) -> BoxFuture<serde_json::Value> {
+                self.handle_with_transport(message, IpcTransport::Native)
+            }
+            fn handle_with_transport(
+                &self,
+                message: serde_json::Value,
+                transport: IpcTransport,
+            ) -> BoxFuture<serde_json::Value> {
+                let seen = self.0.clone();
+                Box::pin(async move {
+                    seen.store(
+                        if transport == IpcTransport::Bridge { 2 } else { 1 },
+                        Ordering::Relaxed,
+                    );
+                    serde_json::json!({"ok": true, "echo": message["type"]})
+                })
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let token_path = dir.path().join(BRIDGE_TOKEN_FILE);
+        let token = load_or_create_bridge_token(&token_path).unwrap();
+        assert_eq!(token.len(), 64);
+        assert_eq!(load_or_create_bridge_token(&token_path).unwrap(), token);
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&token_path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+        }
+
+        let seen = Arc::new(AtomicU8::new(0));
+        let server = LocalBridgeServer::start(Arc::new(TrackTransport(seen.clone())), token.clone(), 0..=0)
+            .await
+            .unwrap();
+        assert_eq!(
+            server.pairing_code(),
+            format!("prism1:{}:{}", server.port, token)
+        );
+        let client = reqwest::Client::new();
+        let base = format!("http://127.0.0.1:{}", server.port);
+        let ext_origin = format!("chrome-extension://{BRIDGE_CHROME_EXTENSION_ID}");
+
+        // Web origin, wrong extension ID, and cross-site missing-origin requests are forbidden.
+        assert_eq!(
+            client
+                .get(format!("{base}/v1/health"))
+                .header("Origin", "https://evil.example")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            client
+                .get(format!("{base}/v1/health"))
+                .header("Sec-Fetch-Site", "cross-site")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            client
+                .get(format!("{base}/v1/health"))
+                .header("Origin", "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        // Preflight requires an explicit allowed Origin.
+        assert_eq!(
+            client
+                .request(reqwest::Method::OPTIONS, format!("{base}/v1/message"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+
+        // MV3 extensions with host_permissions omit Origin on GET /v1/health: allowed with HMAC
+        // proof, and no Access-Control-Allow-Origin header is emitted.
+        let mv3_challenge = "c".repeat(64);
+        let mv3_resp = client
+            .get(format!("{base}/v1/health"))
+            .header(CHALLENGE_HEADER, &mv3_challenge)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mv3_resp.status(), 200);
+        assert!(mv3_resp.headers().get("access-control-allow-origin").is_none());
+        let mv3_health: serde_json::Value = mv3_resp.json().await.unwrap();
+        assert_eq!(
+            mv3_health["proof"].as_str(),
+            Some(health_proof(&token, &mv3_challenge).as_str())
+        );
+
+        // Allowed extension origin gets CORS preflight + HMAC challenge proof.
+        let pre = client
+            .request(reqwest::Method::OPTIONS, format!("{base}/v1/message"))
+            .header("Origin", &ext_origin)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(pre.status(), 204);
+        assert_eq!(
+            pre.headers()
+                .get("access-control-allow-origin")
+                .and_then(|v| v.to_str().ok()),
+            Some(ext_origin.as_str())
+        );
+
+        let challenge = "b".repeat(64);
+        let health: serde_json::Value = client
+            .get(format!("{base}/v1/health"))
+            .header("Origin", &ext_origin)
+            .header(CHALLENGE_HEADER, &challenge)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            health["proof"].as_str(),
+            Some(health_proof(&token, &challenge).as_str())
+        );
+
+        // Wrong token rejected even with valid extension origin.
+        assert_eq!(
+            client
+                .post(format!("{base}/v1/message"))
+                .header("Origin", &ext_origin)
+                .bearer_auth("0".repeat(64))
+                .json(&serde_json::json!({"type": "hello"}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            401
+        );
+
+        // Valid origin + token reaches handler tagged with IpcTransport::Bridge.
+        let ok: serde_json::Value = client
+            .post(format!("{base}/v1/message"))
+            .header("Origin", &ext_origin)
+            .bearer_auth(&token)
+            .json(&serde_json::json!({"id": "1", "type": "hello"}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(ok["echo"], "hello");
+        assert_eq!(ok["id"], "1");
+        assert_eq!(seen.load(Ordering::Relaxed), 2);
+
+        // /v1/control is never exposed on the bridge listener.
+        assert_eq!(
+            client
+                .post(format!("{base}/v1/control"))
+                .header("Origin", &ext_origin)
+                .bearer_auth(&token)
+                .json(&serde_json::json!({"type": "list"}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
         drop(server);
     }
 }
