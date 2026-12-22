@@ -57,13 +57,28 @@ export async function pickSavePath(defaultPath: string, filters: { name: string;
 // The clipboard goes through Rust in the app: WebView2 would show a permission prompt
 // for navigator.clipboard.readText().
 export async function copyText(text: string) {
-  try {
-    if (inTauri) {
+  let ok = false;
+  if (inTauri) {
+    try {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("clipboard_write", { text });
-    } else {
-      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      /* fall through to navigator.clipboard */
     }
+    // Also write via the webview's native GTK/Wayland clipboard so Wayland clients (e.g. Snap Brave) receive it.
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      /* ignore if WebView denies direct clipboard write */
+    }
+    return ok;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
     return true;
   } catch {
     return false;
