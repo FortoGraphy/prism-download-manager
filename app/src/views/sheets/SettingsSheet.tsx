@@ -1211,22 +1211,68 @@ export function useIntegration() {
   return { status, dir, busy, repair };
 }
 
+const BROWSER_LABELS: Record<string, string> = {
+  chrome: "Chrome",
+  "chrome-for-testing": "Chrome for Testing",
+  chromium: "Chromium",
+  edge: "Edge",
+  brave: "Brave",
+  vivaldi: "Vivaldi",
+  opera: "Opera",
+  helium: "Helium",
+  thorium: "Thorium",
+  firefox: "Firefox",
+  zen: "Zen",
+  waterfox: "Waterfox",
+};
+
+function formatBrowserLabel(id: string): string {
+  return BROWSER_LABELS[id.toLowerCase()] ?? id;
+}
+
 export function IntegrationList({ status }: { status: IntegrationStatus | null }) {
   if (!status) return <p className="hint">{t("Checking…")}</p>;
+  const liveByBrowser = new Map((status.connectedBrowsers ?? []).map((cb) => [cb.browser.toLowerCase(), cb]));
+  const bridgeRunning = !!status.localBridge?.running;
   return (
     <div className="card">
       {status.browsers.map((b) => {
         const ok = b.registered && b.pointsToThisHost;
-        // A Flatpak or Snap browser is sandboxed: it can't start Prism's helper at all (#170).
+        const cb = liveByBrowser.get(b.browser.toLowerCase());
+        const liveConnected = !!cb?.connected;
+        const transportLabel = cb?.transport === "bridge" ? t("Local Bridge") : t("Native");
+        // A Flatpak or Snap Chromium browser is sandboxed: it can't start Prism's helper (#170),
+        // but on Linux it can connect via the Local Bridge while Prism is running.
         if (b.installed && b.supported === false) {
+          const isSnap = b.sandbox === "snap" || !!b.note?.startsWith("Snap");
+          const kind = isSnap ? "Snap" : "Flatpak";
           return (
             <div className="srow" key={b.browser}>
-              <Icon name="browser" size={18} className="text-tertiary" />
+              <Icon name="browser" size={18} className={liveConnected ? "" : "text-tertiary"} />
               <div className="srow__txt">
-                <div className="srow__t1">{b.name ?? b.browser}</div>
-                <div className="srow__t2">{b.note?.startsWith("Snap") ? t("The Snap version can't reach Prism. Install the browser's .deb or .rpm package.") : t("The Flatpak version can't reach Prism. Install the browser's .deb or .rpm package.")}</div>
+                <div className="srow__t1">
+                  {b.name ?? b.browser} <span className="t-small text-tertiary">({kind})</span>
+                </div>
+                <div className="srow__t2">
+                  {liveConnected
+                    ? t("Connected via Local Bridge{version}. Install the browser's .deb or .rpm package for automatic app launch.", {
+                        version: cb?.version ? ` · v${cb.version}` : "",
+                      })
+                    : bridgeRunning
+                      ? t("{kind} blocks native messaging. Pair the extension with the Local Bridge below while Prism is running, or install the browser's .deb or .rpm package for automatic app launch.", { kind })
+                      : isSnap
+                        ? t("The Snap version can't reach Prism. Install the browser's .deb or .rpm package.")
+                        : t("The Flatpak version can't reach Prism. Install the browser's .deb or .rpm package.")}
+                </div>
               </div>
-              <span className="badge">{t("Not supported")}</span>
+              {liveConnected ? (
+                <span className="badge badge--success">
+                  <Icon name="status-completed" size={12} strokeWidth={2} />
+                  {t("Connected · Bridge")}
+                </span>
+              ) : (
+                <span className="badge">{bridgeRunning ? t("{kind} · Pair bridge", { kind }) : t("Not supported")}</span>
+              )}
             </div>
           );
         }
@@ -1234,18 +1280,125 @@ export function IntegrationList({ status }: { status: IntegrationStatus | null }
           <div className="srow" key={b.browser}>
             <Icon name="browser" size={18} className={b.installed ? "" : "text-tertiary"} />
             <div className="srow__txt">
-              <div className="srow__t1">{b.name ?? b.browser}</div>
-              <div className="srow__t2">{!b.installed ? t("Not installed") : ok ? t("Native messaging host registered") : b.registered ? t("Registered for another Prism copy") : t("Not registered")}</div>
+              <div className="srow__t1">
+                {b.name ?? b.browser}
+                {b.sandbox === "snap" && <span className="t-small text-tertiary"> (Snap)</span>}
+              </div>
+              <div className="srow__t2">
+                {!b.installed
+                  ? t("Not installed")
+                  : liveConnected
+                    ? t("Connected via {transport}{version}", {
+                        transport: transportLabel,
+                        version: cb?.version ? ` · v${cb.version}` : "",
+                      })
+                    : ok
+                      ? t("Native messaging host registered")
+                      : b.registered
+                        ? t("Registered for another Prism copy")
+                        : t("Not registered")}
+              </div>
             </div>
             {b.installed && (
-              <span className={`badge ${ok ? "badge--success" : "badge--warning"}`}>
-                <Icon name={ok ? "status-completed" : "warning"} size={12} strokeWidth={2} />
-                {ok ? t("Ready") : t("Needs repair")}
+              <span className={`badge ${liveConnected || ok ? "badge--success" : "badge--warning"}`}>
+                <Icon name={liveConnected || ok ? "status-completed" : "warning"} size={12} strokeWidth={2} />
+                {liveConnected ? `${t("Connected")} · ${transportLabel}` : ok ? t("Ready") : t("Needs repair")}
               </span>
             )}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function LocalBridgePanel({
+  status,
+  onUpdated,
+}: {
+  status: IntegrationStatus | null;
+  onUpdated: (next: IntegrationStatus) => void;
+}) {
+  const bridge = status?.localBridge;
+  const [busy, setBusy] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  if (!bridge?.available) return null;
+
+  const setMode = async (mode: "auto" | "enabled" | "disabled") => {
+    setBusy(true);
+    const r = await attempt(api.setLocalBridgeMode(mode), t("Could not update Local Bridge"));
+    setBusy(false);
+    if (r) onUpdated(r);
+  };
+
+  const copyCode = async () => {
+    if (!bridge.pairingCode) return;
+    if (await copyText(bridge.pairingCode)) {
+      toast(t("Pairing code copied"), { kind: "success", ms: 2000 });
+    }
+  };
+
+  const rotate = async () => {
+    setBusy(true);
+    const r = await attempt(api.rotateLocalBridgeToken(), t("Could not regenerate pairing code"));
+    setBusy(false);
+    if (r) {
+      onUpdated(r);
+      toast(t("New pairing code generated — re-pair your sandboxed browser"), { kind: "success" });
+    }
+  };
+
+  const preview = bridge.port ? `prism1:${bridge.port}:••••••••••••` : "";
+
+  return (
+    <div className="group">
+      <div className="group__t">{t("Local Bridge (Snap & Flatpak browsers)")}</div>
+      <div className="card">
+        <Row
+          title={t("Local loopback bridge")}
+          hint={
+            bridge.running && bridge.port
+              ? t("Listening on 127.0.0.1:{port} with origin & HMAC verification. Use .deb/.rpm for automatic app launch.", {
+                  port: bridge.port,
+                })
+              : bridge.mode === "auto"
+                ? t("Starts automatically on Linux when a Snap or Flatpak Chromium browser is detected.")
+                : t("Disabled. Turn on to let Snap/Flatpak Chromium extensions connect while Prism is running.")
+          }
+        >
+          <Select
+            value={bridge.mode}
+            label={t("Local loopback bridge")}
+            onChange={(v) => {
+              if (!busy) void setMode(v as "auto" | "enabled" | "disabled");
+            }}
+            options={[
+              { value: "auto", label: t("Auto (Snap/Flatpak)") },
+              { value: "enabled", label: t("Always on") },
+              { value: "disabled", label: t("Off") },
+            ]}
+          />
+        </Row>
+        {bridge.running && bridge.pairingCode && (
+          <Row
+            title={t("Pairing code")}
+            hint={t("Paste this code into the Prism extension popup under Connect via Local Bridge.")}
+          >
+            <div className="inline">
+              <code className="t-mono selectable">{revealed ? bridge.pairingCode : preview}</code>
+              <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setRevealed((r) => !r)}>
+                {revealed ? t("Hide") : t("Show")}
+              </button>
+              <button type="button" className="btn btn--primary btn--sm" disabled={busy} onClick={() => void copyCode()}>
+                <Icon name="copy" size={14} /> {t("Copy code")}
+              </button>
+              <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void rotate()}>
+                <Icon name="refresh-url" size={14} /> {t("Regenerate")}
+              </button>
+            </div>
+          </Row>
+        )}
+      </div>
     </div>
   );
 }
@@ -1256,6 +1409,10 @@ function BrowserIntegration() {
   // The banner, the guide and the browsers all show the status polled every 2 s (#291): the
   // banner used to keep what it read when the page opened.
   const status = live.status ?? loaded;
+  const activeConnected = (status?.connectedBrowsers ?? []).filter((b) => b.connected);
+  const connectedSummary = activeConnected
+    .map((b) => `${formatBrowserLabel(b.browser)}${b.transport === "bridge" ? ` (${t("Local Bridge")})` : ""}`)
+    .join(", ");
   // The repaired status comes back from the repair; read the live one again right away so it
   // doesn't show the old one until the next tick.
   const repairNow = async () => {
@@ -1272,7 +1429,7 @@ function BrowserIntegration() {
             {status?.extensionOutdated
               ? t("The browser runs an older extension ({version}, Prism is {appVersion})", { version: status.extensionVersion ?? "", appVersion: status.appVersion ?? "" })
               : status?.extensionConnected
-                ? `${t("Extension connected")}${status.extensionVersion ? ` · ${status.extensionVersion}` : ""}`
+                ? `${t("Extension connected")}${connectedSummary ? ` · ${connectedSummary}` : ""}${status.extensionVersion ? ` · ${status.extensionVersion}` : ""}`
                 : t("Extension not seen recently")}
           </b>
           <div className="t-small">
@@ -1295,6 +1452,7 @@ function BrowserIntegration() {
           <Icon name="refresh-url" size={15} /> {busy ? t("Repairing…") : t("Repair")}
         </button>
       </div>
+      <LocalBridgePanel status={status} onUpdated={() => live.refresh()} />
       <div className="group">
         <div className="group__t">{t("Install the extension")}</div>
         <BrowserConnect status={status} connected={live.connected} hideOwnStatus />
