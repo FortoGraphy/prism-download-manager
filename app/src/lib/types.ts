@@ -355,6 +355,8 @@ export interface Settings {
     /** The extension's button on videos: the "Download" pill or a small round Prism icon (#215). */
     videoButtonStyle?: "full" | "compact";
     videoMinDurationSecs: number;
+    /** Linux-only local loopback bridge mode for sandboxed Snap/Flatpak Chromium browsers. */
+    localBridge?: "auto" | "enabled" | "disabled";
   };
   sounds: {
     enabled: boolean;
