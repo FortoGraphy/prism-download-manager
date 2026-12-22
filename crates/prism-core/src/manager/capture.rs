@@ -745,7 +745,9 @@ impl Core {
     }
 
     pub fn cancel_capture(&self, id: &str) {
-        self.0.state.lock().captures.remove(id);
+        if let Some(pending) = self.0.state.lock().captures.remove(id) {
+            prism_engine::browser_media::dismiss(&pending.item.url);
+        }
     }
 
     /// Accepts a pending capture with its suggested name and folder and starts it (used when
@@ -1722,6 +1724,94 @@ impl Core {
         let fail = |code: &str, message: String| serde_json::json!({"ok": false, "error": {"code": code, "message": message}});
         let app = serde_json::json!({"name": "Prism", "version": crate::APP_VERSION});
         match ty {
+            "browserMedia" => {
+                use prism_engine::browser_media as bridge;
+                let invalid = || {
+                    fail(
+                        "browser_media",
+                        "Browser transfer expired or invalid. Retry from the extension popup."
+                            .into(),
+                    )
+                };
+                let sid = s("session").unwrap_or_default();
+                match s("action").as_deref() {
+                    Some("begin") => {
+                        let Some(page) = s("pageUrl") else {
+                            return invalid();
+                        };
+                        if self.excluded_site(&[Some(&page)]) {
+                            return invalid();
+                        }
+                        let mime = s("mime").unwrap_or_default();
+                        let ext = match mime.as_str() {
+                            "video/mp4" => "mp4",
+                            "video/webm" => "webm",
+                            "video/quicktime" => "mov",
+                            "audio/mp4" => "m4a",
+                            "audio/mpeg" => "mp3",
+                            "audio/ogg" => "ogg",
+                            "audio/webm" => "webm",
+                            "audio/flac" => "flac",
+                            "audio/wav" => "wav",
+                            _ => return invalid(),
+                        };
+                        let size = msg.get("size").and_then(|v| v.as_u64());
+                        let Some(id) = bridge::start(&mime, size) else {
+                            return invalid();
+                        };
+                        let url = bridge::address(&id, ext);
+                        let name = typed_video_name(&s("title").unwrap_or_default(), ext)
+                            .unwrap_or_else(|| format!("Media.{ext}"));
+                        let n = NewItem {
+                            url: url.clone(),
+                            file_name: Some(name.clone()),
+                            kind: Some(ItemKind::Http),
+                            size,
+                            description: "Browser assist · Start now and keep the browser open. To restart, use the extension popup again.".into(),
+                            open_when_finished: Some(false),
+                            conflict: Some(ConflictAction::Rename),
+                            ..Default::default()
+                        };
+                        let probe = jobs::ProbeResult {
+                            final_url: url,
+                            file_name: name,
+                            size,
+                            mime: Some(mime),
+                            resumable: false,
+                        };
+                        let info =
+                            self.capture_probed(n, CaptureSource::Browser, Some(Ok(probe)), None);
+                        serde_json::json!({"ok":true,"session":id,"downloadId":info.id})
+                    }
+                    Some("ready") => match bridge::ready(&sid) {
+                        Some(ready) => serde_json::json!({"ok":true,"ready":ready}),
+                        None => invalid(),
+                    },
+                    Some("abort") => {
+                        bridge::cancel(&sid);
+                        serde_json::json!({"ok":true})
+                    }
+                    Some(action @ ("data" | "finish")) => {
+                        let Some(offset) = msg.get("offset").and_then(|v| v.as_u64()) else {
+                            return invalid();
+                        };
+                        let data = if action == "data" {
+                            let Some(d) = msg.get("data").and_then(|v| v.as_str()) else {
+                                return invalid();
+                            };
+                            Some(d)
+                        } else {
+                            None
+                        };
+                        if bridge::push(&sid, offset, data).await.is_some() {
+                            serde_json::json!({"ok":true})
+                        } else {
+                            invalid()
+                        }
+                    }
+                    _ => invalid(),
+                }
+            }
             "hello" => {
                 if let Some(v) = s("version") {
                     let kind = s("installType");
@@ -2163,14 +2253,35 @@ impl Core {
                     };
                     // Same "Download File" dialog / `showCaptureDialog` setting as the formatId
                     // path above, instead of always starting right away.
+                    // Only a single direct file selected from the popup can fall back.
+                    // Keep normal downloads on success, timeout or unrelated failure.
+                    let popup = direct
+                        && streams.len() == 1
+                        && self.session_allowed(&urls)
+                        && msg.get("popupAssist").and_then(|v| v.as_bool()) == Some(true)
+                        && msg.get("incognito").and_then(|v| v.as_bool()) == Some(false)
+                        && !self.excluded_site(&[Some(&page_url), Some(&n.url)]);
+                    let tried = if popup {
+                        self.try_link(&n, &settings).await
+                    } else {
+                        None
+                    };
+                    if matches!(&tried, Some(Err(f)) if f.browser_only) {
+                        return serde_json::json!({"ok": true, "accepted": false, "browserOnly": true});
+                    }
                     let fallback = titled.filter(|_| direct);
                     return if settings.general.show_capture_dialog {
-                        let info = self.capture_probed(n, CaptureSource::Browser, None, fallback);
+                        let info = self.capture_probed(n, CaptureSource::Browser, tried, fallback);
                         serde_json::json!({"ok": true, "accepted": true, "downloadId": info.id})
                     } else {
                         // No dialog to show the server's name in: ask the server first.
                         if let Some(name) = fallback {
-                            n.file_name = Some(match self.try_link(&n, &settings).await {
+                            let probe = if popup {
+                                tried
+                            } else {
+                                self.try_link(&n, &settings).await
+                            };
+                            n.file_name = Some(match probe {
                                 Some(Ok(p)) if server_named(&p, &n.url) => {
                                     super::sanitize_name(&p.file_name)
                                 }
@@ -3553,6 +3664,75 @@ mod file_name_tests {
             .await;
         let id = reply["downloadId"].as_str().expect("shown").to_string();
         assert_eq!(core.pending_capture(&id).unwrap().file_name, "photo.png");
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn popup_assist_only_after_browser_only_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let send = |path: &str, popup: bool| {
+            core.handle_message(json!({
+                "type": "video", "pageUrl": "https://example.org/watch",
+                "popupAssist": popup, "incognito": false,
+                "streams": [{"kind": "direct", "url": server.url(path), "mime": "video/mp4"}]
+            }))
+        };
+        for path in ["/file/movie.mp4?size=100000", "/status/404"] {
+            let reply = send(path, true).await;
+            assert_eq!(reply["accepted"], true);
+            assert!(reply.get("browserOnly").is_none());
+        }
+        assert_eq!(send("/challenge", false).await["accepted"], true);
+        for path in ["/challenge", "/status/403"] {
+            let reply = send(path, true).await;
+            assert_eq!(reply["accepted"], false);
+            assert_eq!(reply["browserOnly"], true);
+        }
+        core.update_settings(&json!({"capture": {"browserSession": "off"}}))
+            .unwrap();
+        assert_eq!(send("/challenge", true).await["accepted"], true);
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn browser_assist_saves_only_confirmed_media() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let begin = |mime: &str| {
+            core.handle_message(json!({"type":"browserMedia","action":"begin","mime":mime,"size":6,"pageUrl":"https://example.org/watch","title":"Sample"}))
+        };
+        assert_eq!(begin("text/html").await["ok"], false);
+        let cancelled = begin("video/mp4").await;
+        core.cancel_capture(cancelled["downloadId"].as_str().unwrap());
+        assert!(
+            prism_engine::browser_media::ready(cancelled["session"].as_str().unwrap()).is_none()
+        );
+        let reply = begin("video/mp4").await;
+        let sid = reply["session"].as_str().unwrap();
+        assert_eq!(prism_engine::browser_media::ready(sid), Some(false));
+        let item = core
+            .confirm_capture(CaptureDecision {
+                id: reply["downloadId"].as_str().unwrap().into(),
+                mode: StartMode::Now,
+                conflict: Some(ConflictAction::Rename),
+                ..Default::default()
+            })
+            .unwrap();
+        let path = item.path();
+        tokio::time::timeout(Duration::from_secs(10),async{
+            while prism_engine::browser_media::ready(sid)!=Some(true){tokio::time::sleep(Duration::from_millis(20)).await;}
+            let send=|offset:u64,data:&str|core.handle_message(json!({"type":"browserMedia","action":"data","session":sid,"offset":offset,"data":data}));
+            assert_eq!(send(2,"YWJj").await["ok"],false);
+            assert_eq!(send(0,"YWJj").await["ok"],true);
+            assert_eq!(send(3,"ZGVm").await["ok"],true);
+            core.handle_message(json!({"type":"browserMedia","action":"finish","session":sid,"offset":6})).await;
+            while !path.exists(){tokio::time::sleep(Duration::from_millis(20)).await;}
+        }).await.unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"abcdef");
         core.shutdown().await;
     }
 
