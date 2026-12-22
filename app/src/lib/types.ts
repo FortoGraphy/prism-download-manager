@@ -403,6 +403,9 @@ export interface Settings {
     /** "av1", "vp9", "h264", or "" for Prism's usual order (#152). */
     preferredCodec?: string;
     container: string;
+    remuxTs?: boolean;
+    remuxMkv?: boolean;
+    removeAfterRemux?: boolean;
     audioFormat: string;
     embedSubtitles: boolean;
     /** Also keep the subtitles as files next to the video (#108). */
