@@ -14,6 +14,7 @@ mod jobs;
 mod peek;
 mod queues;
 mod received;
+mod remux;
 mod watch;
 
 pub(crate) use capture::wildcard;
@@ -1087,7 +1088,15 @@ impl Core {
         let core = self.clone();
         tokio::spawn(async move {
             while let Some(outcome) = outcomes.recv().await {
-                core.handle_outcome(outcome).await;
+                // A large remux must not delay unrelated job outcomes.
+                if let jobs::JobResult::Completed { path, .. } = &outcome.result
+                    && remux::format(path, &core.0.state.lock().settings.video).is_some()
+                {
+                    let worker = core.clone();
+                    tokio::spawn(async move { worker.handle_outcome(outcome).await });
+                } else {
+                    core.handle_outcome(outcome).await;
+                }
             }
         });
         // Live progress at 4 Hz, speed history at 2 Hz.
@@ -1228,7 +1237,24 @@ impl Core {
                     }
                     _ => None,
                 };
+                let converted = if matches!(
+                    scan,
+                    crate::antivirus::ScanResult::Clean | crate::antivirus::ScanResult::Skipped
+                ) {
+                    self.remux_download(&id, &path, size).await
+                } else {
+                    None
+                };
+                if self.started_again(&id, outcome.serial) {
+                    return;
+                }
+                let path = converted.as_ref().map_or(path, |r| r.path.clone());
                 let item = self.with_item(&id, |i| {
+                    if let Some(remux) = &converted {
+                        i.file_name = path.file_name().unwrap().to_string_lossy().into_owned();
+                        i.size = Some(remux.size);
+                        i.downloaded = remux.size;
+                    }
                     i.finished_at = Some(now_ms());
                     if let Some(e) = &error {
                         i.status = Status::Failed;
@@ -1254,7 +1280,8 @@ impl Core {
                     let s = self.settings();
                     if item.status == Status::Completed
                         && s.downloads.mark_of_the_web
-                        && !matches!(item.kind, ItemKind::Http | ItemKind::Ftp)
+                        && (converted.is_some()
+                            || !matches!(item.kind, ItemKind::Http | ItemKind::Ftp))
                     {
                         // The Mark of the Web, as the engine gives what it fetches itself.
                         let (url, referer) = (item.url.clone(), item.referer.clone());
@@ -1264,6 +1291,9 @@ impl Core {
                         .await;
                     }
                     if item.status == Status::Completed {
+                        if let Some(result) = &converted {
+                            self.cleanup_remux(&id, result);
+                        }
                         // Settings › Statistics.
                         if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
                             tracing::warn!("statistics: {e}");
@@ -1564,6 +1594,8 @@ impl Core {
         }
         s.video.ytdlp_path = current.video.ytdlp_path;
         s.video.ffmpeg_path = current.video.ffmpeg_path;
+        // Imported preferences must never silently enable permanent deletion.
+        s.video.remove_after_remux = false;
         // Nor whether agents and scripts may control Prism (#232).
         s.automation = current.automation;
         self.replace_settings(s)
