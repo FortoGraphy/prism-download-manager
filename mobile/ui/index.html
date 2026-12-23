@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prism</title>
+<style>
+:root{color-scheme:light dark}
+body{font:15px system-ui;margin:0;padding:16px}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;padding:12px;font:inherit}
+button{padding:10px 14px;font:inherit}
+li{list-style:none;padding:12px 0;border-bottom:1px solid #8884;overflow-wrap:anywhere}
+ul{padding:0}
+progress{width:100%}
+small{display:block;margin:4px 0;opacity:.7}
+</style>
+<h2>Prism</h2>
+<form id="f"><input id="u" type="url" placeholder="Paste a download link" required><button>Get</button></form>
+<small id="e">Files are saved to Download/Prism. Keep the app open while downloading.</small>
+<ul id="l"></ul>
+<script>
+const { invoke } = window.__TAURI__.core;
+const active = ['queued','connecting','downloading','retrying','processing'];
+const mb = n => (n / 1048576).toFixed(1) + ' MB';
+const say = m => e.textContent = String(m);
+function button(text, cmd, id) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.onclick = () => invoke(cmd, { id }).then(refresh, say);
+  return b;
+}
+let last = '';
+async function refresh() {
+  const items = await invoke('list');
+  const now = JSON.stringify(items);
+  if (now === last) return;
+  last = now;
+  l.replaceChildren(...items.map(i => {
+    const li = document.createElement('li');
+    const name = document.createElement('b');
+    name.textContent = i.fileName;
+    const info = document.createElement('small');
+    info.textContent = i.status + ' · ' + mb(i.downloaded) + (i.size ? ' / ' + mb(i.size) : '') + (i.error ? ' · ' + i.error : '');
+    const bar = document.createElement('progress');
+    bar.max = i.size || 1;
+    bar.value = i.status === 'completed' ? bar.max : i.downloaded;
+    li.append(name, info, bar);
+    if (active.includes(i.status)) li.append(button('Pause', 'pause', i.id));
+    else if (i.status !== 'completed') li.append(button('Resume', 'start', i.id));
+    li.append(button('Remove', 'remove', i.id));
+    return li;
+  }));
+}
+f.onsubmit = ev => {
+  ev.preventDefault();
+  invoke('add', { url: u.value }).then(() => { u.value = ''; refresh(); }, say);
+};
+setInterval(() => refresh().catch(say), 700);
+</script>

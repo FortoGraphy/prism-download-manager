@@ -4,6 +4,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+/// arboard has no Android backend: the monitor stays off there.
+#[cfg(target_os = "android")]
+mod arboard {
+    pub struct Clipboard;
+    impl Clipboard {
+        pub fn new() -> Result<Self, ()> {
+            Err(())
+        }
+        pub fn get_text(&mut self) -> Result<String, ()> {
+            Err(())
+        }
+    }
+}
+
 /// Extract downloadable URLs from clipboard text.
 ///
 /// A URL qualifies when its path ends with one of `extensions`, or it is a magnet link.

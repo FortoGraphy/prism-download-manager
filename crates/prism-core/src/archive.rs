@@ -1093,7 +1093,20 @@ impl<R: BufRead> Read for ZstdFrames<R> {
     }
 }
 
+/// RAR isn't supported on Android.
+#[cfg(target_os = "android")]
+mod rar {
+    use super::*;
+    pub(super) fn encrypted(_first: &Path) -> Res<bool> {
+        Err(ExtractError::Unsupported("RAR on Android".into()))
+    }
+    pub(super) fn extract(_first: &Path, _out: &mut Out, _password: Option<&str>) -> Res<()> {
+        Err(ExtractError::Unsupported("RAR on Android".into()))
+    }
+}
+
 /// RAR through RARLAB's UnRAR library (the `unrar` crate).
+#[cfg(not(target_os = "android"))]
 mod rar {
     use super::*;
     use unrar::error::{Code, UnrarError, When};

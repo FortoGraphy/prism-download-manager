@@ -11,7 +11,7 @@ members = [
   "app/src-tauri",
 ]
 # Patched third-party crates (see their Cargo.toml), built as dependencies only.
-exclude = ["vendor/drag", "vendor/unrar"]
+exclude = ["vendor/drag", "vendor/unrar", "mobile/src-tauri"]
 
 [workspace.package]
 version = "1.4.3"
