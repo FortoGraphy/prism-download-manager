@@ -10,6 +10,7 @@
     "other": "{count} بخش"
   },
   "No active connections.": "هیچ اتصال فعالی وجود ندارد.",
+  "Connection details aren't available for this video.": "جزئیات اتصال برای این ویدیو در دسترس نیست.",
   "Peers": "همتایان",
   "No peers connected yet.": "هنوز هیچ همتایی متصل نشده است.",
   "Pieces {done} / {total}": "قطعات {done} / {total}",

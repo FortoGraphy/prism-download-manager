@@ -10,6 +10,7 @@
     "other": "{count}টি সেগমেন্ট"
   },
   "No active connections.": "কোনো সক্রিয় সংযোগ নেই।",
+  "Connection details aren't available for this video.": "এই ভিডিওর সংযোগের বিবরণ পাওয়া যায় না।",
   "Peers": "পিয়ার",
   "No peers connected yet.": "এখনও কোনো পিয়ার যুক্ত হয়নি।",
   "Pieces {done} / {total}": "খণ্ড {done} / {total}",

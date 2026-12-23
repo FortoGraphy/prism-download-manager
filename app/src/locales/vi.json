@@ -9,6 +9,7 @@
     "other": "{count} phân đoạn"
   },
   "No active connections.": "Không có kết nối nào đang hoạt động.",
+  "Connection details aren't available for this video.": "Không có thông tin chi tiết về kết nối cho video này.",
   "Peers": "Máy ngang hàng",
   "No peers connected yet.": "Chưa có máy ngang hàng nào được kết nối.",
   "Pieces {done} / {total}": "Mảnh {done} / {total}",

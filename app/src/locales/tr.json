@@ -10,6 +10,7 @@
     "other": "{count} parça"
   },
   "No active connections.": "Etkin bağlantı yok.",
+  "Connection details aren't available for this video.": "Bu video için bağlantı ayrıntıları kullanılamıyor.",
   "Peers": "Eşler",
   "No peers connected yet.": "Henüz bağlı eş yok.",
   "Pieces {done} / {total}": "Parçalar {done} / {total}",

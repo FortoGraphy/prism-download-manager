@@ -12,6 +12,7 @@
     "other": "{count} сегмента"
   },
   "No active connections.": "Активных соединений нет.",
+  "Connection details aren't available for this video.": "Сведения о соединениях для этого видео недоступны.",
   "Peers": "Пиры",
   "No peers connected yet.": "Пока нет подключённых пиров.",
   "Pieces {done} / {total}": "Части {done} / {total}",

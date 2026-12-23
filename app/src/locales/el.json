@@ -10,6 +10,7 @@
     "other": "{count} τμήματα"
   },
   "No active connections.": "Δεν υπάρχουν ενεργές συνδέσεις.",
+  "Connection details aren't available for this video.": "Δεν υπάρχουν διαθέσιμες λεπτομέρειες σύνδεσης για αυτό το βίντεο.",
   "Peers": "Ομότιμοι",
   "No peers connected yet.": "Δεν έχουν συνδεθεί ακόμη ομότιμοι.",
   "Pieces {done} / {total}": "Κομμάτια {done} / {total}",

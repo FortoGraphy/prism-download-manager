@@ -9,6 +9,7 @@
     "other": "{count} 个分段"
   },
   "No active connections.": "没有活动的连接。",
+  "Connection details aren't available for this video.": "此视频无法提供连接详情。",
   "Peers": "用户",
   "No peers connected yet.": "尚未连接任何用户。",
   "Pieces {done} / {total}": "分块 {done} / {total}",

@@ -9,6 +9,7 @@
     "other": "{count} 個分段"
   },
   "No active connections.": "沒有進行中的連線。",
+  "Connection details aren't available for this video.": "此影片無法提供連線詳細資料。",
   "Peers": "對等節點",
   "No peers connected yet.": "尚無已連線的節點。",
   "Pieces {done} / {total}": "區塊 {done} / {total}",

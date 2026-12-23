@@ -12,6 +12,7 @@
     "other": "{count} segmentů"
   },
   "No active connections.": "Žádná aktivní připojení.",
+  "Connection details aren't available for this video.": "Pro toto video nejsou podrobnosti o připojení k dispozici.",
   "Peers": "Peery",
   "No peers connected yet.": "Zatím nejsou připojené žádné peery.",
   "Pieces {done} / {total}": "Kousky {done} / {total}",

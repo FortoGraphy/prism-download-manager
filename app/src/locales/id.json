@@ -9,6 +9,7 @@
     "other": "{count} segmen"
   },
   "No active connections.": "Tidak ada koneksi aktif.",
+  "Connection details aren't available for this video.": "Detail koneksi tidak tersedia untuk video ini.",
   "Peers": "Peer",
   "No peers connected yet.": "Belum ada peer yang terhubung.",
   "Pieces {done} / {total}": "Bagian {done} / {total}",

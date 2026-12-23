@@ -10,6 +10,7 @@
     "other": "{count} հատված"
   },
   "No active connections.": "Ակտիվ միացումներ չկան։",
+  "Connection details aren't available for this video.": "Այս տեսանյութի համար միացման մանրամասները հասանելի չեն։",
   "Peers": "Մասնակիցներ",
   "No peers connected yet.": "Դեռ ոչ մի մասնակից միացված չէ։",
   "Pieces {done} / {total}": "Կտորներ՝ {done} / {total}",

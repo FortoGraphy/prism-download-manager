@@ -9,6 +9,7 @@
     "other": "{count} セグメント"
   },
   "No active connections.": "アクティブな接続はありません。",
+  "Connection details aren't available for this video.": "この動画の接続の詳細は取得できません。",
   "Peers": "ピア",
   "No peers connected yet.": "まだピアに接続していません。",
   "Pieces {done} / {total}": "ピース {done} / {total}",

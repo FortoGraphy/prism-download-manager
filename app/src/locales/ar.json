@@ -14,6 +14,7 @@
     "other": "{count} جزء"
   },
   "No active connections.": "لا توجد اتصالات نشطة.",
+  "Connection details aren't available for this video.": "تفاصيل الاتصال غير متاحة لهذا الفيديو.",
   "Peers": "النظراء",
   "No peers connected yet.": "لا يوجد نظراء متصلون بعد.",
   "Pieces {done} / {total}": "القطع {done} / {total}",

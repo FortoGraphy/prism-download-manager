@@ -11,6 +11,7 @@
     "other": "{count} segmentos"
   },
   "No active connections.": "Nenhuma conexão ativa.",
+  "Connection details aren't available for this video.": "Os detalhes da conexão não estão disponíveis para este vídeo.",
   "Peers": "Pares",
   "No peers connected yet.": "Nenhum par conectado ainda.",
   "Pieces {done} / {total}": "Partes {done} / {total}",
