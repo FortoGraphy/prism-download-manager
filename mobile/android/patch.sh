@@ -14,6 +14,6 @@ repositories {
 }
 
 dependencies {
-    implementation("rustls:rustls-platform-verifier:0.2.0")
+    implementation("org.rustls:rustls-platform-verifier:0.2.0")
 }
 GRADLE
