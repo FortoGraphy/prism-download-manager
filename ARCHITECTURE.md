@@ -197,3 +197,10 @@ All OS-specific code sits behind `prism-core::platform::{power, shell, autostart
 * The IPC server binds to `127.0.0.1` only and requires a 256-bit random bearer token stored in the user's app data dir.
 * The extension only talks to the native host (no open ports exposed to web pages).
 * Downloaded yt-dlp/ffmpeg binaries are SHA-256 verified against the publisher's checksum files before use.
+
+## Android (experimental)
+
+`mobile/` is a second Tauri shell over `prism-core`. It runs the engine in the app process,
+with IPC and the clipboard monitor off. On Android, `prism-core` leaves out `arboard` and
+`unrar`, and power actions report "unsupported". HTTPS certificates are checked by the
+system through `rustls-platform-verifier`, set up in `MainActivity`.

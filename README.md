@@ -93,6 +93,11 @@ Grab the file for your system from the **[latest release](https://github.com/For
 > once (or *System Settings → Privacy & Security → Open Anyway*).
 > Step-by-step for every system: **[Installation guide](docs/guide/installation.md)**.
 
+## 🤖 Android (experimental)
+
+This fork adds a basic Android app: paste a link, download, pause and resume. It is built
+by GitHub Actions and is not part of the official releases. See [mobile/README.md](mobile/README.md).
+
 ## 🌐 Browser extension (1 minute)
 
 **[Add Prism from the Chrome Web Store](https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl)**
@@ -167,6 +172,7 @@ crates/prism-video        yt-dlp / ffmpeg management, quality choices, muxing
 crates/prism-torrent      BitTorrent / magnet
 crates/prism-native-host  browser ↔ app bridge (native messaging) and browser registration
 crates/prism-testserver   configurable HTTP server for tests and benchmarks
+mobile/                   Android app (experimental): HTML UI + Tauri 2 shell
 app/                      React UI + Tauri 2 shell
 extension/                MV3 extension (Chromium + Firefox)
 site/                     prismdl.site

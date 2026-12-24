@@ -2,6 +2,8 @@
 
 macOS has its own guide: [`docs/BUILD_MACOS.md`](docs/BUILD_MACOS.md).
 
+For Android, see [`mobile/README.md`](mobile/README.md).
+
 ## Prerequisites
 
 | Tool | Version | Notes |
