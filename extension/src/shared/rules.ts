@@ -40,7 +40,8 @@ export function fileExtension(nameOrUrl: string | undefined): string {
   const dot = name.lastIndexOf('.');
   if (dot <= 0 || dot === name.length - 1) return '';
   const ext = name.slice(dot + 1);
-  return /^[a-z0-9]{1,10}$/i.test(ext) ? ext.toUpperCase() : '';
+  // 16 fits .safetensors and .unitypackage (#470); longer is almost always not a file type.
+  return /^[a-z0-9]{1,16}$/i.test(ext) ? ext.toUpperCase() : '';
 }
 
 /** Glob (`*`, `?`) → anchored, case-insensitive RegExp. */
