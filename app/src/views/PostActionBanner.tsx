@@ -17,19 +17,22 @@ const TEXT: Record<string, [IconName, string]> = {
   command: ["external", tk("Running the finish command in {secs} s")],
 };
 
-/** Countdown before a queue's "when finished" action, with Cancel. */
+/** Countdown before a file or queue's "When finished" action, with Cancel. */
 export function PostActionBanner() {
   const pending = useApp((s) => s.postAction);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!pending) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => {
       setNow(Date.now());
-      if (Date.now() > pending.deadline + 1500) useApp.setState({ postAction: null });
+      if (Date.now() > pending.deadline + 1500 && useApp.getState().postAction === pending) {
+        useApp.setState({ postAction: null });
+      }
     }, 250);
     return () => window.clearInterval(timer);
   }, [pending]);
-  const [icon, text] = (pending && TEXT[pending.action]) || ["info", tk("Queue finished in {secs} s")];
+  const [icon, text] = (pending && TEXT[pending.action.type]) || ["info", tk("Queue finished in {secs} s")];
   const secs = pending ? Math.max(0, Math.ceil((pending.deadline - now) / 1000)) : 0;
   return (
     <AnimatePresence>
@@ -47,15 +50,18 @@ export function PostActionBanner() {
           </span>
           <div>
             <b>{tr(text, { secs: <span className="tnum">{secs}</span> })}</b>
-            <div className="t-small text-tertiary">{t("All queued downloads have finished.")}</div>
+            <div className="t-small text-tertiary truncate" title={pending.fileName ?? undefined}>
+              {pending.fileName || t("All queued downloads have finished.")}
+            </div>
           </div>
           <button
             type="button"
             className="btn btn--primary"
             autoFocus
             onClick={() => {
-              void attempt(api.cancelPostAction(), t("Could not cancel"));
-              useApp.setState({ postAction: null });
+              void attempt(api.cancelPostAction().then(() => {
+                if (useApp.getState().postAction === pending) useApp.setState({ postAction: null });
+              }), t("Could not cancel"));
             }}
           >
             {t("Cancel")}

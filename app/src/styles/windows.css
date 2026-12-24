@@ -31,12 +31,18 @@
 .dialog__footer .sumtext b { color: var(--text-primary); font-weight: 600; }
 
 /* ---- capture ------------------------------------------------------------------- */
-.capture .wbody { gap: 11px; }
-.capture .row-save, .torrent .row-save { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 12px; }
+.capture .wbody { gap: 9px; }
+.capture .row-save, .capture .checks, .torrent .row-save { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 12px; }
 /* Categories hidden (#216): the folder takes the row. */
 .capture .row-save.nocat, .torrent .row-save.nocat { grid-template-columns: minmax(0, 1fr); }
-.capture .checks { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.capture .checks { align-items: center; grid-template-columns: minmax(0, 1fr) minmax(170px, max-content); }
+.capture .checks .field { max-width: 220px; }
 .capture .checks__group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-width: 0; }
+.capture .start-action { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 500px) {
+  .capture .checks { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .capture .dialog__footer { flex-wrap: wrap; justify-content: flex-end; }
+}
 .authbox, .conflict { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgb(var(--warning-rgb) / 0.08); box-shadow: inset 0 0 0 1px rgb(var(--warning-rgb) / 0.22); font-size: 12.5px; }
 .authbox .input { flex: 1; }
 .conflict > span { flex: 1; }

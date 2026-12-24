@@ -117,6 +117,16 @@ pub struct ZipProgress {
     pub total: u64,
 }
 
+/// Shared by the live event and the snapshot of a window reopened from the tray.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingPostAction {
+    pub action: crate::platform::PowerAction,
+    pub deadline: Timestamp,
+    /// Absent for scheduled queue actions.
+    pub file_name: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "type", content = "payload", rename_all = "camelCase")]
 pub enum CoreEvent {
@@ -146,11 +156,8 @@ pub enum CoreEvent {
         queue_id: String,
         name: String,
     },
-    /// A post-queue power action will run after `seconds` unless cancelled.
-    PostActionPending {
-        action: PostAction,
-        seconds: u32,
-    },
+    /// A file or queue finished. The user can cancel before the deadline.
+    PostActionPending(PendingPostAction),
     PlaySound {
         kind: String,
     },

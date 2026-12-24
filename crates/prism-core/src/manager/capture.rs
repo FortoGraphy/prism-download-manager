@@ -6,6 +6,7 @@ use crate::categories;
 use crate::events::*;
 use crate::ipc::{BoxFuture, IpcHandler};
 use crate::model::*;
+use crate::platform::PowerAction;
 use crate::settings::{ConflictAction, SessionSharing, Settings};
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,8 @@ pub struct NewItem {
     /// "Open when finished" ticked or unticked in the window (`None`: as Settings › Downloads
     /// says, #391).
     pub open_when_finished: Option<bool>,
+    /// Only set by the Download File prompt for a download starting now.
+    pub on_complete: Option<PowerAction>,
 }
 
 pub(crate) struct PendingCapture {
@@ -91,6 +94,8 @@ pub struct CaptureDecision {
     pub conflict: Option<ConflictAction>,
     /// "Open when finished", when the user changed it (#391).
     pub open_when_finished: Option<bool>,
+    /// A single file can request a power action, never a scheduler command.
+    pub on_complete: Option<PowerAction>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -388,6 +393,7 @@ impl Core {
             error: None,
             category,
             queue_id: None,
+            on_complete: n.on_complete,
             description: n.description.clone(),
             referer: n.referer.clone(),
             added_at: now_ms(),
@@ -423,6 +429,9 @@ impl Core {
         let first = self.next_position(queue.as_deref());
         for (position, n) in (first..).zip(entries) {
             let mut item = self.build_item(n, &settings);
+            if mode != StartMode::Now {
+                item.on_complete = None;
+            }
             item.queue_id = queue.clone();
             item.position = position;
             items.push(item);
@@ -799,6 +808,8 @@ impl Core {
         }
         n.conflict = d.conflict.or(Some(ConflictAction::Rename));
         n.open_when_finished = d.open_when_finished;
+        // Arm before add_items starts the job, even for a tiny file.
+        n.on_complete = d.on_complete;
         let mut items = self.add_items(vec![n], d.mode)?;
         let item = items.pop().ok_or_else(|| anyhow!("nothing added"))?;
         if let Some(final_url) = info.final_url {
@@ -2990,6 +3001,114 @@ mod file_name_tests {
         }))
         .unwrap();
         core
+    }
+
+    #[tokio::test]
+    async fn capture_finish_action_is_for_one_successful_start_only() {
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let mut events = core.subscribe();
+        let info = core.capture(
+            NewItem {
+                url: server.url("/file/report.pdf?size=4096"),
+                ..Default::default()
+            },
+            CaptureSource::Manual,
+        );
+        let decision = serde_json::from_value(json!({
+            "id": info.id, "mode": {"type": "now"}, "onComplete": {"type": "sleep"}
+        }))
+        .unwrap();
+        let item = core.confirm_capture(decision).unwrap();
+        let pending = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let CoreEvent::PostActionPending(p) = events.recv().await.unwrap() {
+                    break p;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let boot = core.bootstrap();
+        core.cancel_post_action();
+        let finished = core.item(&item.id).unwrap();
+        assert_eq!(finished.status, Status::Completed);
+        assert_eq!(finished.on_complete, None);
+        assert_eq!(pending.action, PowerAction::Sleep);
+        assert_eq!(pending.file_name, Some(finished.file_name));
+        assert!(pending.deadline > now_ms());
+        assert_eq!(boot.post_action, Some(pending));
+        assert!(core.bootstrap().post_action.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_discards_its_finish_action() {
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let mut events = core.subscribe();
+        let info = core.capture(
+            NewItem {
+                url: server.url("/status/404"),
+                ..Default::default()
+            },
+            CaptureSource::Manual,
+        );
+        let item = core
+            .confirm_capture(CaptureDecision {
+                id: info.id,
+                on_complete: Some(PowerAction::Sleep),
+                ..Default::default()
+            })
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match events.recv().await.unwrap() {
+                    CoreEvent::Failed(i) if i.id == item.id => break,
+                    CoreEvent::PostActionPending(_) => panic!("unexpected countdown"),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(core.item(&item.id).unwrap().on_complete.is_none());
+        assert!(core.bootstrap().post_action.is_none());
+    }
+
+    #[tokio::test]
+    async fn capture_finish_action_cannot_arm_a_queue_or_a_deferred_start() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        for mode in [StartMode::Later, StartMode::Queue("main".into())] {
+            let info = core.capture(
+                NewItem {
+                    url: "https://example.invalid/report.pdf".into(),
+                    ..Default::default()
+                },
+                CaptureSource::Manual,
+            );
+            let item = core
+                .confirm_capture(CaptureDecision {
+                    id: info.id,
+                    mode,
+                    on_complete: Some(PowerAction::Shutdown),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(item.on_complete, None);
+        }
+        assert!(
+            serde_json::from_value::<CaptureDecision>(json!({
+                "onComplete": {"type": "command", "value": "anything"}
+            }))
+            .is_err()
+        );
     }
 
     #[tokio::test]

@@ -143,6 +143,9 @@ pub struct DownloadItem {
     pub error: Option<String>,
     pub category: String,
     pub queue_id: Option<String>,
+    /// One-shot choice from Download File. Never restore a power action from disk or an import.
+    #[serde(skip)]
+    pub on_complete: Option<crate::platform::PowerAction>,
     pub description: String,
     pub referer: Option<String>,
     pub added_at: Timestamp,

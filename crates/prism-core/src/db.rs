@@ -507,6 +507,7 @@ fn row_to_item(r: &Row<'_>) -> DbResult<DownloadItem> {
         error: r.get(9)?,
         category: r.get(10)?,
         queue_id: r.get(11)?,
+        on_complete: None,
         description: r.get(12)?,
         referer: r.get(13)?,
         added_at: r.get(14)?,

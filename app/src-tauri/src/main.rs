@@ -1159,7 +1159,8 @@ fn side_effects(
                 )
             }
         }
-        CoreEvent::ShowMain => windows::show_main(app),
+        // Keep Cancel reachable even when the main window was released to the tray.
+        CoreEvent::ShowMain | CoreEvent::PostActionPending(_) => windows::show_main(app),
         CoreEvent::ExitRequested => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { quit(&app).await });

@@ -77,6 +77,7 @@ pub struct Bootstrap {
     pub grabber_projects: Vec<GrabberProject>,
     pub data_dir: PathBuf,
     pub captures: Vec<CaptureInfo>,
+    pub post_action: Option<PendingPostAction>,
 }
 
 /// Fields the user may edit on an existing item (Properties dialog).
@@ -134,7 +135,10 @@ pub(crate) struct Inner {
     pub data_dir: PathBuf,
     pub ipc: Mutex<Option<crate::ipc::IpcServer>>,
     pub clipboard: Mutex<Option<crate::clipboard::ClipboardMonitor>>,
-    pub post_action_cancel: Mutex<Option<tokio_util::sync::CancellationToken>>,
+    /// Record power requests per test instance without calling the operating system.
+    #[cfg(test)]
+    pub power_requests: Mutex<Vec<crate::platform::PowerAction>>,
+    pub post_action: Mutex<Option<(PendingPostAction, tokio_util::sync::CancellationToken)>>,
     /// Last time the browser extension talked to us (ms since epoch, 0 = never).
     pub ext_seen: std::sync::atomic::AtomicI64,
     /// ffmpeg resolved by the video service (managed or system), for the engine's remuxer.
@@ -253,7 +257,9 @@ impl Core {
             data_dir: opts.data_dir.clone(),
             ipc: Mutex::new(None),
             clipboard: Mutex::new(None),
-            post_action_cancel: Mutex::new(None),
+            #[cfg(test)]
+            power_requests: Mutex::new(Vec::new()),
+            post_action: Mutex::new(None),
             ext_seen: std::sync::atomic::AtomicI64::new(
                 std::fs::read_to_string(opts.data_dir.join("extension-seen"))
                     .ok()
@@ -400,6 +406,7 @@ impl Core {
             grabber_projects: self.0.db.grabber_projects().unwrap_or_default(),
             data_dir: self.0.data_dir.clone(),
             captures: st.captures.values().map(|c| c.info.clone()).collect(),
+            post_action: self.0.post_action.lock().as_ref().map(|(p, _)| p.clone()),
         }
     }
 
@@ -591,6 +598,9 @@ impl Core {
                     item.category = v;
                 }
                 if let Some(v) = patch.queue_id {
+                    if v.is_some() {
+                        item.on_complete = None;
+                    }
                     item.queue_id = v;
                 }
                 if let Some(v) = patch.connections {
@@ -664,6 +674,7 @@ impl Core {
             if let Err(e) = self.start_item(id) {
                 tracing::warn!("start {id}: {e:#}");
                 self.with_item(id, |i| {
+                    i.on_complete = None;
                     i.status = Status::Failed;
                     i.error = Some(format!("{e:#}"));
                 });
@@ -900,6 +911,7 @@ impl Core {
             if !leaving_list {
                 self.with_item(id, |i| {
                     i.trashed = true;
+                    i.on_complete = None;
                     if i.status.is_active() || i.status == Status::Queued {
                         i.status = Status::Paused;
                     }
@@ -1056,6 +1068,7 @@ impl Core {
             i.error = None;
             i.finished_at = None;
             i.trashed = false;
+            i.on_complete = None;
             extract::clear_note(i);
         });
         self.start_item(id)
@@ -1248,9 +1261,10 @@ impl Core {
                             );
                         }
                     }
-                    i.clone()
+                    let action = i.on_complete.take();
+                    (i.clone(), action)
                 });
-                if let Some(item) = item {
+                if let Some((item, action)) = item {
                     let s = self.settings();
                     if item.status == Status::Completed
                         && s.downloads.mark_of_the_web
@@ -1274,8 +1288,7 @@ impl Core {
                             });
                         }
                         self.emit(CoreEvent::Completed(item.clone()));
-                        // Extract it, open it (Settings › Downloads, #339, #391).
-                        self.after_completion(&item);
+                        self.after_completion(item, action);
                     } else {
                         self.emit(CoreEvent::Failed(item));
                     }
@@ -1298,6 +1311,7 @@ impl Core {
                 resumable,
             } => {
                 let item = self.with_item(&id, |i| {
+                    i.on_complete = None;
                     i.status = Status::Failed;
                     i.error = Some(error.clone());
                     if resume.is_some() {
@@ -1462,6 +1476,7 @@ impl Core {
     }
 
     pub async fn shutdown(&self) {
+        self.cancel_post_action();
         let ids: Vec<String> = self.0.state.lock().jobs.keys().cloned().collect();
         self.checkpoint().await;
         self.pause_items(&ids);

@@ -527,6 +527,13 @@ export interface Statistics {
   total: StatTotal;
 }
 
+/** A power countdown can outlive the main window while Prism is in the tray. */
+export interface PendingPostAction {
+  action: PostAction;
+  deadline: number;
+  fileName?: string | null;
+}
+
 export interface Bootstrap {
   version: string;
   items: DownloadItem[];
@@ -536,6 +543,7 @@ export interface Bootstrap {
   grabberProjects: GrabberProject[];
   dataDir: string;
   captures: CaptureInfo[];
+  postAction?: PendingPostAction | null;
 }
 
 export type CoreEvent =
@@ -554,7 +562,7 @@ export type CoreEvent =
   | { type: "completed"; payload: DownloadItem }
   | { type: "failed"; payload: DownloadItem }
   | { type: "queueFinished"; payload: { queue_id: string; name: string } }
-  | { type: "postActionPending"; payload: { action: PostAction; seconds: number } }
+  | { type: "postActionPending"; payload: PendingPostAction }
   | { type: "playSound"; payload: { kind: string } }
   | { type: "notify"; payload: { title: string; body: string } }
   | { type: "clipboardUrls"; payload: string[] }

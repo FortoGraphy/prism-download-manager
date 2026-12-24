@@ -154,15 +154,34 @@ pub struct ExtractOutcome {
 impl Core {
     /// A download just finished (and passed the antivirus scan): extract it when that's on, and
     /// open it when it should. An archive being extracted opens as its folder, once extracted.
-    pub(super) fn after_completion(&self, item: &DownloadItem) {
+    pub(super) fn after_completion(
+        &self,
+        item: DownloadItem,
+        action: Option<crate::platform::PowerAction>,
+    ) {
         let settings = self.settings();
-        let open = opens_when_finished(item, &settings);
+        let open = opens_when_finished(&item, &settings);
         let path = item.path();
-        if settings.archives.auto_extract && is_extractable(item) && path.is_file() {
+        let finish = move |core: &Core, item: DownloadItem| {
+            // While an archive was extracting, the download may have been removed or restarted.
+            if let Some(action) = action
+                && core.item(&item.id).is_some_and(|i| {
+                    i.status == Status::Completed
+                        && i.finished_at == item.finished_at
+                        && i.queue_id.is_none()
+                        && !i.trashed
+                })
+            {
+                core.schedule_power_action(action, Some(item.file_name));
+            }
+        };
+        if settings.archives.auto_extract && is_extractable(&item) && path.is_file() {
             let core = self.clone();
             let id = item.id.clone();
             tokio::spawn(async move {
-                let _ = core.extract_path(id, path, None, false, open).await;
+                if core.extract_path(id, path, None, false, open).await.is_ok() {
+                    finish(&core, item);
+                }
             });
             return;
         }
@@ -172,6 +191,7 @@ impl Core {
                 path,
             });
         }
+        finish(self, item);
     }
 
     /// "Extract" (the Download complete window, the list's menu, "Enter password…"): extracts a

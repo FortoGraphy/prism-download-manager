@@ -9,6 +9,7 @@ import { ZipContents } from "../components/ZipContents";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
 import { api, onCoreEvent } from "../lib/api";
+import { captureAction, NO_ACTION, POWER_ACTIONS, type PowerAction } from "../lib/finishActions";
 import { formatBytes, hostOf } from "../lib/format";
 import { t } from "../lib/i18n";
 import { folderFor, fullPath, ownFolderName } from "../lib/paths";
@@ -50,6 +51,8 @@ export default function CaptureWindow({ id }: { id: string }) {
   const [ownFolder, setOwnFolder] = useState(false);
   // "Open when finished" (#391): as Settings › Downloads says for the type, until ticked here.
   const [openChoice, setOpenChoice] = useState<boolean | null>(null);
+  const [finish, setFinish] = useState<PowerAction["type"] | "none">("none");
+  const action = POWER_ACTIONS.find((a) => a.type === finish);
   const downloads = useApp((s) => s.settings?.downloads);
   const [more, setMore] = useState(true);
   const [free, setFree] = useState<number | null>(null);
@@ -69,6 +72,7 @@ export default function CaptureWindow({ id }: { id: string }) {
   };
 
   useEffect(() => {
+    setFinish("none");
     void api.getCapture(id).then((c) => (c ? apply(c) : setMissing(true)), () => setMissing(true));
     let off: (() => void) | undefined;
     void onCoreEvent((e) => {
@@ -104,6 +108,7 @@ export default function CaptureWindow({ id }: { id: string }) {
         rememberDir: remember && !ownFolder,
         conflict: cap.exists ? conflict : undefined,
         openWhenFinished: openChoice ?? undefined,
+        onComplete: captureAction(mode, finish),
       }),
       t("Could not add the download"),
     );
@@ -303,22 +308,36 @@ export default function CaptureWindow({ id }: { id: string }) {
                 {t("Open when finished")}
               </Checkbox>
             )}
+            <button type="button" className="disclose" aria-expanded={more} onClick={() => setMore(!more)}>
+              <Icon name={more ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Description")}
+            </button>
           </span>
-          <button type="button" className="disclose" aria-expanded={more} onClick={() => setMore(!more)}>
-            <Icon name={more ? "chevron-down" : "chevron-right"} size={12} strokeWidth={2.2} /> {t("Description")}
-          </button>
+          <div className="field">
+            <span className="field__label">{t("When finished")}</span>
+            <Select
+              label={t("When finished")}
+              value={finish}
+              onChange={setFinish}
+              options={[NO_ACTION, ...POWER_ACTIONS].map(({ type, label, icon }) => ({ value: type, label: t(label), icon }))}
+            />
+          </div>
         </div>
         {more && <TextArea value={desc} onChange={setDesc} label={t("Description")} placeholder={t("Optional note shown in the list")} />}
       </div>
 
       <footer className="dialog__footer">
-        <SecondaryDownloadButton disabled={!cap || busy} onStart={confirm} />
+        <SecondaryDownloadButton disabled={!cap || busy} onStart={confirm} shortLater={!!action} />
         <span className="spacer" />
         <button type="button" className="btn btn--ghost" onClick={cancel}>
           {t("Cancel")}
         </button>
         <button type="button" className="btn btn--primary" disabled={!cap || busy || lowSpace} onClick={() => confirm({ type: "now" })} data-tip={lowSpace ? t("Not enough free space") : undefined}>
           <Icon name="download" size={15} /> {t("Start download")}
+          {action && (
+            <span className="start-action">
+              <Icon name="arrow-right" size={14} /> {t(action.label)}
+            </span>
+          )}
         </button>
       </footer>
     </WindowFrame>

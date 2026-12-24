@@ -1,7 +1,7 @@
 //! Queues, categories, schedule evaluation and post-queue actions.
 
 use super::Core;
-use crate::events::CoreEvent;
+use crate::events::{CoreEvent, PendingPostAction};
 use crate::model::*;
 use crate::platform::{self, PowerAction};
 use crate::scheduler;
@@ -9,7 +9,7 @@ use anyhow::{Result, anyhow};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Seconds the user gets to cancel a shutdown/sleep/hibernate after a queue finishes.
+/// Seconds to cancel a power action after a download or queue finishes.
 const POST_ACTION_GRACE_SECS: u32 = 30;
 
 impl Core {
@@ -172,6 +172,9 @@ impl Core {
         for (pos, id) in (first..).zip(ids) {
             self.with_item(id, |i| {
                 i.queue_id = queue_id.clone();
+                if i.queue_id.is_some() {
+                    i.on_complete = None;
+                }
                 i.position = pos;
                 if running && matches!(i.status, Status::Idle | Status::Paused) {
                     i.status = Status::Queued;
@@ -468,37 +471,55 @@ impl Core {
                 }
             }
             PostAction::Exit => self.emit(CoreEvent::ExitRequested),
-            power => {
-                let token = tokio_util::sync::CancellationToken::new();
-                *self.0.post_action_cancel.lock() = Some(token.clone());
-                self.emit(CoreEvent::PostActionPending {
-                    action: power.clone(),
-                    seconds: POST_ACTION_GRACE_SECS,
-                });
-                let core = self.clone();
-                tokio::spawn(async move {
-                    tokio::select! {
-                        _ = token.cancelled() => tracing::info!("post action cancelled"),
-                        _ = tokio::time::sleep(Duration::from_secs(POST_ACTION_GRACE_SECS as u64)) => {
-                            core.checkpoint().await;
-                            let a = match power {
-                                PostAction::Sleep => PowerAction::Sleep,
-                                PostAction::Hibernate => PowerAction::Hibernate,
-                                PostAction::Shutdown => PowerAction::Shutdown,
-                                _ => PowerAction::Lock,
-                            };
-                            if let Err(e) = platform::power(a) {
-                                tracing::error!("power action failed: {e}");
-                            }
-                        }
-                    }
-                });
-            }
+            PostAction::Sleep => self.schedule_power_action(PowerAction::Sleep, None),
+            PostAction::Hibernate => self.schedule_power_action(PowerAction::Hibernate, None),
+            PostAction::Shutdown => self.schedule_power_action(PowerAction::Shutdown, None),
+            PostAction::Lock => self.schedule_power_action(PowerAction::Lock, None),
         }
     }
 
+    pub(super) fn schedule_power_action(&self, action: PowerAction, file_name: Option<String>) {
+        let token = tokio_util::sync::CancellationToken::new();
+        let pending = PendingPostAction {
+            action,
+            deadline: now_ms() + i64::from(POST_ACTION_GRACE_SECS) * 1000,
+            file_name,
+        };
+        {
+            // There is one countdown banner. Never leave a second, invisible timer running.
+            let mut slot = self.0.post_action.lock();
+            if let Some((_, previous)) = slot.replace((pending.clone(), token.clone())) {
+                previous.cancel();
+            }
+            self.emit(CoreEvent::PostActionPending(pending));
+        }
+        let core = self.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = token.cancelled() => return,
+                _ = tokio::time::sleep(Duration::from_secs(POST_ACTION_GRACE_SECS.into())) => {}
+            }
+            core.checkpoint().await;
+            {
+                // A cancellation or a newer countdown can arrive during the checkpoint.
+                let mut slot = core.0.post_action.lock();
+                if token.is_cancelled() {
+                    return;
+                }
+                slot.take();
+            }
+            // Unit tests exercise the real countdown but must never affect the machine.
+            #[cfg(test)]
+            core.0.power_requests.lock().push(action);
+            #[cfg(not(test))]
+            if let Err(e) = platform::power(action) {
+                tracing::error!("power action failed: {e}");
+            }
+        });
+    }
+
     pub fn cancel_post_action(&self) {
-        if let Some(t) = self.0.post_action_cancel.lock().take() {
+        if let Some((_, t)) = self.0.post_action.lock().take() {
             t.cancel();
         }
     }
@@ -550,6 +571,49 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_second_countdown_replaces_the_first_and_cancel_stops_both() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.run_post_action(PostAction::Sleep);
+        let (_, first) = core.0.post_action.lock().clone().unwrap();
+        core.schedule_power_action(PowerAction::Shutdown, Some("image.iso".into()));
+        let (_, second) = core.0.post_action.lock().clone().unwrap();
+        assert!(first.is_cancelled());
+        assert!(!second.is_cancelled());
+        core.cancel_post_action();
+        assert!(second.is_cancelled());
+        assert!(core.bootstrap().post_action.is_none());
+    }
+
+    // Two queues finish ten seconds apart. Run past both deadlines on Tokio's virtual clock.
+    async fn overlapping_countdowns(cancel: bool) -> Vec<PowerAction> {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.run_post_action(PostAction::Shutdown);
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        core.run_post_action(PostAction::Sleep);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        if cancel {
+            core.cancel_post_action();
+        }
+        tokio::time::sleep(Duration::from_secs(u64::from(POST_ACTION_GRACE_SECS) + 1)).await;
+        core.0.power_requests.lock().clone()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn overlapping_countdowns_cancel_prevents_both_power_requests() {
+        assert_eq!(
+            overlapping_countdowns(true).await,
+            Vec::<PowerAction>::new()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn overlapping_countdowns_only_run_the_visible_action() {
+        assert_eq!(overlapping_countdowns(false).await, [PowerAction::Sleep]);
     }
 
     /// The "main" queue running, with a schedule whose stop time passed 10 s ago and whose

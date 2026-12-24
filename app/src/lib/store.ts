@@ -14,6 +14,7 @@ import type {
   CoreEvent,
   DownloadItem,
   GrabberProject,
+  PendingPostAction,
   Progress,
   Queue,
   Settings,
@@ -46,7 +47,7 @@ export interface AppState {
   anchor: string | null;
   search: string;
   sort: { key: SortKey; dir: 1 | -1 };
-  postAction: { action: string; deadline: number } | null;
+  postAction: PendingPostAction | null;
   /** Finished downloads whose file is gone from its folder (#225), checked by `refreshMissing`. */
   missing: Record<string, true>;
 
@@ -108,6 +109,7 @@ export const useApp = create<AppState>((set, get) => ({
       queues: boot.queues,
       settings: boot.settings,
       grabberProjects: boot.grabberProjects,
+      postAction: boot.postAction ?? null,
       // The list it opens on (#213); the compact view has no sidebar to leave it.
       ...(boot.settings.appearance.startView === "unfinished" && !boot.settings.appearance.compactView
         ? { view: { kind: "status" as const, id: "unfinished" as const } }
@@ -216,9 +218,7 @@ export function handleEvent(e: CoreEvent) {
       if (!NATIVE_SOUNDS && parseRoute(location.hash).name === "main") playSound(e.payload.kind);
       break;
     case "postActionPending":
-      useApp.setState({
-        postAction: { action: e.payload.action.type, deadline: Date.now() + e.payload.seconds * 1000 },
-      });
+      useApp.setState({ postAction: e.payload });
       break;
     case "grabber":
       if (e.payload.event.type === "finished") {

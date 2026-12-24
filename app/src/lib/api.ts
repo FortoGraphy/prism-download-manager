@@ -2,6 +2,7 @@
 // during development, design reviews, marketing screenshots) calls are served by
 // an in-memory demo backend instead.
 
+import type { PowerAction } from "./finishActions";
 import type { MediaFile, MediaJob, MediaRequest, ShrinkPlan, ToolsRequest } from "./media";
 import type {
   BatchInfo,
@@ -78,6 +79,8 @@ export interface CaptureDecision {
   conflict?: "rename" | "overwrite";
   /** "Open when finished", only when the user changed it (#391). */
   openWhenFinished?: boolean;
+  /** One-time action for Start download (#467). */
+  onComplete?: PowerAction;
 }
 
 export interface ItemPatch {

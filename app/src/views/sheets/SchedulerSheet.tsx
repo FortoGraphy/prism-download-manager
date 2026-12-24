@@ -5,6 +5,7 @@ import { openMenuAt } from "../../components/MenuHost";
 import { FileTile } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
 import { api } from "../../lib/api";
+import { NO_ACTION, POWER_ACTIONS } from "../../lib/finishActions";
 import { formatBytes, formatDateKey, formatScheduleDateTime } from "../../lib/format";
 import { t, tk } from "../../lib/i18n";
 import { displayName, statusView } from "../../lib/present";
@@ -17,13 +18,10 @@ import { itemMenu } from "../itemMenu";
 const DAYS = [tk("Mo"), tk("Tu"), tk("We"), tk("Th"), tk("Fr"), tk("Sa"), tk("Su")];
 
 const AFTER: { type: PostAction["type"]; label: string; icon: IconName }[] = [
-  { type: "none", label: tk("Do nothing"), icon: "minus" },
+  NO_ACTION,
   { type: "sound", label: tk("Play sound"), icon: "sound" },
   { type: "exit", label: tk("Exit Prism"), icon: "close" },
-  { type: "sleep", label: tk("Sleep"), icon: "sleep" },
-  { type: "hibernate", label: tk("Hibernate"), icon: "moon" },
-  { type: "shutdown", label: tk("Shut down"), icon: "power" },
-  { type: "lock", label: tk("Lock screen"), icon: "lock" },
+  ...POWER_ACTIONS,
   { type: "command", label: tk("Run command"), icon: "external" },
 ];
 

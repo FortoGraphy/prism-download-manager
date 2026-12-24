@@ -388,7 +388,7 @@ async fn an_empty_queue_run_does_not_run_its_finish_action() {
                 Ok(CoreEvent::QueueFinished { queue_id, .. }) if queue_id == "main" => {
                     finished = true
                 }
-                Ok(CoreEvent::PostActionPending { .. }) => finish_action = true,
+                Ok(CoreEvent::PostActionPending(_)) => finish_action = true,
                 Ok(CoreEvent::PlaySound { kind }) if kind == "queue" => finish_action = true,
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(_) => break,

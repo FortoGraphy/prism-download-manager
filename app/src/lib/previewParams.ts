@@ -8,6 +8,7 @@
 //   /?lang=cs#/                              show the UI in another language (cs | de | es | fr | it | en)
 
 import { inTauri } from "./api";
+import { POWER_ACTIONS } from "./finishActions";
 import { useApp } from "./store";
 import { type Dialog, useUi } from "./ui";
 
@@ -62,6 +63,6 @@ export function applyPreviewParams() {
       row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 220, clientY: r.top + r.height / 2 }));
     }, 1200);
   }
-  const post = q.get("post");
-  if (post) useApp.setState({ postAction: { action: post, deadline: Date.now() + 27_000 } });
+  const post = POWER_ACTIONS.find((a) => a.type === q.get("post"));
+  if (post) useApp.setState({ postAction: { action: { type: post.type }, deadline: Date.now() + 27_000, fileName: q.get("file") } });
 }

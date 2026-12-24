@@ -403,7 +403,7 @@
   min-width: 420px;
 }
 .post-banner__icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgb(var(--warning-rgb) / 0.15); color: var(--warning); }
-.post-banner > div { flex: 1; }
+.post-banner > div { flex: 1; min-width: 0; }
 
 /* ---- category icon picker (#188) ------------------------------------------------- */
 .iconpick { display: grid; grid-template-columns: repeat(10, 32px); gap: 4px; }

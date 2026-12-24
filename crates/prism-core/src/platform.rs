@@ -20,7 +20,8 @@ pub enum PlatformError {
 
 pub type PResult<T> = Result<T, PlatformError>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
 pub enum PowerAction {
     Shutdown,
     Sleep,
@@ -124,7 +125,7 @@ mod imp {
                     "/t",
                     "60",
                     "/c",
-                    "Prism finished all downloads. Run 'shutdown /a' to cancel.",
+                    "Prism requested a shutdown. Run 'shutdown /a' to cancel.",
                 ],
             ),
             PowerAction::Sleep => suspend(false),
