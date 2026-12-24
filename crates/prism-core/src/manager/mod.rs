@@ -6,6 +6,7 @@
 //! back through an outcome channel; a few periodic tasks drive progress events
 //! (250 ms), resume checkpoints (2 s) and queue/schedule evaluation (1 s).
 
+mod address_refresh;
 mod capture;
 mod control;
 mod extract;
@@ -100,6 +101,7 @@ pub struct ItemPatch {
 }
 
 pub(crate) struct State {
+    address_refresh: Option<address_refresh::Session>,
     pub settings: Settings,
     pub items: HashMap<String, DownloadItem>,
     pub categories: Vec<Category>,
@@ -244,6 +246,7 @@ impl Core {
             (ext_seen.next().flatten(), ext_seen.next().flatten());
 
         let state = State {
+            address_refresh: None,
             settings,
             items,
             categories,
@@ -580,6 +583,12 @@ impl Core {
 
     pub fn update_item(&self, id: &str, patch: ItemPatch) -> Result<DownloadItem> {
         let _rt = crate::rt::enter();
+        let new_url = patch
+            .url
+            .as_deref()
+            .map(url::Url::parse)
+            .transpose()
+            .map_err(|error| anyhow!("Invalid download address: {error}"))?;
         let running = self.0.state.lock().jobs.contains_key(id);
         if running && (patch.file_name.is_some() || patch.save_dir.is_some()) {
             return Err(anyhow!("Pause the download before renaming or moving it"));
@@ -614,62 +623,80 @@ impl Core {
         }
         let limit = patch.speed_limit;
         let connections = patch.connections;
-        let updated = self
-            .with_item(id, |item| {
-                if let Some(v) = patch.file_name {
-                    item.file_name = sanitize_name(&v);
+        let mut state = self.0.state.lock();
+        let job = state.jobs.get(id).cloned();
+        let updated = {
+            let mut item = state
+                .items
+                .get(id)
+                .cloned()
+                .ok_or_else(|| anyhow!("unknown item"))?;
+            if (job.is_some() || state.starting.contains(id) || item.status.is_active())
+                && item.kind == ItemKind::Http
+                && let Some(next) = &new_url
+            {
+                let previous = item.url.parse::<url::Url>().ok();
+                let refreshed = item
+                    .request
+                    .as_ref()
+                    .and_then(|req| req.get("strict_resume"))
+                    .and_then(|value| value.as_bool())
+                    == Some(true);
+                if refreshed || previous.is_none_or(|url| url.origin() != next.origin()) {
+                    return Err(anyhow!("Pause the download before changing its address"));
                 }
-                if let Some(v) = patch.save_dir {
-                    item.save_dir = v;
-                }
-                if let Some(v) = patch.description {
-                    item.description = v;
-                }
-                if let Some(v) = patch.category {
-                    item.category = v;
-                }
-                if let Some(v) = patch.queue_id {
-                    item.queue_id = v;
-                }
-                if let Some(v) = patch.connections {
-                    item.connections = v.clamp(1, 32);
-                }
-                if let Some(v) = patch.speed_limit {
-                    item.speed_limit = v;
-                }
-                if let Some(v) = patch.checksum {
-                    item.checksum = v.filter(|s| !s.trim().is_empty());
-                }
-                if let Some(url) = patch.url {
-                    item.url = url.clone();
-                    item.final_url = None;
-                    jobs::set_request_url(item, &url);
-                }
-                if patch.username.is_some() || patch.password.is_some() {
-                    jobs::set_request_auth(
-                        item,
-                        patch.username.unwrap_or_default(),
-                        patch.password.unwrap_or_default(),
-                    );
-                }
-                item.clone()
-            })
-            .ok_or_else(|| anyhow!("unknown item"))?;
+            }
+            if let Some(v) = patch.file_name {
+                item.file_name = sanitize_name(&v);
+            }
+            if let Some(v) = patch.save_dir {
+                item.save_dir = v;
+            }
+            if let Some(v) = patch.description {
+                item.description = v;
+            }
+            if let Some(v) = patch.category {
+                item.category = v;
+            }
+            if let Some(v) = patch.queue_id {
+                item.queue_id = v;
+            }
+            if let Some(v) = patch.connections {
+                item.connections = v.clamp(1, 32);
+            }
+            if let Some(v) = patch.speed_limit {
+                item.speed_limit = v;
+            }
+            if let Some(v) = patch.checksum {
+                item.checksum = v.filter(|s| !s.trim().is_empty());
+            }
+            if let Some(url) = patch.url {
+                item.url = url.clone();
+                item.final_url = None;
+                jobs::set_request_url(&mut item, &url);
+            }
+            if patch.username.is_some() || patch.password.is_some() {
+                jobs::set_request_auth(
+                    &mut item,
+                    patch.username.unwrap_or_default(),
+                    patch.password.unwrap_or_default(),
+                );
+            }
+            self.0.db.upsert_download(&item)?;
+            state.items.insert(id.to_owned(), item.clone());
+            item
+        };
+        drop(state);
+        self.emit(CoreEvent::ItemUpdated(updated.clone()));
         // Live adjustments of a running job.
-        let st = self.0.state.lock();
-        if let Some(job) = st.jobs.get(id) {
+        if let Some(job) = job {
             if let Some(l) = limit {
                 job.set_speed_limit(l);
             }
             if let Some(c) = connections {
                 job.set_connections(c);
             }
-            if let Some(url) = updated
-                .url
-                .parse()
-                .ok()
-                .filter(|_| updated.final_url.is_none())
-            {
+            if let Some(url) = new_url {
                 job.change_url(url);
             }
         }
@@ -1166,6 +1193,9 @@ impl Core {
         self.with_item(id, |i| {
             i.downloaded = 0;
             i.resume = None;
+            if let Some(request) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                request.remove("strict_resume");
+            }
             i.status = Status::Idle;
             i.error = None;
             i.finished_at = None;

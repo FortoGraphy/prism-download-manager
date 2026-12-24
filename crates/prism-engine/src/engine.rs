@@ -9,12 +9,62 @@ use crate::config::EngineConfig;
 use crate::error::EngineError;
 use crate::hostlimits::{HostLimit, HostLimits};
 use crate::http::remote::RemoteFile;
-use crate::job::{DownloadHandle, JobShared};
+use crate::job::{Command, DownloadHandle, JobShared};
 use crate::limiter::RateLimiter;
 use crate::progress::ProbeInfo;
 use crate::request::{DownloadRequest, MediaRequest};
 use crate::resume::{ResumeKind, ResumeState};
 use crate::{ftp, http, media};
+
+/// A browser refresh with a validated first range open and the part file ready.
+pub struct PreparedRefresh {
+    engine: Arc<EngineInner>,
+    job: Arc<JobShared>,
+    commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+    req: DownloadRequest,
+    setup: http::download::Setup,
+}
+
+impl PreparedRefresh {
+    /// Reserve the validated part file immediately before publishing the replacement.
+    pub fn reserve_part(self) -> Option<ReservedRefresh> {
+        crate::parts::try_claim(&self.setup.prepared_paths.part, self.job.id)
+            .then_some(ReservedRefresh(self))
+    }
+}
+
+/// A prepared refresh with exclusive ownership of its partial file.
+pub struct ReservedRefresh(PreparedRefresh);
+
+impl ReservedRefresh {
+    /// Continue the existing partial file using the validated response after reserving it.
+    pub fn start(self, limiters: Vec<Arc<RateLimiter>>) -> DownloadHandle {
+        let PreparedRefresh {
+            engine,
+            job,
+            commands,
+            req,
+            setup,
+        } = self.0;
+        let handle = DownloadHandle {
+            shared: job.clone(),
+        };
+        tokio::spawn(async move {
+            let (result, state) = http::download::run(
+                engine,
+                job.clone(),
+                req,
+                None,
+                limiters,
+                commands,
+                Some(setup),
+            )
+            .await;
+            job.finish(result, state);
+        });
+        handle
+    }
+}
 
 /// Engine internals shared by all jobs.
 pub(crate) struct EngineInner {
@@ -113,6 +163,23 @@ impl Engine {
                 update: Mutex::new(()),
             }),
         }
+    }
+
+    /// Validate and open the actual next range. Dropping the prepared download writes no bytes.
+    pub async fn prepare_refresh(
+        &self,
+        req: DownloadRequest,
+        state: ResumeState,
+    ) -> Result<PreparedRefresh, EngineError> {
+        let (job, commands) = JobShared::new(req.url.clone(), ResumeKind::Http, req.speed_limit);
+        let setup = http::download::prepare_refresh(&self.inner, &job, &req, state).await?;
+        Ok(PreparedRefresh {
+            engine: self.inner.clone(),
+            job,
+            commands,
+            req,
+            setup,
+        })
     }
 
     /// The current (normalized) configuration. Returns a shared snapshot; later
@@ -225,8 +292,16 @@ impl Engine {
         tokio::spawn(async move {
             let (result, state) = match scheme.as_str() {
                 "http" | "https" => {
-                    http::download::run(engine, job.clone(), req, resume, extra_limiters, cmd_rx)
-                        .await
+                    http::download::run(
+                        engine,
+                        job.clone(),
+                        req,
+                        resume,
+                        extra_limiters,
+                        cmd_rx,
+                        None,
+                    )
+                    .await
                 }
                 "ftp" | "ftps" => {
                     ftp::run(engine, job.clone(), req, resume, extra_limiters, cmd_rx).await

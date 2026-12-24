@@ -56,6 +56,7 @@ function reply(msg) {
 export async function startMockApp(dataDir) {
   const token = randomBytes(32).toString('hex');
   const messages = [];
+  const refreshes = new Map();
   const waiters = [];
   const server = createServer((req, res) => {
     const send = (status, body) => {
@@ -63,6 +64,10 @@ export async function startMockApp(dataDir) {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': b.length });
       res.end(b);
     };
+    if (req.method === 'GET' && req.url === '/v1/address-refresh') {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+      return res.end('Waiting for Prism');
+    }
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { ok: false, error: { code: 'unauthorized', message: 'bad token' } });
     if (req.method === 'GET' && req.url === '/v1/health') return send(200, { ok: true, version: '0.0.0-mock' });
     if (req.method !== 'POST' || req.url !== '/v1/message') return send(404, { ok: false, error: { code: 'not_found', message: req.url } });
@@ -89,6 +94,16 @@ export async function startMockApp(dataDir) {
       const slow = msg.type === 'probeVideo' && String(msg.pageUrl).endsWith('/status/333');
       // A manifest server that hangs: the video menu must not wait for it.
       const hung = msg.type === 'probeStream' && String(msg.url).includes('/slow/');
+      const refresh = refreshes.get(msg.token);
+      if (msg.type === 'refreshOpen') {
+        if (!refresh || refresh.claim) return send(200, { ok: true });
+        refresh.claim = msg.browserClaim;
+        return send(200, { ok: true, pageUrl: refresh.page });
+      }
+      if (msg.type === 'refreshDownload') {
+        return send(200, { ok: true, matched: refresh?.accept !== null, accepted: refresh?.claim === msg.browserClaim && refresh?.accept === true });
+      }
+      if (msg.type === 'refreshCancel') return send(200, { ok: true });
       setTimeout(() => send(200, reply(msg)), hung ? 10000 : slow ? 2000 : 0);
     });
   });
@@ -101,6 +116,11 @@ export async function startMockApp(dataDir) {
     port,
     token,
     messages,
+    refresh(page, accept) {
+      const token = randomBytes(16).toString('hex');
+      refreshes.set(token, { page, accept });
+      return { token, landing: `http://127.0.0.1:${port}/v1/address-refresh#${token}` };
+    },
     /** Resolves with the first (already received or future) message matching `pred`. */
     waitFor(pred, timeoutMs = 5000, { since = 0 } = {}) {
       const hit = messages.find((m) => m.receivedAt >= since && pred(m.msg));

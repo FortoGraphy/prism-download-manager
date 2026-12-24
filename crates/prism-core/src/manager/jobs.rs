@@ -534,7 +534,23 @@ pub(crate) fn request_json(n: &NewItem, _settings: &Settings) -> serde_json::Val
 
 pub(crate) fn set_request_url(item: &mut DownloadItem, url: &str) {
     if let Some(req) = item.request.as_mut().and_then(|r| r.as_object_mut()) {
+        if item.kind == ItemKind::Http {
+            let previous = req
+                .get("url")
+                .and_then(|value| value.as_str())
+                .and_then(|url| Url::parse(url).ok());
+            if previous
+                .zip(Url::parse(url).ok())
+                .is_none_or(|(previous, next)| previous.origin() != next.origin())
+            {
+                for name in ["cookies", "auth", "headers", "referer"] {
+                    req.remove(name);
+                }
+                item.referer = None;
+            }
+        }
         req.insert("url".into(), serde_json::json!(url));
+        req.remove("strict_resume");
     }
     if let (Some(state), Ok(u)) = (item.resume.take(), Url::parse(url)) {
         item.resume = serde_json::from_value::<ResumeState>(state)
@@ -759,14 +775,17 @@ pub(crate) fn spawn(core: &Core, item: &DownloadItem) -> Result<Job> {
     }
 }
 
-fn limiters_for(core: &Core, item: &DownloadItem) -> Vec<Arc<prism_engine::RateLimiter>> {
+pub(super) fn limiters_for(
+    core: &Core,
+    item: &DownloadItem,
+) -> Vec<Arc<prism_engine::RateLimiter>> {
     item.queue_id
         .as_deref()
         .map(|q| vec![core.queue_limiter(q)])
         .unwrap_or_default()
 }
 
-fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadRequest> {
+pub(crate) fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadRequest> {
     let value = item
         .request
         .clone()
@@ -850,6 +869,10 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
     } else {
         core.0.engine.start(req, resume, limiters)
     };
+    Ok(track_engine(core, item, handle))
+}
+
+pub(super) fn track_engine(core: &Core, item: &DownloadItem, handle: DownloadHandle) -> Job {
     let serial = next_serial();
     let job = Arc::new(EngineJob {
         serial,
@@ -927,7 +950,7 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         };
         let _ = core3.0.outcomes.send(JobOutcome { id, serial, result });
     });
-    Ok(Job::Engine(job))
+    Job::Engine(job)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

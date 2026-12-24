@@ -1616,6 +1616,72 @@ async fn a_server_that_hangs_up_on_a_browser_name_is_asked_as_prism() {
     assert_eq!(refused.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn browser_refresh_requires_a_usable_resume_range_and_strong_validator() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url("/file/guard.bin?size=16M&seed=18&throttle=4M");
+    let engine = engine();
+    let h = engine.start(request(&url, dir.path(), 1), None, vec![]);
+    wait_for_progress(&h, 2 * MIB).await;
+    let state = h.pause().await.unwrap();
+    let saved_part = sha256_file(&state.part_path);
+
+    let rejects_actual_range = format!("{url}&ranges_from_zero=1");
+    let mut fresh = request(&rejects_actual_range, dir.path(), 1);
+    fresh.strict_resume = true;
+    assert!(engine.prepare_refresh(fresh, state.clone()).await.is_err());
+
+    let mut fresh = request(&url, dir.path(), 1);
+    fresh.strict_resume = true;
+    // Match the replacement's ETag deliberately, so only Content-Range's total
+    // can reject a response for a differently sized representation.
+    let larger = request(&url.replace("size=16M", "size=17M"), dir.path(), 1);
+    let mut expected = state.clone();
+    expected.etag = Some(engine.probe(&larger).await.unwrap().etag.unwrap());
+    let mut larger = larger;
+    larger.strict_resume = true;
+    assert!(matches!(
+        engine.prepare_refresh(larger, expected).await,
+        Err(EngineError::ValidatorMismatch)
+    ));
+    assert_eq!(sha256_file(&state.part_path), saved_part);
+
+    srv.set_version("guard.bin", 1);
+    assert!(matches!(
+        engine.prepare_refresh(fresh.clone(), state.clone()).await,
+        Err(EngineError::ValidatorMismatch)
+    ));
+    srv.set_version("guard.bin", 0);
+
+    let mut no_validator = state.clone();
+    no_validator.etag = None;
+    assert!(
+        engine
+            .prepare_refresh(fresh.clone(), no_validator)
+            .await
+            .is_err()
+    );
+    let mut weak_validator = state.clone();
+    weak_validator.etag = Some(format!("W/{}", state.etag.as_deref().unwrap()));
+    assert!(
+        engine
+            .prepare_refresh(fresh.clone(), weak_validator)
+            .await
+            .is_err()
+    );
+
+    // Preparing can be cancelled or declined after the network check, before any writes.
+    let prepared = engine
+        .prepare_refresh(fresh.clone(), state.clone())
+        .await
+        .unwrap();
+    drop(prepared.reserve_part().unwrap());
+    let prepared = engine.prepare_refresh(fresh, state.clone()).await.unwrap();
+    drop(prepared.reserve_part().unwrap());
+    assert_eq!(sha256_file(&state.part_path), saved_part);
+}
+
 /// #392, #433: another program (a cleaner, an antivirus) deleted the unfinished file while it
 /// downloaded, and at 100% everything was lost: "The system cannot find the file specified".
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1678,7 +1744,15 @@ async fn a_resume_never_shares_another_downloads_part_file() {
     let second = engine.start(request(&url, dir.path(), 4), None, vec![]);
     wait_for_progress(&second, MIB / 2).await;
     assert_eq!(second.part_path().unwrap(), state.part_path);
-    let first = engine.start(request(&url, dir.path(), 4), Some(state), vec![]);
+    let mut refresh = request(&url, dir.path(), 4);
+    refresh.strict_resume = true;
+    assert!(matches!(
+        engine.prepare_refresh(refresh, state.clone()).await,
+        Err(EngineError::ValidatorMismatch)
+    ));
+    let mut ordinary = request(&url, dir.path(), 4);
+    ordinary.destination.conflict = ConflictPolicy::Overwrite;
+    let first = engine.start(ordinary, Some(state), vec![]);
     let (a, b) = (
         wait(&first, 60).await.unwrap(),
         wait(&second, 60).await.unwrap(),

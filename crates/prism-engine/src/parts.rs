@@ -32,7 +32,12 @@ pub(crate) fn claim(path: &Path, job: Uuid) {
     owners().insert(key(path), job);
 }
 
-/// Whether the part file belongs to another running download.
+/// Reserve a part file without taking it away from another running download.
+pub(crate) fn try_claim(path: &Path, job: Uuid) -> bool {
+    *owners().entry(key(path)).or_insert(job) == job
+}
+
+/// Whether the path is already reserved by a different job.
 pub(crate) fn is_taken(path: &Path, job: Uuid) -> bool {
     owners().get(&key(path)).is_some_and(|owner| *owner != job)
 }
@@ -95,7 +100,7 @@ mod tests {
         claim(&part, new);
         remove(&part, old);
         assert!(part.exists());
-        assert!(is_taken(&part, old) && !is_taken(&part, new));
+        assert!(!try_claim(&part, old) && try_claim(&part, new));
 
         // A job that ended owns nothing.
         release(new);

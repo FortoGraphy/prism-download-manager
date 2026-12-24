@@ -80,6 +80,13 @@ pub(crate) struct JobShared {
     result: watch::Sender<Option<Result<Completed, EngineError>>>,
 }
 
+impl Drop for JobShared {
+    fn drop(&mut self) {
+        // A prepared refresh can be dropped before it starts or calls finish.
+        crate::parts::release(self.id);
+    }
+}
+
 impl JobShared {
     pub(crate) fn new(
         url: Url,

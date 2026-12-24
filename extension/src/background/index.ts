@@ -9,6 +9,7 @@ import { streamRowCount, visibleMedia } from '../shared/media';
 import { initLanguage, onLanguageChange } from '../shared/i18n';
 import { PROTOCOL_VERSION } from '../shared/protocol';
 import { normalizeSettings } from '../shared/settings';
+import { initAddressRefresh } from './address-refresh';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
 import { collectAndSend } from './collect';
@@ -41,6 +42,7 @@ onLanguageChange(() => {
 void initLanguage();
 
 initRequestTracking();
+initAddressRefresh();
 initSniffer();
 // An open popup follows the page: streams arriving while it's open, a navigation clearing the list.
 onTabMediaChanged((tabId) => {

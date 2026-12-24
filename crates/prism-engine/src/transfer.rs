@@ -34,8 +34,17 @@ pub(crate) fn prepare_destination(
     suffix: &str,
     size: Option<u64>,
     fixed: Option<&Path>,
+    job: uuid::Uuid,
 ) -> Result<Prepared, EngineError> {
     let io_err = |e: std::io::Error| EngineError::from_io(&e, size.unwrap_or(0));
+    let overwrite_part = |path: &Path| {
+        if !crate::parts::try_claim(path, job) {
+            return Err(EngineError::FileExists {
+                path: path.to_path_buf(),
+            });
+        }
+        storage::create_part_file(path, size, false).map_err(io_err)
+    };
     if let Some(final_path) = fixed {
         let dir = final_path
             .parent()
@@ -44,7 +53,7 @@ pub(crate) fn prepare_destination(
         std::fs::create_dir_all(&dir).map_err(io_err)?;
         storage::check_free_space(&dir, size.unwrap_or(0))?;
         let part_path = part_path_for(final_path, suffix);
-        let file = storage::create_part_file(&part_path, size, false).map_err(io_err)?;
+        let file = overwrite_part(&part_path)?;
         return Ok(Prepared {
             final_path: final_path.to_path_buf(),
             part_path,
@@ -61,7 +70,7 @@ pub(crate) fn prepare_destination(
         ConflictPolicy::Overwrite => {
             let final_path = dest.dir.join(&name);
             let part_path = part_path_for(&final_path, suffix);
-            let file = storage::create_part_file(&part_path, size, false).map_err(io_err)?;
+            let file = overwrite_part(&part_path)?;
             Ok(Prepared {
                 final_path,
                 part_path,
@@ -510,12 +519,14 @@ mod tests {
             file_name: None,
             conflict,
         };
+        let job = uuid::Uuid::new_v4();
         let p = prepare_destination(
             &dest(ConflictPolicy::Rename),
             "a.bin",
             ".prismpart",
             Some(10),
             None,
+            job,
         )
         .unwrap();
         assert_eq!(p.final_path, dir.path().join("a.bin"));
@@ -527,6 +538,7 @@ mod tests {
             ".prismpart",
             None,
             None,
+            job,
         )
         .unwrap();
         assert_eq!(p2.final_path, dir.path().join("a (1).bin"));
@@ -538,7 +550,8 @@ mod tests {
                 "b.bin",
                 ".prismpart",
                 None,
-                None
+                None,
+                job,
             ),
             Err(EngineError::FileExists { .. })
         ));
@@ -548,8 +561,20 @@ mod tests {
             ".prismpart",
             None,
             None,
+            job,
         )
         .unwrap();
+        assert!(matches!(
+            prepare_destination(
+                &dest(ConflictPolicy::Overwrite),
+                "b.bin",
+                ".prismpart",
+                None,
+                None,
+                uuid::Uuid::new_v4(),
+            ),
+            Err(EngineError::FileExists { .. })
+        ));
         drop(o.file);
         assert_eq!(
             place_file(&o.part_path, &o.final_path, ConflictPolicy::Overwrite).unwrap(),
@@ -562,6 +587,7 @@ mod tests {
             ".prismpart",
             None,
             None,
+            job,
         )
         .unwrap();
         drop(r.file);
@@ -573,8 +599,9 @@ mod tests {
         // Explicit file names are sanitized.
         let mut d = dest(ConflictPolicy::Rename);
         d.file_name = Some("x:y?.txt".into());
-        let s = prepare_destination(&d, "ignored", ".prismpart", None, None).unwrap();
+        let s = prepare_destination(&d, "ignored", ".prismpart", None, None, job).unwrap();
         assert_eq!(s.final_path, dir.path().join("x_y_.txt"));
+        crate::parts::release(job);
     }
 
     #[test]
