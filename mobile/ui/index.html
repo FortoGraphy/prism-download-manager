@@ -1,22 +1,715 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#030303">
 <title>Prism</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark}
-body{font:15px system-ui;margin:0;padding:16px}
-form{display:flex;gap:8px}
-input{flex:1;min-width:0;padding:12px;font:inherit}
-button{padding:10px 14px;font:inherit}
-li{list-style:none;padding:12px 0;border-bottom:1px solid #8884;overflow-wrap:anywhere}
-ul{padding:0}
-progress{width:100%}
-small{display:block;margin:4px 0;opacity:.7}
+:root {
+  color-scheme: dark;
+  --void: #030303;
+  --obsidian: #0a0a0a;
+  --carbon: #101010;
+  --smoke: #161616;
+  --ash: #212121;
+  --graphite: #666666;
+  --silver-dim: #8f8f8f;
+  --silver: #bdbdbd;
+  --platinum: #f2f2f2;
+  --white: #ffffff;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--void);
+  color: var(--platinum);
+  font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding:
+    max(28px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(40px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  overflow-x: hidden;
+}
+
+/* Mysterious ambient atmosphere */
+.atmosphere {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 75% 55% at 50% -12%, rgba(255, 255, 255, 0.075), transparent 65%),
+    radial-gradient(circle at 50% 100%, rgba(255, 255, 255, 0.03), transparent 55%),
+    var(--void);
+}
+
+.atmosphere::before {
+  content: "";
+  position: absolute;
+  top: -35%;
+  left: -30%;
+  width: 160%;
+  height: 170%;
+  background:
+    linear-gradient(
+      118deg,
+      transparent 38%,
+      rgba(255, 255, 255, 0.025) 46%,
+      rgba(255, 255, 255, 0.055) 50%,
+      rgba(255, 255, 255, 0.015) 54%,
+      transparent 62%
+    );
+  animation: beamDrift 13s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.atmosphere::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.038;
+  mix-blend-mode: screen;
+}
+
+.eclipse-ring {
+  position: fixed;
+  top: -210px;
+  left: 50%;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow:
+    0 0 120px rgba(255, 255, 255, 0.06),
+    inset 0 0 90px rgba(255, 255, 255, 0.04);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 0;
+  animation: eclipseBeat 5.6s ease-in-out infinite;
+}
+
+/* Main monolith shell */
+.shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 660px;
+  padding: 28px 24px 26px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(16, 16, 16, 0.9) 0%, rgba(8, 8, 8, 0.94) 100%);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 32px 90px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  overflow: hidden;
+  animation: monolithIn 0.85s var(--ease) both;
+}
+
+/* Travelling specular glint across top edge */
+.shell::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 100%
+  );
+  background-size: 42% 100%;
+  background-repeat: no-repeat;
+  animation: edgeSweep 6.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Subtle bottom vignette line */
+.shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.045), transparent 46%);
+}
+
+/* Header */
+header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mark {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #1b1b1b 0%, #070707 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  animation: prismFloat 4.8s ease-in-out infinite;
+}
+
+.mark svg {
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+}
+
+.mark .facet-glint {
+  transform-origin: 12px 12px;
+  animation: facetPulse 3.6s ease-in-out infinite;
+}
+
+h2 {
+  margin: 0;
+  font-family: 'Syne', sans-serif;
+  font-size: clamp(26px, 5vw, 31px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  background: linear-gradient(
+    110deg,
+    #8d8d8d 0%,
+    #ffffff 32%,
+    #d4d4d4 52%,
+    #6f6f6f 74%,
+    #ffffff 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: liquidTitle 8s linear infinite;
+}
+
+.vault-tag {
+  margin-left: auto;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--silver-dim);
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.025);
+  white-space: nowrap;
+}
+
+/* Input form */
+form#f {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(5, 5, 5, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.7);
+  transition: border-color 0.35s var(--ease), box-shadow 0.35s var(--ease), transform 0.35s var(--ease);
+}
+
+form#f:focus-within {
+  border-color: rgba(255, 255, 255, 0.42);
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.05),
+    0 12px 34px rgba(0, 0, 0, 0.8),
+    inset 0 2px 10px rgba(0, 0, 0, 0.65);
+  transform: translateY(-1px);
+}
+
+input#u {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  margin: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--white);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 13.5px;
+  letter-spacing: -0.01em;
+}
+
+input#u::placeholder {
+  color: var(--graphite);
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 14.5px;
+  letter-spacing: 0;
+}
+
+form#f button {
+  position: relative;
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #ffffff 0%, #dcdcdc 100%);
+  color: #050505;
+  font-family: 'Syne', sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: manipulation;
+  box-shadow:
+    0 4px 18px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 #ffffff;
+  transition: transform 0.2s var(--ease), box-shadow 0.3s var(--ease), filter 0.3s var(--ease);
+}
+
+form#f button::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 70%;
+  height: 100%;
+  background: linear-gradient(120deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  transform: skewX(-22deg);
+  transition: left 0.6s var(--ease);
+}
+
+form#f button:hover {
+  box-shadow:
+    0 6px 26px rgba(255, 255, 255, 0.25),
+    inset 0 1px 0 #ffffff;
+  transform: translateY(-1px);
+}
+
+form#f button:hover::before {
+  left: 160%;
+}
+
+form#f button:active {
+  transform: scale(0.96);
+  filter: brightness(0.92);
+}
+
+/* Status note */
+small#e {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 4px 22px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--silver-dim);
+  overflow-wrap: anywhere;
+}
+
+small#e::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--platinum);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.65);
+  animation: beacon 2.4s ease-in-out infinite;
+}
+
+/* Transfer list */
+ul#l {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Empty state without changing JS */
+ul#l:empty::before {
+  content: "VOID IS EMPTY · PASTE A LINK TO BEGIN";
+  display: block;
+  padding: 40px 18px;
+  text-align: center;
+  border-radius: 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.012);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: var(--graphite);
+  animation: voidBreath 4.2s ease-in-out infinite;
+}
+
+/* Individual download card */
+ul#l > li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(22, 22, 22, 0.92) 0%, rgba(12, 12, 12, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow-wrap: anywhere;
+  transition: border-color 0.3s var(--ease), transform 0.3s var(--ease), background 0.3s var(--ease);
+}
+
+ul#l > li:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, rgba(28, 28, 28, 0.95) 0%, rgba(14, 14, 14, 0.97) 100%);
+}
+
+ul#l > li > b {
+  flex: 1 0 100%;
+  min-width: 0;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--white);
+  line-height: 1.35;
+}
+
+ul#l > li > small {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0 0 6px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--silver-dim);
+  line-height: 1.45;
+}
+
+/* Liquid silver progress bar */
+ul#l > li > progress {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 0 100%;
+  width: 100%;
+  height: 6px;
+  margin: 2px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+ul#l > li > progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+ul#l > li > progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #4e4e4e 0%,
+    #b5b5b5 35%,
+    #ffffff 50%,
+    #b5b5b5 65%,
+    #5a5a5a 100%
+  );
+  background-size: 220% 100%;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
+  animation: progressShimmer 2.1s linear infinite;
+  transition: width 0.45s var(--ease);
+}
+
+ul#l > li > progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #555555 0%,
+    #ffffff 50%,
+    #6e6e6e 100%
+  );
+  background-size: 220% 100%;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
+  animation: progressShimmer 2.1s linear infinite;
+}
+
+/* Completed items (only "Remove" button present) settle into calm solid silver */
+ul#l > li:has(> button:only-of-type) > progress::-webkit-progress-value {
+  background: var(--platinum);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.25);
+  animation: none;
+}
+
+ul#l > li:has(> button:only-of-type) > progress::-moz-progress-bar {
+  background: var(--platinum);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.25);
+  animation: none;
+}
+
+/* Card action buttons */
+ul#l > li > button {
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 9px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.22s var(--ease), border-color 0.22s var(--ease), color 0.22s var(--ease), transform 0.16s var(--ease), box-shadow 0.22s var(--ease);
+}
+
+ul#l > li > button:first-of-type {
+  margin-left: auto;
+}
+
+/* Pause / Resume button */
+ul#l > li > button:not(:last-child) {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--white);
+}
+
+ul#l > li > button:not(:last-child):hover {
+  background: var(--white);
+  border-color: var(--white);
+  color: #050505;
+  box-shadow: 0 4px 18px rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
+}
+
+/* Remove button */
+ul#l > li > button:last-child {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--silver-dim);
+}
+
+ul#l > li > button:last-child:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: var(--white);
+  transform: translateY(-1px);
+}
+
+ul#l > li > button:active {
+  transform: scale(0.95);
+}
+
+/* Keyframes */
+@keyframes monolithIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes beamDrift {
+  0% {
+    transform: translateX(-8%) rotate(-2deg);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(8%) rotate(2deg);
+    opacity: 1;
+  }
+}
+
+@keyframes eclipseBeat {
+  0%, 100% {
+    transform: translateX(-50%) scale(0.98);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateX(-50%) scale(1.045);
+    opacity: 0.95;
+  }
+}
+
+@keyframes edgeSweep {
+  0% {
+    background-position: -70% 0;
+    opacity: 0;
+  }
+  15%, 75% {
+    opacity: 1;
+  }
+  100% {
+    background-position: 170% 0;
+    opacity: 0;
+  }
+}
+
+@keyframes prismFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes facetPulse {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes liquidTitle {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 240% 50%;
+  }
+}
+
+@keyframes beacon {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.88);
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.35);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 5px rgba(255, 255, 255, 0);
+  }
+}
+
+@keyframes voidBreath {
+  0%, 100% {
+    opacity: 0.55;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  50% {
+    opacity: 1;
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+}
+
+@keyframes progressShimmer {
+  0% {
+    background-position: 220% 0;
+  }
+  100% {
+    background-position: -220% 0;
+  }
+}
+
+/* Mobile refinements */
+@media (max-width: 460px) {
+  body {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .shell {
+    padding: 22px 16px 20px;
+    border-radius: 18px;
+  }
+
+  header {
+    margin-bottom: 18px;
+    padding-bottom: 15px;
+  }
+
+  form#f button {
+    padding: 0 18px;
+  }
+
+  .vault-tag {
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+    padding: 4px 8px;
+  }
+}
+
+/* Accessibility: reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 </style>
-<h2>Prism</h2>
-<form id="f"><input id="u" type="url" placeholder="Paste a download link" required><button>Get</button></form>
-<small id="e">Files are saved to Download/Prism. Keep the app open while downloading.</small>
-<ul id="l"></ul>
+
+<div class="atmosphere" aria-hidden="true"></div>
+<div class="eclipse-ring" aria-hidden="true"></div>
+
+<main class="shell">
+  <header>
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <path d="M12 2.5L21.5 19.5H2.5L12 2.5Z" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"/>
+        <path class="facet-glint" d="M12 2.5L12 19.5M12 13L21.5 19.5M12 13L2.5 19.5" stroke="#d4d4d4" stroke-width="1" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <h2>Prism</h2>
+    <span class="vault-tag">Vault</span>
+  </header>
+
+  <form id="f"><input id="u" type="url" placeholder="Paste a download link" required><button>Get</button></form>
+  <small id="e">Files are saved to Download/Prism. Keep the app open while downloading.</small>
+  <ul id="l"></ul>
+</main>
+
 <script>
 const { invoke } = window.__TAURI__.core;
 const active = ['queued','connecting','downloading','retrying','processing'];
@@ -56,3 +749,4 @@ f.onsubmit = ev => {
 };
 setInterval(() => refresh().catch(say), 700);
 </script>
+</html>
