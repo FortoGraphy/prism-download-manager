@@ -190,7 +190,7 @@
     "mac-x64": /_x64\.dmg$/i,
     "deb": /_amd64\.deb$/i,
     "rpm": /\.x86_64\.rpm$/i,
-    "appimage": /\.AppImage$/i,
+    "appimage": /_amd64\.AppImage$/i,
     "ext-chromium": /^prism-chromium\.zip$/i,
     "ext-firefox": /^prism-firefox\.zip$/i,
     "sums": /^SHA256SUMS\.txt$/i

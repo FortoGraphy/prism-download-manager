@@ -84,9 +84,9 @@ Grab the file for your system from the **[latest release](https://github.com/For
 | **Windows** 10 / 11 | `Prism_<version>_x64-setup.exe` — recommended, no admin rights needed<br>`…_x64_en-US.msi` for all users · `…-windows-x64-portable.zip` for USB sticks |
 | **macOS** 11+ Apple Silicon | `Prism_<version>_aarch64.dmg` |
 | **macOS** 11+ Intel | `Prism_<version>_x64.dmg` |
-| **Ubuntu / Debian / Mint** | `Prism_<version>_amd64.deb` |
-| **Fedora / openSUSE** | `Prism-<version>-1.x86_64.rpm` |
-| **Any Linux** | `Prism_<version>_amd64.AppImage` |
+| **Ubuntu / Debian / Mint** | `Prism_<version>_amd64.deb` · ARM64: `…_arm64.deb` |
+| **Fedora / openSUSE** | `Prism-<version>-1.x86_64.rpm` · ARM64: `….aarch64.rpm` |
+| **Any Linux** | `Prism_<version>_amd64.AppImage` · ARM64: `…_aarch64.AppImage` |
 
 > **First start:** the installers are not code-signed (certificates cost money).
 > Windows: *More info → Run anyway*. macOS: run `xattr -dr com.apple.quarantine /Applications/Prism.app`
