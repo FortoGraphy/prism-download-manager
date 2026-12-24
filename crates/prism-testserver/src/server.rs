@@ -401,7 +401,13 @@ async fn handle(
                 None => status(StatusCode::BAD_REQUEST, "bad status code"),
             }
         }
-        "challenge" => challenge(),
+        "challenge" => {
+            // `?wait=<ms>`: a check that takes its time.
+            if let Some(ms) = query.get("wait").and_then(|w| w.parse().ok()) {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+            }
+            challenge()
+        }
         "hls" => hls_route(&state, &req, rest),
         "dash" => dash_route(&state, &req, rest),
         _ => status(StatusCode::NOT_FOUND, "not found"),

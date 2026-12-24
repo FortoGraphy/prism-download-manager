@@ -1633,6 +1633,16 @@ impl Core {
         n: &NewItem,
         settings: &Settings,
     ) -> Option<std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>> {
+        self.try_link_for(n, settings, TRY_LINK_TIME).await
+    }
+
+    /// [`Self::try_link`] with a limit of its own.
+    async fn try_link_for(
+        &self,
+        n: &NewItem,
+        settings: &Settings,
+        limit: std::time::Duration,
+    ) -> Option<std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>> {
         let get = n
             .method
             .as_deref()
@@ -1641,7 +1651,7 @@ impl Core {
         if !get || !http {
             return None;
         }
-        let tried = tokio::time::timeout(TRY_LINK_TIME, jobs::probe(self, n, settings))
+        let tried = tokio::time::timeout(limit, jobs::probe(self, n, settings))
             .await
             .ok();
         match &tried {
@@ -2262,7 +2272,9 @@ impl Core {
                         && msg.get("incognito").and_then(|v| v.as_bool()) == Some(false)
                         && !self.excluded_site(&[Some(&page_url), Some(&n.url)]);
                     let tried = if popup {
-                        self.try_link(&n, &settings).await
+                        // Nothing is downloading in the browser meanwhile: wait for the answer. A
+                        // refusal that comes too late would start a download that can only fail.
+                        self.try_link_for(&n, &settings, TRY_POPUP_LINK_TIME).await
                     } else {
                         None
                     };
@@ -2324,6 +2336,9 @@ impl Core {
 /// How long a browser download's link is tried before Prism takes it over: well inside the
 /// extension's hand-off timeout (5 s), after which it would keep the download in the browser.
 const TRY_LINK_TIME: std::time::Duration = std::time::Duration::from_millis(2500);
+
+/// The same for a video picked in the popup, which waits up to 25 s (the app may have to start).
+const TRY_POPUP_LINK_TIME: std::time::Duration = std::time::Duration::from_secs(10);
 
 const VIDEO_SITES: &[&str] = &[
     "youtube.com",
@@ -3687,7 +3702,8 @@ mod file_name_tests {
             assert!(reply.get("browserOnly").is_none());
         }
         assert_eq!(send("/challenge", false).await["accepted"], true);
-        for path in ["/challenge", "/status/403"] {
+        // A refusal that takes longer than a captured download may wait still counts.
+        for path in ["/challenge", "/status/403", "/challenge?wait=3000"] {
             let reply = send(path, true).await;
             assert_eq!(reply["accepted"], false);
             assert_eq!(reply["browserOnly"], true);

@@ -165,7 +165,7 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
         incognito,
       };
   if (popupMedia) msg.popupAssist = true;
-  const reply = await native.request(msg, { timeoutMs: popupMedia ? 15000 : actionTimeout() });
+  const reply = await native.request(msg, { timeoutMs: popupMedia ? 25_000 : actionTimeout() });
   if (popupMedia && reply.accepted === false && reply.browserOnly === true) {
     return assist(popupMedia, title, pageUrl);
   }
