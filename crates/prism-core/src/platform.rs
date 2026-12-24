@@ -305,3 +305,19 @@ mod tests {
         assert!(space.unwrap_or(0) > 0);
     }
 }
+
+/// Android apps can't shut down, suspend or wake the phone.
+#[cfg(target_os = "android")]
+mod imp {
+    use super::*;
+
+    pub fn power(_action: PowerAction) -> PResult<()> {
+        Err(PlatformError::Unsupported)
+    }
+
+    pub fn set_keep_awake(_on: bool) {}
+
+    pub fn schedule_wake(_unix_secs: i64) -> PResult<()> {
+        Err(PlatformError::Unsupported)
+    }
+}
