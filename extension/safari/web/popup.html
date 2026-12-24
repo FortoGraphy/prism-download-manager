@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Prism for Safari</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="url.js" defer></script>
+  <script src="native.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <img src="icons/icon-128.png" width="40" height="40" alt="">
+    <div>
+      <h1>Prism for Safari</h1>
+      <p id="status" role="status">Checking Prism…</p>
+    </div>
+  </header>
+  <form novalidate>
+    <label for="url">Download URL</label>
+    <input id="url" type="url" placeholder="Paste a direct file link" autocomplete="off" spellcheck="false" autocapitalize="off" required>
+    <button type="submit">
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true">
+        <path d="M8 1v9m-4-4 4 4 4-4M2 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/>
+      </svg>
+      <span>Download with Prism</span>
+    </button>
+    <p id="result" role="status" hidden></p>
+  </form>
+  <section>
+    <label for="capture">Capture file links
+      <input id="capture" type="checkbox" role="switch" aria-describedby="explain" disabled>
+    </label>
+    <p id="explain">Send clicks on archives, installers and download links to Prism on allowed sites. Hold Option to use Safari.</p>
+  </section>
+</body>
+</html>

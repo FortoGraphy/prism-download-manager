@@ -42,6 +42,11 @@ npx tauri build --target universal-apple-darwin
 Artifacts: `target/<target>/release/bundle/macos/Prism.app` and
 `target/<target>/release/bundle/dmg/Prism_<version>_<arch>.dmg`.
 
+### Optional Safari extension
+
+For a local build with Safari support, follow the [Safari extension instructions](../extension/safari/README.md).
+They package a signed extension in a copy of Prism.app and leave the normal build and updater artifacts unchanged.
+
 ## 3. What is macOS-specific (already implemented)
 
 | Area | Implementation |

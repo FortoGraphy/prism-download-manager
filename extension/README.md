@@ -1,6 +1,8 @@
 # Prism browser extension
 
-One TypeScript source, two Manifest V3 builds:
+[Safari on macOS](safari/README.md) has a separate, opt-in local build that embeds its native handler in Prism.app.
+
+The Chromium and Firefox builds share one TypeScript source:
 
 | Build | Background | Download capture |
 |---|---|---|
