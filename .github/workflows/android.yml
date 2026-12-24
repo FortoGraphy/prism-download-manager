@@ -23,15 +23,28 @@ jobs:
       - run: npm run tauri -- icon ../assets/brand/png/app-icon-1024.png
       - run: ./android/patch.sh
       - run: npm run tauri -- android build --apk --target aarch64
-      - name: Sign with a throwaway test key
+      - name: Sign with the release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Set the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets"
+            exit 1
+          fi
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*unsigned.apk' | head -1)
-          keytool -genkeypair -keystore test.jks -storepass android -keypass android \
-            -alias test -keyalg RSA -validity 10000 -dname CN=Test
+          key="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$key"
           "$tools/zipalign" -f -p 4 "$apk" aligned.apk
-          "$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out Prism-android-arm64.apk aligned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias prism \
+            --ks-pass env:KEYSTORE_PASSWORD --out Prism-android-arm64.apk aligned.apk
+          "$tools/apksigner" verify --print-certs Prism-android-arm64.apk
+          sha256sum Prism-android-arm64.apk > SHA256SUMS.txt
+          rm "$key"
       - uses: actions/upload-artifact@v4
         with:
           name: Prism-android-arm64
-          path: mobile/Prism-android-arm64.apk
+          path: |
+            mobile/Prism-android-arm64.apk
+            mobile/SHA256SUMS.txt

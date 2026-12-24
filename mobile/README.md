@@ -17,8 +17,9 @@ The **Android APK** workflow (`.github/workflows/android.yml`) builds it. It run
 pushes to `main` or `android` that touch `mobile/`, `crates/` or the workflow, and can
 be started by hand. Download the `Prism-android-arm64` artifact from the run.
 
-Each build is signed with a new throwaway key, so uninstall the old app before
-installing a new one. This clears the download list; downloaded files stay.
+Builds are signed with the key in the `ANDROID_KEYSTORE_BASE64` and
+`ANDROID_KEYSTORE_PASSWORD` repository secrets (key alias `prism`). Keep a private backup:
+without it, users must uninstall before they can update.
 
 ## Layout
 
