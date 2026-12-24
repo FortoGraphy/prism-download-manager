@@ -12,7 +12,7 @@ APPLE_SIGNING_IDENTITY="Apple Development" extension/safari/build.sh /Applicatio
 extension/safari/test.sh "$out/Prism.app"
 ```
 
-1. Quit Prism. Keep a backup of the original application, then move the new Prism.app into Applications. Launch Prism once.
+1. Quit Prism. Keep a backup of the original application, then move the new Prism.app to `/Applications/Prism.app`. Launch Prism once. The extension sandbox may prevent the helper from running in a user Applications folder or a temporary build directory.
 2. Open **Safari → Settings → Extensions**, check **Prism for Safari** and allow access on sites where you want to use it. Safari manages these permissions separately from Prism’s browser registration list.
 3. Right-click a download link and choose **Download with Prism**, or open the toolbar button to paste a direct file address.
 4. To try automatic capture, enable **Capture file links** in the popup and reload a permitted page. Click a ZIP link and check that only Prism offers to download it. Hold Option to leave a click in Safari. Turn off capture to return to manual handoff.
