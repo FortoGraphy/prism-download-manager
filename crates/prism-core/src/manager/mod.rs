@@ -134,6 +134,9 @@ pub(crate) struct Inner {
     pub data_dir: PathBuf,
     pub ipc: Mutex<Option<crate::ipc::IpcServer>>,
     pub clipboard: Mutex<Option<crate::clipboard::ClipboardMonitor>>,
+    /// Record power requests per test instance without calling the operating system.
+    #[cfg(test)]
+    pub power_requests: Mutex<Vec<crate::platform::PowerAction>>,
     pub post_action_cancel: Mutex<Option<tokio_util::sync::CancellationToken>>,
     /// Last time the browser extension talked to us (ms since epoch, 0 = never).
     pub ext_seen: std::sync::atomic::AtomicI64,
@@ -253,6 +256,8 @@ impl Core {
             data_dir: opts.data_dir.clone(),
             ipc: Mutex::new(None),
             clipboard: Mutex::new(None),
+            #[cfg(test)]
+            power_requests: Mutex::new(Vec::new()),
             post_action_cancel: Mutex::new(None),
             ext_seen: std::sync::atomic::AtomicI64::new(
                 std::fs::read_to_string(opts.data_dir.join("extension-seen"))
