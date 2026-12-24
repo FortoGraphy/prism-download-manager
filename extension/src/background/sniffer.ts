@@ -7,6 +7,7 @@
 import { api } from '../shared/api';
 import { type MediaItem, addMedia, classifyMedia, isIgnoredMediaUrl, mediaKey, mediaName, qualityFromUrl, streamRowCount, totalSize } from '../shared/media';
 import { setTabCount } from './badge';
+import { playerEndpoint } from './player';
 import { requestById } from './requests';
 
 const SNIFF_TYPES = ['media', 'xmlhttprequest', 'other', 'object', 'main_frame', 'sub_frame'] as chrome.webRequest.ResourceType[];
@@ -99,7 +100,32 @@ function header(headers: chrome.webRequest.HttpHeader[] | undefined, name: strin
   return headers?.find((h) => h.name.toLowerCase() === name)?.value;
 }
 
+/**
+ * A media player can start a new request for the redirected address. Match within one tab and
+ * frame, and require a successful media response.
+ */
+const REDIRECT_TTL_MS = 15_000;
+const redirects = new Map<string, { tab: number; frame: number; from: string; at: number }>();
+const redirectKey = (tab: number, frame: number, url: string) => JSON.stringify([tab, frame, url]);
+
+/** A new document in a frame (the whole tab for the top one): its earlier redirects are over. */
+function forgetRedirects(tab: number, frame = 0): void {
+  for (const [k, r] of redirects) if (r.tab === tab && (frame === 0 || r.frame === frame)) redirects.delete(k);
+}
+
 export function initSniffer(): void {
+  api.webRequest.onBeforeRedirect.addListener(d => {
+    if (d.tabId < 0 || !d.redirectUrl.startsWith('https:')) return;
+    const from = requestById(d.requestId)?.originalUrl ?? d.url;
+    if (!playerEndpoint(from)) return;
+    const key = redirectKey(d.tabId, d.frameId, d.redirectUrl);
+    const prev = redirects.get(key);
+    const at = Date.now();
+    const ambiguous = prev && at - prev.at < REDIRECT_TTL_MS && prev.from !== from;
+    redirects.delete(key);
+    redirects.set(key, { tab: d.tabId, frame: d.frameId, from: ambiguous ? '' : from, at });
+    if (redirects.size > 100) redirects.delete(redirects.keys().next().value!);
+  }, { urls: ['<all_urls>'], types: SNIFF_TYPES });
   api.webRequest.onHeadersReceived.addListener(
     (d) => {
       if (d.tabId < 0 || d.statusCode < 200 || d.statusCode >= 300) return;
@@ -110,11 +136,16 @@ export function initSniffer(): void {
       // A top-level HTML-ish navigation is never media; a direct .mp4 navigation is.
       const size = totalSize(d.statusCode, header(d.responseHeaders, 'content-length'), header(d.responseHeaders, 'content-range'));
       const req = requestById(d.requestId);
+      const redirect = redirects.get(redirectKey(d.tabId, d.frameId, d.url));
+      const originalUrl = (req?.tabId === d.tabId && req.frameId === d.frameId && req.url === d.url
+        ? req.originalUrl : undefined) ?? (redirect && Date.now() - redirect.at < REDIRECT_TTL_MS ? redirect.from : undefined);
       const headers: Record<string, string> = {};
       if (req?.referer) headers.Referer = req.referer;
       if (req?.origin) headers.Origin = req.origin;
       const item: MediaItem = {
         key: mediaKey(d.url),
+        ...(originalUrl && originalUrl !== d.url && originalUrl.startsWith('https:') &&
+          cls.streamKind === 'direct' ? { originalUrl } : {}),
         url: d.url,
         kind: cls.kind,
         streamKind: cls.streamKind,
@@ -136,6 +167,7 @@ export function initSniffer(): void {
 
   // New document in the tab → forget the previous page's media.
   api.webNavigation?.onCommitted.addListener((d) => {
+    forgetRedirects(d.tabId, d.frameId);
     if (d.frameId !== 0) return;
     pages.set(d.tabId, pageOf(d.url));
     clearTab(d.tabId, d.url);
@@ -151,6 +183,7 @@ export function initSniffer(): void {
     if (before !== undefined && before !== page) clearTab(d.tabId, d.url);
   });
   api.tabs.onRemoved.addListener((tabId) => {
+    forgetRedirects(tabId);
     tabs.delete(tabId);
     pages.delete(tabId);
     session?.remove(keyFor(tabId)).catch(() => {});
