@@ -128,6 +128,18 @@ fn file_size(p: &Path) -> u64 {
     std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
 }
 
+impl MediaJobs {
+    /// Whether a conversion runs or waits.
+    pub(crate) fn is_running(&self) -> bool {
+        self.jobs.lock().iter().any(|j| {
+            !matches!(
+                j.state,
+                JobState::Done | JobState::Failed | JobState::Cancelled
+            )
+        })
+    }
+}
+
 impl Core {
     fn media(&self) -> &MediaJobs {
         &self.0.media

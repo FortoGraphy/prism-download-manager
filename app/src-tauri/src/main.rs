@@ -7,6 +7,8 @@ mod announcements;
 mod appimage;
 mod commands;
 #[cfg(windows)]
+mod cpu_env;
+#[cfg(windows)]
 mod dragged;
 mod i18n;
 mod integration;
@@ -19,6 +21,7 @@ mod windows;
 
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::manager::{Core, CoreOptions, NewItem};
+use prism_core::model::PostAction;
 use prism_core::settings::Settings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
@@ -49,6 +52,8 @@ fn leave_windows_folder() {
 }
 
 fn main() {
+    #[cfg(windows)]
+    cpu_env::restore();
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
     // half drawn or no longer redrawn on KDE Plasma (Intel), Hyprland (AMD) and XWayland. A
@@ -328,6 +333,8 @@ fn main() {
             commands::stop_queue,
             commands::next_schedule_runs,
             commands::cancel_post_action,
+            commands::when_done,
+            commands::set_when_done,
             commands::upsert_category,
             commands::delete_category,
             commands::grabber_projects,
@@ -835,6 +842,17 @@ fn encode_path(s: &str) -> String {
 
 fn spawn_event_forwarder(app: AppHandle, core: Core) {
     let mut rx = core.subscribe();
+    // "Remove finished downloads from the list: as soon as they finish" (#492), but not while a
+    // window still shows one (its buttons need it in the list).
+    let (handle, list) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let open: Vec<String> = handle.webview_windows().into_keys().collect();
+            list.remove_just_finished(|id| open.iter().any(|label| label.ends_with(id)))
+                .await;
+        }
+    });
     tauri::async_runtime::spawn(async move {
         let mut was_active = None::<bool>;
         let mut last_tooltip = std::time::Instant::now();
@@ -1054,6 +1072,7 @@ fn side_effects(
                 // done instead of a dialog for every config file and weights part.
             } else if settings.general.show_completion_dialog
                 && !(settings.general.completion_window_in_background_only && main_in_view(app))
+                && !(settings.general.no_completion_window_for_queues && item.queue_id.is_some())
                 && windows::count(app, "complete") < MAX_DOWNLOAD_WINDOWS
             {
                 let _ = windows::open(app, "complete", Some(&item.id));
@@ -1094,6 +1113,17 @@ fn side_effects(
             "Queue finished",
             &i18n::tr("{name} has no more downloads.", &[("name", name)]),
         ),
+        // The countdown shows in the main window; with that one closed, a notification says it.
+        CoreEvent::PostActionPending { action, seconds } if !main_in_view(app) => {
+            let text = match action {
+                PostAction::Sleep => "The computer will sleep in {secs} s",
+                PostAction::Hibernate => "The computer will hibernate in {secs} s",
+                PostAction::Shutdown => "The computer will shut down in {secs} s",
+                _ => return,
+            };
+            let title = i18n::tr(text, &[("secs", &seconds.to_string())]);
+            notify(&title, &i18n::tr("Open Prism to cancel it.", &[]));
+        }
         CoreEvent::Notify { title, body } => notify(title, body),
         CoreEvent::LeftToBrowser { host } => notify(
             "Downloading in the browser",

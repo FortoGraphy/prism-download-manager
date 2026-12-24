@@ -422,6 +422,9 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             {s.general.showCompletionDialog && (
               <Toggle title={t("Only while the main window is closed")} hint={t("With the list on screen, downloads show there")} value={s.general.completionWindowInBackgroundOnly} onChange={(v) => save({ general: { completionWindowInBackgroundOnly: v } })} />
             )}
+            {s.general.showCompletionDialog && (
+              <Toggle title={t("Not for downloads in a queue")} hint={t("They finish with a notification instead")} value={s.general.noCompletionWindowForQueues ?? false} onChange={(v) => save({ general: { noCompletionWindowForQueues: v } })} />
+            )}
           </Group>
           <Group title={t("Deleting")}>
             <Toggle title={t("Confirm before deleting")} value={s.general.confirmDelete} onChange={(v) => save({ general: { confirmDelete: v } })} />
@@ -439,13 +442,14 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
             <Row title={t("Remove finished downloads from the list")} hint={t("Their files stay, and so do downloads kept with Keep in list")}>
               <Select
                 label={t("Remove finished downloads from the list")}
-                value={String(s.general.removeFinishedAfterDays ?? 0)}
+                value={s.general.removeFinishedAtOnce ? "now" : String(s.general.removeFinishedAfterDays ?? 0)}
                 onChange={async (v) => {
-                  await patchSettings({ general: { removeFinishedAfterDays: Number(v) } });
+                  await patchSettings({ general: { removeFinishedAtOnce: v === "now", removeFinishedAfterDays: v === "now" ? 0 : Number(v) } });
                   void api.removeOldFinished().catch(() => {});
                 }}
                 options={[
                   { value: "0", label: t("Never") },
+                  { value: "now", label: t("Right away") },
                   { value: "1", label: t("After a day") },
                   { value: "7", label: t("After a week") },
                   { value: "30", label: t("After a month") },
@@ -558,6 +562,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
         </Group>
         <Group title={t("Torrents")}>
           <FolderRow title={t("Folder for torrents")} hint={t("Not set = by category, like other downloads")} value={s.connection.torrentFolder ?? ""} onPick={(v) => save({ connection: { torrentFolder: v } })} />
+          <Toggle title={t("A folder for each torrent")} hint={t("Off = the files go straight into the save folder, unless something there has the same name")} value={!s.connection.torrentNoFolder} onChange={(v) => save({ connection: { torrentNoFolder: !v } })} />
           <FolderRow title={t("Watched folder")} hint={t("New .torrent files in it are added and start by themselves")} value={s.connection.torrentWatch ?? ""} onPick={(v) => save({ connection: { torrentWatch: v } })} />
           <Row title={t("Port for other peers")} hint={t("0 = automatic. Set the port your router or VPN forwards; Prism uses it after a restart")}>
             <NumberField value={s.connection.torrentPort ?? 0} min={0} max={65535} label={t("Port for other peers")} onCommit={(v) => save({ connection: { torrentPort: v } })} width={90} />
@@ -596,6 +601,23 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
               <Row title={t("Password")}>
                 <TextField value={s.proxy.password} onCommit={(v) => save({ proxy: { password: v } })} label={t("Proxy password")} type="password" />
               </Row>
+              <Row title={t("Use the proxy for")}>
+                <Segmented
+                  size="sm"
+                  label={t("Use the proxy for")}
+                  value={s.proxy.onlyListed ? "listed" : "all"}
+                  onChange={(v) => save({ proxy: { onlyListed: v === "listed" } })}
+                  options={[
+                    { value: "all", label: t("All sites") },
+                    { value: "listed", label: t("Only listed sites") },
+                  ]}
+                />
+              </Row>
+              {s.proxy.onlyListed && (
+                <Row title={t("Sites that use the proxy")} hint={t("An address covers its subdomains too. With nothing listed, all sites use the proxy")} align="start">
+                  <ListField value={s.proxy.onlyFor ?? []} onCommit={(v) => save({ proxy: { onlyFor: v } })} label={t("Sites that use the proxy")} placeholder="youtube.com, example.org" rows={3} />
+                </Row>
+              )}
               <Row title={t("Bypass for")} hint={t("Hosts that connect directly")} align="start">
                 <ListField value={s.proxy.bypass} onCommit={(v) => save({ proxy: { bypass: v } })} label={t("Proxy bypass")} placeholder="localhost, *.lan" rows={2} />
               </Row>
@@ -1146,6 +1168,7 @@ function SpeedQueues({ s }: { s: Settings }) {
     <>
       <Group title={t("Global speed limiter")}>
         <Toggle title={t("Limit total download speed")} hint={IS_MAC ? t("Quick toggle: ⌘L or the toolbar") : t("Quick toggle: Ctrl+L or the toolbar")} value={s.downloads.speedLimiterEnabled} onChange={(v) => save({ downloads: { speedLimiterEnabled: v } })} />
+        <Toggle title={t("Start with the limiter off")} hint={t("Even if it was on when Prism closed")} value={s.downloads.limiterOffOnStart ?? false} onChange={(v) => save({ downloads: { limiterOffOnStart: v } })} />
         <Row title={t("Limit")}>
           <RateField value={s.downloads.speedLimit} onCommit={(v) => save({ downloads: { speedLimit: v } })} label={t("Speed limit")} width={150} />
         </Row>
@@ -1456,6 +1479,10 @@ function Video({ s }: { s: Settings }) {
         <Row title={t("Container")}>
           <Segmented size="sm" label={t("Container")} value={s.video.container} onChange={(v) => save({ video: { container: v } })} options={["mp4", "mkv", "webm"].map((c) => ({ value: c, label: c.toUpperCase() }))} />
         </Row>
+        <Toggle title={t("Save {format} downloads as MP4", { format: "TS, MKV" })} hint={t("Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.")} value={s.video.remuxToMp4 ?? false} onChange={(v) => save({ video: { remuxToMp4: v, ...(!v && { removeAfterRemux: false }) } })} />
+        {s.video.remuxToMp4 && (
+          <Toggle title={t("Permanently delete the original after verifying the MP4")} value={s.video.removeAfterRemux ?? false} onChange={(v) => save({ video: { removeAfterRemux: v } })} />
+        )}
         <Row title={t("Audio format")}>
           <Segmented size="sm" label={t("Audio format")} value={s.video.audioFormat} onChange={(v) => save({ video: { audioFormat: v } })} options={["mp3", "m4a", "opus", "flac"].map((c) => ({ value: c, label: c.toUpperCase() }))} />
         </Row>

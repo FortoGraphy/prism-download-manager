@@ -295,3 +295,120 @@ async fn deleting_with_files_deletes_the_torrents_files_only() {
     assert!(s.dl().exists(), "never the download folder itself");
     s.core.shutdown().await;
 }
+
+/// #487: with "A folder for each torrent" off, the files go straight into the save folder, next
+/// to what is there. Deleting and moving touch the torrent's own files only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_torrent_without_its_own_folder_leaves_other_files_alone() {
+    let s = Setup::new().await;
+    s.core
+        .update_settings(&serde_json::json!({"connection": {"torrentNoFolder": true}}))
+        .unwrap();
+    let (a, b) = (contents(21, PIECE), contents(22, PIECE));
+    let source = torrent("album", &[("one.bin", a.clone()), ("two.bin", b.clone())]);
+    s.write("mine.txt", b"mine");
+    // Somebody else's folder that is called like the torrent.
+    s.write("album/other.txt", b"other");
+    let id = s.add(&source, "album", None);
+    // Nothing can be fetched here: the files the session made are filled in and checked again.
+    s.until("not placed", |c| {
+        c.item(&id)
+            .is_some_and(|i| jobs::torrent_hash(&i).is_some())
+    })
+    .await;
+    assert!(jobs::torrent_flat(&s.core.item(&id).unwrap()));
+    s.until("no files", |_| s.dl().join("two.bin").exists())
+        .await;
+    s.core.pause_items(std::slice::from_ref(&id));
+    s.until("not paused", |c| {
+        c.item(&id).is_some_and(|i| i.status == Status::Paused)
+    })
+    .await;
+    // The folder of one that has started can't be changed.
+    let to = |dir: PathBuf| ItemPatch {
+        save_dir: Some(dir),
+        ..Default::default()
+    };
+    assert!(s.core.update_item(&id, to(s.dl().join("x"))).is_err());
+    let hash = hash_of(&s.core, &id).unwrap();
+    s.core
+        .0
+        .torrent
+        .get()
+        .unwrap()
+        .remove(&hash, false)
+        .await
+        .unwrap();
+    s.write("one.bin", &a);
+    s.write("two.bin", &b);
+    s.core.start_items(std::slice::from_ref(&id));
+    s.completed(&id).await;
+    assert!(jobs::torrent_flat(&s.core.item(&id).unwrap()));
+    assert!(!s.dl().join("album/one.bin").exists());
+
+    // Moving: refused when a name is taken there, otherwise every file goes.
+    s.write("full/two.bin", b"taken");
+    assert!(s.core.update_item(&id, to(s.dl().join("full"))).is_err());
+    assert!(s.dl().join("one.bin").exists() && s.dl().join("two.bin").exists());
+    s.core.update_item(&id, to(s.dl().join("new"))).unwrap();
+    assert!(s.dl().join("new/one.bin").exists() && s.dl().join("new/two.bin").exists());
+    assert!(!s.dl().join("one.bin").exists());
+
+    s.write("new/album/keep.txt", b"keep");
+    s.write("new/neighbour.txt", b"n");
+    s.core
+        .delete_items(std::slice::from_ref(&id), true, true)
+        .await
+        .unwrap();
+    assert!(!s.dl().join("new/one.bin").exists() && !s.dl().join("new/two.bin").exists());
+    for kept in [
+        "mine.txt",
+        "album/other.txt",
+        "full/two.bin",
+        "new/album/keep.txt",
+        "new/neighbour.txt",
+    ] {
+        assert!(s.dl().join(kept).exists(), "{kept}");
+    }
+    s.core.shutdown().await;
+}
+
+/// #487: the session writes over files, so a torrent whose names are taken gets its own folder,
+/// and so does one that was added with a folder before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_torrent_whose_names_are_taken_gets_its_own_folder() {
+    let s = Setup::new().await;
+    s.core
+        .update_settings(&serde_json::json!({"connection": {"torrentNoFolder": true}}))
+        .unwrap();
+    let (a, b) = (contents(31, PIECE), contents(32, PIECE));
+    let placed = |id: &str| {
+        let id = id.to_string();
+        move |c: &Core| {
+            c.item(&id)
+                .is_some_and(|i| jobs::torrent_hash(&i).is_some())
+        }
+    };
+    // A file of that name is there.
+    s.write("readme.bin", b"mine");
+    let first = torrent("first", &[("readme.bin", a.clone()), ("f.bin", b.clone())]);
+    let first = s.add(&first, "first", None);
+    s.until("first", placed(&first)).await;
+    assert!(!jobs::torrent_flat(&s.core.item(&first).unwrap()));
+    assert_eq!(std::fs::read(s.dl().join("readme.bin")).unwrap(), b"mine");
+    // Two torrents with the same names: one of them.
+    let second = torrent("second", &[("same.bin", a.clone()), ("s.bin", b.clone())]);
+    let third = torrent("third", &[("same.bin", b.clone()), ("t.bin", a.clone())]);
+    let second = s.add(&second, "second", None);
+    let third = s.add(&third, "third", None);
+    s.until("second", placed(&second)).await;
+    s.until("third", placed(&third)).await;
+    let flat = [&second, &third].map(|id| jobs::torrent_flat(&s.core.item(id).unwrap()));
+    assert_eq!(flat.iter().filter(|f| **f).count(), 1, "{flat:?}");
+    // One file has no folder anyway.
+    let single = torrent("single.bin", &[("single.bin", a.clone())]);
+    let single = s.add(&single, "single.bin", None);
+    s.until("single", placed(&single)).await;
+    assert!(!jobs::torrent_flat(&s.core.item(&single).unwrap()));
+    s.core.shutdown().await;
+}

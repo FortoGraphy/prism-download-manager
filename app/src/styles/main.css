@@ -368,6 +368,10 @@
 .sb.down b { color: var(--accent); }
 .sb--btn { height: 22px; padding: 0 6px; margin: 0 -6px; border-radius: 6px; color: inherit; font: inherit; }
 .sb--btn:hover { background: var(--state-hover); color: var(--text-secondary); }
+/* Something that changes how downloads go is on: a speed limit (#478), a shutdown at the end. */
+.sb--btn.is-on, .sb--btn.is-on:hover { background: var(--accent-soft); color: var(--accent); }
+.sb--btn.is-on { margin: 0; }
+.sb--btn.is-on b { color: inherit; }
 .sb.ok { color: var(--success); }
 .sb.warn { color: var(--warning); }
 

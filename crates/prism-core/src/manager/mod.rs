@@ -14,6 +14,7 @@ mod jobs;
 mod peek;
 mod queues;
 mod received;
+mod remux;
 mod watch;
 
 pub(crate) use capture::wildcard;
@@ -113,6 +114,8 @@ pub(crate) struct State {
     pub video_probes: HashMap<String, (std::time::Instant, serde_json::Value)>,
     pub grabbers: HashMap<String, crate::grabber::CancelFlag>,
     pub speed_history: HashMap<String, VecDeque<u64>>,
+    /// The speed shown for each running item (see [`ShownSpeed`]).
+    pub shown_speed: HashMap<String, ShownSpeed>,
     /// Items whose row must be persisted at the next checkpoint.
     pub dirty: HashSet<String>,
     /// Queues that were running in the previous tick (to detect "queue finished").
@@ -134,7 +137,12 @@ pub(crate) struct Inner {
     pub data_dir: PathBuf,
     pub ipc: Mutex<Option<crate::ipc::IpcServer>>,
     pub clipboard: Mutex<Option<crate::clipboard::ClipboardMonitor>>,
+    /// Power requests of a test, instead of the operating system.
+    #[cfg(test)]
+    pub power_requests: Mutex<Vec<crate::platform::PowerAction>>,
     pub post_action_cancel: Mutex<Option<tokio_util::sync::CancellationToken>>,
+    /// What happens once every download is done (#467); see `queues.rs`.
+    pub when_done: Mutex<queues::WhenDone>,
     /// Last time the browser extension talked to us (ms since epoch, 0 = never).
     pub ext_seen: std::sync::atomic::AtomicI64,
     /// ffmpeg resolved by the video service (managed or system), for the engine's remuxer.
@@ -165,10 +173,15 @@ impl Core {
         let db = Db::open(&opts.data_dir.join("prism.db")).context("open database")?;
         restrict_permissions(&opts.data_dir);
 
-        let settings: Settings = db
+        let mut settings: Settings = db
             .get_setting("settings")?
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        // A limit left on when Prism closed doesn't slow down the next start (#478).
+        if settings.downloads.limiter_off_on_start && settings.downloads.speed_limiter_enabled {
+            settings.downloads.speed_limiter_enabled = false;
+            db.set_setting("settings", &serde_json::to_string(&settings)?)?;
+        }
 
         let mut categories = db.categories()?;
         if categories.is_empty() {
@@ -200,6 +213,13 @@ impl Core {
                     interrupted.push((item.id.clone(), item.status == Status::Queued));
                 }
                 item.status = Status::Paused;
+                // Closed while a whole file was being made into an MP4 (#437): it is finished,
+                // there is nothing to download again.
+                if !settings.antivirus.enabled && remux::was_cut_short(&item, &settings.video) {
+                    interrupted.retain(|(id, _)| *id != item.id);
+                    item.status = Status::Completed;
+                    item.finished_at = Some(now_ms());
+                }
                 db.upsert_download(&item)?;
             }
             if extract::interrupted(&mut item) {
@@ -235,6 +255,7 @@ impl Core {
             video_probes: HashMap::new(),
             grabbers: HashMap::new(),
             speed_history: HashMap::new(),
+            shown_speed: HashMap::new(),
             dirty: HashSet::new(),
             queue_was_busy: HashSet::new(),
             starting: HashSet::new(),
@@ -253,7 +274,10 @@ impl Core {
             data_dir: opts.data_dir.clone(),
             ipc: Mutex::new(None),
             clipboard: Mutex::new(None),
+            #[cfg(test)]
+            power_requests: Mutex::new(Vec::new()),
             post_action_cancel: Mutex::new(None),
+            when_done: Default::default(),
             ext_seen: std::sync::atomic::AtomicI64::new(
                 std::fs::read_to_string(opts.data_dir.join("extension-seen"))
                     .ok()
@@ -561,6 +585,16 @@ impl Core {
             return Err(anyhow!("Pause the download before renaming or moving it"));
         }
         let current = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
+        // Its files are in the folder next to others (#487), and the session knows them there.
+        if current.status != Status::Completed
+            && jobs::torrent_flat(&current)
+            && patch
+                .save_dir
+                .as_ref()
+                .is_some_and(|d| *d != current.save_dir)
+        {
+            return Err(anyhow!("A torrent that has started stays in its folder"));
+        }
         // Moving/renaming a finished file moves it on disk too.
         if current.status == Status::Completed
             && (patch.file_name.is_some() || patch.save_dir.is_some())
@@ -569,7 +603,11 @@ impl Core {
             let to_dir = patch.save_dir.clone().unwrap_or(current.save_dir.clone());
             let to_name = patch.file_name.clone().unwrap_or(current.file_name.clone());
             let to = to_dir.join(sanitize_name(&to_name));
-            if from.exists() && from != to {
+            if jobs::torrent_flat(&current) {
+                if to_dir != current.save_dir {
+                    move_torrent_files(&current, &to_dir)?;
+                }
+            } else if from.exists() && from != to {
                 std::fs::create_dir_all(&to_dir)?;
                 move_file(&from, &to)?;
             }
@@ -797,11 +835,30 @@ impl Core {
     /// longer ago leave the list. Their files stay, and so do downloads kept with "Keep in list".
     /// Returns how many left.
     pub async fn remove_old_finished(&self) -> usize {
-        let days = self.settings().general.remove_finished_after_days;
-        if days == 0 {
+        let general = self.settings().general;
+        let days = general.remove_finished_after_days;
+        // "As soon as they finish" knows the open windows: `remove_just_finished`.
+        if days == 0 || general.remove_finished_at_once {
             return 0;
         }
-        let cutoff = now_ms() - i64::from(days) * 86_400_000;
+        self.remove_finished(now_ms() - i64::from(days) * 86_400_000, |_| false)
+            .await
+    }
+
+    /// "Remove finished downloads from the list: as soon as they finish" (#492). The app calls it
+    /// every few seconds and names the downloads one of its windows still shows. A download stays
+    /// for [`JUST_FINISHED_MS`]: its notification can be clicked meanwhile.
+    pub async fn remove_just_finished(&self, shown: impl Fn(&str) -> bool) -> usize {
+        if !self.settings().general.remove_finished_at_once {
+            return 0;
+        }
+        self.remove_finished(now_ms() - JUST_FINISHED_MS, shown)
+            .await
+    }
+
+    /// Takes the downloads that finished before `cutoff` off the list, except for those kept with
+    /// "Keep in list", those being extracted and those `keep` names. Returns how many left.
+    async fn remove_finished(&self, cutoff: i64, keep: impl Fn(&str) -> bool) -> usize {
         let old: Vec<String> = {
             let st = self.0.state.lock();
             st.items
@@ -811,6 +868,8 @@ impl Core {
                         && !i.trashed
                         && !i.pinned
                         && i.finished_at.is_some_and(|f| f < cutoff)
+                        && !extract::is_extracting(i)
+                        && !keep(&i.id)
                 })
                 .map(|i| i.id.clone())
                 .collect()
@@ -820,10 +879,7 @@ impl Core {
         }
         match self.delete_items(&old, false, true).await {
             Ok(()) => {
-                tracing::info!(
-                    "removed {} finished downloads older than {days} days",
-                    old.len()
-                );
+                tracing::info!("removed {} finished downloads from the list", old.len());
                 old.len()
             }
             Err(e) => {
@@ -965,12 +1021,70 @@ impl Core {
             && let Some(meta) = jobs::torrent_layout(item)
         {
             let dir = item.save_dir.clone();
+            let flat = jobs::torrent_flat(item);
+            let mine = jobs::torrent_own_files(item);
             let _ = tokio::task::spawn_blocking(move || {
-                let all: Vec<usize> = meta.files.iter().map(|f| f.index).collect();
-                prism_torrent::delete_files(&dir, &meta, &all);
+                let mut all: Vec<usize> = meta.files.iter().map(|f| f.index).collect();
+                // In a folder shared with other files, one it never downloaded isn't its own.
+                if let (true, Some(mine)) = (flat, mine) {
+                    all.retain(|i| mine.contains(i));
+                }
+                prism_torrent::delete_files(&dir, &meta, &all, flat);
             })
             .await;
         }
+    }
+
+    /// Whether the files of the torrent `id`, about to be added, go straight into its save folder
+    /// (Settings › Connection, #487), noted with the item so a later start, "Download again" and
+    /// deleting it find them. A torrent gets its own folder all the same when a file there, or
+    /// one of another such torrent that is still downloading, has a name of its files: the
+    /// session would write over it.
+    pub(crate) fn place_torrent(&self, id: &str, meta: &prism_torrent::TorrentMeta) -> bool {
+        let mut st = self.0.state.lock();
+        let wanted = st.settings.connection.torrent_no_folder && meta.files.len() > 1;
+        let Some(item) = st.items.get(id) else {
+            return false;
+        };
+        // Decided before, or added by a Prism that always made a folder.
+        let request = item.request.as_ref();
+        if request.is_some_and(|r| r.get("flat").is_some() || r.get("infoHash").is_some()) {
+            return jobs::torrent_flat(item);
+        }
+        let flat = wanted && {
+            let dir = item.save_dir.clone();
+            let mine = prism_torrent::file_paths(&dir, meta, true);
+            let taken = |p: &Path| {
+                p.symlink_metadata().is_ok()
+                    || p.ancestors()
+                        .skip(1)
+                        .take_while(|a| *a != dir)
+                        .any(|a| a.is_file())
+            };
+            let others: HashSet<_> = st
+                .items
+                .values()
+                .filter(|o| o.id != id && o.status != Status::Completed && jobs::torrent_flat(o))
+                .filter_map(|o| Some((o, jobs::torrent_layout(o)?)))
+                .flat_map(|(o, m)| prism_torrent::file_paths(&o.save_dir, &m, true))
+                .map(|p| path_key(&p))
+                .collect();
+            !mine.is_empty()
+                && !mine
+                    .iter()
+                    .any(|p| taken(p) || others.contains(&path_key(p)))
+        };
+        if let Some(r) = st.items.get_mut(id).and_then(|i| i.request.as_mut())
+            && let Some(obj) = r.as_object_mut()
+        {
+            obj.insert("flat".into(), serde_json::json!(flat));
+            // A magnet link's file names, for the torrents added right after this one.
+            if flat {
+                obj.insert("layout".into(), serde_json::json!(meta));
+            }
+        }
+        st.dirty.insert(id.to_string());
+        flat
     }
 
     /// Whether another download in the list (not finished, not in the trash) has this torrent.
@@ -1069,7 +1183,13 @@ impl Core {
             segments: job
                 .map(|j| j.segments())
                 .unwrap_or_else(|| jobs::stored_segments(&item)),
-            progress: job.map(|j| j.progress(&item)),
+            progress: job.map(|j| {
+                let mut p = j.progress(&item);
+                if let Some(shown) = st.shown_speed.get(id) {
+                    shown.show(&mut p);
+                }
+                p
+            }),
             speed_history: st
                 .speed_history
                 .get(id)
@@ -1087,7 +1207,15 @@ impl Core {
         let core = self.clone();
         tokio::spawn(async move {
             while let Some(outcome) = outcomes.recv().await {
-                core.handle_outcome(outcome).await;
+                // A large remux must not delay unrelated job outcomes.
+                if let jobs::JobResult::Completed { path, .. } = &outcome.result
+                    && remux::format(path, &core.0.state.lock().settings.video).is_some()
+                {
+                    let worker = core.clone();
+                    tokio::spawn(async move { worker.handle_outcome(outcome).await });
+                } else {
+                    core.handle_outcome(outcome).await;
+                }
             }
         });
         // Live progress at 4 Hz, speed history at 2 Hz.
@@ -1133,7 +1261,7 @@ impl Core {
                 let Some(item) = st.items.get(&id).cloned() else {
                     continue;
                 };
-                let p = st.jobs[&id].progress(&item);
+                let mut p = st.jobs[&id].progress(&item);
                 if sample_history {
                     let h = st.speed_history.entry(id.clone()).or_default();
                     h.push_back(p.speed);
@@ -1141,6 +1269,10 @@ impl Core {
                         h.pop_front();
                     }
                 }
+                st.shown_speed
+                    .entry(id.clone())
+                    .or_default()
+                    .apply(&mut p, std::time::Instant::now());
                 if let Some(item) = st.items.get_mut(&id) {
                     item.downloaded = p.downloaded;
                     if p.size.is_some() {
@@ -1153,6 +1285,8 @@ impl Core {
                 st.dirty.insert(id.clone());
                 out.push(p);
             }
+            let st = &mut *st;
+            st.shown_speed.retain(|id, _| st.jobs.contains_key(id));
             out
         };
         if !progress.is_empty() {
@@ -1221,14 +1355,58 @@ impl Core {
                     i.resume = None;
                 });
                 let av = self.settings().antivirus;
-                let scan = crate::antivirus::scan(&av, &path).await;
+                // A torrent without a folder of its own: its files are scanned and marked one by
+                // one, there's nothing else to point at (#487).
+                let flat = self
+                    .item(&id)
+                    .filter(jobs::torrent_flat)
+                    .and_then(|i| Some((jobs::torrent_layout(&i)?, i.save_dir)))
+                    .map(|(meta, dir)| {
+                        let mut files = prism_torrent::file_paths(&dir, &meta, true);
+                        files.retain(|f| f.is_file());
+                        (dir, files)
+                    });
+                // Folders in the torrent are scanned whole.
+                let mut to_scan = match &flat {
+                    Some((dir, files)) => files
+                        .iter()
+                        .filter_map(|f| f.strip_prefix(dir).ok()?.components().next())
+                        .map(|first| dir.join(first))
+                        .collect(),
+                    None => vec![path.clone()],
+                };
+                to_scan.dedup();
+                let mut scan = crate::antivirus::ScanResult::Skipped;
+                for part in &to_scan {
+                    scan = crate::antivirus::scan(&av, part).await;
+                    if matches!(scan, crate::antivirus::ScanResult::Infected { .. }) {
+                        break;
+                    }
+                }
                 let error = match &scan {
                     crate::antivirus::ScanResult::Infected { detail } => {
                         Some(format!("Antivirus: threat detected\n{detail}"))
                     }
                     _ => None,
                 };
+                let converted = if matches!(
+                    scan,
+                    crate::antivirus::ScanResult::Clean | crate::antivirus::ScanResult::Skipped
+                ) {
+                    self.remux_download(&id, &path, size).await
+                } else {
+                    None
+                };
+                if self.started_again(&id, outcome.serial) {
+                    return;
+                }
+                let path = converted.as_ref().map_or(path, |r| r.path.clone());
                 let item = self.with_item(&id, |i| {
+                    if let Some(remux) = &converted {
+                        i.file_name = path.file_name().unwrap().to_string_lossy().into_owned();
+                        i.size = Some(remux.size);
+                        i.downloaded = remux.size;
+                    }
                     i.finished_at = Some(now_ms());
                     if let Some(e) = &error {
                         i.status = Status::Failed;
@@ -1254,16 +1432,23 @@ impl Core {
                     let s = self.settings();
                     if item.status == Status::Completed
                         && s.downloads.mark_of_the_web
-                        && !matches!(item.kind, ItemKind::Http | ItemKind::Ftp)
+                        && (converted.is_some()
+                            || !matches!(item.kind, ItemKind::Http | ItemKind::Ftp))
                     {
                         // The Mark of the Web, as the engine gives what it fetches itself.
                         let (url, referer) = (item.url.clone(), item.referer.clone());
+                        let files = flat.map_or_else(|| vec![path], |(_, files)| files);
                         let _ = tokio::task::spawn_blocking(move || {
-                            prism_engine::zone::mark_all(&path, &url, referer.as_deref())
+                            for f in &files {
+                                prism_engine::zone::mark_all(f, &url, referer.as_deref());
+                            }
                         })
                         .await;
                     }
                     if item.status == Status::Completed {
+                        if let Some(result) = &converted {
+                            self.cleanup_remux(&id, result);
+                        }
                         // Settings › Statistics.
                         if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
                             tracing::warn!("statistics: {e}");
@@ -1280,8 +1465,10 @@ impl Core {
                         self.emit(CoreEvent::Failed(item));
                     }
                 }
+                self.note_ended(true);
             }
             jobs::JobResult::Paused { resume } => {
+                self.note_ended(false);
                 self.with_item(&id, |i| {
                     if resume.is_some() {
                         i.resume = resume;
@@ -1291,7 +1478,7 @@ impl Core {
                     }
                 });
             }
-            jobs::JobResult::Cancelled => {}
+            jobs::JobResult::Cancelled => self.note_ended(false),
             jobs::JobResult::Failed {
                 error,
                 resume,
@@ -1317,6 +1504,7 @@ impl Core {
                     }
                     self.emit(CoreEvent::Failed(item));
                 }
+                self.note_ended(true);
             }
         }
         // Persist immediately: completion/failure must survive a crash right after.
@@ -1564,6 +1752,8 @@ impl Core {
         }
         s.video.ytdlp_path = current.video.ytdlp_path;
         s.video.ffmpeg_path = current.video.ffmpeg_path;
+        // Imported preferences must never silently enable permanent deletion.
+        s.video.remove_after_remux = false;
         // Nor whether agents and scripts may control Prism (#232).
         s.automation = current.automation;
         self.replace_settings(s)
@@ -1674,8 +1864,43 @@ fn path_key(path: &Path) -> PathBuf {
     }
 }
 
+/// Moves the files of a finished torrent without a folder of its own (#487) to `to`, one by one,
+/// or none of them when something there has the name of one.
+fn move_torrent_files(item: &DownloadItem, to: &Path) -> Result<()> {
+    let Some(meta) = jobs::torrent_layout(item) else {
+        return Err(anyhow!("the torrent's files aren't known"));
+    };
+    let mine = jobs::torrent_own_files(item);
+    let mut part = meta.clone();
+    part.files
+        .retain(|f| mine.as_ref().is_none_or(|m| m.contains(&f.index)));
+    let from = prism_torrent::file_paths(&item.save_dir, &part, true);
+    let files: Vec<(PathBuf, PathBuf)> = from
+        .into_iter()
+        .zip(prism_torrent::file_paths(to, &part, true))
+        .filter(|(a, _)| a.is_file())
+        .collect();
+    if let Some((_, taken)) = files.iter().find(|(_, b)| b.symlink_metadata().is_ok()) {
+        return Err(anyhow!("{} already exists", taken.display()));
+    }
+    for (a, b) in &files {
+        if let Some(dir) = b.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        move_file(a, b)?;
+    }
+    // Folders of the torrent that are empty now (`remove_dir` leaves the others alone).
+    for (a, _) in &files {
+        for dir in a.ancestors().skip(1).take_while(|d| *d != item.save_dir) {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
+    Ok(())
+}
+
 fn remove_item_files(item: &DownloadItem, others: &FilesOfOthers) {
-    if file_name_stays_inside(item) && !others.has(&item.path()) {
+    // A torrent without a folder of its own has no file or folder of that name (#487).
+    if file_name_stays_inside(item) && !jobs::torrent_flat(item) && !others.has(&item.path()) {
         let _ = std::fs::remove_file(item.path());
     }
     remove_partial_files(item, others);
@@ -1690,6 +1915,59 @@ fn file_name_stays_inside(item: &DownloadItem) -> bool {
         && Path::new(&item.file_name)
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// How long a finished download stays in the list with "as soon as they finish" (#492).
+const JUST_FINISHED_MS: i64 = 15_000;
+
+/// The speed people see: an average over a few seconds that changes once a second. What the jobs
+/// report moves four times a second, too much to read. The speed graph keeps the jobs' numbers.
+#[derive(Debug, Default)]
+pub(crate) struct ShownSpeed {
+    average: f64,
+    shown: u64,
+    last: Option<std::time::Instant>,
+    changed: Option<std::time::Instant>,
+}
+
+impl ShownSpeed {
+    /// How far back the average looks (its time constant, in seconds).
+    const TAU: f64 = 3.0;
+
+    fn apply(&mut self, p: &mut Progress, now: std::time::Instant) {
+        let speed = p.speed as f64;
+        match self.last {
+            Some(last) if self.average > 0.0 => {
+                let dt = now.saturating_duration_since(last).as_secs_f64();
+                self.average += (speed - self.average) * (1.0 - (-dt / Self::TAU).exp());
+            }
+            _ => self.average = speed,
+        }
+        self.last = Some(now);
+        let due = self
+            .changed
+            .is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_millis(990));
+        // The first speed shows right away, and so does a stop.
+        if due || self.shown == 0 || p.speed == 0 {
+            if p.speed == 0 {
+                self.average = 0.0;
+            }
+            self.shown = self.average as u64;
+            self.changed = Some(now);
+        }
+        self.show(p);
+    }
+
+    /// Puts the shown speed, and the time left that goes with it, into `p`.
+    fn show(&self, p: &mut Progress) {
+        p.speed = self.shown;
+        if let (Some(_), Some(size)) = (p.eta_secs, p.size)
+            && self.shown > 0
+            && size > p.downloaded
+        {
+            p.eta_secs = Some((size - p.downloaded).div_ceil(self.shown));
+        }
+    }
 }
 
 /// What was running before a restart for an update (see [`Core::shutdown_for_restart`]).
@@ -1776,6 +2054,43 @@ mod torrent_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shown speed changes once a second and doesn't jump, but starts and stops at once.
+    #[test]
+    fn the_shown_speed_is_calm() {
+        let mut shown = ShownSpeed::default();
+        let start = std::time::Instant::now();
+        let mut at = |ms: u64, speed: u64| {
+            let mut p = Progress {
+                speed,
+                downloaded: 0,
+                size: Some(10_000_000),
+                eta_secs: Some(1),
+                ..Default::default()
+            };
+            shown.apply(&mut p, start + Duration::from_millis(ms));
+            (p.speed, p.eta_secs)
+        };
+        assert_eq!(at(0, 0), (0, Some(1)));
+        assert_eq!(at(250, 1_000_000), (1_000_000, Some(10)));
+        let mut seen = Vec::new();
+        for i in 2..42u64 {
+            seen.push(at(i * 250, if i % 2 == 0 { 1_500_000 } else { 500_000 }).0);
+        }
+        let changes = seen.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(changes <= 10, "{changes} changes in 10 s");
+        assert!(
+            seen.iter().all(|v| (800_000..1_250_000).contains(v)),
+            "{seen:?}"
+        );
+        // A lasting change shows within a few seconds.
+        let mut last = 0;
+        for i in 42..82u64 {
+            last = at(i * 250, 4_000_000).0;
+        }
+        assert!(last > 3_800_000, "{last}");
+        assert_eq!(at(20_600, 0).0, 0, "a stop shows right away");
+    }
 
     /// #224: finished downloads leave the list after the chosen days; newer ones, unfinished ones
     /// and kept ones ("Keep in list") stay.

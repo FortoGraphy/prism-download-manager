@@ -1468,6 +1468,18 @@ impl Core {
             tracing::info!(id, "torrent files saved, applied when it runs: {e:#}");
         }
         let again = item.status == Status::Completed && files.iter().any(|f| !before.contains(f));
+        // Without a folder of its own (#487), a file it didn't have can be somebody else's by now.
+        if again && jobs::torrent_flat(&item) {
+            let mut new = meta.clone();
+            new.files
+                .retain(|f| files.contains(&f.index) && !before.contains(&f.index));
+            if let Some(taken) = prism_torrent::file_paths(&item.save_dir, &new, true)
+                .into_iter()
+                .find(|p| p.exists())
+            {
+                return Err(anyhow!("{} already exists", taken.display()));
+            }
+        }
         let only = (files.len() < meta.files.len()).then_some(files);
         self.with_item(id, |i| {
             if let Some(r) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
@@ -1607,7 +1619,11 @@ impl Core {
         let settings = self.settings();
         let mut req: prism_engine::DownloadRequest =
             serde_json::from_value(jobs::request_json(n, &settings))?;
-        req.proxy = Some(jobs::proxy_for(&settings, &req.url));
+        req.proxy = Some(jobs::proxy_for_linked(
+            &settings,
+            &req.url,
+            req.referer.as_deref(),
+        ));
         req.http = jobs::http_preference(&settings);
         let cfg = jobs::engine_config(&settings);
         let fetch = prism_engine::fetch_small_file(&cfg, &req, MAX_TORRENT_FILE);
@@ -1990,7 +2006,11 @@ impl Core {
                     .into_iter()
                     .flatten()
                     .any(|u| on_sites(u, ACCOUNT_LOCK_SITES));
-                let proxy = jobs::proxy_for(&self.settings(), &parsed);
+                let proxy = jobs::proxy_for_linked(
+                    &self.settings(),
+                    &parsed,
+                    page.as_deref().or(referer.as_deref()),
+                );
                 let probe = prism_engine::VariantProbeRequest {
                     url: parsed,
                     kind,

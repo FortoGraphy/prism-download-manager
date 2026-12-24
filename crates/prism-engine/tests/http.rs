@@ -1752,3 +1752,76 @@ async fn a_made_up_status_in_the_middle_is_asked_again() {
     assert_eq!(std::fs::read(&done.path).unwrap(), *body);
     assert!(refused.load(Ordering::Relaxed) >= 2);
 }
+
+/// #463: the made-up code comes from the address the link redirected to, and that address never
+/// works again; the link itself redirects to a new one. The download asks the link again, as
+/// Resume does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_made_up_status_sends_the_download_back_to_its_own_link() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const SIZE: u64 = 3 << 20;
+    const CUT: u64 = 1 << 20;
+    let body: Arc<Vec<u8>> = Arc::new((0..SIZE).map(|i| (i % 251) as u8).collect());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let tickets = Arc::new(AtomicUsize::new(0));
+    let refused = Arc::new(AtomicUsize::new(0));
+    let (data, given, count) = (body.clone(), tickets.clone(), refused.clone());
+    let server = tokio::spawn(async move {
+        // Every address works for one request.
+        let mut used = std::collections::HashSet::new();
+        while let Ok((mut s, _)) = listener.accept().await {
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && s.read_exact(&mut b).await.is_ok() {
+                head.push(b[0]);
+            }
+            let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+            let path = head.split(' ').nth(1).unwrap_or_default().to_string();
+            if path == "/link" {
+                let n = given.fetch_add(1, Ordering::Relaxed);
+                let answer = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{addr}/ticket{n}/big.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = s.write_all(answer.as_bytes()).await;
+                continue;
+            }
+            if !used.insert(path) {
+                count.fetch_add(1, Ordering::Relaxed);
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 468 Whatever\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+                continue;
+            }
+            let (from, to) = head
+                .lines()
+                .find_map(|l| l.strip_prefix("range: bytes="))
+                .and_then(|r| r.trim().split_once('-'))
+                .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap_or(SIZE - 1)))
+                .unwrap_or((0, SIZE - 1));
+            let to: u64 = to.min(SIZE - 1);
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{SIZE}\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                to - from + 1
+            );
+            let _ = s.write_all(head.as_bytes()).await;
+            let end = (to + 1).min(from + CUT);
+            let _ = s.write_all(&data[from as usize..end as usize]).await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine().start(
+        request(&format!("http://{addr}/link"), dir.path(), 1),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    server.abort();
+    assert_eq!(std::fs::read(&done.path).unwrap(), *body);
+    assert!(refused.load(Ordering::Relaxed) >= 1);
+    assert!(tickets.load(Ordering::Relaxed) >= 2);
+}

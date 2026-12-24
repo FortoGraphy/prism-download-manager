@@ -380,6 +380,7 @@ html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .wframe::a
 :root { --win-radius: 12px; }
 :root[data-os="windows"] { --win-radius: 8px; }
 :root[data-os="mac"] { --win-radius: 11px; }
+:root.square-corners { --win-radius: 0px; }
 html[data-window="main"],
 html[data-window="main"] body { background: transparent; }
 html[data-window="main"] .win {

@@ -66,6 +66,11 @@ pub fn archive_note(item: &DownloadItem) -> Option<ArchiveNote> {
         .and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
+/// Whether the item's archive is being extracted right now.
+pub(super) fn is_extracting(item: &DownloadItem) -> bool {
+    archive_note(item).is_some_and(|n| n.state == ArchiveState::Extracting)
+}
+
 fn set_note(item: &mut DownloadItem, note: Option<&ArchiveNote>) {
     if item.request.is_none() && note.is_none() {
         return;

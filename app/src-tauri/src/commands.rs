@@ -577,8 +577,13 @@ pub async fn item_details(core: State<'_, Core>, id: String) -> CmdResult<Option
 #[tauri::command]
 pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;
+    let mut path = item.path();
+    // A torrent whose files went straight into the save folder (#487).
+    if item.kind == prism_core::model::ItemKind::Torrent && !path.exists() {
+        path = item.save_dir;
+    }
     app.opener()
-        .open_path(item.path().to_string_lossy(), None::<&str>)
+        .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(err)
 }
 
@@ -834,6 +839,21 @@ pub async fn stop_queue(core: State<'_, Core>, id: String) -> CmdResult<()> {
 #[tauri::command]
 pub async fn next_schedule_runs(core: State<'_, Core>) -> CmdResult<Vec<(String, Option<String>)>> {
     Ok(core.next_schedule_runs())
+}
+
+/// "When everything is done" (#467), for this run of Prism only.
+#[tauri::command]
+pub async fn when_done(core: State<'_, Core>) -> CmdResult<prism_core::model::PostAction> {
+    Ok(core.when_done())
+}
+
+#[tauri::command]
+pub async fn set_when_done(
+    core: State<'_, Core>,
+    action: prism_core::model::PostAction,
+) -> CmdResult<()> {
+    core.set_when_done(action);
+    Ok(())
 }
 
 #[tauri::command]

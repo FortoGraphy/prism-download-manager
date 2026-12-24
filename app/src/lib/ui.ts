@@ -44,6 +44,8 @@ export interface MenuState {
   x: number;
   y: number;
   /** Anchor rect height so menus opened from buttons drop below them. */
+  /** Where it ends when it opens upwards: just above its button. */
+  above?: number;
   minWidth?: number;
 }
 

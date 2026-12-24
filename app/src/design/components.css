@@ -53,6 +53,7 @@
 .btn--sm { height: var(--control-h-sm); padding: 0 var(--space-2_5); font-size: var(--text-sm); border-radius: var(--radius-sm); }
 .btn--lg { height: var(--control-h-lg); padding: 0 var(--space-4); font-size: var(--text-md); border-radius: 10px; }
 .btn--icon { width: var(--control-h); padding: 0; }
+.btn--icon[aria-pressed="true"] { --_bg: var(--accent-soft); --_bg-hover: var(--accent-soft); --_fg: var(--accent); }
 .btn--icon.btn--sm { width: var(--control-h-sm); }
 
 /* Toolbar button: icon-only, borderless, 34×34 hit area, tooltip carries the label */
