@@ -204,6 +204,13 @@ impl HttpFetcher {
         range: Option<(u64, Option<u64>)>,
         if_range: Option<&str>,
     ) -> Result<reqwest::Response, FetchError> {
+        if crate::browser_media::matches(url) {
+            return crate::browser_media::response(url).ok_or_else(|| {
+                FetchError::fatal(EngineError::network(
+                    "Browser session ended. Retry from the extension popup",
+                ))
+            });
+        }
         let Some((w0, w1)) = self.ctx.window else {
             return self.send_raw(url, range, if_range).await;
         };
@@ -425,7 +432,13 @@ impl HttpFetcher {
                         .get(header::CONTENT_ENCODING)
                         .and_then(|v| v.to_str().ok())
                         .is_some_and(|v| !v.eq_ignore_ascii_case("identity"));
-                    let size = if encoded { None } else { resp.content_length() };
+                    let size = if crate::browser_media::matches(&url) {
+                        header_string(&headers, header::CONTENT_LENGTH).and_then(|h| h.parse().ok())
+                    } else if encoded {
+                        None
+                    } else {
+                        resp.content_length()
+                    };
                     if self.ctx.expect_file && is_web_page(&headers, size) {
                         return Err(FetchError::fatal(EngineError::WebPage));
                     }
