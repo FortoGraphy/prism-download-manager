@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light dark;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --muted: #606369;
+  --line: #0002;
+  --blue: #0867d5;
+  --success: #187442;
+  --error: #b32c20;
+  --track: #cacbd0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --muted: #b6b8c1;
+    --line: #fff3;
+    --blue: #0969da;
+    --success: #66de97;
+    --error: #ff938a;
+    --track: #65676b;
+  }
+}
+* { box-sizing: border-box; }
+body { width: 338px; margin: 0; padding: 17px 18px; color: CanvasText; background: Canvas; }
+header { display: flex; align-items: center; gap: 10px; }
+h1, p { margin: 0; }
+h1 { font-size: 16px; letter-spacing: -.3px; font-weight: 650; }
+p { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+#status::before { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--muted); border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+#status[data-state="ready"]::before { background: #28b361; }
+#status[data-state="offline"]::before { background: #e5990c; }
+form { margin: 16px 0; }
+label { display: flex; align-items: center; justify-content: space-between; font-weight: 550; }
+input, button { margin: 0; font: inherit; }
+#url, button {
+  width: 100%; border-radius: 8px; padding: 8px 10px;
+  border: 1px solid var(--line); color: inherit; background: Field;
+}
+#url { margin-top: 5px; }
+button {
+  display: flex; gap: 7px; justify-content: center; align-items: center;
+  background: var(--blue); color: white; font-weight: 550; margin-top: 9px;
+}
+button:active { filter: brightness(.88); }
+:disabled { opacity: .65; }
+:focus-visible { outline: 3px solid #1280ee80; outline-offset: 1px; }
+#result { margin-top: 8px; color: var(--error); }
+#result[data-state="sent"] { color: var(--success); }
+section { padding-top: 14px; border-top: 1px solid var(--line); }
+#explain { margin-top: 5px; }
+#capture {
+  appearance: none; width: 34px; height: 20px; padding: 2px;
+  border-radius: 20px; background: var(--track);
+}
+#capture::before {
+  content: ""; display: block; width: 16px; height: 16px; background: white;
+  box-shadow: 0 1px 3px #0003; border-radius: 50%;
+}
+#capture:checked { background: var(--blue); }
+#capture:checked::before { transform: translateX(14px); }
+@media (prefers-reduced-motion: no-preference) {
+  #capture::before { transition: transform .14s ease; }
+}
