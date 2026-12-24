@@ -52,6 +52,11 @@ drag = "2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The versions Tauri uses: ending a closed window's web process (main.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = "2"
+
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Media_Multimedia", "Win32_Storage_Packaging_Appx", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse"] }

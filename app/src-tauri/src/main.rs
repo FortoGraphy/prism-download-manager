@@ -97,6 +97,7 @@ fn main() {
                 windows::show_main(app);
             }
         }))
+        .plugin(end_closed_web_processes())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -821,6 +822,27 @@ fn limit_malloc_arenas() {
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
+}
+
+/// Linux: the web process of a closed window stayed until Prism quit, with 100 MB or more and its
+/// GPU context, so every download window and every trip to the tray added one. End it together
+/// with its window.
+fn end_closed_web_processes() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let plugin = tauri::plugin::Builder::new("end-closed-web-processes");
+    #[cfg(target_os = "linux")]
+    let plugin = plugin.on_webview_ready(|webview| {
+        use gtk::prelude::WidgetExt;
+        use webkit2gtk::WebViewExt;
+        let hooked = webview.with_webview(|platform| {
+            platform
+                .inner()
+                .connect_destroy(|view| view.terminate_web_process());
+        });
+        if let Err(e) = hooked {
+            tracing::warn!("a closed window's web process will stay: {e}");
+        }
+    });
+    plugin.build()
 }
 
 /// Linux (#40): when the last download stops, hand the memory it freed back to the system. On a
