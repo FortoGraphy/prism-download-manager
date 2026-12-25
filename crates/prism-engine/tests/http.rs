@@ -1842,7 +1842,7 @@ async fn forbidden_range_falls_back_to_full_get() {
     assert_eq!(sha256_file(&done.path), expected_sha256(11, 65536));
     let requests = srv.stats().requests;
     assert_eq!(requests.len(), 4);
-    for pair in requests.chunks_exact(2) {
+    for pair in requests.as_chunks::<2>().0 {
         assert!(pair[0].range.is_some());
         assert!(pair[1].range.is_none());
     }
