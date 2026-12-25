@@ -2,6 +2,7 @@ import { IS_FIREFOX, api } from '../shared/api';
 import { buildCookieHeader, mergeCookieHeaders, pickCookieStoreId, storeCookiesToAdd } from '../shared/cookies';
 import type { BrowserName } from '../shared/protocol';
 import { locksAccount } from '../shared/rules';
+import { CAPTURE_COOKIES_KEY } from '../shared/settings';
 import { getConnection } from './state';
 
 export const userAgent = (): string => navigator.userAgent;
@@ -48,6 +49,14 @@ export function actionTimeout(): number {
  */
 export async function cookieHeaderFor(url: string, incognito: boolean, sent?: string, capture?: { initiator: string | undefined }): Promise<string> {
   if (locksAccount(url)) return '';
+  // The local switch covers captures, redirects, manual actions and video probes.
+  // Never fall back to the browser-sent header if consent is missing.
+  try {
+    const prefs = await api.storage.local.get(CAPTURE_COOKIES_KEY);
+    if (prefs[CAPTURE_COOKIES_KEY] !== true) return '';
+  } catch {
+    return '';
+  }
   let fromStore = '';
   try {
     let storeId: string | undefined;
@@ -59,8 +68,8 @@ export async function cookieHeaderFor(url: string, incognito: boolean, sent?: st
     if (storeId) details.storeId = storeId;
     const stored = await api.cookies.getAll(details);
     fromStore = buildCookieHeader(capture ? storeCookiesToAdd(stored, url, sent, capture.initiator) : stored);
-  } catch (e) {
-    console.debug('[prism] cookies.getAll failed', e);
+  } catch {
+    console.debug('[prism] cookies.getAll failed');
   }
   return mergeCookieHeaders(sent, fromStore);
 }

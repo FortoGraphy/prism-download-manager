@@ -184,7 +184,7 @@ try {
     assert.equal(msg.method, 'GET');
     assert.equal(msg.source, 'capture');
     assert.equal(msg.incognito, false);
-    assert.match(msg.cookies, /(^|; )session=abc123(;|$)/);
+    assert.equal(msg.cookies, '', 'fresh install must not send cookies');
     assert.ok(msg.userAgent.includes('Chrome'));
     assert.ok(latency < 1000, `latency ${latency} ms`);
     // The browser download must be cancelled and erased.
@@ -196,6 +196,18 @@ try {
     const timing = await sw.evaluate(() => globalThis.__prism.lastCapture);
     console.log(`    click → app latency: ${latency} ms (extension decide ${timing.decidedMs?.toFixed(1)} ms, decide → delivered ${timing.deliveredMs?.toFixed(1)} ms); browser items after: ${JSON.stringify(items)}; playwright saw download event: ${!!browserDownload}`);
     return `${latency} ms click→app`;
+  });
+
+  await step('opt in to cookie sharing before authenticated download tests', async () => {
+    const options = await context.newPage();
+    await options.goto(`chrome-extension://${extId}/options.html`);
+    await options.click('label[for="captureCookies"]');
+    await options.click('button[type="submit"]');
+    await until(() => sw.evaluate(async () =>
+      (await chrome.storage.local.get('prism.shareCaptureCookies'))['prism.shareCaptureCookies'] === true
+    ), 5000, 'cookie sharing saved');
+    await options.close();
+    await page.bringToFront();
   });
 
   await step('(1b) Alt+click (bypass key) lets the browser keep the download', async () => {
