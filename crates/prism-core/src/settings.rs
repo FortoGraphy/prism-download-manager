@@ -194,7 +194,7 @@ pub enum Calendar {
 impl Default for General {
     fn default() -> Self {
         Self {
-            launch_at_startup: true,
+            launch_at_startup: false,
             start_minimized: false,
             close_to_tray: true,
             hide_tray_icon: false,
@@ -962,6 +962,16 @@ mod tests {
         assert!(!s.general.hide_tray_icon);
         assert!(s.hidden_statistics_sites.is_empty());
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
+    }
+
+    #[test]
+    fn login_launch_requires_opt_in_and_respects_saved_choices() {
+        assert!(!Settings::default().general.launch_at_startup);
+        for enabled in [false, true] {
+            let saved = serde_json::json!({ "general": { "launchAtStartup": enabled } });
+            let settings: Settings = serde_json::from_value(saved).unwrap();
+            assert_eq!(settings.general.launch_at_startup, enabled);
+        }
     }
 
     #[test]
