@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CAPTURE_COOKIES_KEY } from '../src/shared/settings';
 import type { MediaItem } from '../src/shared/media';
 
 // Instagram and JioHotstar locked accounts after the video button sent their session to yt-dlp
@@ -7,7 +8,7 @@ import type { MediaItem } from '../src/shared/media';
 const getAll = vi.fn(async () => [{ name: 'sessionid', value: 's1', path: '/' }]);
 (globalThis as unknown as { chrome: unknown }).chrome = {
   runtime: { getManifest: () => ({ version: '0.0.0' }) },
-  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: () => {} } },
+  storage: { local: { get: async () => ({ [CAPTURE_COOKIES_KEY]: true }), set: async () => {} }, onChanged: { addListener: () => {} } },
   cookies: { getAll, getAllCookieStores: async () => [] },
 };
 

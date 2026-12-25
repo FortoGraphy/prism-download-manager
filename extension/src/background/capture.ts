@@ -72,7 +72,7 @@ export async function maybeHandOff({ candidate, req, incognito, onAsk }: HandOff
   lastCapture.result = decision.capture ? 'pending' : undefined;
   if (!decision.capture) {
     lastCapture.result = `skipped: ${decision.reason}`;
-    console.debug('[prism] not captured:', decision.reason, candidate.url);
+    console.debug('[prism] not captured:', decision.reason);
     return false;
   }
   onAsk?.();

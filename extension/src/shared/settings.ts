@@ -129,6 +129,9 @@ export interface StoredState {
   language?: string;
 }
 
+// Local consent only. The desktop hello and settings sync cannot grant it.
+export const CAPTURE_COOKIES_KEY = 'prism.shareCaptureCookies';
+
 export const STATE_KEY = 'prism.state';
 
 export function defaultState(): StoredState {
