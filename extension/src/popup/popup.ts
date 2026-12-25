@@ -106,7 +106,6 @@ function bytesPair(done: number, size: number | null): string {
 }
 
 function progressRow(p: ProgressItem): string {
-  const active = p.status === 'connecting' || p.status === 'downloading' || p.status === 'retrying' || p.status === 'processing';
   let tile = 'active';
   let icon = icons.download(16);
   if (p.status === 'connecting') icon = icons.refresh(16);
@@ -139,8 +138,8 @@ function progressRow(p: ProgressItem): string {
   else if (p.status === 'queued') bar = 'queued';
   else if (p.status === 'completed') bar = 'done';
   else if (p.status === 'failed') bar = 'failed';
-  const indeterminate = active && p.percent == null;
-  const width = p.status === 'completed' ? 100 : p.percent == null ? (active ? 35 : 0) : Math.max(0, Math.min(100, p.percent));
+  // While connecting/loading (percent null) the bar stays empty; no guessed fill.
+  const width = p.status === 'completed' ? 100 : p.percent == null ? 0 : Math.max(0, Math.min(100, p.percent));
 
   const size = p.size && p.size > 0 ? p.size : null;
   let left = '';
@@ -183,7 +182,7 @@ function progressRow(p: ProgressItem): string {
     <span class="kind ${tile}">${icon}</span>
     <span class="tx">
       <span class="line"><span class="name" title="${esc(p.fileName)}">${esc(p.fileName)}</span>${right}</span>
-      <span class="bar ${bar}${indeterminate ? ' indeterminate' : ''}"><i style="width: ${width}%"></i></span>
+      <span class="bar ${bar}"><i style="width: ${width}%"></i></span>
       <span class="meta"><span class="left">${esc(left)}</span><span class="sz">${esc(rightMeta)}</span></span>
     </span>
   </div>`;

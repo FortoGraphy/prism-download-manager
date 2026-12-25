@@ -738,13 +738,18 @@ try {
       // The next 1 s poll follows the app.
       mock.setStatusItems([progressItem({ percent: 60.5, downloaded: 2_026_795_067, etaSeconds: 438 }), queued, completed]);
       await until(async () => (await popup.locator('#downloads .dl').nth(0).locator('.pct').textContent()) === '60.5%', 4000, 'progress poll update');
+      // Connecting/loading (percent null): the bar stays empty until real progress arrives.
+      mock.setStatusItems([progressItem({ id: 'p4', fileName: 'loading-file.zip', status: 'connecting', percent: null, downloaded: 0, size: null, speed: 0, etaSeconds: null })]);
+      await until(async () => (await popup.locator('#downloads .dl').count()) === 1 && (await popup.locator('#downloads .dl .state').first().textContent()) === 'Connecting…', 4000, 'connecting row');
+      assert.equal(await popup.locator('#downloads .dl .bar i').evaluate((el) => el.style.width), '0%');
+      await popupShot(popup, join(shots, 'popup-connecting-dark.png'));
       // Empty → hidden and polling stops.
       mock.setStatusItems([]);
       await until(async () => (await popup.locator('#downloads').count()) === 0, 4000, 'progress section hidden');
       const before = mock.messages.filter((m) => m.msg.type === 'status').length;
       await sleep(1400);
       assert.equal(mock.messages.filter((m) => m.msg.type === 'status').length, before, 'polling stopped with an empty list');
-      return 'active 43.6% → 60.5%, queued + completed rows, hidden and polling stopped when empty';
+      return 'active 43.6% → 60.5%, queued + completed rows, connecting bar at 0, hidden and polling stopped when empty';
     } finally {
       await popup.close();
       mock.setStatusItems([]);

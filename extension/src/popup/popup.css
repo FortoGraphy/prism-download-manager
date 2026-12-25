@@ -89,7 +89,6 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
   box-shadow: 0 0 10px -1px color-mix(in srgb, var(--accent) 60%, transparent);
 }
-.media.dl .bar.indeterminate i { opacity: .8; }
 .media.dl .bar.queued i { background: color-mix(in srgb, var(--text-2) 55%, transparent); }
 .media.dl .bar.paused i { background: color-mix(in srgb, var(--warn) 85%, transparent); }
 .media.dl .bar.done i { background: color-mix(in srgb, var(--ok) 55%, transparent); }
