@@ -88,9 +88,9 @@ Grab the file for your system from the **[latest release](https://github.com/For
 | **Fedora / openSUSE** | `Prism-<version>-1.x86_64.rpm` |
 | **Any Linux** | `Prism_<version>_amd64.AppImage` |
 
-> **First start:** the installers are not code-signed (certificates cost money).
-> Windows: *More info → Run anyway*. macOS: run `xattr -dr com.apple.quarantine /Applications/Prism.app`
-> once (or *System Settings → Privacy & Security → Open Anyway*).
+> **Before installing** [verify the release provenance](SECURITY.md#verify-a-download).
+> The installers are unsigned. If your antivirus flags a file, leave it quarantined
+> and report the version and detection name. A verified build can still contain harmful code.
 > Step-by-step for every system: **[Installation guide](docs/guide/installation.md)**.
 
 ## 🌐 Browser extension (1 minute)
