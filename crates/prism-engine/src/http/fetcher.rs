@@ -442,6 +442,9 @@ impl HttpFetcher {
                         content_md5: None,
                     });
                 }
+                // Some hosts allow full GETs but forbid byte ranges. Try once without
+                // Range, preserving the original error if access is still forbidden.
+                403 if use_ranges => use_ranges = false,
                 416 if use_ranges => {
                     if header_string(&headers, header::CONTENT_RANGE)
                         .and_then(|v| parse_unsatisfied_range(&v))
