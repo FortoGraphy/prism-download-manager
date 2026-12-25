@@ -119,7 +119,7 @@ fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 fn rate(s: &str) -> Option<f64> {
     let (n, d) = s.split_once('/')?;
     let (n, d): (f64, f64) = (n.parse().ok()?, d.parse().ok()?);
-    (d > 0.0 && n > 0.0).then(|| n / d)
+    (d > 0.0 && n > 0.0).then_some(n / d)
 }
 
 fn flag(stream: &Value, key: &str) -> bool {
