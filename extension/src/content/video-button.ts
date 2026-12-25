@@ -7,7 +7,7 @@ import { getLanguage, isRtl, t } from '../shared/i18n';
 import { sendInternal } from '../shared/api';
 import { type ButtonSpot, areaOn, clampToViewport, placeAt, sameSpot, spotAt } from '../shared/button-position';
 import { icons, prismMark } from '../shared/icons';
-import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
+import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl, qualityOfSize } from '../shared/media';
 import { isVideoSite } from '../shared/rules';
 import { bestTitle } from '../shared/titles';
 import type { ActionResult, VideoOption, VideoOptionsResult } from '../shared/messages';
@@ -727,6 +727,7 @@ export class VideoButton {
       ? elementSources(
           {
             currentSrc: v.currentSrc,
+            quality: qualityOfSize(v.videoWidth, v.videoHeight),
             src: v.getAttribute('src') ?? '',
             sources: [...v.querySelectorAll('source')].map((s) => ({ url: s.getAttribute('src') ?? '', type: s.type })),
             dataSources: v.getAttribute('data-sources'),
