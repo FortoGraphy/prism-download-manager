@@ -231,7 +231,7 @@ function decodeSafe(s: string): string {
   }
 }
 
-export function humanSize(n: number | undefined): string {
+export function humanSize(n: number | undefined, digits = 1): string {
   if (!n || n <= 0) return '';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0;
@@ -240,7 +240,25 @@ export function humanSize(n: number | undefined): string {
     v /= 1024;
     i++;
   }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(digits)} ${units[i]}`;
+}
+
+/** Bytes per second, e.g. `2.4 MB/s` (same units as humanSize / the app). */
+export function humanSpeed(bps: number | null | undefined): string {
+  if (!bps || bps <= 0) return '';
+  return `${humanSize(bps)}/s`;
+}
+
+/** Seconds left, e.g. `12m 31s` / `1h 05m` (same shape as the app's formatDuration). */
+export function humanDuration(secs: number | null | undefined): string {
+  if (secs == null || !Number.isFinite(secs)) return '';
+  const s = Math.max(0, Math.round(secs));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ${String(m % 60).padStart(2, '0')}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
 /** Display name for a media URL. */

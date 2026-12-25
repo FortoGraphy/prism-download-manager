@@ -29,6 +29,7 @@ import { CAPTURE_DEADLINE_MARGIN_MS, CAPTURE_TIMEOUT_MS, cookieHeaderFor, tabInf
 import { native } from './native';
 import { type RequestInfo, requestByUrl } from './requests';
 import { getState } from './state';
+import { noteHandoff } from './toast';
 
 export const bypass = new BypassTracker();
 
@@ -110,9 +111,11 @@ export async function maybeHandOff({ candidate, req, incognito, onAsk }: HandOff
   try {
     // The app opens no dialog after the deadline: the browser has the file by then.
     const deadline = Date.now() + CAPTURE_TIMEOUT_MS - CAPTURE_DEADLINE_MARGIN_MS;
+    const since = Date.now();
     const reply = await native.request({ ...msg, deadline, type: 'download' }, { timeoutMs: CAPTURE_TIMEOUT_MS });
     lastCapture.deliveredMs = performance.now() - t0;
     lastCapture.result = reply.accepted === true ? 'handed off' : 'declined by app';
+    if (reply.accepted === true) noteHandoff(req?.tabId, incognito, since);
     return reply.accepted === true;
   } catch (e) {
     const err = e as NativeError;

@@ -117,6 +117,12 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
         /* state already updated by onResult */
       }
       return getConnection();
+    case 'progress':
+      // Popup polling: `status` without the settings refresh that `refreshStatus` does.
+      return native.request({ type: 'status' }, { noLaunch: true, timeoutMs: 2500 });
+    case 'toastOpen':
+      await native.request({ type: 'open', page: 'main' }, { timeoutMs: actionTimeout() });
+      return { ok: true };
     case 'downloadMedia':
       await downloadMedia(msg.tabId, msg.key);
       return { ok: true } satisfies ActionResult;

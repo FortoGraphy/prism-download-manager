@@ -395,5 +395,90 @@
   },
   "quality": {
     "message": "Quality"
+  },
+  "downloads": {
+    "message": "Downloads"
+  },
+  "progressConnecting": {
+    "message": "Connecting…"
+  },
+  "progressDownloading": {
+    "message": "Downloading…"
+  },
+  "progressRetrying": {
+    "message": "Retrying…"
+  },
+  "progressPaused": {
+    "message": "Paused"
+  },
+  "progressProcessing": {
+    "message": "Processing…"
+  },
+  "progressQueued": {
+    "message": "Queued"
+  },
+  "progressCompleted": {
+    "message": "Completed"
+  },
+  "progressFailed": {
+    "message": "Failed"
+  },
+  "progressWaitingIn": {
+    "message": "Waiting in $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressTimeLeft": {
+    "message": "$value1$ left",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressMore": {
+    "message": "+$value1$ more",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressFinished": {
+    "message": "Finished just now"
+  },
+  "toastDone": {
+    "message": "Download complete"
+  },
+  "toastManyDone": {
+    "message": "$value1$ downloads finished",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastFinished": {
+    "message": "Finished just now"
+  },
+  "toastMore": {
+    "message": "+$value1$ more",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "dismiss": {
+    "message": "Dismiss"
+  },
+  "finishedToast": {
+    "message": "Show a notification when a download finishes"
+  },
+  "finishedToastHint": {
+    "message": "A small toast appears in the page when Prism finishes a download from the browser."
   }
 }

@@ -116,7 +116,8 @@ describe('Firefox capture', () => {
     created({ url: 'https://example.com/movie.mkv', mime: 'video/x-matroska', filename: 'C:\\Users\\me\\Downloads\\movie.mkv' });
     await settle();
     await settle();
-    expect(request).toHaveBeenCalledTimes(1);
+    // One download hand-off (the toast watcher's later `status` polls don't count).
+    expect(request.mock.calls.filter(([m]) => (m as { type?: string }).type === 'download')).toHaveLength(1);
     expect(downloads.removeFile).toHaveBeenCalledWith(7);
     expect(downloads.erase).toHaveBeenCalledWith({ id: 7 });
   });

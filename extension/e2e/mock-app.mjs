@@ -30,12 +30,37 @@ export const MOCK_VARIANTS = [
   { index: 2, url: 'v720.m3u8', bandwidth: 2000000, width: 1280, height: 720 },
 ];
 
+/** Scripted `status.items` for the progress popup and toast tests; `undefined` = old app (no field). */
+let statusItems;
+export function progressItem(over = {}) {
+  return {
+    id: 'p1',
+    fileName: 'ubuntu-24.04.1-desktop-amd64.iso',
+    status: 'downloading',
+    percent: 43.6,
+    downloaded: 1_460_632_478,
+    size: 3_350_074_491,
+    speed: 2_516_582,
+    etaSeconds: 751,
+    detail: null,
+    queue: null,
+    error: null,
+    finishedAt: null,
+    ...over,
+  };
+}
+
 function reply(msg) {
   switch (msg.type) {
     case 'hello':
       return { ok: true, app: { name: 'Prism', version: '0.0.0-mock' }, protocol: 1, settings: MOCK_SETTINGS };
     case 'status':
-      return { ok: true, app: { name: 'Prism', version: '0.0.0-mock' }, captureEnabled: true };
+      return {
+        ok: true,
+        app: { name: 'Prism', version: '0.0.0-mock' },
+        captureEnabled: true,
+        ...(statusItems === undefined ? {} : { items: statusItems }),
+      };
     case 'download':
       return { ok: true, accepted: true, downloadId: randomBytes(4).toString('hex') };
     case 'batch':
@@ -54,6 +79,7 @@ function reply(msg) {
 }
 
 export async function startMockApp(dataDir) {
+  statusItems = [];
   const token = randomBytes(32).toString('hex');
   const messages = [];
   const waiters = [];
@@ -101,6 +127,10 @@ export async function startMockApp(dataDir) {
     port,
     token,
     messages,
+    /** Sets the `status.items` array (or `undefined` to mimic an app before this feature). */
+    setStatusItems(items) {
+      statusItems = items;
+    },
     /** Resolves with the first (already received or future) message matching `pred`. */
     waitFor(pred, timeoutMs = 5000, { since = 0 } = {}) {
       const hit = messages.find((m) => m.receivedAt >= since && pred(m.msg));

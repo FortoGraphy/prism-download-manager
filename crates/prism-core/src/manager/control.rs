@@ -17,6 +17,34 @@ use std::path::PathBuf;
 const LIST_MAX: usize = 500;
 /// The most links one `add` takes.
 const ADD_MAX: usize = 200;
+/// The most items the extension's status reply carries (popup shows 3, toast watches finishes).
+const PROGRESS_MAX: usize = 8;
+/// Finished downloads stay in the extension's progress list this long.
+const PROGRESS_RECENT_MS: i64 = 15_000;
+/// The public fields of a progress item (subset of `summary`; no URLs or local paths).
+const PROGRESS_FIELDS: [&str; 12] = [
+    "id",
+    "fileName",
+    "status",
+    "percent",
+    "downloaded",
+    "size",
+    "speed",
+    "etaSeconds",
+    "detail",
+    "queue",
+    "error",
+    "finishedAt",
+];
+
+fn progress_rank(s: Status) -> u8 {
+    match s {
+        Status::Connecting | Status::Downloading | Status::Retrying | Status::Processing => 0,
+        Status::Queued => 1,
+        Status::Paused => 2,
+        _ => 3,
+    }
+}
 
 type Reply = Result<Value, (&'static str, String)>;
 
@@ -76,15 +104,20 @@ impl Core {
         }
     }
 
-    /// One download as agents and scripts see it, with live progress while it runs.
+    /// One download as agents, scripts and the browser extension see it, with live progress while
+    /// it runs (the same shown speed/ETA as the app windows, see `live_progress`).
     fn summary(&self, item: &DownloadItem) -> Value {
-        let live = self
-            .0
-            .state
-            .lock()
-            .jobs
-            .get(&item.id)
-            .map(|j| j.progress(item));
+        let (live, queue) = {
+            let st = self.0.state.lock();
+            let live = super::live_progress(&st, item);
+            let queue = item.queue_id.as_ref().and_then(|q| {
+                st.queues
+                    .iter()
+                    .find(|x| &x.id == q)
+                    .map(|x| x.name.clone())
+            });
+            (live, queue)
+        };
         let status = live.as_ref().map_or(item.status, |p| p.status);
         let downloaded = live.as_ref().map_or(item.downloaded, |p| p.downloaded);
         let size = live.as_ref().and_then(|p| p.size).or(item.size);
@@ -100,15 +133,6 @@ impl Core {
                 })
                 .map(|p| (p.min(100.0) * 10.0).round() / 10.0)
         };
-        let queue = item.queue_id.as_ref().and_then(|q| {
-            self.0
-                .state
-                .lock()
-                .queues
-                .iter()
-                .find(|x| &x.id == q)
-                .map(|x| x.name.clone())
-        });
         json!({
             "id": item.id,
             "fileName": item.file_name,
@@ -130,6 +154,55 @@ impl Core {
             "finishedAt": item.finished_at,
             "inTrash": item.trashed,
         })
+    }
+
+    /// Progress for the browser extension's popup and finished-download toast: the downloads that
+    /// are still going or paused, plus the ones that finished in the last few seconds, as the
+    /// public part of [`Self::summary`]. Same source as the app windows, so numbers cannot drift.
+    pub(crate) fn progress_items(&self) -> Value {
+        let now = crate::model::now_ms();
+        let mut items: Vec<DownloadItem> = {
+            let st = self.0.state.lock();
+            let mut items: Vec<DownloadItem> = st
+                .items
+                .values()
+                .filter(|i| !i.trashed)
+                .filter(|i| {
+                    matches!(
+                        i.status,
+                        Status::Queued
+                            | Status::Connecting
+                            | Status::Downloading
+                            | Status::Retrying
+                            | Status::Paused
+                            | Status::Processing
+                    ) || (matches!(i.status, Status::Completed | Status::Failed)
+                        && i.finished_at
+                            .is_some_and(|t| t >= now.saturating_sub(PROGRESS_RECENT_MS)))
+                })
+                .cloned()
+                .collect();
+            items.sort_by_key(|i| (progress_rank(i.status), std::cmp::Reverse(i.added_at)));
+            items
+        };
+        items.truncate(PROGRESS_MAX);
+        Value::Array(
+            items
+                .iter()
+                .map(|item| {
+                    let s = self.summary(item);
+                    let mut public = serde_json::Map::new();
+                    if let Some(obj) = s.as_object() {
+                        for key in PROGRESS_FIELDS {
+                            if let Some(v) = obj.get(key) {
+                                public.insert((*key).into(), v.clone());
+                            }
+                        }
+                    }
+                    Value::Object(public)
+                })
+                .collect(),
+        )
     }
 
     fn ids_of(msg: &Value) -> Vec<String> {

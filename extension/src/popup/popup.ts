@@ -1,16 +1,21 @@
 import { initLanguage, onLanguageChange, setDocumentLanguage, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
-import { type MediaItem, type StreamFamily, groupStreams, humanSize, variantLabel } from '../shared/media';
-import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
-import type { BatchKind } from '../shared/protocol';
+import { type MediaItem, type StreamFamily, groupStreams, humanDuration, humanSize, humanSpeed, variantLabel } from '../shared/media';
+import type { ActionResult, ConnectionInfo, PopupState, ProgressResult } from '../shared/messages';
+import type { BatchKind, ProgressItem } from '../shared/protocol';
 
 setDocumentLanguage();
 
 const app = document.getElementById('app')!;
+const PROGRESS_POLL_MS = 1000;
 let tabId = -1;
 let state: PopupState | null = null;
 let busy = false;
+/** The eventual list from the last progress poll; null = nothing shown / unsupported. */
+let progress: ProgressItem[] | null = null;
+let progressTimer: ReturnType<typeof setTimeout> | undefined;
+let progressBusy = false;
 /** The rendition picked in each stream's row (by family key); the best one otherwise. */
 const chosen = new Map<string, string>();
 
@@ -62,6 +67,194 @@ function kindIcon(m: MediaItem): string {
   return icons.film(16);
 }
 
+/** Downloads in Prism (status reply `items`): rows reuse `.media`; values come from core `summary`. */
+function statusLabel(s: ProgressItem['status']): string {
+  switch (s) {
+    case 'connecting':
+      return t('progressConnecting');
+    case 'downloading':
+      return t('progressDownloading');
+    case 'retrying':
+      return t('progressRetrying');
+    case 'paused':
+      return t('progressPaused');
+    case 'processing':
+      return t('progressProcessing');
+    case 'queued':
+      return t('progressQueued');
+    case 'completed':
+      return t('progressCompleted');
+    case 'failed':
+      return t('progressFailed');
+  }
+}
+
+function formatPct(pct: number | null): string {
+  if (pct == null || !Number.isFinite(pct)) return '';
+  if (pct >= 100) return '100%';
+  return `${pct.toFixed(1)}%`;
+}
+
+function bytesPair(done: number, size: number | null): string {
+  if (!size || size <= 0) return humanSize(done) || '';
+  const d = humanSize(done, 2) || '0 B';
+  const s = humanSize(size, 2);
+  const [dn, du] = d.split(' ');
+  const [, su] = s.split(' ');
+  // Same unit: "1.36 / 3.12 GB" (like the mockup). Mixed units keep both and one decimal.
+  return du && du === su ? `${dn} / ${s}` : `${d} / ${humanSize(size)}`;
+}
+
+function progressRow(p: ProgressItem): string {
+  const active = p.status === 'connecting' || p.status === 'downloading' || p.status === 'retrying' || p.status === 'processing';
+  let tile = 'active';
+  let icon = icons.download(16);
+  if (p.status === 'connecting') icon = icons.refresh(16);
+  else if (p.status === 'retrying') {
+    tile = 'paused';
+    icon = icons.refresh(16);
+  } else if (p.status === 'processing') icon = icons.refresh(16);
+  else if (p.status === 'paused') {
+    tile = 'paused';
+    icon = icons.pause(16);
+  } else if (p.status === 'queued') {
+    tile = 'queued';
+    icon = icons.file(16);
+  } else if (p.status === 'completed') {
+    tile = 'done';
+    icon = icons.check(16);
+  } else if (p.status === 'failed') {
+    tile = 'failed';
+    icon = icons.alert(16);
+  }
+
+  const pct = formatPct(p.percent);
+  const showPct = (p.status === 'downloading' || p.status === 'processing') && pct !== '';
+  const warn = p.status === 'paused' || p.status === 'retrying';
+  const stateClass = p.status === 'completed' ? 'ok' : p.status === 'failed' ? 'bad' : warn ? 'warn' : '';
+  const right = showPct ? `<b class="pct">${esc(pct)}</b>` : `<span class="state ${stateClass}">${esc(statusLabel(p.status))}</span>`;
+
+  let bar = 'active';
+  if (warn) bar = 'paused';
+  else if (p.status === 'queued') bar = 'queued';
+  else if (p.status === 'completed') bar = 'done';
+  else if (p.status === 'failed') bar = 'failed';
+  const indeterminate = active && p.percent == null;
+  const width = p.status === 'completed' ? 100 : p.percent == null ? (active ? 35 : 0) : Math.max(0, Math.min(100, p.percent));
+
+  const size = p.size && p.size > 0 ? p.size : null;
+  let left = '';
+  let rightMeta = '';
+  switch (p.status) {
+    case 'connecting':
+      left = p.detail || t('progressConnecting');
+      rightMeta = size ? humanSize(size) : '';
+      break;
+    case 'downloading': {
+      const speed = humanSpeed(p.speed);
+      const eta = humanDuration(p.etaSeconds);
+      left = speed ? `${speed}${eta ? ` · ${t('progressTimeLeft', eta)}` : ''}` : t('progressDownloading');
+      rightMeta = bytesPair(p.downloaded, size);
+      break;
+    }
+    case 'retrying':
+      left = p.detail || t('progressRetrying');
+      break;
+    case 'processing':
+      left = p.detail || t('progressProcessing');
+      rightMeta = bytesPair(p.downloaded, size);
+      break;
+    case 'paused':
+      left = size ? bytesPair(p.downloaded, size) : t('progressPaused');
+      break;
+    case 'queued':
+      left = p.queue ? t('progressWaitingIn', p.queue) : t('progressQueued');
+      rightMeta = size ? humanSize(size) : '';
+      break;
+    case 'completed':
+      left = t('progressFinished');
+      rightMeta = humanSize(size ?? p.downloaded);
+      break;
+    case 'failed':
+      left = p.error || t('progressFailed');
+      break;
+  }
+  return `<div class="media dl">
+    <span class="kind ${tile}">${icon}</span>
+    <span class="tx">
+      <span class="line"><span class="name" title="${esc(p.fileName)}">${esc(p.fileName)}</span>${right}</span>
+      <span class="bar ${bar}${indeterminate ? ' indeterminate' : ''}"><i style="width: ${width}%"></i></span>
+      <span class="meta"><span class="left">${esc(left)}</span><span class="sz">${esc(rightMeta)}</span></span>
+    </span>
+  </div>`;
+}
+
+function progressSection(items: ProgressItem[]): string {
+  if (!items.length) return '';
+  const shown = items.slice(0, 3);
+  const more = items.length - shown.length;
+  const speed = items.reduce((sum, p) => sum + (p.status === 'downloading' ? (p.speed ?? 0) : 0), 0);
+  const rate = speed > 0 ? `<span class="spacer"></span><span class="rate">${esc(humanSpeed(speed))}</span>` : '';
+  const moreLine = more > 0 ? `<div class="more">${esc(t('progressMore', String(more)))}</div>` : '';
+  return `<section class="section glass" id="downloads" aria-label="${esc(t('downloads'))}">
+    <h2>${esc(t('downloads'))} <span class="count">${items.length}</span>${rate}</h2>
+    <div class="list">${shown.map(progressRow).join('')}${moreLine}</div>
+  </section>`;
+}
+
+/** The slot between the alert card and the capture row; empty when unreachable/old app/empty. */
+function progressSlotHtml(): string {
+  if (!state || state.connection.state !== 'connected' || !progress?.length) return '';
+  return progressSection(progress);
+}
+
+function renderProgress(): void {
+  const slot = document.getElementById('progress-slot');
+  if (slot) slot.innerHTML = progressSlotHtml();
+}
+
+function stopProgressPolling(): void {
+  if (progressTimer) clearTimeout(progressTimer);
+  progressTimer = undefined;
+}
+
+function scheduleProgressPolling(): void {
+  stopProgressPolling();
+  if (!progress?.length || !state || state.connection.state !== 'connected' || document.hidden) return;
+  progressTimer = setTimeout(() => {
+    progressTimer = undefined;
+    void refreshProgress();
+  }, PROGRESS_POLL_MS);
+}
+
+async function refreshProgress(): Promise<void> {
+  if (progressBusy) return;
+  progressBusy = true;
+  try {
+    const r = await sendInternal<ProgressResult>({ kind: 'progress' });
+    if (!r || r.ok === false) {
+      // Transport/app error: show the existing alert (or let `refreshStatus` report it) and stop.
+      progress = null;
+      stopProgressPolling();
+      renderProgress();
+      await refreshStatus();
+      return;
+    }
+    if (!Array.isArray(r.items)) {
+      // Old app: `status` has no progress items. Hide and stop; a future popup open checks again.
+      progress = null;
+      stopProgressPolling();
+      renderProgress();
+      return;
+    }
+    progress = r.items;
+    renderProgress();
+    scheduleProgressPolling();
+  } finally {
+    progressBusy = false;
+  }
+}
+
 function mediaMeta(m: MediaItem, picker = false): string {
   const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || (m.kind === 'audio' ? t('audio') : t('video'));
   // With a quality picker next to it, the picker says the quality and size.
@@ -109,6 +302,7 @@ function render(): void {
       ${chip(connection)}
     </header>
     ${alertCard(connection)}
+    <div id="progress-slot">${progressSlotHtml()}</div>
     <section class="row glass">
       <div class="tx"><b>${t('captureDownloads')}</b><span>${
         !st.settings.captureEnabled ? t('disabledInSettings') : st.paused ? t('capturePaused') : t('matchingOpenInPrism')
@@ -163,6 +357,10 @@ async function refreshStatus(): Promise<void> {
   const c = await sendInternal<ConnectionInfo>({ kind: 'refreshStatus' });
   if (c && state) {
     state.connection = c;
+    if (c.state !== 'connected') {
+      progress = null;
+      stopProgressPolling();
+    }
     render();
   }
 }
@@ -181,7 +379,10 @@ async function act(el: HTMLElement): Promise<void> {
     switch (a) {
       case 'media':
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
-        if (r?.ok) toast(t('sentToPrism'));
+        if (r?.ok) {
+          toast(t('sentToPrism'));
+          void refreshProgress();
+        }
         break;
       case 'clear':
         r = await sendInternal<ActionResult>({ kind: 'clearMedia', tabId });
@@ -200,11 +401,15 @@ async function act(el: HTMLElement): Promise<void> {
         r = await sendInternal<ActionResult>({ kind: 'openApp', page: 'main' });
         if (r?.ok) {
           if (a === 'open') window.close();
-          else await refreshStatus();
+          else {
+            await refreshStatus();
+            void refreshProgress();
+          }
         }
         break;
       case 'retry':
         await refreshStatus();
+        void refreshProgress();
         r = { ok: true };
         break;
     }
@@ -255,4 +460,7 @@ onLanguageChange(() => {
   }
   await load();
   await refreshStatus();
+  await refreshProgress();
 })();
+
+window.addEventListener('pagehide', stopProgressPolling);

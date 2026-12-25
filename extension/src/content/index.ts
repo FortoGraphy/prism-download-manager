@@ -1,10 +1,12 @@
 /** Content script (all frames, document_start): bypass modifier + video button. */
 import { api } from '../shared/api';
 import { MOVABLE_KEY, POSITIONS_KEY, normalizeSpots, siteHost, spotFor, withSpot } from '../shared/button-position';
-import { setLanguage } from '../shared/i18n';
+import { setLanguage, t } from '../shared/i18n';
 import { isExcluded } from '../shared/rules';
 import { STATE_KEY, normalizeState } from '../shared/settings';
+import type { DownloadToastMessage } from '../shared/toast';
 import { initBypass, setBypassKey } from './bypass';
+import { DownloadToast } from './toast';
 import { VideoButton } from './video-button';
 
 declare global {
@@ -17,6 +19,7 @@ if (!window.__prismContentLoaded) {
   window.__prismContentLoaded = true;
   initBypass();
   const button = new VideoButton();
+  const toast = new DownloadToast();
 
   const apply = (raw: unknown) => {
     const st = normalizeState(raw);
@@ -64,7 +67,18 @@ if (!window.__prismContentLoaded) {
     }
   });
   // Context menu "Download with Prism" on a video that has no downloadable URL (blob:).
+  // Finished-download toast from the background watcher: the action delegate opens Prism.
   api.runtime.onMessage.addListener((msg: { kind?: string } | undefined, _sender, sendResponse) => {
+    if (msg?.kind === 'downloadToast') {
+      toast.show(msg as DownloadToastMessage, {
+        action: {
+          label: t('openPrism'),
+          run: () => void api.runtime.sendMessage({ kind: 'toastOpen' }).catch(() => {}),
+        },
+      });
+      sendResponse({ ok: true });
+      return false;
+    }
     if (msg?.kind !== 'showVideoMenu') return false;
     sendResponse({ ok: button.openForContextMenu() });
     return false;

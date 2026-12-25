@@ -395,5 +395,90 @@
   },
   "quality": {
     "message": "کیفیت"
+  },
+  "downloads": {
+    "message": "دانلودها"
+  },
+  "progressConnecting": {
+    "message": "در حال اتصال…"
+  },
+  "progressDownloading": {
+    "message": "در حال دانلود…"
+  },
+  "progressRetrying": {
+    "message": "تلاش دوباره…"
+  },
+  "progressPaused": {
+    "message": "متوقف شده"
+  },
+  "progressProcessing": {
+    "message": "در حال پردازش…"
+  },
+  "progressQueued": {
+    "message": "در صف"
+  },
+  "progressCompleted": {
+    "message": "کامل شد"
+  },
+  "progressFailed": {
+    "message": "ناموفق"
+  },
+  "progressWaitingIn": {
+    "message": "در انتظار در $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressTimeLeft": {
+    "message": "$value1$ باقی‌مانده",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressMore": {
+    "message": "+$value1$ مورد دیگر",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressFinished": {
+    "message": "همین حالا تمام شد"
+  },
+  "toastDone": {
+    "message": "دانلود کامل شد"
+  },
+  "toastManyDone": {
+    "message": "$value1$ دانلود کامل شد",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastFinished": {
+    "message": "همین حالا تمام شد"
+  },
+  "toastMore": {
+    "message": "+$value1$ مورد دیگر",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "dismiss": {
+    "message": "بستن"
+  },
+  "finishedToast": {
+    "message": "نمایش اعلان پس از پایان دانلود"
+  },
+  "finishedToastHint": {
+    "message": "وقتی Prism دانلود مرورگر را تمام کند، یک اعلان کوچک در صفحه نمایش داده می‌شود."
   }
 }

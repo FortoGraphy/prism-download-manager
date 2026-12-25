@@ -93,8 +93,16 @@ of them can win, so disable them while using Prism.
   (`formatId: "best"`: the app picks the best format within the preferred quality). Elsewhere first *This video* — what the hovered element itself plays
   (`currentSrc`, `src`, `<source>` children, a `data-sources` quality list as on LinkedIn), best
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).
-* **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
-  per-item Download, "All links / images / videos", Open Prism, Options. Follows the system theme.
+* **Popup** — connection state (with a fix hint), pause-capture toggle, **Downloads in Prism**
+  (active, queued, paused and just-finished downloads with percent, bar, speed/ETA and bytes,
+  from `status.items`; hidden for empty lists, old apps and when unreachable), media on the page
+  with per-item Download, "All links / images / videos", Open Prism, Options. Follows the system
+  theme.
+* **Finished-download toast** — after a browser handoff, a background watch polls `status` and
+  shows an in-page Shadow DOM toast (bottom corner, same tokens as the popup) when the download
+  completes; click opens Prism, × closes, auto-hides after 6 s. Options toggle *Show a
+  notification when a download finishes* (extension-local, default on). No new permission.
+  Watches stop when off, when the app is old/unreachable, or after the dialog grace.
 * **Context menus** — Download with Prism (link/image/video/audio; a `magnet:` link goes to the
   app's Add torrent (#197); a video that plays a `blob:` stream opens the Prism menu over it, or the
   app's video window without the in-page button), Download selection links, all links, all images,
@@ -239,8 +247,18 @@ item. Two shapes:
 (treat like a download with those headers). Reply: `{ "ok": true, "accepted": true }`.
 
 ### `status`
-Popup open / *Retry*: `{ "id": "…", "type": "status", "noLaunch": true }` →
-`{ "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "captureEnabled": true }`.
+Popup open / *Retry* / progress poll: `{ "id": "…", "type": "status", "noLaunch": true }` →
+`{ "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "captureEnabled": true, "items": [ … ] }`.
+`items` is optional (apps before the feature omit it; the extension then hides progress and
+toast watches stop). New apps always send an array: active, queued, paused and finished in the
+last 15 s (max 8), public fields of the app's `summary()` (`id`, `fileName`, `status`, `percent`,
+`downloaded`, `size`, `speed`, `etaSeconds`, `detail`, `queue`, `error`, `finishedAt`; no URLs or
+paths). Example item:
+```json
+{ "id": "ab12", "fileName": "ubuntu.iso", "status": "downloading", "percent": 43.6,
+  "downloaded": 1460632478, "size": 3350074491, "speed": 2516582, "etaSeconds": 751,
+  "detail": null, "queue": null, "error": null, "finishedAt": null }
+```
 
 ### `open`
 Popup *Open Prism* / *Start Prism* (the host launches the app if needed):

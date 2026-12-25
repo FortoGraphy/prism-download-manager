@@ -1,6 +1,6 @@
 /** Messages between content scripts / popup / options and the background (field `kind`). */
 import type { ElementSource, MediaItem } from './media';
-import type { BatchKind, VideoStream } from './protocol';
+import type { BatchKind, ProgressItem, VideoStream } from './protocol';
 import type { StoredState } from './settings';
 
 export type ConnectionState = 'unknown' | 'connected' | 'app_down' | 'host_missing' | 'error';
@@ -40,6 +40,10 @@ export type InternalMessage =
   | { kind: 'videoDownload'; pageUrl: string; title: string; option: VideoOption }
   | { kind: 'popupState'; tabId: number }
   | { kind: 'refreshStatus' }
+  /** Popup progress poll: `status` without the settings refresh. */
+  | { kind: 'progress' }
+  /** A toast action: bring Prism to front (content scripts). */
+  | { kind: 'toastOpen' }
   | { kind: 'downloadMedia'; tabId: number; key: string }
   /** The popup's Clear: forget the media found on this tab so far (#234). */
   | { kind: 'clearMedia'; tabId: number }
@@ -60,4 +64,12 @@ export interface ActionResult {
   ok: boolean;
   error?: string;
   count?: number;
+}
+
+/** Answer to the popup's `progress` poll (a `status` reply, or `{ok:false}` on failure). */
+export interface ProgressResult {
+  ok?: boolean;
+  items?: ProgressItem[];
+  error?: string;
+  code?: string;
 }

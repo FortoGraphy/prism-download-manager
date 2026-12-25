@@ -102,3 +102,86 @@ export const VIDEO_BUTTON_CSS = `
 .wrap.compact .pill.err { outline: 2px solid rgba(255,107,139,.65); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .wrap, .menu.open { transition: none; animation: none; } }
 `;
+
+/**
+ * Finished-download toast (Shadow DOM, bottom corner). Same tokens as the extension popup:
+ * light/dark by `prefers-color-scheme`, logical placement for RTL.
+ */
+export const TOAST_CSS = `
+:host { all: initial; }
+* { box-sizing: border-box; }
+.toast {
+  --bg: rgba(255, 255, 255, .84);
+  --text: #141824;
+  --text-2: #586079;
+  --text-3: #8a91a8;
+  --ok: #18a46b;
+  --border: rgba(255, 255, 255, .9);
+  --track: rgba(20, 30, 60, .10);
+  position: fixed;
+  inset-inline-end: 20px;
+  bottom: 20px;
+  width: 346px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px 13px;
+  border-radius: 14px;
+  color: var(--text);
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgba(126, 146, 255, .18), transparent 58%),
+    var(--bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 46px rgba(20, 24, 60, .22), 0 1px 0 rgba(255, 255, 255, .7) inset;
+  font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity .18s ease, transform .18s ease;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; transform: none; pointer-events: auto; }
+@media (prefers-color-scheme: dark) {
+  .toast {
+    --bg: rgba(24, 27, 38, .96);
+    --text: #eef1fa;
+    --text-2: #a9b0c6;
+    --text-3: #727a93;
+    --ok: #3ddc97;
+    --border: rgba(255, 255, 255, .12);
+    --track: rgba(255, 255, 255, .08);
+    background:
+      radial-gradient(120% 120% at 0% 0%, rgba(94, 110, 255, .16), transparent 58%),
+      var(--bg);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, .55), 0 1px 0 rgba(255, 255, 255, .08) inset;
+  }
+}
+.head { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; }
+.mark { display: block; flex: none; }
+.title { font-size: 12px; font-weight: 600; letter-spacing: -.005em; color: var(--text); }
+.spacer { flex: 1; }
+.x {
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 7px; display: grid; place-items: center;
+  background: transparent; color: var(--text-3); cursor: pointer;
+}
+.x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.x:focus-visible, .body:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.body {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start;
+}
+.body[role="button"] { cursor: pointer; }
+.kind {
+  width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center;
+  color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.tx { flex: 1; min-width: 0; }
+.name {
+  display: block; font-weight: 600; font-size: 13px; line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.meta { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; font-size: 11px; color: var(--text-2); }
+.meta .left { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta .sz { margin-inline-start: auto; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar { display: block; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 100%; background: color-mix(in srgb, var(--ok) 55%, transparent); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+`;
