@@ -15,10 +15,10 @@ const request = vi.fn(async (_msg: { type: string; cookies?: string }) => ({ for
 let media: MediaItem[] = [];
 const settings = { videoSites: ['youtube.com', 'instagram.com', 'facebook.com'], excludedSites: ['bank.example'] };
 vi.mock('../src/background/native', () => ({ native: { request: (msg: { type: string }) => request(msg) } }));
-vi.mock('../src/background/state', () => ({ getState: async () => ({ settings }) }));
+vi.mock('../src/background/state', () => ({ getConnection: () => ({ state: 'connected' }), getState: async () => ({ settings }) }));
 vi.mock('../src/background/sniffer', () => ({ getTabMedia: async () => media }));
 
-const { videoOptions } = await import('../src/background/video');
+const { sendPlayingMedia, videoOptions } = await import('../src/background/video');
 const { cookieHeaderFor } = await import('../src/background/context');
 
 const dash = (url: string, pageUrl: string): MediaItem => ({ key: url, url, kind: 'dash', streamKind: 'dash', name: 'master.mpd', frameUrl: pageUrl, ts: 0 } as MediaItem);
@@ -67,5 +67,26 @@ describe('video button probes', () => {
   it('gives an account-locking site no cookies, not even the browser-sent ones', async () => {
     expect(await cookieHeaderFor('https://i.instagram.com/api/v1/x', false, 'sessionid=s1')).toBe('');
     expect(await cookieHeaderFor('https://www.example.com/a.mp4', false)).toBe('sessionid=s1');
+  });
+});
+
+describe('players whose address redirects to a signed file', () => {
+  const page = 'https://player.example/watch';
+  const src = 'https://player.example/get_video/42/';
+  const file = { key: 'https://cdn.example/r.php?sig=1', url: 'https://cdn.example/r.php?sig=1', originalUrl: src, kind: 'video', streamKind: 'direct', mime: 'video/mp4', size: 5000000, name: 'r.php', ts: 1 } as MediaItem;
+
+  it('sends the file the browser received, not the address that redirects', async () => {
+    media = [file];
+    const menu = await videoOptions({ pageUrl: page, title: 't', sources: [{ url: src }] }, tab(page));
+    expect(menu.options.map((o) => [o.group, o.stream?.url])).toEqual([['element', file.url]]);
+    expect(await sendPlayingMedia(src, page, tab(page))).toBe(true);
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ type: 'video', streams: [expect.objectContaining({ url: file.url })] }));
+  });
+  it('sends nothing before the video was played, and leaves ordinary addresses to the caller', async () => {
+    media = [];
+    expect((await videoOptions({ pageUrl: page, title: 't', sources: [{ url: src }] }, tab(page))).options).toEqual([]);
+    await expect(sendPlayingMedia(src, page, tab(page))).rejects.toThrow();
+    expect(await sendPlayingMedia('https://cdn.example/movie.mp4', page, tab(page))).toBe(false);
+    expect(request).not.toHaveBeenCalled();
   });
 });

@@ -321,6 +321,8 @@ export function elementMedia(sources: ElementSource[], sniffed: MediaItem[], pag
 export const MIN_DIRECT_MEDIA_BYTES = 64 * 1024;
 
 export interface MediaItem {
+  /** Player URL before an observed redirect in this tab. */
+  originalUrl?: string;
   key: string;
   url: string;
   kind: MediaKind;
@@ -349,6 +351,11 @@ export function addMedia(list: MediaItem[], item: MediaItem, maxItems = 100): { 
   const idx = list.findIndex((m) => m.key === item.key);
   if (idx >= 0) {
     const prev = list[idx]!;
+    if (item.originalUrl && item.url === prev.url && item.originalUrl !== prev.originalUrl) {
+      const next = list.slice();
+      next[idx] = { ...prev, ...item, size: (item.size ?? 0) > (prev.size ?? 0) ? item.size : prev.size };
+      return { list: next, changed: true };
+    }
     if ((item.size ?? 0) > (prev.size ?? 0)) {
       const next = list.slice();
       next[idx] = { ...prev, size: item.size };
