@@ -7,6 +7,7 @@ import { Icon, type IconName } from "../../design/icons";
 import { api } from "../../lib/api";
 import { formatBytes, formatDateKey, formatScheduleDateTime } from "../../lib/format";
 import { t, tk } from "../../lib/i18n";
+import { archiveNote } from "../../lib/archive";
 import { displayName, statusView } from "../../lib/present";
 import { useApp } from "../../lib/store";
 import type { DownloadItem, PostAction, Progress, Queue } from "../../lib/types";
@@ -353,6 +354,7 @@ export function sortQueueFiles(
 function QueueFiles({ id }: { id: string }) {
   const all = useApp((s) => s.items);
   const progress = useApp((s) => s.progress);
+  const missingMap = useApp((s) => s.missing);
   const baseFiles = useMemo(() => Object.values(all).filter((i) => i.queueId === id && !i.trashed).sort((a, b) => a.position - b.position), [all, id]);
   const [sort, setSort] = useState<{ key: QueueSortKey; dir: 1 | -1 }>({ key: "pos", dir: 1 });
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
@@ -404,6 +406,9 @@ function QueueFiles({ id }: { id: string }) {
         </div>
         {files.map(({ item: f, order }, i) => {
           const sv = statusView(f, progress[f.id]);
+          const status = progress[f.id]?.status ?? f.status;
+          const note = status === "completed" ? archiveNote(f) : null;
+          const missing = !!missingMap[f.id] && status === "completed" && !note?.deleted;
           return (
             <div
               key={f.id}
@@ -443,7 +448,12 @@ function QueueFiles({ id }: { id: string }) {
               <Icon name="drag-handle" size={16} className={`dh${canReorder ? "" : " dh--off"}`} />
               <span className="pos tnum">{order}</span>
               <div className="qfile-name">
-                <FileTile item={f} size={24} thumbWidth={34} />
+                <span
+                  className={`qfile-lead${missing ? " qfile-lead--missing" : ""}`}
+                  data-tip={missing ? t("Moved or deleted since it was downloaded.") : undefined}
+                >
+                  <FileTile item={f} size={24} thumbWidth={34} />
+                </span>
                 <span className="nm" title={f.fileName}>
                   {f.fileName}
                 </span>
