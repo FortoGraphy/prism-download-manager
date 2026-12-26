@@ -16,6 +16,7 @@ import { needsRepair } from "../../lib/integration";
 import { neverOpens, normalizeType } from "../../lib/openTypes";
 import { DISCORD_URL, openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
+import { activeProfileOf, applyProfilePatch, createProfile, deleteProfilePatch, duplicateProfile, updateProfilePatch } from "../../lib/proxyProfiles";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
 import type { Calendar, Settings } from "../../lib/types";
@@ -574,60 +575,7 @@ function SectionBody({ id, s }: { id: string; s: Settings }) {
         </>
       );
     case "proxy":
-      return (
-        <Group>
-          <Row title={t("Proxy")}>
-            <Segmented
-              size="sm"
-              label={t("Proxy mode")}
-              value={s.proxy.mode}
-              onChange={(v) => save({ proxy: { mode: v } })}
-              options={[
-                { value: "none", label: t("None") },
-                { value: "system", label: t("System") },
-                { value: "http", label: "HTTP(S)" },
-                { value: "socks5", label: "SOCKS5" },
-              ]}
-            />
-          </Row>
-          {(s.proxy.mode === "http" || s.proxy.mode === "socks5") && (
-            <>
-              <Row title={t("Address")}>
-                <TextField value={s.proxy.address} onCommit={(v) => save({ proxy: { address: v } })} label={t("Proxy address")} mono placeholder="127.0.0.1:8080" />
-              </Row>
-              <Row title={t("User name")}>
-                <TextField value={s.proxy.username} onCommit={(v) => save({ proxy: { username: v } })} label={t("Proxy user name")} />
-              </Row>
-              <Row title={t("Password")}>
-                <TextField value={s.proxy.password} onCommit={(v) => save({ proxy: { password: v } })} label={t("Proxy password")} type="password" />
-              </Row>
-              <Row title={t("Use the proxy for")}>
-                <Segmented
-                  size="sm"
-                  label={t("Use the proxy for")}
-                  value={s.proxy.onlyListed ? "listed" : "all"}
-                  onChange={(v) => save({ proxy: { onlyListed: v === "listed" } })}
-                  options={[
-                    { value: "all", label: t("All sites") },
-                    { value: "listed", label: t("Only listed sites") },
-                  ]}
-                />
-              </Row>
-              {s.proxy.onlyListed && (
-                <Row title={t("Sites that use the proxy")} hint={t("An address covers its subdomains too. With nothing listed, all sites use the proxy")} align="start">
-                  <ListField value={s.proxy.onlyFor ?? []} onCommit={(v) => save({ proxy: { onlyFor: v } })} label={t("Sites that use the proxy")} placeholder="youtube.com, example.org" rows={3} />
-                </Row>
-              )}
-              <Row title={t("Bypass for")} hint={t("Hosts that connect directly")} align="start">
-                <ListField value={s.proxy.bypass} onCommit={(v) => save({ proxy: { bypass: v } })} label={t("Proxy bypass")} placeholder="localhost, *.lan" rows={2} />
-              </Row>
-              {s.proxy.mode === "socks5" && (
-                <Toggle title={t("Use it for torrents too")} hint={t("Connections to peers go through it. Takes effect after a restart.")} value={s.proxy.torrents} onChange={(v) => save({ proxy: { torrents: v } })} />
-              )}
-            </>
-          )}
-        </Group>
-      );
+      return <ProxySettings s={s} />;
     case "speed":
       return <SpeedQueues s={s} />;
     case "capture":
@@ -1787,5 +1735,225 @@ function FolderRow({ title, hint, value, onPick }: { title: string; hint: string
         </button>
       </div>
     </Row>
+  );
+}
+
+/** Proxy settings with saved HTTP(S) and SOCKS5 profiles. */
+function ProxySettings({ s }: { s: Settings }) {
+  const save = (patch: DeepPartial<Settings>) => void patchSettings(patch);
+  const proxy = s.proxy;
+  const profiles = proxy.profiles ?? [];
+  const active = activeProfileOf(proxy);
+  const isManual = proxy.mode === "http" || proxy.mode === "socks5";
+  const updateActive = (changes: Partial<Omit<typeof profiles[number], "id">>) => {
+    if (!active) return;
+    const patch = updateProfilePatch(proxy, active.id, changes);
+    if (patch) save({ proxy: patch });
+  };
+
+  return (
+    <>
+      <Group>
+        <Row title={t("Proxy")}>
+          <Segmented
+            size="sm"
+            label={t("Proxy mode")}
+            value={proxy.mode}
+            onChange={(v) => {
+              const clearActive = (v === "http" || v === "socks5") && active && active.mode !== v;
+              save({ proxy: clearActive ? { mode: v, activeProfile: "" } : { mode: v } });
+            }}
+            options={[
+              { value: "none", label: t("None") },
+              { value: "system", label: t("System") },
+              { value: "http", label: "HTTP(S)" },
+              { value: "socks5", label: "SOCKS5" },
+            ]}
+          />
+        </Row>
+      </Group>
+
+      <Group>
+        <div className="proxy-profiles__head">
+          <span className="proxy-profiles__title">{t("Profiles")}</span>
+          <div className="proxy-profiles__actions">
+            {isManual && proxy.address.trim() && !active && (
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost"
+                onClick={() => {
+                  const name = `${proxy.mode === "http" ? "HTTP(S)" : "SOCKS5"} ${profiles.length + 1}`;
+                  const { patch } = createProfile(proxy, { fromCurrent: true, name });
+                  save({ proxy: patch });
+                }}
+              >
+                {t("Save current")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => {
+                const mode = proxy.mode === "http" ? "http" : "socks5";
+                const name = `${mode === "http" ? "HTTP(S)" : "SOCKS5"} ${profiles.length + 1}`;
+                const { patch } = createProfile(proxy, { mode, name });
+                save({ proxy: patch });
+              }}
+            >
+              <Icon name="plus" size={14} strokeWidth={2.2} /> {t("New profile")}
+            </button>
+          </div>
+        </div>
+        {profiles.length === 0 ? (
+          <p className="hint proxy-profiles__empty">{t("Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.")}</p>
+        ) : (
+          <div className="proxy-profiles" role="list" aria-label={t("Profiles")}>
+            {profiles.map((p) => {
+              const on = active?.id === p.id;
+              return (
+                <div
+                  key={p.id}
+                  role="listitem"
+                  tabIndex={0}
+                  className={`proxy-profile${on ? " is-active" : ""}`}
+                  onClick={() => save({ proxy: applyProfilePatch(p) })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      save({ proxy: applyProfilePatch(p) });
+                    }
+                  }}
+                >
+                  <span className="proxy-profile__check" aria-hidden="true">
+                    {on && <Icon name="check" size={14} strokeWidth={2.4} />}
+                  </span>
+                  <span className="proxy-profile__name">{p.name.trim() || t("Untitled profile")}</span>
+                  <span className="proxy-profile__badge">{p.mode === "http" ? "HTTP(S)" : "SOCKS5"}</span>
+                  <span className="proxy-profile__addr mono">{p.address.trim() || "—"}</span>
+                  {p.onlyListed && <span className="proxy-profile__tag">{t("Only listed sites")}</span>}
+                  {p.mode === "socks5" && p.torrents && <span className="proxy-profile__tag">{t("Torrents")}</span>}
+                  <div className="proxy-profile__row-actions">
+                    <button
+                      type="button"
+                      className="btn btn--icon btn--ghost"
+                      aria-label={t("Duplicate profile")}
+                      data-tip={t("Duplicate profile")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const patch = duplicateProfile(proxy, p.id, t("Copy"));
+                        if (patch) save({ proxy: patch });
+                      }}
+                    >
+                      <Icon name="copy" size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--icon btn--ghost"
+                      aria-label={t("Delete profile")}
+                      data-tip={t("Delete profile")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        save({ proxy: deleteProfilePatch(proxy, p.id) });
+                      }}
+                    >
+                      <Icon name="delete" size={14} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Group>
+
+      {isManual && active && (
+        <Group title={t("Profile details")}>
+          <Row title={t("Profile name")}>
+            <TextField value={active.name} onCommit={(v) => updateActive({ name: v })} label={t("Profile name")} placeholder={t("Untitled profile")} />
+          </Row>
+          <Row title={t("Protocol")}>
+            <Segmented
+              size="sm"
+              label={t("Protocol")}
+              value={active.mode}
+              onChange={(v) => updateActive({ mode: v })}
+              options={[
+                { value: "http", label: "HTTP(S)" },
+                { value: "socks5", label: "SOCKS5" },
+              ]}
+            />
+          </Row>
+          <Row title={t("Address")}>
+            <TextField value={active.address} onCommit={(v) => updateActive({ address: v })} label={t("Proxy address")} mono placeholder="127.0.0.1:8080" />
+          </Row>
+          <Row title={t("User name")}>
+            <TextField value={active.username} onCommit={(v) => updateActive({ username: v })} label={t("Proxy user name")} />
+          </Row>
+          <Row title={t("Password")}>
+            <TextField value={active.password} onCommit={(v) => updateActive({ password: v })} label={t("Proxy password")} type="password" />
+          </Row>
+          <Row title={t("Use the proxy for")}>
+            <Segmented
+              size="sm"
+              label={t("Use the proxy for")}
+              value={active.onlyListed ? "listed" : "all"}
+              onChange={(v) => updateActive({ onlyListed: v === "listed" })}
+              options={[
+                { value: "all", label: t("All sites") },
+                { value: "listed", label: t("Only listed sites") },
+              ]}
+            />
+          </Row>
+          {active.onlyListed && (
+            <Row title={t("Sites that use the proxy")} hint={t("An address covers its subdomains too. With nothing listed, all sites use the proxy")} align="start">
+              <ListField value={active.onlyFor ?? []} onCommit={(v) => updateActive({ onlyFor: v })} label={t("Sites that use the proxy")} placeholder="youtube.com, example.org" rows={3} />
+            </Row>
+          )}
+          <Row title={t("Bypass for")} hint={t("Hosts that connect directly")} align="start">
+            <ListField value={active.bypass} onCommit={(v) => updateActive({ bypass: v })} label={t("Proxy bypass")} placeholder="localhost, *.lan" rows={2} />
+          </Row>
+          {active.mode === "socks5" && (
+            <Toggle title={t("Use it for torrents too")} hint={t("Connections to peers go through it. Takes effect after a restart.")} value={active.torrents} onChange={(v) => updateActive({ torrents: v })} />
+          )}
+        </Group>
+      )}
+
+      {isManual && !active && (
+        <Group>
+          <Row title={t("Address")}>
+            <TextField value={proxy.address} onCommit={(v) => save({ proxy: { address: v } })} label={t("Proxy address")} mono placeholder="127.0.0.1:8080" />
+          </Row>
+          <Row title={t("User name")}>
+            <TextField value={proxy.username} onCommit={(v) => save({ proxy: { username: v } })} label={t("Proxy user name")} />
+          </Row>
+          <Row title={t("Password")}>
+            <TextField value={proxy.password} onCommit={(v) => save({ proxy: { password: v } })} label={t("Proxy password")} type="password" />
+          </Row>
+          <Row title={t("Use the proxy for")}>
+            <Segmented
+              size="sm"
+              label={t("Use the proxy for")}
+              value={proxy.onlyListed ? "listed" : "all"}
+              onChange={(v) => save({ proxy: { onlyListed: v === "listed" } })}
+              options={[
+                { value: "all", label: t("All sites") },
+                { value: "listed", label: t("Only listed sites") },
+              ]}
+            />
+          </Row>
+          {proxy.onlyListed && (
+            <Row title={t("Sites that use the proxy")} hint={t("An address covers its subdomains too. With nothing listed, all sites use the proxy")} align="start">
+              <ListField value={proxy.onlyFor ?? []} onCommit={(v) => save({ proxy: { onlyFor: v } })} label={t("Sites that use the proxy")} placeholder="youtube.com, example.org" rows={3} />
+            </Row>
+          )}
+          <Row title={t("Bypass for")} hint={t("Hosts that connect directly")} align="start">
+            <ListField value={proxy.bypass} onCommit={(v) => save({ proxy: { bypass: v } })} label={t("Proxy bypass")} placeholder="localhost, *.lan" rows={2} />
+          </Row>
+          {proxy.mode === "socks5" && (
+            <Toggle title={t("Use it for torrents too")} hint={t("Connections to peers go through it. Takes effect after a restart.")} value={proxy.torrents} onChange={(v) => save({ proxy: { torrents: v } })} />
+          )}
+        </Group>
+      )}
+    </>
   );
 }

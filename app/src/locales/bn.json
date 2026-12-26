@@ -1650,5 +1650,15 @@
   "A proxy just for some sites": "শুধু কিছু সাইটের জন্য প্রক্সি",
   "List them in Settings › Proxy; everything else connects directly.": "সেটিংস › প্রক্সি-তে সেগুলোর তালিকা দিন; বাকি সব সরাসরি সংযোগ করে।",
   "A tidier list": "আরও গোছানো তালিকা",
-  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।"
+  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।",
+  "Profiles": "প্রোফাইল",
+  "Save current": "বর্তমানটি সংরক্ষণ করুন",
+  "New profile": "নতুন প্রোফাইল",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "দ্রুত পরিবর্তন করতে একাধিক HTTP(S) বা SOCKS5 সেটআপ সংরক্ষণ করুন।",
+  "Untitled profile": "নামহীন প্রোফাইল",
+  "Duplicate profile": "প্রোফাইল অনুলিপি করুন",
+  "Delete profile": "প্রোফাইল মুছুন",
+  "Profile details": "প্রোফাইলের বিবরণ",
+  "Profile name": "প্রোফাইলের নাম",
+  "Protocol": "প্রোটোকল"
 }

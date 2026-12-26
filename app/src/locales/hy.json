@@ -1650,5 +1650,15 @@
   "A proxy just for some sites": "Պրոքսի միայն որոշ կայքերի համար",
   "List them in Settings › Proxy; everything else connects directly.": "Նշեք դրանք Կայանքներ › Պրոքսի բաժնում․ մնացածը միանում է ուղիղ։",
   "A tidier list": "Ավելի կոկիկ ցանկ",
-  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։"
+  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։",
+  "Profiles": "Պրոֆիլներ",
+  "Save current": "Պահպանել ընթացիկը",
+  "New profile": "Նոր պրոֆիլ",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Պահպանեք մի քանի HTTP(S) կամ SOCKS5 կարգավորում՝ արագ անցնելու համար։",
+  "Untitled profile": "Անանուն պրոֆիլ",
+  "Duplicate profile": "Կրկնօրինակել պրոֆիլը",
+  "Delete profile": "Ջնջել պրոֆիլը",
+  "Profile details": "Պրոֆիլի մանրամասներ",
+  "Profile name": "Պրոֆիլի անուն",
+  "Protocol": "Արձանագրություն"
 }

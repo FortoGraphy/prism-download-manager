@@ -1768,6 +1768,9 @@ impl Core {
             .compression_method(zip::CompressionMethod::Deflated);
         let mut settings = self.settings();
         settings.proxy.password = String::new();
+        for profile in &mut settings.proxy.profiles {
+            profile.password = String::new();
+        }
         // Which sites someone keeps out of their statistics is nobody else's business.
         settings.hidden_statistics_sites.clear();
         if !settings.hugging_face.token.is_empty() {

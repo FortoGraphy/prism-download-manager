@@ -1626,5 +1626,15 @@
   "A proxy just for some sites": "一部のサイトだけプロキシを使用",
   "List them in Settings › Proxy; everything else connects directly.": "「設定 › プロキシ」で指定します。それ以外は直接接続します。",
   "A tidier list": "すっきりしたリスト",
-  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。",
+  "Profiles": "プロファイル",
+  "Save current": "現在の設定を保存",
+  "New profile": "新しいプロファイル",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "複数の HTTP(S) や SOCKS5 設定を保存して素早く切り替えられます。",
+  "Untitled profile": "無題のプロファイル",
+  "Duplicate profile": "プロファイルを複製",
+  "Delete profile": "プロファイルを削除",
+  "Profile details": "プロファイルの詳細",
+  "Profile name": "プロファイル名",
+  "Protocol": "プロトコル"
 }

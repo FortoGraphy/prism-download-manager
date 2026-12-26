@@ -6,9 +6,10 @@ import { api } from "../lib/api";
 import { formatBytes, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
 import { displayName } from "../lib/present";
+import { activeProfileOf, applyProfilePatch, profilesByMode } from "../lib/proxyProfiles";
 import { isActive, useApp } from "../lib/store";
 import type { PostAction } from "../lib/types";
-import { attempt, useUi } from "../lib/ui";
+import { attempt, type MenuEntry, useUi } from "../lib/ui";
 import { WHEN_DONE } from "../lib/whenDone";
 
 /** Glass status bar overlaying the bottom of the list. */
@@ -100,11 +101,11 @@ export function StatusBar() {
         </span>
       )}
       <span className="spacer" />
-      {/* Quick proxy switch (#222), once a proxy has been set up in Settings › Proxy. */}
-      {proxy && (proxy.address.trim() || proxy.mode === "none") && (
-        <button type="button" className="sb sb--btn" onClick={(e) => openProxyMenu(e.currentTarget)} data-tip={t("Proxy")}>
+      {/* Quick proxy switch (#222), once a proxy or saved profile has been set up in Settings › Proxy. */}
+      {proxy && (proxy.address.trim() || proxy.mode === "none" || (proxy.profiles?.length ?? 0) > 0) && (
+        <button type="button" className={`sb sb--btn${proxy.mode === "http" || proxy.mode === "socks5" ? " is-on" : ""}`} onClick={(e) => openProxyMenu(e.currentTarget)} data-tip={t("Proxy")}>
           <Icon name="proxy" size={12} strokeWidth={2} />
-          {tr("Proxy {value}", { value: <b>{proxyLabel(proxy.mode)}</b> })}
+          {tr("Proxy {value}", { value: <b>{activeProfileOf(proxy)?.name.trim() || proxyLabel(proxy.mode)}</b> })}
         </button>
       )}
       <button type="button" className={`sb sb--btn${limiter ? " is-on" : ""}`} onClick={(e) => openLimitMenu(e.currentTarget)} data-tip={t("Speed limit")} data-kbd="Ctrl L">
@@ -181,18 +182,46 @@ function openLimitMenu(el: HTMLElement) {
 type ProxyMode = "none" | "system" | "http" | "socks5";
 const proxyLabel = (mode: ProxyMode) => ({ none: t("None"), system: t("System"), http: "HTTP(S)", socks5: "SOCKS5" })[mode];
 
-/** The Proxy button's menu (#222): no proxy, the system's, or the one set in Settings › Proxy. */
+/** The Proxy button's menu (#222): no proxy, the system's, or saved HTTP(S)/SOCKS5 profiles in submenus. */
 function openProxyMenu(el: HTMLElement) {
   const p = useApp.getState().settings?.proxy;
   if (!p) return;
   const address = p.address.trim();
-  const modes: ProxyMode[] = address ? ["none", "system", "http", "socks5"] : ["none", "system"];
+  const active = activeProfileOf(p);
+  const protocolItems: MenuEntry[] = (["http", "socks5"] as const).flatMap((m): MenuEntry[] => {
+    const list = profilesByMode(p, m);
+    if (list.length > 0) {
+      return [
+        {
+          label: proxyLabel(m),
+          checked: p.mode === m,
+          submenu: list.map((prof) => {
+            const name = prof.name.trim() || t("Untitled profile");
+            const addr = prof.address.trim();
+            return {
+              label: addr ? `${name} · ${addr}` : name,
+              checked: p.mode === m && p.activeProfile === prof.id,
+              onSelect: () => void patchSettings({ proxy: applyProfilePatch(prof) }),
+            };
+          }),
+        },
+      ];
+    }
+    if (address) {
+      return [
+        {
+          label: `${proxyLabel(m)} · ${address}`,
+          checked: p.mode === m && !active,
+          onSelect: () => void patchSettings({ proxy: { mode: m, activeProfile: "" } }),
+        },
+      ];
+    }
+    return [];
+  });
   openMenuAt(el, [
-    ...modes.map((m) => ({
-      label: m === "http" || m === "socks5" ? `${proxyLabel(m)} · ${address}` : proxyLabel(m),
-      checked: p.mode === m,
-      onSelect: () => void patchSettings({ proxy: { mode: m } }),
-    })),
+    { label: proxyLabel("none"), checked: p.mode === "none", onSelect: () => void patchSettings({ proxy: { mode: "none" } }) },
+    { label: proxyLabel("system"), checked: p.mode === "system", onSelect: () => void patchSettings({ proxy: { mode: "system" } }) },
+    ...protocolItems,
     { separator: true },
     { label: t("Proxy settings…"), icon: "options", onSelect: () => useUi.getState().openSheet({ kind: "settings", section: "proxy" }) },
   ]);

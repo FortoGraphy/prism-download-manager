@@ -1698,5 +1698,15 @@
   "A proxy just for some sites": "Proxy jen pro některé weby",
   "List them in Settings › Proxy; everything else connects directly.": "Vypište je v Nastavení › Proxy. Všechno ostatní se připojí přímo.",
   "A tidier list": "Uklizenější seznam",
-  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné."
+  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné.",
+  "Profiles": "Profily",
+  "Save current": "Uložit aktuální",
+  "New profile": "Nový profil",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Uložte více nastavení HTTP(S) nebo SOCKS5 pro rychlé přepínání.",
+  "Untitled profile": "Profil bez názvu",
+  "Duplicate profile": "Duplikovat profil",
+  "Delete profile": "Smazat profil",
+  "Profile details": "Podrobnosti profilu",
+  "Profile name": "Název profilu",
+  "Protocol": "Protokol"
 }

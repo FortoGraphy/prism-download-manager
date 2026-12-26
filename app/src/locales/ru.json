@@ -1698,5 +1698,15 @@
   "A proxy just for some sites": "Прокси только для некоторых сайтов",
   "List them in Settings › Proxy; everything else connects directly.": "Укажите их здесь: Настройки › Прокси. Всё остальное подключается напрямую.",
   "A tidier list": "Более аккуратный список",
-  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные."
+  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные.",
+  "Profiles": "Профили",
+  "Save current": "Сохранить текущий",
+  "New profile": "Новый профиль",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Сохраните несколько настроек HTTP(S) или SOCKS5 для быстрого переключения.",
+  "Untitled profile": "Профиль без названия",
+  "Duplicate profile": "Дублировать профиль",
+  "Delete profile": "Удалить профиль",
+  "Profile details": "Параметры профиля",
+  "Profile name": "Название профиля",
+  "Protocol": "Протокол"
 }
