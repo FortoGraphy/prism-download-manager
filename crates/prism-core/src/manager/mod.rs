@@ -704,6 +704,7 @@ impl Core {
                 self.with_item(id, |i| {
                     i.status = Status::Failed;
                     i.error = Some(format!("{e:#}"));
+                    i.finished_at = Some(now_ms());
                 });
             }
         }
@@ -1183,13 +1184,7 @@ impl Core {
             segments: job
                 .map(|j| j.segments())
                 .unwrap_or_else(|| jobs::stored_segments(&item)),
-            progress: job.map(|j| {
-                let mut p = j.progress(&item);
-                if let Some(shown) = st.shown_speed.get(id) {
-                    shown.show(&mut p);
-                }
-                p
-            }),
+            progress: live_progress(&st, &item),
             speed_history: st
                 .speed_history
                 .get(id)
@@ -1487,6 +1482,7 @@ impl Core {
                 let item = self.with_item(&id, |i| {
                     i.status = Status::Failed;
                     i.error = Some(error.clone());
+                    i.finished_at = Some(now_ms());
                     if resume.is_some() {
                         i.resume = resume;
                     }
@@ -1915,6 +1911,17 @@ fn file_name_stays_inside(item: &DownloadItem) -> bool {
         && Path::new(&item.file_name)
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// Live progress of an item's job as the app windows show it: the job's numbers with the calm
+/// speed/ETA (`ShownSpeed`) applied. Shared by the details window, `summary` (agents/CLI and the
+/// browser extension) so they all show the same progress as the main window and progress popup.
+fn live_progress(st: &State, item: &DownloadItem) -> Option<Progress> {
+    let mut p = st.jobs.get(&item.id)?.progress(item);
+    if let Some(shown) = st.shown_speed.get(&item.id) {
+        shown.show(&mut p);
+    }
+    Some(p)
 }
 
 /// How long a finished download stays in the list with "as soon as they finish" (#492).

@@ -7,6 +7,7 @@ import { showUnreachable } from './badge';
 import { collectAndSend } from './collect';
 import { actionTimeout, cookieHeaderFor, userAgent } from './context';
 import { native } from './native';
+import { handoffAccepted, noteHandoff } from './toast';
 
 type Ctx = chrome.contextMenus.ContextType;
 
@@ -45,7 +46,9 @@ export async function sendSingleLink(url: string, referrer: string | undefined, 
     incognito,
     source,
   };
-  await native.request(msg, { timeoutMs: actionTimeout() });
+  const since = Date.now();
+  const reply = await native.request(msg, { timeoutMs: actionTimeout() });
+  if (handoffAccepted(reply)) noteHandoff(tab?.id, incognito, since);
 }
 
 /**
@@ -73,7 +76,9 @@ async function downloadElementVideo(info: chrome.contextMenus.OnClickData, tab: 
     userAgent: userAgent(),
     incognito,
   };
-  await native.request(msg, { timeoutMs: actionTimeout() });
+  const since = Date.now();
+  const reply = await native.request(msg, { timeoutMs: actionTimeout() });
+  if (handoffAccepted(reply)) noteHandoff(tabId, incognito, since);
 }
 
 export async function handleMenuClick(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab | undefined): Promise<void> {

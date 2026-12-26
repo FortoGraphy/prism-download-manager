@@ -261,9 +261,27 @@ export interface StatusRequest {
   type: 'status';
 }
 
+/** One download as the app's `summary` sends it, public fields only (no URLs or paths). */
+export interface ProgressItem {
+  id: string;
+  fileName: string;
+  status: 'queued' | 'connecting' | 'downloading' | 'retrying' | 'paused' | 'processing' | 'completed' | 'failed';
+  percent: number | null;
+  downloaded: number;
+  size: number | null;
+  speed: number | null;
+  etaSeconds: number | null;
+  detail: string | null;
+  queue: string | null;
+  error: string | null;
+  finishedAt: number | null;
+}
+
 export interface StatusReply extends OkReply {
   app: AppInfo;
   captureEnabled?: boolean;
+  /** Live progress; missing on apps before this feature. */
+  items?: ProgressItem[];
 }
 
 export interface OpenRequest {

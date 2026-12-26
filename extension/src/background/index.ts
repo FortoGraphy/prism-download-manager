@@ -19,6 +19,7 @@ import { initRequestTracking } from './requests';
 import { clearTab, getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
+import { finishWatcher } from './toast';
 import { downloadMedia, sendVideo, videoOptions } from './video';
 
 export { isAllowedSender };
@@ -84,9 +85,14 @@ api.runtime.onStartup.addListener(() => {
 });
 api.alarms?.create('prism-watchdog', { periodInMinutes: 1 });
 api.alarms?.onAlarm.addListener((a) => {
-  if (a.name === 'prism-watchdog') helloQuietly();
+  if (a.name === 'prism-watchdog') {
+    helloQuietly();
+    void finishWatcher.restore();
+  }
 });
-// Worker (re)start: open the port right away so the first capture is warm.
+// Worker (re)start: restore a watch saved before the worker suspended, and open the port
+// right away so the first capture is warm.
+void finishWatcher.restore();
 helloQuietly();
 
 // ---- internal messages ------------------------------------------------------------
@@ -117,6 +123,12 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
         /* state already updated by onResult */
       }
       return getConnection();
+    case 'progress':
+      // Popup polling: `status` without the settings refresh that `refreshStatus` does.
+      return native.request({ type: 'status' }, { noLaunch: true, timeoutMs: 2500 });
+    case 'toastOpen':
+      await native.request({ type: 'open', page: 'main' }, { timeoutMs: actionTimeout() });
+      return { ok: true };
     case 'downloadMedia':
       await downloadMedia(msg.tabId, msg.key);
       return { ok: true } satisfies ActionResult;

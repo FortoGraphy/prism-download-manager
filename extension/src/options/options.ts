@@ -4,6 +4,7 @@ import { MOVABLE_KEY, POSITIONS_KEY, type SavedSpots, normalizeSpots, withoutSit
 import { prismMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
 import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
+import { TOAST_KEY, toastEnabled } from '../shared/toast';
 
 localizeDocument();
 
@@ -144,6 +145,20 @@ removeBtn.addEventListener('click', async () => {
 
 api.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes[MOVABLE_KEY] || changes[POSITIONS_KEY])) void loadMovable();
+  if (area === 'local' && changes[TOAST_KEY]) void loadToast();
+});
+
+// ---- Finished-download toast: local, saved at once like the movable video button -------------
+
+const finishedToast = $<HTMLInputElement>('finishedToast');
+
+async function loadToast(): Promise<void> {
+  const r = await api.storage.local.get(TOAST_KEY);
+  finishedToast.checked = toastEnabled(r[TOAST_KEY]);
+}
+
+finishedToast.addEventListener('change', () => {
+  void api.storage.local.set({ [TOAST_KEY]: finishedToast.checked });
 });
 
 onLanguageChange(() => {
@@ -154,5 +169,6 @@ onLanguageChange(() => {
 void initLanguage().then(() => {
   localizeDocument();
   void loadMovable();
+  void loadToast();
   return load();
 });

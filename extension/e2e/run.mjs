@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { startMockApp } from './mock-app.mjs';
+import { progressItem, startMockApp } from './mock-app.mjs';
 import { startSite } from './site.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -707,6 +707,226 @@ try {
     } finally {
       await popup.close();
       await spa.close();
+    }
+  });
+
+  await step('(4c) popup shows live download progress, follows polls, hides when empty', async () => {
+    // Pause the finished-download watcher so only the popup's own polling is counted.
+    await sw.evaluate(async () => chrome.storage.local.set({ 'prism.finishedToast': false }));
+    await sleep(2300);
+    const queued = progressItem({ id: 'p2', fileName: 'VSCodeUserSetup-x64-1.112.0.exe', status: 'queued', percent: 0, downloaded: 0, size: 112 * 1024 * 1024, speed: null, etaSeconds: null, queue: 'Main queue' });
+    const completed = progressItem({ id: 'p3', fileName: 'photos-2026-summer.zip', status: 'completed', percent: 100, downloaded: 3_328_599_884, size: 3_328_599_884, speed: null, etaSeconds: null, finishedAt: Date.now() });
+    mock.setStatusItems([progressItem(), queued, completed]);
+    const popup = await context.newPage();
+    try {
+      await popup.emulateMedia({ colorScheme: 'light' });
+      await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${tabId}`);
+      await popup.locator('#downloads .dl').first().waitFor({ timeout: 4000 });
+      const rows = popup.locator('#downloads .dl');
+      assert.equal(await rows.count(), 3);
+      assert.equal(await rows.nth(0).locator('.name').textContent(), 'ubuntu-24.04.1-desktop-amd64.iso');
+      assert.equal(await rows.nth(0).locator('.pct').textContent(), '43.6%');
+      assert.equal(await rows.nth(0).locator('.meta .left').textContent(), '2.4 MB/s · 12m 31s left');
+      assert.equal(await rows.nth(0).locator('.meta .sz').textContent(), '1.36 / 3.12 GB');
+      assert.equal(await popup.locator('#downloads .rate').textContent(), '2.4 MB/s');
+      assert.equal(await rows.nth(1).locator('.state').textContent(), 'Queued');
+      assert.equal(await rows.nth(1).locator('.meta .left').textContent(), 'Waiting in Main queue');
+      assert.equal(await rows.nth(2).locator('.state').textContent(), 'Completed');
+      await popupShot(popup, join(shots, 'popup-progress.png'));
+      await popup.emulateMedia({ colorScheme: 'dark' });
+      await popupShot(popup, join(shots, 'popup-progress-dark.png'));
+      // The next 1 s poll follows the app.
+      mock.setStatusItems([progressItem({ percent: 60.5, downloaded: 2_026_795_067, etaSeconds: 438 }), queued, completed]);
+      await until(async () => (await popup.locator('#downloads .dl').nth(0).locator('.pct').textContent()) === '60.5%', 4000, 'progress poll update');
+      // Connecting/loading (percent null): the bar stays empty until real progress arrives.
+      mock.setStatusItems([progressItem({ id: 'p4', fileName: 'loading-file.zip', status: 'connecting', percent: null, downloaded: 0, size: null, speed: 0, etaSeconds: null })]);
+      await until(async () => (await popup.locator('#downloads .dl').count()) === 1 && (await popup.locator('#downloads .dl .state').first().textContent()) === 'Connecting…', 4000, 'connecting row');
+      assert.equal(await popup.locator('#downloads .dl .bar i').evaluate((el) => el.style.width), '0%');
+      await popupShot(popup, join(shots, 'popup-connecting-dark.png'));
+      // Malformed rows and a newer app status render safely; empty titles get a fallback.
+      mock.setStatusItems([
+        null,
+        'junk',
+        { id: 'p5', fileName: 'unknown-state.zip', status: 'verifying', percent: null, downloaded: 0, size: null, speed: null, etaSeconds: null },
+        { id: 'p6', fileName: '', status: 'downloading', percent: 25, downloaded: 1, size: 4, speed: null, etaSeconds: null },
+      ]);
+      await until(async () => (await popup.locator('#downloads .dl').count()) === 2, 4000, 'malformed items rendered');
+      assert.equal(await popup.locator('#downloads .dl').nth(0).locator('.state').textContent(), 'verifying');
+      assert.equal(await popup.locator('#downloads .dl').nth(1).locator('.name').textContent(), 'Download');
+      // Hidden popups stop polling; becoming visible again refreshes at once.
+      await popup.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await sleep(50); // let any status request already in flight land before the baseline
+      const whileHidden = mock.messages.filter((m) => m.msg.type === 'status').length;
+      mock.setStatusItems([progressItem({ id: 'p7', fileName: 'visible-again.zip', status: 'downloading', percent: 77.7, downloaded: 777, size: 1000, speed: 0, etaSeconds: null })]);
+      await sleep(1300);
+      assert.equal(mock.messages.filter((m) => m.msg.type === 'status').length, whileHidden, 'no polling while hidden');
+      await popup.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await until(async () => (await popup.locator('#downloads .dl .name').first().textContent()) === 'visible-again.zip', 3000, 'visible resumes progress polling');
+      // Empty → hidden and polling stops.
+      mock.setStatusItems([]);
+      await until(async () => (await popup.locator('#downloads').count()) === 0, 4000, 'progress section hidden');
+      const before = mock.messages.filter((m) => m.msg.type === 'status').length;
+      await sleep(1400);
+      assert.equal(mock.messages.filter((m) => m.msg.type === 'status').length, before, 'polling stopped with an empty list');
+      return 'active 43.6% → 60.5%, queued + completed rows, connecting bar at 0, hidden and polling stopped when empty';
+    } finally {
+      await popup.close();
+      mock.setStatusItems([]);
+      await sw.evaluate(async () => chrome.storage.local.remove('prism.finishedToast'));
+    }
+  });
+
+  await step('(4d) finished-download toast, Options toggle, off means no watch', async () => {
+    await sw.evaluate(async () => chrome.storage.local.remove('prism.finishedToast'));
+    if (!page.url().startsWith(`${site.origin}/`)) await page.goto(`${site.origin}/`);
+    const options = await context.newPage();
+    try {
+      await options.emulateMedia({ colorScheme: 'dark' });
+      await options.goto(`chrome-extension://${extId}/options.html`);
+      await options.locator('#finishedToast').waitFor({ state: 'attached' });
+      assert.equal(await options.locator('#finishedToast').isChecked(), true, 'toast on by default');
+      await options.screenshot({ path: join(shots, 'options-toast.png'), fullPage: true });
+
+      // A real handoff starts the background watch. Ongoing keeps it alive, completed toasts.
+      // Headless background tabs pause CSS transitions, so the toast test uses reduced motion
+      // (the same rule real users with prefers-reduced-motion get: no transition).
+      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+      await page.bringToFront();
+      mock.setStatusItems([]);
+      let since = Date.now();
+      await page.click('#zip');
+      await mock.waitFor((m) => m.type === 'download', 3000, { since });
+      mock.setStatusItems([progressItem({ id: 'toast1', status: 'downloading', percent: 50 })]);
+      const savedWatch = await until(
+        () => sw.evaluate(async () => (await chrome.storage.session.get('prism.finishWatch'))['prism.finishWatch']),
+        3000,
+        'watch state saved in session storage',
+      );
+      assert.equal(typeof savedWatch.since, 'number');
+      assert.equal(savedWatch.target.tabId, tabId);
+      assert.equal(savedWatch.target.incognito, false);
+      await sleep(2100);
+      mock.setStatusItems([progressItem({ id: 'toast1', status: 'completed', percent: 100, speed: null, etaSeconds: null, finishedAt: Date.now() })]);
+      const toast = page.locator('[data-prism-toast] .toast');
+      await toast.waitFor({ state: 'visible', timeout: 6000 });
+      await sleep(150);
+      assert.equal(await page.locator('[data-prism-toast] .title').textContent(), 'Download complete');
+      assert.equal(await page.locator('[data-prism-toast] .name').textContent(), 'ubuntu-24.04.1-desktop-amd64.iso');
+      assert.equal(await page.locator('[data-prism-toast] .sz').textContent(), '3.1 GB');
+      await page.screenshot({ path: join(shots, 'toast-dark.png') });
+      // Auto-hides after 6 s.
+      await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 8000, 'toast auto-hide');
+
+      // A second completion shows again (light theme); the body click is the action delegate.
+      await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+      await page.bringToFront();
+      mock.setStatusItems([progressItem({ id: 'toast2', fileName: 'dataset-samples.tar.zst', status: 'completed', percent: 100, downloaded: 1_500_000_000, size: 1_500_000_000, speed: null, etaSeconds: null, finishedAt: Date.now() })]);
+      await toast.waitFor({ state: 'visible', timeout: 6000 });
+      await sleep(150);
+      await page.screenshot({ path: join(shots, 'toast-light.png') });
+      since = Date.now();
+      await page.locator('[data-prism-toast] .body').click();
+      await mock.waitFor((m) => m.type === 'open', 3000, { since });
+      await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 2000, 'toast closed by its action');
+      await options.bringToFront();
+
+      // One poll with a completion and a failure: the completion shows first, the failed toast
+      // (with the error and no bar, dark) follows when the first toast is closed.
+      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+      await page.bringToFront();
+      const now = Date.now();
+      mock.setStatusItems([
+        progressItem({ id: 'toastOk', fileName: 'manual-guide.pdf', status: 'completed', percent: 100, downloaded: 2_400_000, size: 2_400_000, speed: null, etaSeconds: null, finishedAt: now }),
+        progressItem({
+          id: 'toastFail',
+          fileName: 'missing-driver.msi',
+          status: 'failed',
+          percent: 37,
+          speed: null,
+          etaSeconds: null,
+          error: 'The server returned 404 Not Found',
+          finishedAt: now,
+        }),
+      ]);
+      await toast.waitFor({ state: 'visible', timeout: 6000 });
+      await sleep(150);
+      assert.equal(await page.locator('[data-prism-toast] .title').textContent(), 'Download complete', 'completion first');
+      assert.equal(await page.locator('[data-prism-toast] .name').textContent(), 'manual-guide.pdf');
+      await page.locator('[data-prism-toast] .x').click();
+      const failedToast = page.locator('[data-prism-toast] .toast.failed');
+      await failedToast.waitFor({ state: 'visible', timeout: 4000 });
+      await sleep(150);
+      assert.equal(await page.locator('[data-prism-toast] .title').textContent(), 'Download failed');
+      assert.equal(await page.locator('[data-prism-toast] .name').textContent(), 'missing-driver.msi');
+      assert.equal(await page.locator('[data-prism-toast] .left').textContent(), 'The server returned 404 Not Found');
+      assert.equal(await page.locator('[data-prism-toast] .bar').isVisible(), false, 'no progress bar on a failed toast');
+      await page.screenshot({ path: join(shots, 'toast-failed-dark.png') });
+      await page.locator('[data-prism-toast] .x').click();
+      await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 2000, 'failed toast closed by the close button');
+      mock.setStatusItems([]);
+
+      // Keyboard activation of the actionable toast body opens Prism too.
+      const sinceKey = Date.now();
+      mock.setStatusItems([
+        progressItem({ id: 'toastKey', fileName: 'keyboard.zip', status: 'completed', percent: 100, downloaded: 1024, size: 1024, speed: null, etaSeconds: null, finishedAt: Date.now() }),
+      ]);
+      await toast.waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator('[data-prism-toast] .body').focus();
+      await page.keyboard.press('Enter');
+      await mock.waitFor((m) => m.type === 'open', 3000, { since: sinceKey });
+      await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 2000, 'toast closed by keyboard action');
+      mock.setStatusItems([]);
+      await options.bringToFront();
+
+      // Turn the setting off: no toast and no status watch on the next handoff.
+      const swOff = options.locator('label.switch', { has: options.locator('#finishedToast') });
+      await swOff.click();
+      await until(async () => (await sw.evaluate(async () => (await chrome.storage.local.get('prism.finishedToast'))['prism.finishedToast'])) === false, 2000, 'toast setting off');
+      await until(
+        () => sw.evaluate(async () => (await chrome.storage.session.get('prism.finishWatch'))['prism.finishWatch'] === undefined),
+        4000,
+        'watch state cleared when the setting is off',
+      );
+      mock.setStatusItems([]);
+      since = Date.now();
+      await page.click('#zip');
+      await mock.waitFor((m) => m.type === 'download', 3000, { since });
+      const statuses = mock.messages.filter((m) => m.msg.type === 'status' && m.receivedAt >= since).length;
+      mock.setStatusItems([progressItem({ id: 'toast3', status: 'completed', percent: 100, speed: null, etaSeconds: null, finishedAt: Date.now() })]);
+      await sleep(2600);
+      assert.equal(await page.locator('[data-prism-toast]').count(), 0, 'no toast while off');
+      assert.equal(mock.messages.filter((m) => m.msg.type === 'status' && m.receivedAt >= since).length, statuses, 'no status watch while off');
+      await swOff.click();
+      await until(async () => (await sw.evaluate(async () => (await chrome.storage.local.get('prism.finishedToast'))['prism.finishedToast'])) === true, 2000, 'toast setting on');
+      return 'default on, toast shown dark/light, failed toast with error, auto-hide 6 s, action opens Prism, off → no toast/watch';
+    } finally {
+      await options.close();
+      mock.setStatusItems([]);
+      await sw.evaluate(async () => chrome.storage.local.remove('prism.finishedToast'));
+    }
+  });
+
+  await step('(4e) old app (status without items): no progress section, no polling', async () => {
+    mock.setStatusItems(undefined);
+    const popup = await context.newPage();
+    try {
+      await popup.goto(`chrome-extension://${extId}/popup.html?tabId=${tabId}`);
+      await popup.locator('#conn[data-state="connected"]').waitFor({ timeout: 4000 });
+      await sleep(1200);
+      assert.equal(await popup.locator('#downloads').count(), 0);
+      const before = mock.messages.filter((m) => m.msg.type === 'status').length;
+      await sleep(1400);
+      assert.equal(mock.messages.filter((m) => m.msg.type === 'status').length, before, 'no progress polling for an old app');
+      return 'no Downloads section, polling stopped';
+    } finally {
+      await popup.close();
+      mock.setStatusItems([]);
     }
   });
 

@@ -395,5 +395,101 @@
   },
   "quality": {
     "message": "画質"
+  },
+  "downloads": {
+    "message": "ダウンロード"
+  },
+  "progressConnecting": {
+    "message": "接続中…"
+  },
+  "progressDownloading": {
+    "message": "ダウンロード中…"
+  },
+  "progressRetrying": {
+    "message": "再試行中…"
+  },
+  "progressPaused": {
+    "message": "一時停止中"
+  },
+  "progressProcessing": {
+    "message": "処理中…"
+  },
+  "progressQueued": {
+    "message": "待機中"
+  },
+  "progressCompleted": {
+    "message": "完了"
+  },
+  "progressFailed": {
+    "message": "失敗"
+  },
+  "progressWaitingIn": {
+    "message": "$value1$ で待機中",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressTimeLeft": {
+    "message": "残り $value1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressMore": {
+    "message": "他 +$value1$ 件",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressFinished": {
+    "message": "たった今完了"
+  },
+  "toastDone": {
+    "message": "ダウンロード完了"
+  },
+  "toastManyDone": {
+    "message": "$value1$ 件のダウンロードが完了",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastFailed": {
+    "message": "ダウンロードに失敗"
+  },
+  "toastManyFailed": {
+    "message": "$value1$ 件のダウンロードが失敗",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastFinished": {
+    "message": "たった今完了"
+  },
+  "toastMore": {
+    "message": "他 +$value1$ 件",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "dismiss": {
+    "message": "閉じる"
+  },
+  "finishedToast": {
+    "message": "ダウンロードの完了または失敗時に通知を表示"
+  },
+  "finishedToastHint": {
+    "message": "Prism がブラウザのダウンロードを完了または失敗すると、ページに小さな通知が表示されます。"
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type MediaItem, addMedia, classifyMedia, elementMedia, elementSources, familyKeyOf, groupStreams, humanSize, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, streamHeight, streamRowCount, totalSize, variantLabel, visibleMedia } from '../src/shared/media';
+import { type MediaItem, addMedia, classifyMedia, elementMedia, elementSources, familyKeyOf, groupStreams, humanDuration, humanSize, humanSpeed, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, streamHeight, streamRowCount, totalSize, variantLabel, visibleMedia } from '../src/shared/media';
 
 const LI = 'https://dms.licdn.com/playlist/vid/v2/D5610AQFKo9M0zqY2_g';
 
@@ -74,6 +74,15 @@ describe('helpers', () => {
     expect(humanSize(512)).toBe('512 B');
     expect(humanSize(1536)).toBe('1.5 KB');
     expect(humanSize(145 * 1024 * 1024)).toBe('145 MB');
+  });
+  it('formats download speed and time left', () => {
+    expect(humanSpeed(2.4 * 1024 * 1024)).toBe('2.4 MB/s');
+    expect(humanSpeed(0)).toBe('');
+    expect(humanSpeed(null)).toBe('');
+    expect(humanDuration(45)).toBe('45s');
+    expect(humanDuration(751)).toBe('12m 31s');
+    expect(humanDuration(3900)).toBe('1h 05m');
+    expect(humanDuration(null)).toBe('');
   });
 });
 

@@ -2,15 +2,21 @@ import { initLanguage, onLanguageChange, setDocumentLanguage, t } from '../share
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
 import { type MediaItem, type StreamFamily, groupStreams, humanSize, variantLabel } from '../shared/media';
-import type { ActionResult, ConnectionInfo, PopupState } from '../shared/messages';
+import type { ActionResult, ConnectionInfo, PopupState, ProgressResult } from '../shared/messages';
+import { type ProgressViewItem, normalizeProgressItems, progressSectionHtml, shouldPollProgress, shouldShowProgress } from '../shared/progress';
 import type { BatchKind } from '../shared/protocol';
 
 setDocumentLanguage();
 
 const app = document.getElementById('app')!;
+const PROGRESS_POLL_MS = 1000;
 let tabId = -1;
 let state: PopupState | null = null;
 let busy = false;
+/** The eventual list from the last progress poll; null = nothing shown / unsupported. */
+let progress: ProgressViewItem[] | null = null;
+let progressTimer: ReturnType<typeof setTimeout> | undefined;
+let progressBusy = false;
 /** The rendition picked in each stream's row (by family key); the best one otherwise. */
 const chosen = new Map<string, string>();
 
@@ -62,6 +68,59 @@ function kindIcon(m: MediaItem): string {
   return icons.film(16);
 }
 
+/** The slot between the alert card and the capture row; empty when unreachable/old app/empty. */
+function progressSlotHtml(): string {
+  if (!state || !progress || !shouldShowProgress(state.connection.state, progress)) return '';
+  return progressSectionHtml(progress);
+}
+
+function renderProgress(): void {
+  const slot = document.getElementById('progress-slot');
+  if (slot) slot.innerHTML = progressSlotHtml();
+}
+
+function stopProgressPolling(): void {
+  if (progressTimer) clearTimeout(progressTimer);
+  progressTimer = undefined;
+}
+
+function scheduleProgressPolling(): void {
+  stopProgressPolling();
+  if (!shouldPollProgress(state?.connection.state, progress, document.hidden)) return;
+  progressTimer = setTimeout(() => {
+    progressTimer = undefined;
+    void refreshProgress();
+  }, PROGRESS_POLL_MS);
+}
+
+async function refreshProgress(): Promise<void> {
+  if (progressBusy) return;
+  progressBusy = true;
+  try {
+    const r = await sendInternal<ProgressResult>({ kind: 'progress' });
+    if (!r || r.ok === false) {
+      // Transport/app error: show the existing alert (or let `refreshStatus` report it) and stop.
+      progress = null;
+      stopProgressPolling();
+      renderProgress();
+      await refreshStatus();
+      return;
+    }
+    if (!Array.isArray(r.items)) {
+      // Old app: `status` has no progress items. Hide and stop; a future popup open checks again.
+      progress = null;
+      stopProgressPolling();
+      renderProgress();
+      return;
+    }
+    progress = normalizeProgressItems(r.items);
+    renderProgress();
+    scheduleProgressPolling();
+  } finally {
+    progressBusy = false;
+  }
+}
+
 function mediaMeta(m: MediaItem, picker = false): string {
   const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || (m.kind === 'audio' ? t('audio') : t('video'));
   // With a quality picker next to it, the picker says the quality and size.
@@ -109,6 +168,7 @@ function render(): void {
       ${chip(connection)}
     </header>
     ${alertCard(connection)}
+    <div id="progress-slot">${progressSlotHtml()}</div>
     <section class="row glass">
       <div class="tx"><b>${t('captureDownloads')}</b><span>${
         !st.settings.captureEnabled ? t('disabledInSettings') : st.paused ? t('capturePaused') : t('matchingOpenInPrism')
@@ -163,6 +223,10 @@ async function refreshStatus(): Promise<void> {
   const c = await sendInternal<ConnectionInfo>({ kind: 'refreshStatus' });
   if (c && state) {
     state.connection = c;
+    if (c.state !== 'connected') {
+      progress = null;
+      stopProgressPolling();
+    }
     render();
   }
 }
@@ -181,7 +245,10 @@ async function act(el: HTMLElement): Promise<void> {
     switch (a) {
       case 'media':
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
-        if (r?.ok) toast(t('sentToPrism'));
+        if (r?.ok) {
+          toast(t('sentToPrism'));
+          void refreshProgress();
+        }
         break;
       case 'clear':
         r = await sendInternal<ActionResult>({ kind: 'clearMedia', tabId });
@@ -200,11 +267,15 @@ async function act(el: HTMLElement): Promise<void> {
         r = await sendInternal<ActionResult>({ kind: 'openApp', page: 'main' });
         if (r?.ok) {
           if (a === 'open') window.close();
-          else await refreshStatus();
+          else {
+            await refreshStatus();
+            void refreshProgress();
+          }
         }
         break;
       case 'retry':
         await refreshStatus();
+        void refreshProgress();
         r = { ok: true };
         break;
     }
@@ -255,4 +326,14 @@ onLanguageChange(() => {
   }
   await load();
   await refreshStatus();
+  await refreshProgress();
 })();
+
+window.addEventListener('pagehide', stopProgressPolling);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopProgressPolling();
+    return;
+  }
+  if (shouldPollProgress(state?.connection.state, progress, document.hidden)) void refreshProgress();
+});

@@ -58,3 +58,42 @@ main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.bad { color: var(--bad); }
+
+/* ---- Downloads in Prism (status reply items): reuses .media rows, adds bar + state ---- */
+.section h2 .rate {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600;
+  letter-spacing: 0; text-transform: none; color: var(--text-2); font-variant-numeric: tabular-nums;
+}
+.section h2 .rate::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.media.dl { padding: 6px 8px; }
+.media.dl .line { display: flex; align-items: baseline; gap: 8px; }
+.media.dl .name { flex: 1; min-width: 0; }
+.media.dl .pct { font-size: 12px; font-variant-numeric: tabular-nums; }
+.media.dl .state { font-size: 11.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.media.dl .state.ok { color: var(--ok); }
+.media.dl .state.warn { color: var(--warn); }
+.media.dl .state.bad { color: var(--bad); }
+.media .kind.queued { color: var(--text-2); background: color-mix(in srgb, var(--text-2) 13%, transparent); }
+.media .kind.paused { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.media .kind.done { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.media .kind.failed { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.media.dl .bar {
+  display: block; height: 4px; margin: 5px 0 4px; border-radius: 999px;
+  background: var(--hover); overflow: hidden;
+}
+.media.dl .bar i { display: block; height: 100%; border-radius: inherit; }
+.media.dl .bar.active i {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  box-shadow: 0 0 10px -1px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.media.dl .bar.queued i { background: color-mix(in srgb, var(--text-2) 55%, transparent); }
+.media.dl .bar.paused i { background: color-mix(in srgb, var(--warn) 85%, transparent); }
+.media.dl .bar.done i { background: color-mix(in srgb, var(--ok) 55%, transparent); }
+.media.dl .bar.failed i { background: color-mix(in srgb, var(--bad) 70%, transparent); }
+.media.dl .meta { display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+.media.dl .meta .left { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.media.dl .meta .sz { margin-inline-start: auto; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dl-list .more { padding: 5px 8px 3px; font-size: 11px; color: var(--text-3); }

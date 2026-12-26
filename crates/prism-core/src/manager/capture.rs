@@ -1758,7 +1758,15 @@ impl Core {
                     "settings": self.capture_rules(),
                 })
             }
-            "status" | "ping" => {
+            "status" => {
+                serde_json::json!({
+                    "ok": true,
+                    "app": app,
+                    "captureEnabled": self.settings().capture.enabled,
+                    "items": self.progress_items(),
+                })
+            }
+            "ping" => {
                 serde_json::json!({"ok": true, "app": app, "captureEnabled": self.settings().capture.enabled})
             }
             "open" | "show" => {

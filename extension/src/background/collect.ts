@@ -7,6 +7,7 @@ import type { BatchItem, BatchKind, BatchRequest } from '../shared/protocol';
 import { filenameFromUrl } from '../shared/rules';
 import { actionTimeout, cookieCache, tabInfo, userAgent } from './context';
 import { native } from './native';
+import { handoffAccepted, noteHandoff } from './toast';
 
 export interface CollectedItem {
   url: string;
@@ -158,6 +159,8 @@ export async function collectAndSend(tabId: number, mode: BatchKind, frameId?: n
     userAgent: userAgent(),
     incognito,
   };
-  await native.request(msg, { timeoutMs: actionTimeout() });
+  const since = Date.now();
+  const reply = await native.request(msg, { timeoutMs: actionTimeout() });
+  if (handoffAccepted(reply)) noteHandoff(tab?.id, incognito, since);
   return items.length;
 }

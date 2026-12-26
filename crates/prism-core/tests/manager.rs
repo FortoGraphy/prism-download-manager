@@ -403,6 +403,208 @@ async fn an_empty_queue_run_does_not_run_its_finish_action() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn status_reports_public_download_progress_for_the_extension() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut queue: Queue = core.queues().into_iter().find(|q| q.id == "main").unwrap();
+    queue.max_concurrent = 1;
+    core.upsert_queue(queue).unwrap();
+    let items = core
+        .add_items(
+            vec![
+                NewItem {
+                    url: server.url("/file/progress-big.bin?size=400000&seed=21&throttle=65536"),
+                    ..Default::default()
+                },
+                NewItem {
+                    url: server.url("/file/progress-small.bin?size=50000&seed=22&throttle=65536"),
+                    ..Default::default()
+                },
+                NewItem {
+                    url: server.url("/status/404"),
+                    ..Default::default()
+                },
+            ],
+            StartMode::Queue("main".into()),
+        )
+        .unwrap();
+    let (big, small, bad) = (
+        items[0].id.clone(),
+        items[1].id.clone(),
+        items[2].id.clone(),
+    );
+    let mut rx = core.subscribe();
+    core.start_queue("main");
+    wait_downloaded(&core, &big, 8_000).await;
+    // Let one 4 Hz progress tick fill the shown speed.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let status = core
+        .handle(serde_json::json!({"id": "s1", "type": "status"}))
+        .await;
+    assert_eq!(status["ok"], true, "{status}");
+    assert_eq!(status["captureEnabled"], true);
+    let listed = status["items"].as_array().expect("items array");
+    let public: Vec<&str> = [
+        "detail",
+        "downloaded",
+        "error",
+        "etaSeconds",
+        "fileName",
+        "finishedAt",
+        "id",
+        "percent",
+        "queue",
+        "size",
+        "speed",
+        "status",
+    ]
+    .to_vec();
+    for item in listed {
+        let mut keys: Vec<&str> = item
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, public, "only public summary fields: {item}");
+    }
+    let big_row = listed
+        .iter()
+        .find(|i| i["id"] == big.as_str())
+        .expect("running download listed");
+    assert_eq!(big_row["status"], "downloading");
+    assert_eq!(big_row["queue"], "Main queue");
+    assert!(big_row["percent"].as_f64().unwrap() > 0.0);
+    assert!(big_row["speed"].as_u64().unwrap() > 0);
+    assert!(big_row["finishedAt"].is_null());
+    let small_row = listed
+        .iter()
+        .find(|i| i["id"] == small.as_str())
+        .expect("queued download listed");
+    assert_eq!(small_row["status"], "queued", "{small_row}");
+    // Paused shows too, with the next waiting download still listed.
+    core.pause_items(std::slice::from_ref(&big));
+    wait_paused(&core, &big).await;
+    let paused = core
+        .handle(serde_json::json!({"id": "s2", "type": "status"}))
+        .await;
+    let paused_row = paused["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == big.as_str())
+        .expect("paused download listed");
+    assert_eq!(paused_row["status"], "paused");
+    let pct = paused_row["percent"].as_f64().unwrap();
+    assert!(pct > 0.0 && pct < 100.0, "{pct}");
+    // A just-finished download is listed once, with 100% and its finish time.
+    wait_event(&mut rx, 60, |ev| match ev {
+        CoreEvent::Completed(item) if item.id == small => Some(()),
+        _ => None,
+    })
+    .await;
+    let done = core
+        .handle(serde_json::json!({"id": "s3", "type": "status"}))
+        .await;
+    let done_row = done["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == small.as_str())
+        .expect("recently completed download listed");
+    assert_eq!(done_row["status"], "completed");
+    assert_eq!(done_row["percent"], 100.0);
+    assert!(done_row["finishedAt"].as_i64().is_some());
+    // The order puts the paused download after running ones; it is still there.
+    let listed = done["items"].as_array().unwrap();
+    let paused_pos = listed.iter().position(|i| i["id"] == big.as_str());
+    assert!(paused_pos.is_some(), "paused still listed");
+    // The next queued download fails with 404: listed with its error and finish time,
+    // so the extension can toast the failure too.
+    wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == bad => Some(()),
+        _ => None,
+    })
+    .await;
+    let failed = core
+        .handle(serde_json::json!({"id": "s4", "type": "status"}))
+        .await;
+    let failed_row = failed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == bad.as_str())
+        .expect("recently failed download listed");
+    assert_eq!(failed_row["status"], "failed");
+    assert!(failed_row["error"].as_str().is_some_and(|e| !e.is_empty()));
+    assert!(failed_row["finishedAt"].as_i64().is_some());
+    // `ping` stays the small old reply.
+    let ping = core
+        .handle(serde_json::json!({"id": "s5", "type": "ping"}))
+        .await;
+    assert_eq!(ping["ok"], true);
+    assert!(ping.get("items").is_none());
+    core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn status_keeps_recently_finished_downloads_with_a_full_active_list() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut queue: Queue = core.queues().into_iter().find(|q| q.id == "main").unwrap();
+    queue.max_concurrent = 1;
+    core.upsert_queue(queue).unwrap();
+    let mut entries = vec![NewItem {
+        url: server.url("/status/404"),
+        ..Default::default()
+    }];
+    entries.extend((0..8).map(|i| NewItem {
+        url: server.url(&format!(
+            "/file/queued-{i}.bin?size=200000&seed={}&throttle=1024",
+            30 + i
+        )),
+        ..Default::default()
+    }));
+    let items = core
+        .add_items(entries, StartMode::Queue("main".into()))
+        .unwrap();
+    let failed = items[0].id.clone();
+    let queued: Vec<String> = items[1..].iter().map(|i| i.id.clone()).collect();
+    let mut rx = core.subscribe();
+    core.start_queue("main");
+    wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == failed => Some(()),
+        _ => None,
+    })
+    .await;
+    let status = core
+        .handle(serde_json::json!({"id": "s", "type": "status"}))
+        .await;
+    let listed = status["items"].as_array().expect("items array");
+    assert_eq!(
+        listed.len(),
+        9,
+        "8 full active list + the recent failure: {status}"
+    );
+    for id in &queued {
+        assert!(
+            listed.iter().any(|row| row["id"] == id.as_str()),
+            "active download missing: {id}"
+        );
+    }
+    let row = listed
+        .iter()
+        .find(|row| row["id"] == failed.as_str())
+        .expect("recently failed download survived the active cap");
+    assert_eq!(row["status"], "failed");
+    assert!(row["finishedAt"].as_i64().is_some());
+    core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn browser_messages_follow_protocol() {
     let server = TestServer::start(ServerConfig::default()).await.unwrap();
     let tmp = tempfile::tempdir().unwrap();
