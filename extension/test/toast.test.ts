@@ -251,7 +251,134 @@ describe('finished-download toast rules', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(calls.status, JSON.stringify(raw)).toBe(0);
       expect(calls.toasts).toHaveLength(0);
+      expect(store.get(), `cleared after ignoring ${JSON.stringify(raw)}`).toBeUndefined();
     }
+  });
+
+  it('stops and clears the watch when the setting check rejects', async () => {
+    let fail = true;
+    const store = memoryStore();
+    const ongoing = item({ id: 'dl', status: 'downloading' });
+    const { calls, delegate } = harness(
+      [[ongoing], [ongoing]],
+      () => {
+        if (fail) throw new Error('storage unavailable');
+        return true;
+      },
+      store,
+    );
+    const w = new FinishWatcher(delegate, { intervalMs: 100, graceMs: 1000, now: () => Date.now() });
+    w.watch({ tabId: 3, incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.enabled).toBe(1);
+    expect(calls.status).toBe(0);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(calls.enabled).toBe(1);
+    expect(store.get()).toBeUndefined();
+    // A later handoff is not stuck on the failed watch.
+    fail = false;
+    w.watch({ tabId: 4, incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.enabled).toBe(2);
+    expect(calls.status).toBe(1);
+    expect(store.get()).toMatchObject({ target: { tabId: 4, incognito: false } });
+    w.stop();
+  });
+
+  it('keeps a late status rejection from an old poll from stopping a newer watch', async () => {
+    type Pending = { resolve: (items: ProgressItem[] | undefined) => void; reject: (e: Error) => void };
+    const pending: Pending[] = [];
+    const toasts: DownloadToastMessage[] = [];
+    const delegate: FinishDelegate = {
+      enabled: async () => true,
+      status: () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+      toast: (_target, msg) => {
+        toasts.push(msg);
+      },
+    };
+    const w = new FinishWatcher(delegate, { intervalMs: 100, graceMs: 1000, now: () => Date.now() });
+    w.watch({ incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending).toHaveLength(1);
+    w.stop();
+    w.watch({ incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending).toHaveLength(2);
+    pending[0]!.reject(new Error('expired request'));
+    await vi.advanceTimersByTimeAsync(0);
+    pending[1]!.resolve([item({ id: 'new', fileName: 'new.zip', status: 'completed', finishedAt: 1_000_000 })]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]!.files[0]!.fileName).toBe('new.zip');
+    w.stop();
+  });
+
+  it('ignores a storage read failure and stops/clears an expired restored watch', async () => {
+    const readFailed = harness([[]]);
+    const w1 = new FinishWatcher(
+      {
+        ...readFailed.delegate,
+        load: async () => {
+          throw new Error('read failed');
+        },
+      },
+      { intervalMs: 100 },
+    );
+    await expect(w1.restore()).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readFailed.calls.status).toBe(0);
+
+    const store = memoryStore({ target: { incognito: false }, since: 1, handoffAt: 1, announced: [] });
+    const expired = harness([[item({ id: 'old', status: 'downloading' })]], true, store);
+    const w2 = new FinishWatcher(expired.delegate, { intervalMs: 100, maxMs: 1000, now: () => Date.now() });
+    await w2.restore();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(expired.calls.status).toBe(1);
+    expect(expired.calls.toasts).toHaveLength(0);
+    expect(store.get()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(expired.calls.status).toBe(1);
+  });
+
+  it('keeps one watch across overlapping handoffs and updates its target', async () => {
+    const store = memoryStore();
+    const ongoing = item({ id: 'dl', status: 'downloading' });
+    const done = item({ id: 'dl', fileName: 'first.zip', status: 'completed', finishedAt: 1_000_000 });
+    const { calls, delegate } = harness([[done, ongoing], [done, ongoing]], true, store);
+    const w = new FinishWatcher(delegate, { intervalMs: 100, graceMs: 1000, now: () => Date.now() });
+    w.watch({ tabId: 1, incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.toasts).toHaveLength(1);
+    vi.setSystemTime(1_000_500);
+    w.watch({ tabId: 2, incognito: true }, 1_000_400);
+    await vi.advanceTimersByTimeAsync(0);
+    const snap = store.get() as WatchSnapshot;
+    expect(snap.target).toEqual({ tabId: 2, incognito: true });
+    expect(snap.since).toBe(1_000_000);
+    expect(snap.handoffAt).toBe(1_000_500);
+    expect(snap.announced).toEqual(['dl']);
+    expect(calls.toasts).toHaveLength(1);
+    w.stop();
+  });
+
+  it('ignores malformed rows and stops when status items is not an array', async () => {
+    const toasts = harness([[null, { id: 'ok', fileName: 'ok.zip', status: 'completed', finishedAt: 1_000_000 }] as never]);
+    const w = new FinishWatcher(toasts.delegate, { intervalMs: 100, graceMs: 50, now: () => Date.now() });
+    w.watch({ incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts.calls.toasts).toHaveLength(1);
+    expect(toasts.calls.toasts[0]!.message.files[0]!.fileName).toBe('ok.zip');
+    w.stop();
+
+    const store = memoryStore();
+    const malformed = harness([{} as never], true, store);
+    const w2 = new FinishWatcher(malformed.delegate, { intervalMs: 100, now: () => Date.now() });
+    w2.watch({ incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(malformed.calls.status).toBe(1);
+    expect(store.get()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(malformed.calls.status).toBe(1);
   });
 
   it('clears the stored watch when it ends naturally or the setting is turned off mid-flight', async () => {

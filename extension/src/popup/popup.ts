@@ -331,5 +331,9 @@ onLanguageChange(() => {
 
 window.addEventListener('pagehide', stopProgressPolling);
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopProgressPolling();
+    return;
+  }
   if (shouldPollProgress(state?.connection.state, progress, document.hidden)) void refreshProgress();
 });

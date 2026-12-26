@@ -254,7 +254,7 @@ Popup open / *Retry* / progress poll: `{ "id": "…", "type": "status", "noLaunc
 `{ "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "captureEnabled": true, "items": [ … ] }`.
 `items` is optional (apps before the feature omit it; the extension then hides progress and
 toast watches stop). New apps always send an array: active, queued, paused and completed or
-failed in the last 15 s (max 8), public fields of the app's `summary()` (`id`, `fileName`, `status`, `percent`,
+failed in the last 15 s (up to 8 active and 8 recently finished), public fields of the app's `summary()` (`id`, `fileName`, `status`, `percent`,
 `downloaded`, `size`, `speed`, `etaSeconds`, `detail`, `queue`, `error`, `finishedAt`; no URLs or
 paths). Example item:
 ```json

@@ -173,7 +173,10 @@ export class FinishWatcher {
     }
     if (this.run !== run || this.active || this.polling || this.timer) return;
     const snapshot = parseSnapshot(raw);
-    if (!snapshot) return;
+    if (!snapshot) {
+      if (raw !== undefined) this.persist(); // clear damaged state instead of retrying it forever
+      return;
+    }
     this.active = true;
     this.run += 1;
     this.target = snapshot.target;
@@ -214,7 +217,13 @@ export class FinishWatcher {
     this.polling = true;
     this.timer = undefined;
     try {
-      const enabled = await this.delegate.enabled();
+      let enabled: boolean;
+      try {
+        enabled = await this.delegate.enabled();
+      } catch {
+        if (run === this.run) this.stop();
+        return;
+      }
       if (run !== this.run || !this.active) return;
       if (!enabled) {
         this.stop();
@@ -224,15 +233,16 @@ export class FinishWatcher {
       try {
         items = await this.delegate.status();
       } catch {
-        this.stop();
+        if (run === this.run) this.stop();
         return;
       }
       if (run !== this.run || !this.active) return;
-      if (items === undefined) {
-        this.stop(); // old app: no progress items in `status`
+      if (!Array.isArray(items)) {
+        this.stop(); // old app (no items) or a malformed reply
         return;
       }
-      const done = newlyFinished(items, this.since, this.announced);
+      const rows = items.filter((i) => !!i && typeof i === 'object' && typeof i.id === 'string' && typeof i.status === 'string');
+      const done = newlyFinished(rows, this.since, this.announced);
       if (done.length) {
         for (const item of done) this.announced.add(item.id);
         while (this.announced.size > MAX_ANNOUNCED) {
@@ -265,7 +275,7 @@ export class FinishWatcher {
         }
       }
       const now = this.now();
-      const ongoing = items.some((i) => ONGOING.has(i.status));
+      const ongoing = rows.some((i) => ONGOING.has(i.status));
       const inGrace = now - this.handoffAt < this.graceMs;
       const alive = now - this.since < this.maxMs;
       if (alive && (ongoing || inGrace)) {

@@ -17,8 +17,11 @@ use std::path::PathBuf;
 const LIST_MAX: usize = 500;
 /// The most links one `add` takes.
 const ADD_MAX: usize = 200;
-/// The most items the extension's status reply carries (popup shows 3, toast watches finishes).
-const PROGRESS_MAX: usize = 8;
+/// The most active/paused items the extension's status reply carries.
+const PROGRESS_ACTIVE_MAX: usize = 8;
+/// The most recently finished items it carries alongside the active ones (so a full active list
+/// never pushes a just-finished download, and its toast, out of the reply).
+const PROGRESS_FINISHED_MAX: usize = 8;
 /// Finished downloads stay in the extension's progress list this long.
 const PROGRESS_RECENT_MS: i64 = 15_000;
 /// The public fields of a progress item (subset of `summary`; no URLs or local paths).
@@ -161,9 +164,9 @@ impl Core {
     /// public part of [`Self::summary`]. Same source as the app windows, so numbers cannot drift.
     pub(crate) fn progress_items(&self) -> Value {
         let now = crate::model::now_ms();
-        let mut items: Vec<DownloadItem> = {
+        let items: Vec<DownloadItem> = {
             let st = self.0.state.lock();
-            let mut items: Vec<DownloadItem> = st
+            let (mut active, mut finished): (Vec<DownloadItem>, Vec<DownloadItem>) = st
                 .items
                 .values()
                 .filter(|i| !i.trashed)
@@ -181,11 +184,19 @@ impl Core {
                             .is_some_and(|t| t >= now.saturating_sub(PROGRESS_RECENT_MS)))
                 })
                 .cloned()
-                .collect();
-            items.sort_by_key(|i| (progress_rank(i.status), std::cmp::Reverse(i.added_at)));
-            items
+                .partition(|i| progress_rank(i.status) < 3);
+            active.sort_by_key(|i| (progress_rank(i.status), std::cmp::Reverse(i.added_at)));
+            active.truncate(PROGRESS_ACTIVE_MAX);
+            finished.sort_by_key(|i| {
+                (
+                    std::cmp::Reverse(i.finished_at.unwrap_or_default()),
+                    std::cmp::Reverse(i.added_at),
+                )
+            });
+            finished.truncate(PROGRESS_FINISHED_MAX);
+            active.extend(finished);
+            active
         };
-        items.truncate(PROGRESS_MAX);
         Value::Array(
             items
                 .iter()

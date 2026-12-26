@@ -550,6 +550,61 @@ async fn status_reports_public_download_progress_for_the_extension() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn status_keeps_recently_finished_downloads_with_a_full_active_list() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut queue: Queue = core.queues().into_iter().find(|q| q.id == "main").unwrap();
+    queue.max_concurrent = 1;
+    core.upsert_queue(queue).unwrap();
+    let mut entries = vec![NewItem {
+        url: server.url("/status/404"),
+        ..Default::default()
+    }];
+    entries.extend((0..8).map(|i| NewItem {
+        url: server.url(&format!(
+            "/file/queued-{i}.bin?size=200000&seed={}&throttle=1024",
+            30 + i
+        )),
+        ..Default::default()
+    }));
+    let items = core
+        .add_items(entries, StartMode::Queue("main".into()))
+        .unwrap();
+    let failed = items[0].id.clone();
+    let queued: Vec<String> = items[1..].iter().map(|i| i.id.clone()).collect();
+    let mut rx = core.subscribe();
+    core.start_queue("main");
+    wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == failed => Some(()),
+        _ => None,
+    })
+    .await;
+    let status = core
+        .handle(serde_json::json!({"id": "s", "type": "status"}))
+        .await;
+    let listed = status["items"].as_array().expect("items array");
+    assert_eq!(
+        listed.len(),
+        9,
+        "8 full active list + the recent failure: {status}"
+    );
+    for id in &queued {
+        assert!(
+            listed.iter().any(|row| row["id"] == id.as_str()),
+            "active download missing: {id}"
+        );
+    }
+    let row = listed
+        .iter()
+        .find(|row| row["id"] == failed.as_str())
+        .expect("recently failed download survived the active cap");
+    assert_eq!(row["status"], "failed");
+    assert!(row["finishedAt"].as_i64().is_some());
+    core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn browser_messages_follow_protocol() {
     let server = TestServer::start(ServerConfig::default()).await.unwrap();
     let tmp = tempfile::tempdir().unwrap();

@@ -6,7 +6,7 @@ import { native } from './native';
 export { handoffAccepted };
 
 /** Send the toast to the handoff's tab (top frame); if it is gone, the active tab of the last window. */
-async function sendToast(target: WatchTarget, msg: DownloadToastMessage): Promise<void> {
+export async function sendToast(target: WatchTarget, msg: DownloadToastMessage): Promise<void> {
   const opts = { frameId: 0 };
   if (target.tabId !== undefined) {
     try {

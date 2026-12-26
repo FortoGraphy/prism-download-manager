@@ -758,9 +758,9 @@ try {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
         document.dispatchEvent(new Event('visibilitychange'));
       });
-      await sleep(1200);
-      mock.setStatusItems([progressItem({ id: 'p7', fileName: 'visible-again.zip', status: 'downloading', percent: 77.7, downloaded: 777, size: 1000, speed: 0, etaSeconds: null })]);
+      await sleep(50); // let any status request already in flight land before the baseline
       const whileHidden = mock.messages.filter((m) => m.msg.type === 'status').length;
+      mock.setStatusItems([progressItem({ id: 'p7', fileName: 'visible-again.zip', status: 'downloading', percent: 77.7, downloaded: 777, size: 1000, speed: 0, etaSeconds: null })]);
       await sleep(1300);
       assert.equal(mock.messages.filter((m) => m.msg.type === 'status').length, whileHidden, 'no polling while hidden');
       await popup.evaluate(() => {
@@ -869,6 +869,18 @@ try {
       await page.screenshot({ path: join(shots, 'toast-failed-dark.png') });
       await page.locator('[data-prism-toast] .x').click();
       await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 2000, 'failed toast closed by the close button');
+      mock.setStatusItems([]);
+
+      // Keyboard activation of the actionable toast body opens Prism too.
+      const sinceKey = Date.now();
+      mock.setStatusItems([
+        progressItem({ id: 'toastKey', fileName: 'keyboard.zip', status: 'completed', percent: 100, downloaded: 1024, size: 1024, speed: null, etaSeconds: null, finishedAt: Date.now() }),
+      ]);
+      await toast.waitFor({ state: 'visible', timeout: 6000 });
+      await page.locator('[data-prism-toast] .body').focus();
+      await page.keyboard.press('Enter');
+      await mock.waitFor((m) => m.type === 'open', 3000, { since: sinceKey });
+      await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 2000, 'toast closed by keyboard action');
       mock.setStatusItems([]);
       await options.bringToFront();
 
