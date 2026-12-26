@@ -128,13 +128,25 @@ fn file_size(p: &Path) -> u64 {
     std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
 }
 
+impl MediaJobs {
+    /// Whether a conversion runs or waits.
+    pub(crate) fn is_running(&self) -> bool {
+        self.jobs.lock().iter().any(|j| {
+            !matches!(
+                j.state,
+                JobState::Done | JobState::Failed | JobState::Cancelled
+            )
+        })
+    }
+}
+
 impl Core {
     fn media(&self) -> &MediaJobs {
         &self.0.media
     }
 
     /// ffmpeg + ffprobe, downloaded now if there are none (progress as `ToolsProgress`).
-    async fn ensure_ffmpeg(&self) -> Result<()> {
+    pub(crate) async fn ensure_ffmpeg(&self) -> Result<()> {
         if self.0.video.ffmpeg_ready() {
             return Ok(());
         }

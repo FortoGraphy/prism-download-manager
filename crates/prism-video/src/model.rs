@@ -48,6 +48,8 @@ pub struct VideoOptions {
     pub proxy: Option<String>,
     /// Hosts that skip [`Self::proxy`] (Settings → Proxy → Proxy bypass), see [`proxy_bypassed`].
     pub proxy_bypass: Vec<String>,
+    /// When not empty, only these hosts use [`Self::proxy`] (#486), written the same way.
+    pub proxy_only: Vec<String>,
     /// Use an ffmpeg found on PATH instead of downloading a managed copy.
     pub prefer_system_ffmpeg: bool,
     /// `-N` for yt-dlp fragment downloads.
@@ -73,6 +75,7 @@ impl Default for VideoOptions {
             user_agent: None,
             proxy: None,
             proxy_bypass: Vec::new(),
+            proxy_only: Vec::new(),
             prefer_system_ffmpeg: true,
             concurrent_fragments: 8,
             delete_temp_inputs: true,
@@ -80,6 +83,13 @@ impl Default for VideoOptions {
             preferred_codec: None,
         }
     }
+}
+
+/// Whether a request to `host` connects directly although a proxy is set: `host` isn't on the
+/// list of the only sites that use it (`only`, empty = every site, #486), or is on `bypass`.
+pub fn skips_proxy(host: &str, bypass: &[String], only: &[String]) -> bool {
+    let limited = only.iter().any(|e| !e.trim().is_empty());
+    (limited && !proxy_bypassed(host, only)) || proxy_bypassed(host, bypass)
 }
 
 /// Whether `host` is on a proxy bypass list: `*` (every host), `<local>` (a name without a
@@ -226,6 +236,9 @@ pub struct VideoInfo {
     /// Picker entries computed for the default container (mp4).
     /// Recompute with [`crate::choices::compute_choices`] when the user changes container.
     pub choices: Vec<Choice>,
+    /// The languages of the sound when there are several, the original first (#476).
+    #[serde(default)]
+    pub audio_languages: Vec<String>,
     /// Every playable format is DRM protected.
     pub has_drm: bool,
     // For the file name template (`%(artist)s`, …; see [`crate::template`]).
@@ -470,6 +483,9 @@ pub struct Choice {
     pub audio_bitrate_kbps: Option<u32>,
     /// All referenced formats are plain HTTP(S) files (engine-accelerated path possible).
     pub accelerable: bool,
+    /// The sound's language the user picked, for a video dubbed into several (#476).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_lang: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1136,6 +1152,7 @@ impl RawInfo {
             subtitles,
             formats,
             choices: Vec::new(),
+            audio_languages: Vec::new(),
             has_drm,
             uploader_id: self.uploader_id,
             artist,
@@ -1148,6 +1165,7 @@ impl RawInfo {
             last_playlist_index: None,
         };
         info.choices = crate::choices::compute_choices(&info, Container::Mp4);
+        info.audio_languages = crate::choices::audio_languages(&info.formats);
         info
     }
 }

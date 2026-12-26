@@ -40,6 +40,7 @@ export function itemMenu(ids: string[]): MenuEntry[] {
       onSelect: () => actions.moveToQueue(ids, q.id),
     })),
     { separator: true },
+    { label: t("New queue"), icon: "plus", onSelect: () => ui.openDialog({ kind: "newQueue", ids }) },
     { label: t("Remove from queue"), disabled: !inQueue, onSelect: () => actions.moveToQueue(ids, null) },
   ];
   const categoryEntries: MenuEntry[] = st.categories.map((c) => ({

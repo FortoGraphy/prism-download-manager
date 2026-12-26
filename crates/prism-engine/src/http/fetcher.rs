@@ -615,6 +615,22 @@ impl HttpFetcher {
                         retry_after: retry_after(resp.headers()),
                     });
                 }
+                // A made-up code in the middle of a download (HTTP 468, #463): file hosts cut a
+                // connection this way after a while, and asking again goes on. Asked the way
+                // Resume asks: through the original link (the address it redirected to can be the
+                // one that ran out) and over a new connection.
+                452..=499 if self.ctx.was_probed() => {
+                    if via_final {
+                        self.ctx.sources.drop_final(src);
+                    }
+                    self.client = build_client(&self.ctx.spec);
+                    self.ntlm_ready = false;
+                    return Err(FetchError {
+                        kind: FailKind::Transient,
+                        error: EngineError::Http { status },
+                        retry_after: retry_after(resp.headers()),
+                    });
+                }
                 s => return Err(FetchError::fatal(EngineError::Http { status: s })),
             }
         }

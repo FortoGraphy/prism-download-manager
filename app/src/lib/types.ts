@@ -242,6 +242,8 @@ export interface Settings {
     progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;
     completionWindowInBackgroundOnly: boolean;
+    /** Not for downloads in a queue (#479). */
+    noCompletionWindowForQueues?: boolean;
     notifications: boolean;
     confirmDelete: boolean;
     useTrash: boolean;
@@ -254,6 +256,8 @@ export interface Settings {
     removeDeletedFiles: boolean;
     /** Finished downloads leave the list after this many days (0 = never, #224). */
     removeFinishedAfterDays?: number;
+    /** They leave the list a few seconds after they finish (#492). */
+    removeFinishedAtOnce?: boolean;
     /** macOS: no Dock icon while Prism waits in the menu bar. */
     hideDockIcon: boolean;
   };
@@ -286,6 +290,8 @@ export interface Settings {
     hiddenSidebar?: string[];
     /** Interface size in percent (#86), see `lib/zoom.ts`. */
     uiScale?: number;
+    /** The name of an installed font for the interface (#475); empty is Prism's own. */
+    uiFont?: string;
   };
   downloads: {
     secondaryAction: SecondaryDownloadAction;
@@ -298,6 +304,8 @@ export interface Settings {
     maxSimultaneous: number;
     speedLimit: number;
     speedLimiterEnabled: boolean;
+    /** Prism starts with the limiter off (#478). */
+    limiterOffOnStart?: boolean;
     /** Limits offered by the status bar's Limit menu, fastest first. */
     speedPresets?: number[];
     /** How download speeds and limits are shown ("bytes" = MB/s, "bits" = Mbps). */
@@ -332,6 +340,11 @@ export interface Settings {
     maxConnectionsPerHost: number;
     /** Trackers added to every torrent next to its own (#175). */
     torrentTrackers?: string[];
+    torrentPort?: number;
+    torrentFolder?: string;
+    torrentWatch?: string;
+    /** Torrents save their files without a folder of their own (#487). */
+    torrentNoFolder?: boolean;
   };
   proxy: {
     mode: "none" | "system" | "http" | "socks5";
@@ -339,6 +352,9 @@ export interface Settings {
     username: string;
     password: string;
     bypass: string[];
+    /** Only the sites in `onlyFor` use the proxy (#486). */
+    onlyListed?: boolean;
+    onlyFor?: string[];
     /** A SOCKS5 proxy carries the torrents' peer connections too (#363). */
     torrents: boolean;
   };
@@ -364,6 +380,8 @@ export interface Settings {
     onComplete: boolean;
     onFailed: boolean;
     onQueueDone: boolean;
+    /** When a download is added to the list (#443). */
+    onAdded?: boolean;
     volume: number;
     /** "classic", a built-in complete-<id>, or "custom" for customComplete. */
     completeSound: string;
@@ -371,6 +389,7 @@ export interface Settings {
     customComplete: string;
     customFailed: string;
     customQueue: string;
+    customAdded?: string;
   };
   clipboard: { monitor: boolean; ask: boolean };
   /** AI agents (MCP) and scripts may control Prism (#232); missing in settings from before 1.3.0. */
@@ -398,6 +417,9 @@ export interface Settings {
     /** "av1", "vp9", "h264", or "" for Prism's usual order (#152). */
     preferredCodec?: string;
     container: string;
+    /** Finished .ts and .mkv files become .mp4, without encoding again (#437). */
+    remuxToMp4?: boolean;
+    removeAfterRemux?: boolean;
     audioFormat: string;
     embedSubtitles: boolean;
     /** Also keep the subtitles as files next to the video (#108). */
@@ -549,6 +571,7 @@ export type CoreEvent =
   | { type: "completed"; payload: DownloadItem }
   | { type: "failed"; payload: DownloadItem }
   | { type: "queueFinished"; payload: { queue_id: string; name: string } }
+  | { type: "whenDoneChanged"; payload: PostAction }
   | { type: "postActionPending"; payload: { action: PostAction; seconds: number } }
   | { type: "playSound"; payload: { kind: string } }
   | { type: "notify"; payload: { title: string; body: string } }

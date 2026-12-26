@@ -23,11 +23,12 @@ export const SOUND_FILE_EXTENSIONS = ["wav", "mp3", "ogg", "oga", "flac", "m4a",
 /** The user's own file for `kind`, if one is set (#67); for "complete" only when the complete
  *  sound is "custom" (the setting, or the one being previewed). */
 export function customSoundFile(
-  s: { customComplete?: string; customFailed?: string; customQueue?: string },
+  s: { customComplete?: string; customFailed?: string; customQueue?: string; customAdded?: string },
   kind: string,
   completeSound?: string,
 ): string | null {
-  const f = kind === "failed" ? s.customFailed : kind === "queue" ? s.customQueue : completeSound === "custom" ? s.customComplete : "";
+  const own: Record<string, string | undefined> = { failed: s.customFailed, queue: s.customQueue, added: s.customAdded };
+  const f = kind in own ? own[kind] : completeSound === "custom" ? s.customComplete : "";
   return f?.trim() ? f : null;
 }
 
@@ -40,5 +41,6 @@ export const NATIVE_SOUNDS = typeof navigator !== "undefined" && /Linux/i.test(n
 export function soundFile(kind: string, completeSound?: string): string {
   if (kind === "failed") return "failed";
   if (kind === "queue") return "queue";
+  if (kind === "added") return "complete-pop";
   return completeSound && completeSound !== "classic" && COMPLETE_SOUNDS.some((s) => s.id === completeSound) ? `complete-${completeSound}` : "complete";
 }

@@ -7,12 +7,13 @@ mod announcements;
 mod appimage;
 mod commands;
 #[cfg(windows)]
+mod cpu_env;
+#[cfg(windows)]
 mod dragged;
 mod i18n;
 mod integration;
 mod packaged;
 mod send;
-#[cfg(target_os = "linux")]
 mod sound;
 mod tray;
 mod updates;
@@ -20,6 +21,7 @@ mod windows;
 
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::manager::{Core, CoreOptions, NewItem};
+use prism_core::model::PostAction;
 use prism_core::settings::Settings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
@@ -50,6 +52,8 @@ fn leave_windows_folder() {
 }
 
 fn main() {
+    #[cfg(windows)]
+    cpu_env::restore();
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
     // half drawn or no longer redrawn on KDE Plasma (Intel), Hyprland (AMD) and XWayland. A
@@ -66,7 +70,10 @@ fn main() {
     #[cfg(unix)]
     raise_open_file_limit();
     #[cfg(windows)]
-    leave_windows_folder();
+    {
+        leave_windows_folder();
+        std::thread::spawn(keep_explorerframe_loaded);
+    }
     match prism_core::platform::desktop_session() {
         Some(session) => tracing::info!(%session, "Prism {} starting", prism_core::APP_VERSION),
         None => tracing::info!("Prism {} starting", prism_core::APP_VERSION),
@@ -266,12 +273,14 @@ fn main() {
             commands::batch_from_pattern,
             commands::batch_from_text,
             commands::get_batch,
+            commands::batch_link_size,
             commands::confirm_batch,
             commands::cancel_batch,
             commands::get_video,
             commands::open_video_url,
             commands::probe_video,
             commands::confirm_video,
+            commands::add_subtitles,
             commands::video_file_exists,
             commands::set_pinned,
             commands::statistics,
@@ -324,6 +333,8 @@ fn main() {
             commands::stop_queue,
             commands::next_schedule_runs,
             commands::cancel_post_action,
+            commands::when_done,
+            commands::set_when_done,
             commands::upsert_category,
             commands::delete_category,
             commands::grabber_projects,
@@ -467,10 +478,47 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<()> {
         sub.insert(&show, 1)?;
         sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
     }
+    // The system's "Close Window" does nothing in a window without the system title bar, and
+    // closes the whole window under an open Settings sheet (#453). Prism's own asks the window,
+    // which closes what is on top.
+    let mut has_shortcut = false;
+    for item in menu.items()? {
+        let Some(sub) = item.as_submenu() else {
+            continue;
+        };
+        for (i, entry) in sub.items()?.iter().enumerate() {
+            let Some(old) = entry.as_predefined_menuitem() else {
+                continue;
+            };
+            if old.text()?.replace('&', "") != "Close Window" {
+                continue;
+            }
+            sub.remove(old)?;
+            if !has_shortcut {
+                let close = MenuItem::with_id(
+                    app,
+                    "close-window",
+                    "Close Window",
+                    true,
+                    Some("CmdOrCtrl+W"),
+                )?;
+                sub.insert(&close, i)?;
+                has_shortcut = true;
+            }
+        }
+    }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         if event.id() == "show-main" {
             windows::show_main(app);
+        } else if event.id() == "close-window"
+            && let Some((label, _)) = app
+                .webview_windows()
+                .into_iter()
+                .find(|(_, w)| w.is_focused().unwrap_or(false))
+        {
+            // Every window hears it, so it says which one is meant.
+            let _ = app.emit("close-shortcut", label);
         }
     });
     Ok(())
@@ -609,6 +657,27 @@ fn window_theme(theme: prism_core::settings::Theme) -> Option<tauri::Theme> {
         prism_core::settings::Theme::Light => Some(tauri::Theme::Light),
         prism_core::settings::Theme::Dark => Some(tauri::Theme::Dark),
         prism_core::settings::Theme::System => None,
+    }
+}
+
+/// The system's folder and file pickers live in explorerframe.dll. Windows 11 unloads it some time
+/// after a picker closes while a part of it is still called, and the whole app goes down with it
+/// ("explorerframe.dll_unloaded", #411; other apps with such pickers too). A reference that is never
+/// given back keeps it in memory.
+#[cfg(windows)]
+fn keep_explorerframe_loaded() {
+    use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    let name: Vec<u16> = "explorerframe.dll\0".encode_utf16().collect();
+    // SAFETY: a NUL-terminated name that outlives the call; the library comes from System32 only.
+    let library = unsafe {
+        LoadLibraryExW(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    };
+    if library.is_null() {
+        tracing::warn!("explorerframe.dll: {}", std::io::Error::last_os_error());
     }
 }
 
@@ -774,6 +843,17 @@ fn encode_path(s: &str) -> String {
 
 fn spawn_event_forwarder(app: AppHandle, core: Core) {
     let mut rx = core.subscribe();
+    // "Remove finished downloads from the list: as soon as they finish" (#492), but not while a
+    // window still shows one (its buttons need it in the list).
+    let (handle, list) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let open: Vec<String> = handle.webview_windows().into_keys().collect();
+            list.remove_just_finished(|id| open.iter().any(|label| label.ends_with(id)))
+                .await;
+        }
+    });
     tauri::async_runtime::spawn(async move {
         let mut was_active = None::<bool>;
         let mut last_tooltip = std::time::Instant::now();
@@ -782,6 +862,7 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
         // to the same event independently and race to open duplicate windows.
         let mut opened_progress = std::collections::HashSet::<String>::new();
         let mut bursts = Bursts::default();
+        let mut titles = windows::DownloadTitles::default();
         loop {
             let event = match rx.recv().await {
                 Ok(e) => e,
@@ -803,6 +884,11 @@ fn spawn_event_forwarder(app: AppHandle, core: Core) {
                 &mut opened_progress,
                 &mut bursts,
             );
+            match &event {
+                CoreEvent::Progress(list) => titles.progress(&app, &core, list),
+                CoreEvent::ItemUpdated(item) => titles.item(&app, item),
+                _ => {}
+            }
             let _ = app.emit("core", &event);
         }
     });
@@ -826,7 +912,6 @@ struct Bursts {
     /// "Open when finished" (#391): a list of files finishing at once opens a few, not a
     /// window for each.
     opens: Burst,
-    #[cfg(target_os = "linux")]
     sound: Burst,
 }
 
@@ -988,6 +1073,7 @@ fn side_effects(
                 // done instead of a dialog for every config file and weights part.
             } else if settings.general.show_completion_dialog
                 && !(settings.general.completion_window_in_background_only && main_in_view(app))
+                && !(settings.general.no_completion_window_for_queues && item.queue_id.is_some())
                 && windows::count(app, "complete") < MAX_DOWNLOAD_WINDOWS
             {
                 let _ = windows::open(app, "complete", Some(&item.id));
@@ -1028,6 +1114,17 @@ fn side_effects(
             "Queue finished",
             &i18n::tr("{name} has no more downloads.", &[("name", name)]),
         ),
+        // The countdown shows in the main window; with that one closed, a notification says it.
+        CoreEvent::PostActionPending { action, seconds } if !main_in_view(app) => {
+            let text = match action {
+                PostAction::Sleep => "The computer will sleep in {secs} s",
+                PostAction::Hibernate => "The computer will hibernate in {secs} s",
+                PostAction::Shutdown => "The computer will shut down in {secs} s",
+                _ => return,
+            };
+            let title = i18n::tr(text, &[("secs", &seconds.to_string())]);
+            notify(&title, &i18n::tr("Open Prism to cancel it.", &[]));
+        }
         CoreEvent::Notify { title, body } => notify(title, body),
         CoreEvent::LeftToBrowser { host } => notify(
             "Downloading in the browser",
@@ -1073,10 +1170,14 @@ fn side_effects(
                 }
             }
         }
-        // Linux plays sounds here, once, instead of in every window (#41); each one starts a
-        // player, so a burst of finished downloads plays one sound a second at most (#153).
-        #[cfg(target_os = "linux")]
-        CoreEvent::PlaySound { kind } if settings.sounds.enabled => {
+        // Linux plays sounds here instead of in the main window (#41), and so does every system
+        // while the main window isn't there: some time after Prism went to the tray it's closed
+        // to free memory (#11). Each sound starts a player, so a burst of finished downloads
+        // plays one a second at most (#153).
+        CoreEvent::PlaySound { kind }
+            if settings.sounds.enabled
+                && (cfg!(target_os = "linux") || app.get_webview_window("main").is_none()) =>
+        {
             if bursts.sound.allow(1, std::time::Duration::from_secs(1)) {
                 sound::play(
                     kind,
@@ -1146,7 +1247,10 @@ fn side_effects(
     // When nothing runs any more the progress stream stops; reset the tray.
     if matches!(
         event,
-        CoreEvent::Completed(_) | CoreEvent::Failed(_) | CoreEvent::ItemUpdated(_)
+        CoreEvent::Completed(_)
+            | CoreEvent::Failed(_)
+            | CoreEvent::ItemUpdated(_)
+            | CoreEvent::ItemsRemoved(_)
     ) {
         let active = core.active_count();
         if active == 0 && *was_active == Some(true) {

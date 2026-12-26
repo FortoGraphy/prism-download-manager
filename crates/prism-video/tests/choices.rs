@@ -358,3 +358,79 @@ fn serde_is_camel_case() {
     let back: Probe = serde_json::from_str(&s).unwrap();
     assert!(matches!(back, Probe::Video(_)));
 }
+
+#[test]
+fn sound_only_takes_the_better_stream_over_the_quicker_one() {
+    // SoundCloud: a plain 128 kbps MP3, and a better AAC in pieces.
+    let mut v = video("youtube_bbb.json");
+    let of = |id: &str| {
+        v.formats
+            .iter()
+            .find(|f| f.format_id == id)
+            .unwrap()
+            .clone()
+    };
+    let mut plain = of("140");
+    plain.format_id = "http_128".into();
+    plain.abr = Some(128.0);
+    let mut better = of("140");
+    better.format_id = "hls_256".into();
+    better.abr = Some(256.0);
+    better.fragmented = true;
+    v.formats = vec![plain.clone(), better.clone()];
+    let source = |v: &prism_video::VideoInfo, id: &str| {
+        compute_choices(v, Container::Mp4)
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap()
+            .audio_format_id
+    };
+    for id in ["a-m4a", "a-flac", "a-mp3"] {
+        assert_eq!(source(&v, id).as_deref(), Some("hls_256"), "{id}");
+    }
+    // About the same: the quicker one.
+    v.formats[1].abr = Some(130.0);
+    assert_eq!(source(&v, "a-m4a").as_deref(), Some("http_128"));
+    // A poor AAC next to a good Opus: the M4A is made from the Opus.
+    let opus = of_id("251");
+    v.formats = vec![plain, opus];
+    v.formats[0].abr = Some(48.0);
+    assert_eq!(source(&v, "a-m4a").as_deref(), Some("251"));
+}
+
+fn of_id(id: &str) -> prism_video::Format {
+    let v = video("youtube_bbb.json");
+    v.formats.into_iter().find(|f| f.format_id == id).unwrap()
+}
+
+#[test]
+fn a_dubbed_videos_sound_can_be_picked() {
+    use prism_video::choices::{audio_languages, keep_audio_language};
+    let mut v = video("youtube_bbb.json");
+    assert!(audio_languages(&v.formats).is_empty(), "one language");
+    let dub = |id: &str, name: &str, lang: &str, rank: i32| {
+        let mut f = of_id(id);
+        f.format_id = name.into();
+        f.language = Some(lang.into());
+        f.language_preference = Some(rank);
+        f
+    };
+    v.formats.retain(|f| f.kind != FormatKind::Audio);
+    v.formats.push(dub("140", "140-de", "de", -1));
+    v.formats.push(dub("140", "140-en", "en-US", 10));
+    v.formats.push(dub("251", "251-de", "de", -1));
+    assert_eq!(audio_languages(&v.formats), ["en-US", "de"]);
+    let sound = |v: &prism_video::VideoInfo| -> Vec<String> {
+        compute_choices(v, Container::Mp4)
+            .into_iter()
+            .filter_map(|c| c.audio_format_id)
+            .collect()
+    };
+    assert!(sound(&v).iter().all(|a| a == "140-en"), "{:?}", sound(&v));
+    let mut german = v.clone();
+    keep_audio_language(&mut german.formats, "de");
+    assert!(sound(&german).iter().all(|a| a.ends_with("-de")));
+    // A language that isn't there any more changes nothing.
+    keep_audio_language(&mut v.formats, "fr");
+    assert_eq!(audio_languages(&v.formats).len(), 2);
+}

@@ -396,3 +396,94 @@ async fn the_files_of_an_added_torrent_can_change() {
     assert!(engine.set_only_files("0123", &[0]).await.is_err());
     engine.shutdown().await;
 }
+
+/// #434: torrents added at the same moment got the same number in the session, and all but the
+/// first were answered with the first one's torrent. After a restart the numbers go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn torrents_added_at_once_stay_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let out = dir.path().join("out");
+    let source = |i: u8| {
+        let name = format!("t{i}.bin");
+        TorrentSource::File(torrent(&name, &[(&["x"], contents(i, 2 * PIECE))]))
+    };
+    for round in 0..2u8 {
+        let engine =
+            TorrentEngine::start_offline_saved(&state, dir.path().join("d"), &|_: &str| true)
+                .await
+                .unwrap();
+        let sources: Vec<_> = (round * 16..(round + 1) * 16).map(source).collect();
+        let added = futures_join(sources.iter().map(|s| engine.add(s, &out, None, false))).await;
+        for (hash, source) in added.iter().zip(&sources) {
+            assert_eq!(Some(hash.as_ref().unwrap()), source.info_hash().as_ref());
+        }
+        for i in 0..(round + 1) * 16 {
+            assert!(managed(&engine, &source(i).info_hash().unwrap(), true).await);
+        }
+        engine.shutdown().await;
+    }
+}
+
+/// Runs the futures at the same time and returns what they gave, in order.
+async fn futures_join<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
+    let mut all: Vec<_> = futures
+        .map(|f| Box::pin(tokio::task::unconstrained(f)))
+        .collect();
+    let mut out: Vec<Option<F::Output>> = all.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        for (f, o) in all.iter_mut().zip(&mut out) {
+            if o.is_none()
+                && let std::task::Poll::Ready(v) = f.as_mut().poll(cx)
+            {
+                *o = Some(v);
+            }
+        }
+        if out.iter().all(Option::is_some) {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+    out.into_iter().flatten().collect()
+}
+
+/// The hash a source says by itself, and the layout of a `.torrent` file without a session.
+#[tokio::test]
+async fn a_source_says_which_torrent_it_is() {
+    let bytes = torrent(
+        "pack",
+        &[
+            (&["a"], contents(1, PIECE)),
+            (&["sub", "b"], contents(2, 9)),
+        ],
+    );
+    let file = TorrentSource::File(bytes);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = TorrentEngine::start_offline(dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let meta = engine.inspect(&file).await.unwrap();
+    engine.shutdown().await;
+    assert_eq!(file.info_hash().as_ref(), Some(&meta.info_hash));
+    assert_eq!(file.file_layout(), Some(meta));
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    let url = |u: String| TorrentSource::Url(u);
+    assert_eq!(
+        url(format!("magnet:?xt=urn:btih:{hash}&dn=x")).info_hash(),
+        Some(hash.into())
+    );
+    assert_eq!(
+        url("https://example.com/a.torrent".into()).info_hash(),
+        None
+    );
+    assert_eq!(
+        url("https://example.com/a.torrent".into()).file_layout(),
+        None
+    );
+    assert_eq!(
+        TorrentSource::File(b"not a torrent".to_vec()).info_hash(),
+        None
+    );
+}

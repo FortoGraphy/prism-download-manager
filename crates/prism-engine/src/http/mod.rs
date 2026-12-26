@@ -322,6 +322,17 @@ pub(crate) fn parse_unsatisfied_range(v: &str) -> Option<u64> {
         .ok()
 }
 
+/// Links to download the way a browser does, with one connection and one request: the ones that
+/// expire in minutes, and Bandcamp's. Bandcamp sends parts for a few seconds, then answers the
+/// other connections with a web page and the link is dead (#336, #424).
+pub fn one_request_only(url: &Url) -> bool {
+    let bandcamp = url.host_str().is_some_and(|h| {
+        let h = h.trim_end_matches('.').to_ascii_lowercase();
+        h == "bcbits.com" || h.ends_with(".bcbits.com")
+    });
+    bandcamp || expires_soon(url)
+}
+
 /// A pre-signed link that stops working within minutes: S3, Cloudflare R2 and Google Cloud
 /// Storage links with `X-Amz-Expires` / `X-Goog-Expires` seconds counted from `X-Amz-Date` /
 /// `X-Goog-Date` (itch.io's downloads expire a minute after the click, #199). A request made
@@ -430,6 +441,19 @@ pub(crate) fn header_text(h: &HeaderMap, name: reqwest::header::HeaderName) -> O
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn links_for_one_request() {
+        let one = |u: &str| super::one_request_only(&url::Url::parse(u).unwrap());
+        assert!(one(
+            "https://p4.bcbits.com/download/album/13/mp3-320/7?id=1&sig=ab&token=2"
+        ));
+        assert!(one("https://BCBITS.com/a.zip"));
+        assert!(!one("https://notbcbits.com/a.zip"));
+        assert!(!one("https://bcbits.com.example.com/a.zip"));
+        assert!(one("https://example.com/a.zip?X-Amz-Expires=60"));
+        assert!(!one("https://example.com/a.zip"));
+    }
+
     #[test]
     fn short_lived_signed_links() {
         use super::{expires_soon, parse_sigv4_date};

@@ -45,6 +45,12 @@ export function shortcutKey(e: { key: string; code: string }): string {
   return CODE_KEYS[e.code] ?? k;
 }
 
+/**
+ * Ctrl (⌘ on a Mac) is held for a shortcut. With Alt it's not one: AltGr can arrive as Ctrl+Alt,
+ * and on a Polish keyboard it types letters (AltGr+L is "ł", AltGr+N is "ń").
+ */
+export const shortcutCtrl = (e: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }) => (e.ctrlKey || e.metaKey) && !e.altKey;
+
 /** Reveals a file in the file manager. */
 export const showInFolderLabel = () => (IS_MAC ? t("Show in Finder") : t("Show in folder"));
 /** Opens a folder in the file manager. */

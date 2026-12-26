@@ -296,10 +296,8 @@ fn one_shot_and_app_not_running() {
     assert_eq!(child.wait().unwrap().code(), Some(0));
 
     // stale ipc.json pointing at a closed port, noLaunch
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let dead = l.local_addr().unwrap().port();
-    drop(l);
-    std::fs::write(dir.path().join("ipc.json"), ipc_json(dead)).unwrap();
+    // Port 1: one the system just freed could go to another test's server meanwhile.
+    std::fs::write(dir.path().join("ipc.json"), ipc_json(1)).unwrap();
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();

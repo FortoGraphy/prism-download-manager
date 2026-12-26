@@ -67,4 +67,13 @@ describe("platform wording", () => {
     // A letter of a Latin layout with no place to map stays itself.
     expect(shortcutKey({ key: "ö", code: "Semicolon" })).toBe("ö");
   });
+
+  it("doesn't take letters typed with AltGr for shortcuts", async () => {
+    const { shortcutCtrl } = await load(WINDOWS);
+    expect(shortcutCtrl({ ctrlKey: true, metaKey: false, altKey: false })).toBe(true);
+    expect(shortcutCtrl({ ctrlKey: false, metaKey: true, altKey: false })).toBe(true);
+    // AltGr+L on a Polish keyboard types "ł"; it must not switch the speed limiter.
+    expect(shortcutCtrl({ ctrlKey: true, metaKey: false, altKey: true })).toBe(false);
+    expect(shortcutCtrl({ ctrlKey: false, metaKey: false, altKey: false })).toBe(false);
+  });
 });

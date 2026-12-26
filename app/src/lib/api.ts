@@ -14,6 +14,7 @@ import type {
   GrabberConfig,
   GrabberProject,
   ItemDetails,
+  PostAction,
   Queue,
   Settings,
   Statistics,
@@ -205,6 +206,8 @@ export const api = {
   batchFromPattern: (pattern: string) => invoke<BatchInfo>("batch_from_pattern", { pattern }),
   batchFromText: (text: string) => invoke<BatchInfo>("batch_from_text", { text }),
   getBatch: (id: string) => invoke<BatchInfo | null>("get_batch", { id }),
+  /** The size of one link in the batch window; null when its server doesn't tell. */
+  batchLinkSize: (id: string, url: string) => invoke<number | null>("batch_link_size", { id, url }),
   confirmBatch: (decision: { id: string; urls: string[]; saveDir?: string; mode: StartMode; names?: Record<string, string> }) =>
     invoke<number>("confirm_batch", { decision }),
   cancelBatch: (id: string) => invoke<void>("cancel_batch", { id }),
@@ -213,6 +216,8 @@ export const api = {
   openVideoUrl: (url: string) => invoke<VideoCapture>("open_video_url", { url }),
   probeVideo: (url: string) => invoke<VideoProbe>("probe_video", { url }),
   confirmVideo: (decision: VideoDecision) => invoke<number>("confirm_video", { decision }),
+  /** A video's subtitles on their own, as a small download (#435). */
+  addSubtitles: (args: { url: string; fileName: string; referer?: string; saveDir?: string }) => invoke<number>("add_subtitles", { args }),
   /** Whether the video window's file is already in its folder (no folder: the category's). */
   videoFileExists: (saveDir: string | undefined, fileName: string, audio: boolean) =>
     invoke<boolean>("video_file_exists", { saveDir: saveDir || null, fileName, audio }),
@@ -313,6 +318,8 @@ export const api = {
   stopQueue: (id: string) => invoke<void>("stop_queue", { id }),
   nextScheduleRuns: () => invoke<[string, string | null][]>("next_schedule_runs"),
   cancelPostAction: () => invoke<void>("cancel_post_action"),
+  whenDone: () => invoke<PostAction>("when_done"),
+  setWhenDone: (action: PostAction) => invoke<void>("set_when_done", { action }),
   upsertCategory: (category: Category) => invoke<Category[]>("upsert_category", { category }),
   deleteCategory: (id: string) => invoke<Category[]>("delete_category", { id }),
 
@@ -412,6 +419,8 @@ export interface IntegrationStatus {
 export interface VideoChoice {
   id: string;
   kind: "video" | "audio";
+  /** The sound's language, when another than the original was picked. */
+  audioLang?: string;
   /** e.g. "2160p60 · HDR · AV1" */
   label: string;
   /** e.g. "MP4 · ~743 MB" */
@@ -444,6 +453,8 @@ export interface VideoInfo {
   kind: "video";
   id: string;
   title: string;
+  /** The languages of the sound when there are several, the original first (#476). */
+  audioLanguages?: string[];
   uploader?: string | null;
   channel?: string | null;
   duration?: number | null;

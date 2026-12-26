@@ -3,12 +3,12 @@
 import { api } from "./api";
 import { extractProblem } from "./archive";
 import { t } from "./i18n";
-import { canPause, canResume, isTorrentLink } from "./present";
+import { canPause, canResume, extractUrls, isTorrentLink } from "./present";
 import { hexEncode } from "./route";
 import { useApp } from "./store";
 import type { Settings } from "./types";
 import { attempt, toast, useUi } from "./ui";
-import { copyText, pickFolder } from "./win";
+import { copyText, pickFolder, readClipboardText } from "./win";
 
 const items = (ids: string[]) => ids.map((id) => useApp.getState().items[id]).filter(Boolean);
 
@@ -117,6 +117,13 @@ export const actions = {
     return (await attempt(api.addUrl({ url }), t("Could not add the address"))) !== undefined;
   },
   openAddUrl: () => void attempt(api.openWindow("addurl"), t("Could not open Add URL")),
+  /** Ctrl+V in the list: a copied link opens Add URL with it, several open the list of links. */
+  pasteLinks: async () => {
+    const text = await readClipboardText();
+    const links = extractUrls(text);
+    if (links.length === 1 && links[0] === text.trim()) actions.openAddUrl();
+    else if (links.length) await attempt(api.batchFromText(links.join("\n")), t("Could not build the list"));
+  },
   toggleLimiter: async () => {
     const on = await attempt(api.toggleSpeedLimiter(), t("Could not toggle the speed limiter"));
     if (on !== undefined) toast(on ? t("Speed limiter on") : t("Speed limiter off"), { ms: 1800 });

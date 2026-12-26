@@ -26,6 +26,8 @@ export const win = {
     if (w.label === "main") await w.close();
     else await api.disposeWindow().catch(() => w.destroy());
   },
+  label: async () => (await current())?.label ?? null,
+  hide: async () => (await current())?.hide(),
   minimize: async () => (await current())?.minimize(),
   toggleMaximize: async () => (await current())?.toggleMaximize(),
   isMaximized: async () => (await (await current())?.isMaximized()) ?? false,

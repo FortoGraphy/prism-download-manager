@@ -8,6 +8,7 @@ describe("download complete sounds", () => {
     expect(soundFile("complete", "classic")).toBe("complete");
     expect(soundFile("failed", "kalimba")).toBe("failed");
     expect(soundFile("queue", "kalimba")).toBe("queue");
+    expect(soundFile("added", "kalimba")).toBe("complete-pop");
   });
 
   it("falls back to the classic sound for a missing or unknown choice", () => {
@@ -29,6 +30,8 @@ describe("download complete sounds", () => {
     expect(customSoundFile(s, "complete", "kalimba")).toBeNull();
     expect(customSoundFile(s, "failed", "custom")).toBeNull();
     expect(customSoundFile(s, "queue")).toBe("/s/q.ogg");
+    expect(customSoundFile(s, "added", "custom")).toBeNull();
+    expect(customSoundFile({ ...s, customAdded: "/s/a.ogg" }, "added", "kalimba")).toBe("/s/a.ogg");
     expect(customSoundFile({ customComplete: " " }, "complete", "custom")).toBeNull();
     // An unknown complete sound (an older version reads "custom") is the classic one.
     expect(soundFile("complete", "custom")).toBe("complete");

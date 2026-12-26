@@ -7,7 +7,9 @@ import { formatBytes, formatSpeed, formatZeroSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
 import { displayName } from "../lib/present";
 import { isActive, useApp } from "../lib/store";
-import { useUi } from "../lib/ui";
+import type { PostAction } from "../lib/types";
+import { attempt, useUi } from "../lib/ui";
+import { WHEN_DONE } from "../lib/whenDone";
 
 /** Glass status bar overlaying the bottom of the list. */
 export function StatusBar() {
@@ -18,6 +20,7 @@ export function StatusBar() {
   const limit = useApp((s) => s.settings?.downloads.speedLimit ?? 0);
   const proxy = useApp((s) => s.settings?.proxy);
   const dir = useApp((s) => s.settings?.downloads.defaultDir ?? "");
+  const whenDone = useApp((s) => WHEN_DONE.find((a) => a.type === s.whenDone && a.type !== "none"));
   const bottomOpen = useUi((s) => s.bottomOpen);
   // The sidebar shows the total speed and the browser's state; only the compact view, which has
   // no sidebar, shows them here (two readouts of the same thing disagreed now and then).
@@ -29,13 +32,18 @@ export function StatusBar() {
   const c = useMemo(() => {
     let active = 0;
     let queued = 0;
+    let left = 0;
     for (const i of Object.values(items)) {
       if (i.trashed) continue;
+      if (i.status !== "completed" && i.size) left += Math.max(0, i.size - (i.downloaded || 0));
       if (isActive(i.status)) active++;
       else if (i.status === "queued") queued++;
     }
-    return { active, queued };
+    return { active, queued, left };
   }, [items]);
+  const selection = useApp((s) => s.selection);
+  // Sizes that aren't known yet don't count.
+  const picked = useMemo(() => selection.reduce((sum, id) => sum + (items[id]?.size || 0), 0), [selection, items]);
 
   useEffect(() => {
     if (!dir) return;
@@ -61,7 +69,24 @@ export function StatusBar() {
           <b>{speed ? formatSpeed(speed) : formatZeroSpeed()}</b>
         </span>
       )}
-      <span className="sb">{tr("{active} active · {queued} queued", { active: <b>{c.active}</b>, queued: <b>{c.queued}</b> })}</span>
+      <button type="button" className="sb sb--btn" onClick={(e) => openDownloadsMenu(e.currentTarget)} data-tip={t("Downloads at once")} aria-haspopup="menu">
+        {/* One flex item, so the gap between a button's icon and text doesn't split the words. */}
+        <span>{tr("{active} active · {queued} queued", { active: <b>{c.active}</b>, queued: <b>{c.queued}</b> })}</span>
+      </button>
+      {whenDone && (
+        <button type="button" className="sb sb--btn is-on" onClick={(e) => openDownloadsMenu(e.currentTarget)} data-tip={t("When everything finishes")} aria-haspopup="menu">
+          <Icon name={whenDone.icon} size={12} strokeWidth={2} />
+          {t(whenDone.label)}
+        </button>
+      )}
+      {c.left > 0 && selection.length < 2 && (
+        <span className="sb sb--left" data-tip={t("Still to download, of all unfinished downloads with a known size")}>
+          {tr("{size} to go", { size: <b>{formatBytes(c.left)}</b> })}
+        </span>
+      )}
+      {selection.length > 1 && (
+        <span className="sb">{tr("{n} selected · {size}", { n: <b>{selection.length}</b>, size: <b>{picked ? formatBytes(picked) : "—"}</b> })}</span>
+      )}
       {running.length > 0 && (
         <span className="sb">
           <Icon name="queue" size={12} strokeWidth={2} />
@@ -82,7 +107,7 @@ export function StatusBar() {
           {tr("Proxy {value}", { value: <b>{proxyLabel(proxy.mode)}</b> })}
         </button>
       )}
-      <button type="button" className="sb sb--btn" onClick={(e) => openLimitMenu(e.currentTarget)} data-tip={t("Speed limit")} data-kbd="Ctrl L">
+      <button type="button" className={`sb sb--btn${limiter ? " is-on" : ""}`} onClick={(e) => openLimitMenu(e.currentTarget)} data-tip={t("Speed limit")} data-kbd="Ctrl L">
         <Icon name="speed-limiter" size={12} strokeWidth={2} />
         {tr("Limit {value}", { value: <b>{limiter ? `${formatBytes(limit)}/s` : t("Off")}</b> })}
       </button>
@@ -109,6 +134,28 @@ export function StatusBar() {
       </button>
     </footer>
   );
+}
+
+/** The menu of the download counts: how many run at once (#359, #492), and what happens once,
+ * when everything that runs and waits now is done. */
+function openDownloadsMenu(el: HTMLElement) {
+  const { settings, whenDone } = useApp.getState();
+  if (!settings) return;
+  const max = settings.downloads.maxSimultaneous;
+  const counts = [...new Set([1, 2, 3, 5, 10, max].filter((v) => v > 0))].sort((a, b) => a - b);
+  const setWhenDone = (type: PostAction["type"]) =>
+    void attempt(api.setWhenDone({ type } as PostAction).then(() => useApp.setState({ whenDone: type })), t("Could not save settings"));
+  openMenuAt(el, [
+    { heading: t("Downloads at once") },
+    ...[0, ...counts].map((v) => ({
+      label: v ? String(v) : t("No limit"),
+      checked: max === v,
+      onSelect: () => void patchSettings({ downloads: { maxSimultaneous: v } }),
+    })),
+    { separator: true },
+    { heading: t("When everything finishes") },
+    ...WHEN_DONE.map((a) => ({ label: t(a.label), checked: whenDone === a.type, onSelect: () => setWhenDone(a.type) })),
+  ]);
 }
 
 const DEFAULT_PRESETS = [10 << 20, 2 << 20, 256 << 10];

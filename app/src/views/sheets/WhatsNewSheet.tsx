@@ -29,6 +29,110 @@ type Change = {
  */
 const CHANGES: Change[] = [
   {
+    since: "1.4.4",
+    icon: "power",
+    title: tk("Sleep or shut down at the end"),
+    body: tk("Click the number of active downloads at the bottom: pick what happens when everything finishes, and how many run at once."),
+  },
+  {
+    since: "1.4.4",
+    icon: "video",
+    title: tk("TS and MKV saved as MP4"),
+    body: tk("Finished videos become MP4 without losing quality. Turn it on in Settings › Video & streams."),
+    credit: "Manaswint",
+  },
+  {
+    since: "1.4.4",
+    icon: "torrent",
+    title: tk("Torrents straight into your folder"),
+    body: tk("Turn off their own folders in Settings › Connection."),
+  },
+  {
+    since: "1.4.4",
+    icon: "proxy",
+    title: tk("A proxy just for some sites"),
+    body: tk("List them in Settings › Proxy; everything else connects directly."),
+  },
+  {
+    since: "1.4.4",
+    icon: "finished",
+    title: tk("A tidier list"),
+    body: tk("Finished downloads can leave the list right away, in Settings › General."),
+  },
+  {
+    since: "1.4.3",
+    icon: "torrent",
+    title: tk("More for torrents"),
+    body: tk("A folder of their own, a watched folder, and a port of your choice, in Settings › Connection."),
+  },
+  {
+    since: "1.4.3",
+    icon: "music",
+    title: tk("Better sound from sites"),
+    body: tk("Music is made from the best sound a site has, and you pick the language of dubbed videos."),
+  },
+  {
+    since: "1.4.3",
+    icon: "subtitle",
+    title: tk("Subtitles on their own"),
+    body: tk("Download just a video's subtitles, under More options in the video window."),
+  },
+  {
+    since: "1.4.3",
+    icon: "link",
+    title: tk("Paste links into the list"),
+    body: tk("Copy links and paste them into the list: one opens Add URL, several open together."),
+  },
+  {
+    since: "1.4.3",
+    icon: "send",
+    title: tk("A sign when Prism Send is done"),
+    body: tk("Prism plays a sound when a transfer ends, and shows a notification when its window isn't in front."),
+    action: "send",
+  },
+  {
+    since: "1.4.3",
+    icon: "globe",
+    title: tk("Two new languages"),
+    body: tk("Prism speaks Polish and Traditional Chinese."),
+    action: "language",
+    credit: "jason7773",
+  },
+  // 1.4.2
+  {
+    since: "1.4.2",
+    icon: "torrent",
+    title: tk("Torrents added together"),
+    body: tk("Adding several at once no longer mixes up their files, and files you left out stay left out."),
+  },
+  {
+    since: "1.4.2",
+    icon: "shield",
+    title: tk("Finished files stay safe"),
+    body: tk("A download could fail at 100% when another one had the same file name. Prism now keeps them apart."),
+  },
+  {
+    since: "1.4.2",
+    icon: "queue",
+    title: tk("Easier queues"),
+    body: tk("Make a new queue from a download's menu, drag its downloads into order, and sort them in Scheduler."),
+    credit: "EbiDevSharp",
+  },
+  {
+    since: "1.4.2",
+    icon: "batch",
+    title: tk("Sizes in lists of links"),
+    body: tk("Prism asks how big each file is before you download, and the taskbar shows a download's progress."),
+  },
+  {
+    since: "1.4.2",
+    icon: "sound",
+    title: tk("A sound for new downloads"),
+    body: tk("Turn it on in Settings › Notifications & sounds. Sounds now also play while Prism is in the tray."),
+    action: "sounds",
+  },
+  // 1.4.1
+  {
     since: "1.4.1",
     icon: "bolt",
     title: tk("Faster from slow-starting servers"),
@@ -77,50 +181,10 @@ const CHANGES: Change[] = [
   },
   {
     since: "1.4.0",
-    icon: "open-file",
-    title: tk("Open files when they finish"),
-    body: tk("Tick it in the download window, or turn it on for types like PDF in Settings › Downloads."),
-  },
-  {
-    since: "1.4.0",
-    icon: "bolt",
-    title: tk("Lightweight mode"),
-    body: tk("For older graphics cards and slow PCs: no glass, shadows or animations. Download windows also draw less while they download."),
-    action: "appearance",
-  },
-  {
-    since: "1.4.0",
     icon: "puzzle",
     title: tk("Browser extension 1.4.0"),
     body: tk("Magnet links, hold a key to send a download to Prism, a video button you can move, Kick and Douyin, and no double downloads in Firefox."),
     credit: "limburatorul, EbiDevSharp, JlassiRafet, tousifnehal",
-  },
-  {
-    since: "1.4.0",
-    icon: "move",
-    title: tk("Drag to move"),
-    body: tk("A finished file dragged into a folder can be moved as well as copied, and Prism follows it."),
-  },
-  {
-    since: "1.4.0",
-    icon: "stats",
-    title: tk("Leave sites out of the statistics"),
-    body: tk("Statistics can skip the sites you list."),
-    credit: "abid112",
-    action: "statistics",
-  },
-  {
-    since: "1.4.0",
-    icon: "bell",
-    title: tk("Announcements"),
-    body: tk("Now and then, news from Prism's authors, like a new community. Settings › General turns them off."),
-  },
-  {
-    since: "1.4.0",
-    icon: "globe",
-    title: tk("Armenian"),
-    body: tk("Prism speaks Armenian."),
-    action: "language",
   },
 ];
 
@@ -151,7 +215,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("Faster downloads from slow-starting servers, windows that stand out and a way to our Discord.")}</p>
+          <p className="text-secondary">{t("Sleep at the end, TS and MKV as MP4, torrents without a folder and a tidier list.")}</p>
         </div>
       </header>
 

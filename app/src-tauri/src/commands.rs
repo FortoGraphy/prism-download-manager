@@ -133,6 +133,16 @@ pub async fn get_batch(core: State<'_, Core>, id: String) -> CmdResult<Option<Ba
     Ok(core.pending_batch(&id))
 }
 
+/// The size of one link in the batch window (`None`: the server doesn't tell).
+#[tauri::command]
+pub async fn batch_link_size(
+    core: State<'_, Core>,
+    id: String,
+    url: String,
+) -> CmdResult<Option<u64>> {
+    Ok(core.batch_link_size(&id, &url).await)
+}
+
 #[tauri::command]
 pub async fn confirm_batch(core: State<'_, Core>, decision: BatchDecision) -> CmdResult<usize> {
     core.confirm_batch(decision).map(|v| v.len()).map_err(err)
@@ -166,6 +176,38 @@ pub async fn probe_video(core: State<'_, Core>, url: String) -> CmdResult<serde_
 #[tauri::command]
 pub async fn confirm_video(core: State<'_, Core>, decision: VideoDecision) -> CmdResult<usize> {
     core.confirm_video(decision).map(|v| v.len()).map_err(err)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleArgs {
+    pub url: String,
+    pub file_name: String,
+    pub referer: Option<String>,
+    pub save_dir: Option<String>,
+}
+
+/// A video's subtitles on their own (#435): a small download into the folder for videos.
+#[tauri::command]
+pub async fn add_subtitles(core: State<'_, Core>, args: SubtitleArgs) -> CmdResult<usize> {
+    if !(args.url.starts_with("https://") || args.url.starts_with("http://")) {
+        return Err("The address must start with http://, https://, ftp:// or magnet:".into());
+    }
+    let n = NewItem {
+        url: args.url,
+        kind: Some(ItemKind::Http),
+        file_name: Some(args.file_name),
+        save_dir: args
+            .save_dir
+            .filter(|d| !d.trim().is_empty())
+            .map(PathBuf::from),
+        category: Some("video".into()),
+        referer: args.referer,
+        ..Default::default()
+    };
+    core.add_items(vec![n], StartMode::Now)
+        .map(|v| v.len())
+        .map_err(err)
 }
 
 /// Finished downloads whose file is gone from its folder (#225).
@@ -535,8 +577,13 @@ pub async fn item_details(core: State<'_, Core>, id: String) -> CmdResult<Option
 #[tauri::command]
 pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;
+    let mut path = item.path();
+    // A torrent whose files went straight into the save folder (#487).
+    if item.kind == prism_core::model::ItemKind::Torrent && !path.exists() {
+        path = item.save_dir;
+    }
     app.opener()
-        .open_path(item.path().to_string_lossy(), None::<&str>)
+        .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(err)
 }
 
@@ -792,6 +839,21 @@ pub async fn stop_queue(core: State<'_, Core>, id: String) -> CmdResult<()> {
 #[tauri::command]
 pub async fn next_schedule_runs(core: State<'_, Core>) -> CmdResult<Vec<(String, Option<String>)>> {
     Ok(core.next_schedule_runs())
+}
+
+/// "When everything is done" (#467), for this run of Prism only.
+#[tauri::command]
+pub async fn when_done(core: State<'_, Core>) -> CmdResult<prism_core::model::PostAction> {
+    Ok(core.when_done())
+}
+
+#[tauri::command]
+pub async fn set_when_done(
+    core: State<'_, Core>,
+    action: prism_core::model::PostAction,
+) -> CmdResult<()> {
+    core.set_when_done(action);
+    Ok(())
 }
 
 #[tauri::command]

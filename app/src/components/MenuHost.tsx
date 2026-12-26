@@ -11,7 +11,7 @@ const isItem = (e: MenuEntry): e is Item => "label" in e;
 export function openMenuAt(target: { x: number; y: number } | HTMLElement, entries: MenuEntry[]) {
   if (target instanceof HTMLElement) {
     const r = target.getBoundingClientRect();
-    useUi.getState().openMenu({ entries, x: r.left, y: r.bottom + 4, minWidth: r.width });
+    useUi.getState().openMenu({ entries, x: r.left, y: r.bottom + 4, above: r.top - 4, minWidth: r.width });
   } else {
     useUi.getState().openMenu({ entries, x: target.x, y: target.y });
   }
@@ -23,13 +23,14 @@ export function MenuHost() {
   const close = useUi((s) => s.closeMenu);
   if (!menu) return null;
   // React can batch a close and reopen. Each menu needs fresh focus and submenu state.
-  return createPortal(<MenuPanel key={menu.id} entries={menu.entries} x={menu.x} y={menu.y} minWidth={menu.minWidth} onClose={close} root />, document.body);
+  return createPortal(<MenuPanel key={menu.id} entries={menu.entries} x={menu.x} y={menu.y} above={menu.above} minWidth={menu.minWidth} onClose={close} root />, document.body);
 }
 
 function MenuPanel({
   entries,
   x,
   y,
+  above,
   minWidth,
   onClose,
   root,
@@ -37,6 +38,8 @@ function MenuPanel({
   entries: MenuEntry[];
   x: number;
   y: number;
+  /** Where the menu ends when it opens upwards: just above its button. */
+  above?: number;
   minWidth?: number;
   onClose: () => void;
   root?: boolean;
@@ -50,13 +53,14 @@ function MenuPanel({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
+    // Not `getBoundingClientRect`: the menu is measured while it still grows to its full size.
+    const r = { width: el.offsetWidth, height: el.offsetHeight };
     let nx = x;
     let ny = y;
     if (nx + r.width > window.innerWidth - 6) nx = Math.max(6, root ? window.innerWidth - r.width - 6 : x - r.width - (minWidth ?? 0));
-    if (ny + r.height > window.innerHeight - 6) ny = Math.max(6, window.innerHeight - r.height - 6);
+    if (ny + r.height > window.innerHeight - 6) ny = above !== undefined && above - r.height >= 6 ? above - r.height : Math.max(6, window.innerHeight - r.height - 6);
     setPos({ x: nx, y: ny, ready: true });
-  }, [x, y, root, minWidth]);
+  }, [x, y, above, root, minWidth]);
 
   // Take focus once the menu is visible (a `visibility: hidden` element can't be focused), so
   // arrows / Enter / Esc go to the menu and not to the control or dialog behind it. On close,

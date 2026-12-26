@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoSubtitleFor, langMatches, noSubtitlesFor, splitLangs, trackLangs } from "./subtitles";
+import { autoSubtitleFor, langMatches, noSubtitlesFor, subtitleFiles, splitLangs, trackLangs } from "./subtitles";
 
 describe("subtitle languages", () => {
   it("match like the core", () => {
@@ -40,5 +40,34 @@ describe("subtitle languages", () => {
     expect(autoSubtitleFor(splitLangs("en"), ["en-orig"])).toBe(true);
     expect(autoSubtitleFor(splitLangs("cs"), ["en", "fr"])).toBe(false);
     expect(autoSubtitleFor(splitLangs("all"), ["en"])).toBe(false);
+  });
+});
+
+describe("subtitles on their own (#435)", () => {
+  const f = (ext: string, protocol?: string) => ({ ext, url: `https://x.test/${ext}`, protocol });
+  it("offers what people made and the video's own automatic ones, not every translation", () => {
+    const tracks = [
+      { lang: "de", auto: false, formats: [f("vtt"), f("srt")] },
+      { lang: "en-orig", auto: true, formats: [f("json3"), f("vtt")] },
+      { lang: "en", auto: true, formats: [f("vtt")] },
+      { lang: "de", auto: true, formats: [f("srt")] },
+      { lang: "cs", auto: true, formats: [f("srt")] },
+      { lang: "fr", auto: true, formats: [f("srt")] },
+    ];
+    expect(subtitleFiles(tracks, ["cs"]).map((s) => [s.lang, s.auto, s.ext])).toEqual([
+      ["cs", true, "srt"],
+      ["de", false, "srt"],
+      ["en", true, "vtt"],
+    ]);
+  });
+  it("starts with the languages from Settings, not with the alphabet", () => {
+    const tracks = ["ar", "cs", "en-GB", "fr"].map((lang) => ({ lang, auto: false, formats: [f("srt")] }));
+    expect(subtitleFiles(tracks, ["en.*"]).map((s) => s.lang)).toEqual(["en-GB", "ar", "cs", "fr"]);
+    expect(subtitleFiles(tracks, ["fr", "cs"]).map((s) => s.lang)).toEqual(["fr", "cs", "ar", "en-GB"]);
+    expect(subtitleFiles(tracks, ["all"]).map((s) => s.lang)).toEqual(["ar", "cs", "en-GB", "fr"]);
+  });
+  it("leaves out what isn't one plain file", () => {
+    expect(subtitleFiles([{ lang: "en", auto: false, formats: [f("vtt", "m3u8_native"), f("json3")] }], ["en"])).toEqual([]);
+    expect(subtitleFiles({ en: { auto: false } }, ["en"])).toEqual([]);
   });
 });

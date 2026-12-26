@@ -10,7 +10,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::EngineError;
 
@@ -106,6 +106,78 @@ pub(crate) fn finish_file(file: &File) {
     }
 }
 
+/// Whether the open `file` is no longer at `path`: deleted (its data stays until the last handle
+/// closes) or moved away by another program.
+pub(crate) fn is_deleted(file: &File, path: &Path) -> bool {
+    let gone = std::fs::metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    gone || is_unlinked(file, path)
+}
+
+/// Whether the open file has been deleted, whatever is at its name now.
+#[cfg(windows)]
+fn is_unlinked(file: &File, _path: &Path) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_STANDARD_INFO, FileStandardInfo, GetFileInformationByHandleEx,
+    };
+    let mut info = FILE_STANDARD_INFO::default();
+    // SAFETY: the handle is valid for the lifetime of `file` and the output buffer is a
+    // FILE_STANDARD_INFO of the declared size.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileStandardInfo,
+            &mut info as *mut FILE_STANDARD_INFO as *mut core::ffi::c_void,
+            std::mem::size_of::<FILE_STANDARD_INFO>() as u32,
+        )
+    };
+    ok != 0 && info.DeletePending
+}
+
+#[cfg(unix)]
+fn is_unlinked(file: &File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // Some mounted drives (FUSE) count no links for files that are there: the file at that name
+    // must be another one too.
+    file.metadata().is_ok_and(|m| {
+        m.nlink() == 0
+            && std::fs::metadata(path).is_ok_and(|at| (at.dev(), at.ino()) != (m.dev(), m.ino()))
+    })
+}
+
+/// Writes the data of the open, deleted `file` into a new file next to `path` and returns where.
+pub(crate) fn save_again(file: &File, path: &Path) -> Result<PathBuf, EngineError> {
+    let len = file
+        .metadata()
+        .map_err(|e| EngineError::from_io(&e, 0))?
+        .len();
+    let io = |e: io::Error| EngineError::from_io(&e, len);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+        check_free_space(dir, len)?;
+    }
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".saved");
+    let target = PathBuf::from(name);
+    let copy = || -> io::Result<()> {
+        let mut out = File::create(&target)?;
+        let mut buf = vec![0u8; 4 << 20];
+        let mut at = 0u64;
+        while at < len {
+            let n = (len - at).min(buf.len() as u64) as usize;
+            read_exact_at(file, &mut buf[..n], at)?;
+            io::Write::write_all(&mut out, &buf[..n])?;
+            at += n as u64;
+        }
+        out.sync_all()
+    };
+    copy().map_err(|e| {
+        let _ = std::fs::remove_file(&target);
+        io(e)
+    })?;
+    Ok(target)
+}
+
 /// Writes all of `buf` at `offset` without touching a shared cursor.
 #[cfg(windows)]
 pub(crate) fn write_all_at(file: &File, mut buf: &[u8], mut offset: u64) -> io::Result<()> {
@@ -193,6 +265,31 @@ pub(crate) fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
 }
 
+/// A path as a Windows call takes it at any length: past 260 characters only with the `\\?\`
+/// prefix (the standard library adds it by itself, so the part file was made, but not renamed).
+#[cfg(windows)]
+fn long_path(p: &Path) -> std::ffi::OsString {
+    let raw = p.as_os_str();
+    let text = raw.to_string_lossy();
+    if raw.len() < 240 || text.starts_with(r"\\?\") || !p.is_absolute() {
+        return raw.to_os_string();
+    }
+    let Ok(full) = std::path::absolute(p) else {
+        return raw.to_os_string();
+    };
+    let mut out = std::ffi::OsString::new();
+    let full = full.into_os_string();
+    let rest = full.to_string_lossy();
+    if let Some(share) = rest.strip_prefix(r"\\") {
+        out.push(r"\\?\UNC\");
+        out.push(share);
+    } else {
+        out.push(r"\\?\");
+        out.push(&full);
+    }
+    out
+}
+
 /// Moves `from` to `to` only if `to` does not exist. Returns `Ok(false)` when it exists.
 pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<bool> {
     #[cfg(windows)]
@@ -200,7 +297,7 @@ pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<bool> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
         let wide = |p: &Path| {
-            p.as_os_str()
+            long_path(p)
                 .encode_wide()
                 .chain(std::iter::once(0))
                 .collect::<Vec<u16>>()
@@ -268,6 +365,53 @@ mod tests {
         std::fs::write(dir.path().join("z"), b"1").unwrap();
         assert!(rename_no_replace(&dir.path().join("z"), &other).unwrap());
         assert!(other.exists());
+    }
+
+    #[test]
+    fn a_deleted_open_file_is_saved_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x.prismpart");
+        let size = (5 << 20) + 3;
+        let f = create_part_file(&p, Some(size), true).unwrap();
+        write_all_at(&f, b"head", 0).unwrap();
+        write_all_at(&f, b"tail", size - 4).unwrap();
+        assert!(!is_deleted(&f, &p));
+        std::fs::remove_file(&p).unwrap();
+        assert!(is_deleted(&f, &p));
+        // Something else took the name: still deleted.
+        std::fs::write(&p, b"another download").unwrap();
+        assert!(is_deleted(&f, &p));
+        let saved = save_again(&f, &p).unwrap();
+        assert_ne!(saved, p);
+        let data = std::fs::read(&saved).unwrap();
+        assert_eq!(data.len() as u64, size);
+        assert!(data.starts_with(b"head") && data.ends_with(b"tail"));
+        assert_eq!(std::fs::read(&p).unwrap(), b"another download");
+        drop(f);
+
+        // Moved away by someone else: the data is still the open file's.
+        let q = dir.path().join("y.prismpart");
+        let f = create_part_file(&q, Some(8), true).unwrap();
+        std::fs::rename(&q, dir.path().join("elsewhere")).unwrap();
+        assert!(is_deleted(&f, &q));
+    }
+
+    /// The standard library opens paths past 260 characters on Windows; the rename must too.
+    #[test]
+    fn a_long_path_is_renamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("d".repeat(120)).join("e".repeat(120));
+        std::fs::create_dir_all(&deep).unwrap();
+        let (from, to) = (
+            deep.join("long name.bin.prismpart"),
+            deep.join("long name.bin"),
+        );
+        assert!(from.as_os_str().len() > 260);
+        std::fs::write(&from, b"x").unwrap();
+        assert!(rename_no_replace(&from, &to).unwrap());
+        assert_eq!(std::fs::read(&to).unwrap(), b"x");
+        std::fs::write(&from, b"y").unwrap();
+        assert!(!rename_no_replace(&from, &to).unwrap(), "never replaces");
     }
 
     #[test]

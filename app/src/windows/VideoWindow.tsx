@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Checkbox, Segmented, Switch, TextField } from "../components/Controls";
+import { Checkbox, Segmented, Select, Switch, TextField } from "../components/Controls";
 import { RecentDirs } from "../components/RecentDirs";
 import { SecondaryDownloadButton } from "../components/SecondaryDownloadButton";
 import { PartPicker } from "../components/PartPicker";
@@ -7,8 +7,8 @@ import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, onCoreEvent, type PlaylistEntry, type VideoChoice, type VideoProbe } from "../lib/api";
 import { formatBytes, formatClock, hostOf } from "../lib/format";
-import { autoSubtitleFor, noSubtitlesFor, splitLangs, trackLangs } from "../lib/subtitles";
-import { t, tk } from "../lib/i18n";
+import { autoSubtitleFor, noSubtitlesFor, subtitleFiles, splitLangs, trackLangs } from "../lib/subtitles";
+import { getLocale, t, tk } from "../lib/i18n";
 import { patchSettings } from "../lib/actions";
 import { opensByDefault } from "../lib/openTypes";
 import { useApp } from "../lib/store";
@@ -122,6 +122,15 @@ function splitChoices(all: VideoChoice[]): { video: VideoChoice[]; audio: VideoC
   return { video, audio };
 }
 
+/** "de-DE" as the interface's language names it: "German (Germany)". */
+function languageName(code: string): string {
+  try {
+    return new Intl.DisplayNames([getLocale()], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 /** The tools' names as `toolsProgress` gives them. */
 const TOOL_NAMES: Record<string, string> = { ytdlp: "yt-dlp", deno: "Deno", ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
 
@@ -132,6 +141,8 @@ export default function VideoWindow({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<string>("");
   const [format, setFormat] = useState<Format>("mp4");
+  // The sound's language, when the video has several (#476); "" is the original one.
+  const [audioLang, setAudioLang] = useState("");
   // The audio-only format (#315): the one picked in the browser's menu, else Settings' own.
   const [audioId, setAudioId] = useState("");
   const [more, setMore] = useState(false);
@@ -221,6 +232,10 @@ export default function VideoWindow({ id }: { id: string }) {
   // The core sends a list of tracks; its indexes were shown as languages (#257).
   const subLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, false) : []), [probe]);
   const autoLangs = useMemo(() => (probe?.kind === "video" ? trackLangs(probe.subtitles, true) : []), [probe]);
+  // The subtitles on their own (#435).
+  const subFiles = useMemo(() => (probe?.kind === "video" ? subtitleFiles(probe.subtitles, splitLangs(settings?.video.subtitleLangs ?? "en.*")) : []), [probe, settings?.video.subtitleLangs]);
+  const [subLang, setSubLang] = useState("");
+  const subFile = subFiles.find((f) => f.lang === subLang) ?? subFiles[0];
   const named = (probe?.kind === "video" ? probe.title : probe?.kind === "playlist" ? probe.title : null) ?? cap?.title;
   // The English fallback goes to the core; only the shown one is translated.
   const title = named ?? "Video";
@@ -278,7 +293,7 @@ export default function VideoWindow({ id }: { id: string }) {
       api.confirmVideo({
         captureId: cap.id,
         pageUrl: cap.pageUrl,
-        choice: picked,
+        choice: audioLang ? { ...picked, audioLang } : picked,
         options: {
           container,
           audioFormat: picked.audioFormat ?? "mp3",
@@ -312,6 +327,16 @@ export default function VideoWindow({ id }: { id: string }) {
     );
     setBusy(false);
     if (n !== undefined) void win.close();
+  };
+  const onlySubtitles = async () => {
+    if (!cap || !subFile) return;
+    setBusy(true);
+    const n = await attempt(
+      api.addSubtitles({ url: subFile.url, fileName: `${fileName || stem}.${subFile.lang}.${subFile.ext}`, referer: cap.pageUrl, saveDir: dir.trim() || undefined }),
+      t("Could not add the download"),
+    );
+    setBusy(false);
+    if (n !== undefined) cancel();
   };
   const cancel = () => {
     if (cap) void api.cancelVideo(cap.id);
@@ -420,6 +445,19 @@ export default function VideoWindow({ id }: { id: string }) {
 
         {probe && (
           <div className="vopts">
+            {probe.kind === "video" && (probe.audioLanguages?.length ?? 0) > 1 && (
+              <div className="vopt">
+                <span>
+                  <Icon name="music" size={15} /> {t("Audio language")}
+                </span>
+                <Select
+                  label={t("Audio language")}
+                  value={audioLang || probe.audioLanguages![0]!}
+                  onChange={(v) => setAudioLang(v === probe.audioLanguages![0] ? "" : v)}
+                  options={probe.audioLanguages!.map((code, i) => ({ value: code, label: i ? languageName(code) : `${languageName(code)} · ${t("Original")}` }))}
+                />
+              </div>
+            )}
             {probe.kind === "video" && (
               <div className="vopt">
                 <span>
@@ -518,6 +556,24 @@ export default function VideoWindow({ id }: { id: string }) {
                       ? t("This video has no subtitles in {langs}, only in {available}. Type one of them under Subtitles.", { langs: splitLangs(langs).join(", "), available: subLangs.join(", ") })
                       : t("This video has no subtitles.")}
                 </span>
+              </div>
+            )}
+            {subFile && (
+              <div className="vopt">
+                <span>
+                  <Icon name="subtitle" size={15} /> {t("Only the subtitles")}
+                </span>
+                <div className="inline">
+                  <Select
+                    label={t("Only the subtitles")}
+                    value={subFile.lang}
+                    onChange={setSubLang}
+                    options={subFiles.map((f) => ({ value: f.lang, label: f.auto ? `${languageName(f.lang)} · ${t("Automatic")}` : languageName(f.lang) }))}
+                  />
+                  <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void onlySubtitles()}>
+                    {t("Download")}
+                  </button>
+                </div>
               </div>
             )}
             <div className="vopt">

@@ -419,6 +419,14 @@ pub(crate) async fn run(
     // Resume or fresh start.
     let mut fixed = None;
     let resume = match resume {
+        // Another download has this name by now (this one's part file was deleted): starting over
+        // under a new name, or both would write into one file.
+        Some(r) if crate::parts::is_taken(&r.part_path, job.id) => {
+            job.emit(DownloadEvent::Restarted {
+                reason: "the unfinished file is gone; starting over".into(),
+            });
+            None
+        }
         Some(r) if r.kind == ResumeKind::Ftp && r.resumable && probe.resumable => {
             let same = r.total_size == probe.size
                 && (r.last_modified.is_none()
@@ -502,6 +510,7 @@ pub(crate) async fn run(
         m.last_modified = probe.info.last_modified.clone();
         m.resumable = ranged;
         m.part_path = Some(paths.part.clone());
+        crate::parts::claim(&paths.part, job.id);
         m.final_path = Some(paths.final_path.clone());
     }
     let writer = match Writer::spawn(

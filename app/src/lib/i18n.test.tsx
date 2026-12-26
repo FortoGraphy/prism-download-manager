@@ -1,6 +1,7 @@
 import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CATALOGS, LANGUAGES, type PluralEntry, getLocale, resolveLanguage, setLanguage, t, tr } from "./i18n";
+import { LANGUAGE_PLACES } from "./land";
 
 // The app's own code (no tests, no demo data), as text.
 const SOURCES = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../lib/mock.ts"], {
@@ -84,6 +85,7 @@ describe("t()", () => {
     expect(resolveLanguage("", ["el-GR"])).toBe("el");
     expect(resolveLanguage("", ["hy-AM"])).toBe("hy");
     expect(resolveLanguage("", ["ko-KR", "hy"])).toBe("hy");
+    expect(resolveLanguage("", ["pl-PL", "en"])).toBe("pl");
     expect(resolveLanguage("", ["ko-KR", "el-CY"])).toBe("el");
     expect(resolveLanguage("EL_cy", ["en-US"])).toBe("el");
     expect(resolveLanguage("", ["cs"])).toBe("cs");
@@ -94,13 +96,13 @@ describe("t()", () => {
     expect(resolveLanguage("", ["pt-PT"])).toBe("pt");
     expect(resolveLanguage("", ["ko-KR"])).toBe("en");
     expect(resolveLanguage("xx", ["cs"])).toBe("en");
-    // Simplified Chinese for a Simplified (or plain) Chinese system, not for Traditional.
+    // Simplified Chinese for a Simplified (or plain) Chinese system, Traditional has its own (zh-TW).
     expect(resolveLanguage("", ["zh-CN"])).toBe("zh");
     expect(resolveLanguage("", ["zh"])).toBe("zh");
     expect(resolveLanguage("", ["zh-Hans-HK"])).toBe("zh");
-    expect(resolveLanguage("", ["zh-TW", "en"])).toBe("en");
-    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("ja");
-    expect(resolveLanguage("", ["zh_HK"])).toBe("en");
+    expect(resolveLanguage("", ["zh-TW", "en"])).toBe("zh-TW");
+    expect(resolveLanguage("", ["zh-Hant-HK", "ja"])).toBe("zh-TW");
+    expect(resolveLanguage("", ["zh_HK"])).toBe("zh-TW");
     expect(resolveLanguage("zh", ["zh-TW"])).toBe("zh");
   });
 
@@ -142,6 +144,20 @@ describe("t()", () => {
     try {
       // one / few / many: 1 файл, 2 файла, 5 файлов
       expect([1, 2, 5].map((count) => t("{count} files", { count }))).toEqual(["1 файл", "2 файла", "5 файлов"]);
+    } finally {
+      setLanguage("en");
+    }
+  });
+
+  it("places every language on the setup guide's globe", () => {
+    for (const { code } of LANGUAGES) expect(LANGUAGE_PLACES[code], code).toBeDefined();
+  });
+
+  it("uses Polish plural forms", () => {
+    setLanguage("pl");
+    try {
+      // one / few / many: 1 plik, 2 pliki, 5 plików, and 22 pliki but 12 plików
+      expect([0, 1, 2, 5, 12, 22].map((count) => t("{count} files", { count }))).toEqual(["0 plików", "1 plik", "2 pliki", "5 plików", "12 plików", "22 pliki"]);
     } finally {
       setLanguage("en");
     }

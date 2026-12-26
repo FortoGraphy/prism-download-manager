@@ -803,7 +803,7 @@ mod platform {
             st.note = Some("home directory not found".into());
             return st;
         };
-        st.installed = profile.exists() || other_profiles(b, loc).iter().any(|p| p.exists());
+        st.installed = in_use(&profile) || other_profiles(b, loc).iter().any(|p| in_use(p));
         st.location = nmh_dirs[0].to_string_lossy().into();
         for d in &nmh_dirs {
             let f = d.join(manifest_name());
@@ -901,9 +901,44 @@ pub fn status(browsers: &[Browser], host_path: &Path, loc: &Locations) -> Vec<Br
         .collect()
 }
 
+/// A browser's folder that holds only native messaging manifests isn't a browser: other download
+/// managers write theirs for browsers that aren't there (#418, found in PR #477).
+#[cfg(any(not(windows), test))]
+fn in_use(profile: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(profile) else {
+        return profile.exists();
+    };
+    let mut names = entries.flatten().map(|e| e.file_name()).peekable();
+    names.peek().is_none()
+        || names.any(|n| {
+            !n.eq_ignore_ascii_case("NativeMessagingHosts")
+                && !n.eq_ignore_ascii_case("native-messaging-hosts")
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A browser's folder as it is once the browser has run.
+    #[cfg(not(windows))]
+    fn used(profile: &Path) {
+        fs::create_dir_all(profile).unwrap();
+        fs::write(profile.join("Local State"), "{}").unwrap();
+    }
+
+    #[test]
+    fn a_folder_with_only_other_programs_manifests_is_no_browser() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("google-chrome");
+        assert!(!in_use(&profile));
+        fs::create_dir_all(&profile).unwrap();
+        assert!(in_use(&profile), "a new, empty one counts");
+        fs::create_dir_all(profile.join("NativeMessagingHosts")).unwrap();
+        assert!(!in_use(&profile));
+        fs::write(profile.join("Local State"), "{}").unwrap();
+        assert!(in_use(&profile));
+    }
 
     #[test]
     fn manifests() {
@@ -1056,7 +1091,7 @@ mod tests {
         register(&opts).unwrap();
         assert!(!home.join(".config/BraveSoftware").exists());
         // A regular install next to the snap is served as usual.
-        fs::create_dir_all(home.join(".config/BraveSoftware/Brave-Browser")).unwrap();
+        used(&home.join(".config/BraveSoftware/Brave-Browser"));
         let st = &status(&[Browser::Brave], &host, &loc)[0];
         assert!(st.installed && st.supported && st.note.is_none(), "{st:?}");
         // Chrome has no snap: nothing changes for it.
@@ -1073,7 +1108,7 @@ mod tests {
         let host = dir.path().join(crate::HOST_BINARY_NAME);
         fs::write(&host, b"").unwrap();
         let home = dir.path().join("home");
-        fs::create_dir_all(home.join(".waterfox")).unwrap();
+        used(&home.join(".waterfox"));
         let loc = Locations {
             home: Some(home.clone()),
             ..Default::default()
@@ -1217,7 +1252,7 @@ mod tests {
         opts.locations = loc.clone();
         for profile in [".config/zen", ".config/mozilla/firefox"] {
             let _ = fs::remove_dir_all(&home);
-            fs::create_dir_all(home.join(profile)).unwrap();
+            used(&home.join(profile));
             register(&opts).unwrap();
             assert!(manifest.is_file(), "{profile}: manifest not written");
             let b = if profile.ends_with("zen") {
@@ -1257,7 +1292,7 @@ mod tests {
         };
 
         // Only Brave Origin: registered there, no Brave folder created.
-        fs::create_dir_all(&origin).unwrap();
+        used(&origin);
         register(&opts).unwrap();
         assert!(manifest(&origin).is_file());
         assert!(!brave.exists(), "nothing created for plain Brave");
@@ -1268,7 +1303,7 @@ mod tests {
         );
 
         // Both: both folders get the manifest; unregistering removes both.
-        fs::create_dir_all(&brave).unwrap();
+        used(&brave);
         register(&opts).unwrap();
         assert!(manifest(&brave).is_file() && manifest(&origin).is_file());
         unregister(&[Browser::Brave], &loc).unwrap();
@@ -1308,7 +1343,7 @@ mod tests {
             root.join("NativeMessagingHosts")
                 .join(format!("{HOST_NAME}.json"))
         };
-        fs::create_dir_all(&dev).unwrap();
+        used(&dev);
         let mut opts = RegisterOptions::new(&host);
         opts.locations = loc.clone();
         register(&opts).unwrap();
@@ -1351,7 +1386,7 @@ mod tests {
         };
 
         // Only Brave Origin Nightly installed: registered there without creating other dirs.
-        fs::create_dir_all(&origin_nightly).unwrap();
+        used(&origin_nightly);
         let mut opts = RegisterOptions::new(&host);
         opts.locations = loc.clone();
         register(&opts).unwrap();
@@ -1367,7 +1402,7 @@ mod tests {
         );
 
         // Both Nightly channels installed: both get manifests, unregister removes both.
-        fs::create_dir_all(&browser_nightly).unwrap();
+        used(&browser_nightly);
         register(&opts).unwrap();
         assert!(manifest(&origin_nightly).is_file() && manifest(&browser_nightly).is_file());
         unregister(&[Browser::Brave], &loc).unwrap();

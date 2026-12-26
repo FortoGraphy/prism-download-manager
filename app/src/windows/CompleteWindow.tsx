@@ -28,6 +28,19 @@ export default function CompleteWindow({ id }: { id: string }) {
     await close();
   };
 
+  // Windows asks "Do you want to open this file?" for a program from the internet, and the answer
+  // comes back only after that question: this window, always on top, covered it (#466).
+  const open = async () => {
+    await win.hide();
+    try {
+      await api.openItem(id);
+      await close();
+    } catch (e) {
+      await win.show();
+      toast(t("Could not open the file"), { kind: "error", body: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
   const took = item?.finishedAt && item.lastTryAt ? (item.finishedAt - item.lastTryAt) / 1000 : null;
   const size = item?.size ?? item?.downloaded ?? 0;
   const path = item ? fullPath(item.saveDir, item.fileName) : "";
@@ -103,7 +116,7 @@ export default function CompleteWindow({ id }: { id: string }) {
         <button type="button" className="btn" disabled={!item} onClick={() => void run(api.revealItem(id), t("Could not open the folder"))}>
           <Icon name="folder-open" size={15} /> {IS_MAC ? t("Show in Finder") : t("Open folder")}
         </button>
-        <button type="button" className="btn btn--primary" autoFocus disabled={!item} onClick={() => void run(api.openItem(id), t("Could not open the file"))}>
+        <button type="button" className="btn btn--primary" autoFocus disabled={!item} onClick={() => void open()}>
           <Icon name="open-file" size={15} /> {t("Open")}
         </button>
       </footer>

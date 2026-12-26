@@ -1615,3 +1615,213 @@ async fn a_server_that_hangs_up_on_a_browser_name_is_asked_as_prism() {
     );
     assert_eq!(refused.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+/// #392, #433: another program (a cleaner, an antivirus) deleted the unfinished file while it
+/// downloaded, and at 100% everything was lost: "The system cannot find the file specified".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_survives_its_part_file_being_deleted() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 12 * MIB + 7;
+    let url = srv.url(&format!("/file/big.iso?size={size}&seed=31&throttle=2M"));
+    let h = engine().start(request(&url, dir.path(), 4), None, vec![]);
+    wait_for_progress(&h, MIB).await;
+    let part = h.part_path().unwrap();
+    std::fs::remove_file(&part).unwrap();
+    assert!(!h.is_finished() && !part.exists());
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(done.path, dir.path().join("big.iso"));
+    assert_eq!(sha256_file(&done.path), expected_sha256(31, size));
+    let left = std::fs::read_dir(dir.path()).unwrap().count();
+    assert_eq!(left, 1, "only the finished file");
+}
+
+/// A cancelled download deletes its part file late, once its connections stopped. The same file
+/// started again meanwhile has the same name: it keeps its part file (#433).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancelled_download_leaves_the_next_ones_file_alone() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 8 * MIB;
+    let url = srv.url(&format!("/file/again.iso?size={size}&seed=32&throttle=2M"));
+    let engine = engine();
+    for _ in 0..3 {
+        let old = engine.start(request(&url, dir.path(), 16), None, vec![]);
+        wait_for_progress(&old, MIB / 2).await;
+        // What deleting it from the list does.
+        let part = old.part_path().unwrap();
+        old.cancel(true);
+        prism_engine::remove_part_file(&part);
+        let new = engine.start(request(&url, dir.path(), 16), None, vec![]);
+        let done = wait(&new, 60).await.unwrap();
+        assert_eq!(wait(&old, 10).await.unwrap_err(), EngineError::Cancelled);
+        assert_eq!(done.path, dir.path().join("again.iso"));
+        assert_eq!(sha256_file(&done.path), expected_sha256(32, size));
+        std::fs::remove_file(&done.path).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+}
+
+/// A paused download whose part file is gone must not continue in the file of another download
+/// that has the same name by now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resume_never_shares_another_downloads_part_file() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 8 * MIB;
+    let url = srv.url(&format!("/file/twin.iso?size={size}&seed=33&throttle=1M"));
+    let engine = engine();
+    let first = engine.start(request(&url, dir.path(), 2), None, vec![]);
+    wait_for_progress(&first, MIB / 2).await;
+    let state = first.pause().await.unwrap();
+    prism_engine::remove_part_file(&state.part_path);
+    let second = engine.start(request(&url, dir.path(), 4), None, vec![]);
+    wait_for_progress(&second, MIB / 2).await;
+    assert_eq!(second.part_path().unwrap(), state.part_path);
+    let first = engine.start(request(&url, dir.path(), 4), Some(state), vec![]);
+    let (a, b) = (
+        wait(&first, 60).await.unwrap(),
+        wait(&second, 60).await.unwrap(),
+    );
+    assert_ne!(a.path, b.path);
+    for done in [a, b] {
+        assert_eq!(sha256_file(&done.path), expected_sha256(33, size));
+    }
+}
+
+/// #463: a file host that cuts every connection after a while and answers the next request with
+/// a made-up code (HTTP 468). Resume went on every time, so the download goes on by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_made_up_status_in_the_middle_is_asked_again() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const SIZE: u64 = 3 << 20;
+    const CUT: u64 = 512 << 10;
+    let body: Arc<Vec<u8>> = Arc::new((0..SIZE).map(|i| (i % 251) as u8).collect());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let refused = Arc::new(AtomicUsize::new(0));
+    let (data, count) = (body.clone(), refused.clone());
+    let server = tokio::spawn(async move {
+        let mut n = 0usize;
+        while let Ok((mut s, _)) = listener.accept().await {
+            n += 1;
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                if s.read_exact(&mut b).await.is_err() {
+                    break;
+                }
+                head.push(b[0]);
+            }
+            let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+            if n.is_multiple_of(2) {
+                count.fetch_add(1, Ordering::Relaxed);
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 468 Whatever\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+                continue;
+            }
+            let (from, to) = head
+                .lines()
+                .find_map(|l| l.strip_prefix("range: bytes="))
+                .and_then(|r| r.trim().split_once('-'))
+                .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap_or(SIZE - 1)))
+                .unwrap_or((0, SIZE - 1));
+            let to: u64 = to.min(SIZE - 1);
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{SIZE}\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                to - from + 1
+            );
+            let _ = s.write_all(head.as_bytes()).await;
+            let end = (to + 1).min(from + CUT);
+            let _ = s.write_all(&data[from as usize..end as usize]).await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine().start(
+        request(&format!("http://{addr}/big.bin"), dir.path(), 1),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    server.abort();
+    assert_eq!(std::fs::read(&done.path).unwrap(), *body);
+    assert!(refused.load(Ordering::Relaxed) >= 2);
+}
+
+/// #463: the made-up code comes from the address the link redirected to, and that address never
+/// works again; the link itself redirects to a new one. The download asks the link again, as
+/// Resume does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_made_up_status_sends_the_download_back_to_its_own_link() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const SIZE: u64 = 3 << 20;
+    const CUT: u64 = 1 << 20;
+    let body: Arc<Vec<u8>> = Arc::new((0..SIZE).map(|i| (i % 251) as u8).collect());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let tickets = Arc::new(AtomicUsize::new(0));
+    let refused = Arc::new(AtomicUsize::new(0));
+    let (data, given, count) = (body.clone(), tickets.clone(), refused.clone());
+    let server = tokio::spawn(async move {
+        // Every address works for one request.
+        let mut used = std::collections::HashSet::new();
+        while let Ok((mut s, _)) = listener.accept().await {
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && s.read_exact(&mut b).await.is_ok() {
+                head.push(b[0]);
+            }
+            let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+            let path = head.split(' ').nth(1).unwrap_or_default().to_string();
+            if path == "/link" {
+                let n = given.fetch_add(1, Ordering::Relaxed);
+                let answer = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{addr}/ticket{n}/big.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = s.write_all(answer.as_bytes()).await;
+                continue;
+            }
+            if !used.insert(path) {
+                count.fetch_add(1, Ordering::Relaxed);
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 468 Whatever\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+                continue;
+            }
+            let (from, to) = head
+                .lines()
+                .find_map(|l| l.strip_prefix("range: bytes="))
+                .and_then(|r| r.trim().split_once('-'))
+                .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap_or(SIZE - 1)))
+                .unwrap_or((0, SIZE - 1));
+            let to: u64 = to.min(SIZE - 1);
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{SIZE}\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                to - from + 1
+            );
+            let _ = s.write_all(head.as_bytes()).await;
+            let end = (to + 1).min(from + CUT);
+            let _ = s.write_all(&data[from as usize..end as usize]).await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine().start(
+        request(&format!("http://{addr}/link"), dir.path(), 1),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    server.abort();
+    assert_eq!(std::fs::read(&done.path).unwrap(), *body);
+    assert!(refused.load(Ordering::Relaxed) >= 1);
+    assert!(tickets.load(Ordering::Relaxed) >= 2);
+}

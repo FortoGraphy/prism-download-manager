@@ -66,6 +66,11 @@ pub fn archive_note(item: &DownloadItem) -> Option<ArchiveNote> {
         .and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
+/// Whether the item's archive is being extracted right now.
+pub(super) fn is_extracting(item: &DownloadItem) -> bool {
+    archive_note(item).is_some_and(|n| n.state == ArchiveState::Extracting)
+}
+
 fn set_note(item: &mut DownloadItem, note: Option<&ArchiveNote>) {
     if item.request.is_none() && note.is_none() {
         return;
@@ -280,16 +285,18 @@ impl Core {
             Ok(done) => {
                 let settings = self.settings();
                 // Only when every entry came out.
-                let deleted = settings.archives.delete_after
-                    && done.skipped == 0
-                    && !torrent
-                    && match archive::delete_parts(&done.parts) {
-                        Ok(()) => true,
-                        Err(e) => {
-                            tracing::warn!("couldn't delete the extracted archive: {e}");
-                            false
-                        }
-                    };
+                let deleted = if settings.archives.delete_after && done.skipped == 0 && !torrent {
+                    let parts = done.parts.clone();
+                    let gone = tokio::task::spawn_blocking(move || archive::delete_parts(&parts))
+                        .await
+                        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+                    if let Err(e) = &gone {
+                        tracing::warn!("couldn't delete the extracted archive: {e}");
+                    }
+                    gone.is_ok()
+                } else {
+                    false
+                };
                 if remember
                     && let Some(p) = &password
                     && !settings.archives.passwords.contains(p)

@@ -211,6 +211,30 @@ fn audio_better(a: &Format, b: &Format, rank: impl Fn(&Format) -> u8) -> Orderin
         .then(cmp_f64(bitrate(b), bitrate(a)))
 }
 
+/// The same for a file that is only sound: the better sound first, also when it takes longer to
+/// fetch. SoundCloud and others have a plain 128 kbps file next to better streams, and an M4A or
+/// FLAC made of that one sounded worse than the Opus. A few kbps don't count.
+fn sound_better(a: &Format, b: &Format, rank: impl Fn(&Format) -> u8) -> Ordering {
+    let lp = |f: &Format| f.language_preference.unwrap_or(-1);
+    let step = |f: &Format| (bitrate(f) / 24.0).round() as i64;
+    lp(b)
+        .cmp(&lp(a))
+        .then(a.is_drc().cmp(&b.is_drc()))
+        .then(rank(a).cmp(&rank(b)))
+        .then(step(b).cmp(&step(a)))
+        .then(b.is_progressive_http().cmp(&a.is_progressive_http()))
+        .then(cmp_f64(bitrate(b), bitrate(a)))
+}
+
+/// Whether `own` (already in the wanted codec) can stay as it is next to the `best` source: in
+/// the same language, and an AAC with much less sound data than the best is left for it too.
+/// (Opus needs fewer kbps than anything else, so its number says little.)
+fn keeps_up(own: &Format, best: &Format) -> bool {
+    let same = own.language_preference.unwrap_or(-1) >= best.language_preference.unwrap_or(-1);
+    let opus = AudioCodec::from_codec(own.acodec.as_deref()) == AudioCodec::Opus;
+    same && (opus || bitrate(own) <= 0.0 || bitrate(own) >= bitrate(best) * 0.6)
+}
+
 /// Best audio-only format compatible with `container`.
 pub fn best_audio(formats: &[Format], container: Container) -> Option<&Format> {
     formats
@@ -233,7 +257,40 @@ fn best_audio_of(formats: &[Format], codec: AudioCodec) -> Option<&Format> {
                 && f.kind == FormatKind::Audio
                 && AudioCodec::from_codec(f.acodec.as_deref()) == codec
         })
-        .min_by(|a, b| audio_better(a, b, |_| 0))
+        .min_by(|a, b| sound_better(a, b, |_| 0))
+}
+
+/// The languages of the separate sound tracks, the original first; empty unless there are two
+/// or more (#476).
+pub fn audio_languages(formats: &[Format]) -> Vec<String> {
+    let mut found: Vec<(&str, i32)> = Vec::new();
+    for f in formats {
+        let Some(lang) = f.language.as_deref().filter(|l| !l.is_empty()) else {
+            continue;
+        };
+        if !f.usable || f.kind != FormatKind::Audio {
+            continue;
+        }
+        let rank = f.language_preference.unwrap_or(-1);
+        match found.iter_mut().find(|(l, _)| *l == lang) {
+            Some(known) => known.1 = known.1.max(rank),
+            None => found.push((lang, rank)),
+        }
+    }
+    if found.len() < 2 {
+        return Vec::new();
+    }
+    found.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    found.into_iter().map(|(l, _)| l.to_string()).collect()
+}
+
+/// Leaves only the sound in `lang`, so that every choice is made with it. Nothing changes when
+/// the video doesn't have that language (any more).
+pub fn keep_audio_language(formats: &mut Vec<Format>, lang: &str) {
+    let wanted = |f: &Format| f.kind == FormatKind::Audio && f.language.as_deref() == Some(lang);
+    if formats.iter().any(|f| f.usable && wanted(f)) {
+        formats.retain(|f| f.kind != FormatKind::Audio || wanted(f));
+    }
 }
 
 /// Best audio source for conversions (any known codec, highest bitrate);
@@ -246,7 +303,7 @@ fn best_audio_any(formats: &[Format]) -> Option<&Format> {
     formats
         .iter()
         .filter(|f| f.usable && f.kind == FormatKind::Audio)
-        .min_by(|a, b| audio_better(a, b, known))
+        .min_by(|a, b| sound_better(a, b, known))
         .or_else(|| {
             formats
                 .iter()
@@ -467,6 +524,7 @@ pub fn compute_choices_preferring(
             audio_format: None,
             audio_bitrate_kbps: None,
             accelerable,
+            audio_lang: None,
         });
     }
 
@@ -479,8 +537,8 @@ fn audio_choices(formats: &[Format], duration: Option<f64>) -> Vec<Choice> {
     let Some(any) = best_audio_any(formats) else {
         return out;
     };
-    let aac = best_audio_of(formats, AudioCodec::Aac);
-    let opus = best_audio_of(formats, AudioCodec::Opus);
+    let aac = best_audio_of(formats, AudioCodec::Aac).filter(|f| keeps_up(f, any));
+    let opus = best_audio_of(formats, AudioCodec::Opus).filter(|f| keeps_up(f, any));
 
     let make = |id: &str,
                 label: String,
