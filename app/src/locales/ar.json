@@ -1746,5 +1746,14 @@
   "A proxy just for some sites": "وكيل لبعض المواقع فقط",
   "List them in Settings › Proxy; everything else connects directly.": "أدرجها في الإعدادات › الوكيل، وكل ما عداها يتصل مباشرةً.",
   "A tidier list": "قائمة أكثر ترتيبًا",
-  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام."
+  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "أدخل سرعة مثل 5 MB/s أو 10 Mbps",
+  "Speed unit": "وحدة السرعة",
+  "How download speeds and limits are shown": "كيفية عرض سرعات التنزيل والحدود",
+  "{count} links exported": "تم تصدير {count} رابط",
+  "Link list (.txt)": "قائمة الروابط (.txt)",
+  "Plain text file with one download address per line": "ملف نصي بسيط بعنوان تنزيل واحد في كل سطر",
+  "Export or import links": "تصدير أو استيراد الروابط",
+  "Export links (.txt)…": "تصدير الروابط (.txt)…",
+  "Import links (.txt)…": "استيراد الروابط (.txt)…"
 }

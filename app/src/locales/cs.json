@@ -1698,5 +1698,14 @@
   "A proxy just for some sites": "Proxy jen pro některé weby",
   "List them in Settings › Proxy; everything else connects directly.": "Vypište je v Nastavení › Proxy. Všechno ostatní se připojí přímo.",
   "A tidier list": "Uklizenější seznam",
-  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné."
+  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Zadejte rychlost, např. 5 MB/s nebo 10 Mbps",
+  "Speed unit": "Jednotka rychlosti",
+  "How download speeds and limits are shown": "Jak se zobrazuje rychlost stahování a limity",
+  "{count} links exported": "Exportováno odkazů: {count}",
+  "Link list (.txt)": "Seznam odkazů (.txt)",
+  "Plain text file with one download address per line": "Textový soubor s jednou adresou na řádek",
+  "Export or import links": "Exportovat nebo importovat odkazy",
+  "Export links (.txt)…": "Exportovat odkazy (.txt)…",
+  "Import links (.txt)…": "Importovat odkazy (.txt)…"
 }

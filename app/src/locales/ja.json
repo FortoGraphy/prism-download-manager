@@ -1626,5 +1626,14 @@
   "A proxy just for some sites": "一部のサイトだけプロキシを使用",
   "List them in Settings › Proxy; everything else connects directly.": "「設定 › プロキシ」で指定します。それ以外は直接接続します。",
   "A tidier list": "すっきりしたリスト",
-  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。",
+  "Enter a speed like 5 MB/s or 10 Mbps": "5 MB/s や 10 Mbps のように入力してください",
+  "Speed unit": "速度の単位",
+  "How download speeds and limits are shown": "ダウンロード速度と制限値の表示方法",
+  "{count} links exported": "{count} 件のリンクを書き出しました",
+  "Link list (.txt)": "リンク一覧 (.txt)",
+  "Plain text file with one download address per line": "1 行に 1 つのダウンロード URL を書いたテキストファイル",
+  "Export or import links": "リンクの書き出し / 読み込み",
+  "Export links (.txt)…": "リンクを書き出し (.txt)…",
+  "Import links (.txt)…": "リンクを読み込み (.txt)…"
 }

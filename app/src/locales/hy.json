@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "Պրոքսի միայն որոշ կայքերի համար",
   "List them in Settings › Proxy; everything else connects directly.": "Նշեք դրանք Կայանքներ › Պրոքսի բաժնում․ մնացածը միանում է ուղիղ։",
   "A tidier list": "Ավելի կոկիկ ցանկ",
-  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։"
+  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Մուտքագրեք արագություն, օր.՝ 5 MB/s կամ 10 Mbps",
+  "Speed unit": "Արագության միավոր",
+  "How download speeds and limits are shown": "Ինչպես են ցուցադրվում ներբեռնման արագությունները և սահմանափակումները",
+  "{count} links exported": "Արտահանվել է {count} հղում",
+  "Link list (.txt)": "Հղումների ցուցակ (.txt)",
+  "Plain text file with one download address per line": "Սովորական տեքստային ֆայլ՝ ամեն տողում մեկ հասցեով",
+  "Export or import links": "Արտահանել կամ ներմուծել հղումներ",
+  "Export links (.txt)…": "Արտահանել հղումները (.txt)…",
+  "Import links (.txt)…": "Ներմուծել հղումներ (.txt)…"
 }

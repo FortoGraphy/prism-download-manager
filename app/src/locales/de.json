@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "Ein Proxy nur für manche Websites",
   "List them in Settings › Proxy; everything else connects directly.": "Führen Sie sie unter Einstellungen › Proxy auf; alles andere verbindet sich direkt.",
   "A tidier list": "Eine aufgeräumtere Liste",
-  "Finished downloads can leave the list right away, in Settings › General.": "Fertige Downloads können sofort aus der Liste verschwinden, unter Einstellungen › Allgemein."
+  "Finished downloads can leave the list right away, in Settings › General.": "Fertige Downloads können sofort aus der Liste verschwinden, unter Einstellungen › Allgemein.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Gib eine Geschwindigkeit wie 5 MB/s oder 10 Mbps ein",
+  "Speed unit": "Geschwindigkeitseinheit",
+  "How download speeds and limits are shown": "Wie Download-Geschwindigkeiten und Limits angezeigt werden",
+  "{count} links exported": "{count} Links exportiert",
+  "Link list (.txt)": "Linkliste (.txt)",
+  "Plain text file with one download address per line": "Einfache Textdatei mit einer Download-Adresse pro Zeile",
+  "Export or import links": "Links exportieren oder importieren",
+  "Export links (.txt)…": "Links exportieren (.txt)…",
+  "Import links (.txt)…": "Links importieren (.txt)…"
 }

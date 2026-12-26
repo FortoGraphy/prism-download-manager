@@ -1626,5 +1626,14 @@
   "A proxy just for some sites": "Proxy chỉ cho một số trang",
   "List them in Settings › Proxy; everything else connects directly.": "Liệt kê chúng trong Cài đặt › Proxy; mọi thứ khác kết nối trực tiếp.",
   "A tidier list": "Danh sách gọn gàng hơn",
-  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung."
+  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Nhập tốc độ như 5 MB/s hoặc 10 Mbps",
+  "Speed unit": "Đơn vị tốc độ",
+  "How download speeds and limits are shown": "Cách hiển thị tốc độ tải xuống và giới hạn",
+  "{count} links exported": "Đã xuất {count} liên kết",
+  "Link list (.txt)": "Danh sách liên kết (.txt)",
+  "Plain text file with one download address per line": "Tệp văn bản thuần với một địa chỉ mỗi dòng",
+  "Export or import links": "Xuất hoặc nhập liên kết",
+  "Export links (.txt)…": "Xuất liên kết (.txt)…",
+  "Import links (.txt)…": "Nhập liên kết (.txt)…"
 }

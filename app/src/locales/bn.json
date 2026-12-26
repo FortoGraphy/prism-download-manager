@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "শুধু কিছু সাইটের জন্য প্রক্সি",
   "List them in Settings › Proxy; everything else connects directly.": "সেটিংস › প্রক্সি-তে সেগুলোর তালিকা দিন; বাকি সব সরাসরি সংযোগ করে।",
   "A tidier list": "আরও গোছানো তালিকা",
-  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।"
+  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।",
+  "Enter a speed like 5 MB/s or 10 Mbps": "5 MB/s বা 10 Mbps-এর মতো গতি লিখুন",
+  "Speed unit": "গতির একক",
+  "How download speeds and limits are shown": "ডাউনলোড গতি এবং সীমা যেভাবে দেখানো হবে",
+  "{count} links exported": "{count}টি লিংক এক্সপোর্ট হয়েছে",
+  "Link list (.txt)": "লিংক তালিকা (.txt)",
+  "Plain text file with one download address per line": "প্রতি লাইনে একটি ডাউনলোড ঠিকানাসহ সাধারণ টেক্সট ফাইল",
+  "Export or import links": "লিংক এক্সপোর্ট বা ইমপোর্ট",
+  "Export links (.txt)…": "লিংক এক্সপোর্ট (.txt)…",
+  "Import links (.txt)…": "লিংক ইমপোর্ট (.txt)…"
 }

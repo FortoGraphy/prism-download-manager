@@ -926,6 +926,17 @@ pub async fn download_grabbed(
 // ----- import / export ----------------------------------------------------------------------
 
 #[tauri::command]
+pub async fn export_urls(
+    core: State<'_, Core>,
+    path: PathBuf,
+    ids: Option<Vec<String>>,
+) -> CmdResult<usize> {
+    let (text, count) = core.export_urls(ids.as_deref());
+    std::fs::write(path, text).map_err(err)?;
+    Ok(count)
+}
+
+#[tauri::command]
 pub async fn export_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<()> {
     std::fs::write(path, core.export_list().map_err(err)?).map_err(err)
 }

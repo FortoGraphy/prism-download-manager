@@ -1698,5 +1698,14 @@
   "A proxy just for some sites": "Прокси только для некоторых сайтов",
   "List them in Settings › Proxy; everything else connects directly.": "Укажите их здесь: Настройки › Прокси. Всё остальное подключается напрямую.",
   "A tidier list": "Более аккуратный список",
-  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные."
+  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Введите скорость, например 5 MB/s или 10 Mbps",
+  "Speed unit": "Единица скорости",
+  "How download speeds and limits are shown": "Как отображаются скорость загрузки и ограничения",
+  "{count} links exported": "Экспортировано ссылок: {count}",
+  "Link list (.txt)": "Список ссылок (.txt)",
+  "Plain text file with one download address per line": "Обычный текстовый файл с одним адресом в строке",
+  "Export or import links": "Экспорт или импорт ссылок",
+  "Export links (.txt)…": "Экспорт ссылок (.txt)…",
+  "Import links (.txt)…": "Импорт ссылок (.txt)…"
 }

@@ -1626,5 +1626,14 @@
   "A proxy just for some sites": "Proxy hanya untuk beberapa situs",
   "List them in Settings › Proxy; everything else connects directly.": "Cantumkan di Pengaturan › Proxy; yang lainnya terhubung langsung.",
   "A tidier list": "Daftar yang lebih rapi",
-  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum."
+  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Masukkan kecepatan seperti 5 MB/s atau 10 Mbps",
+  "Speed unit": "Satuan kecepatan",
+  "How download speeds and limits are shown": "Cara kecepatan unduhan dan batas ditampilkan",
+  "{count} links exported": "{count} tautan diekspor",
+  "Link list (.txt)": "Daftar tautan (.txt)",
+  "Plain text file with one download address per line": "Berkas teks biasa dengan satu alamat unduhan per baris",
+  "Export or import links": "Ekspor atau impor tautan",
+  "Export links (.txt)…": "Ekspor tautan (.txt)…",
+  "Import links (.txt)…": "Impor tautan (.txt)…"
 }
