@@ -100,6 +100,17 @@ describe('Firefox capture', () => {
     expect(downloads.cancel).not.toHaveBeenCalled();
   });
 
+  it('treats a reply without an explicit accepted: true as declined and starts no watch', async () => {
+    reply = {} as { accepted: boolean };
+    const url = 'https://example.com/no-accepted.zip';
+    expect(await headers(response(url, { 'Content-Type': 'application/zip' }))).toEqual({});
+    await settle();
+    await settle();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]![0]).toMatchObject({ type: 'download' });
+    expect(downloads.cancel).not.toHaveBeenCalled();
+  });
+
   it('answers at once for what Firefox shows, without asking the app', () => {
     for (const type of ['text/html; charset=utf-8', 'video/mp4', 'application/pdf']) {
       expect(headers(response('https://example.com/x', { 'Content-Type': type }))).toEqual({});

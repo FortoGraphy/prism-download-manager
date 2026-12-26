@@ -743,6 +743,31 @@ try {
       await until(async () => (await popup.locator('#downloads .dl').count()) === 1 && (await popup.locator('#downloads .dl .state').first().textContent()) === 'Connecting…', 4000, 'connecting row');
       assert.equal(await popup.locator('#downloads .dl .bar i').evaluate((el) => el.style.width), '0%');
       await popupShot(popup, join(shots, 'popup-connecting-dark.png'));
+      // Malformed rows and a newer app status render safely; empty titles get a fallback.
+      mock.setStatusItems([
+        null,
+        'junk',
+        { id: 'p5', fileName: 'unknown-state.zip', status: 'verifying', percent: null, downloaded: 0, size: null, speed: null, etaSeconds: null },
+        { id: 'p6', fileName: '', status: 'downloading', percent: 25, downloaded: 1, size: 4, speed: null, etaSeconds: null },
+      ]);
+      await until(async () => (await popup.locator('#downloads .dl').count()) === 2, 4000, 'malformed items rendered');
+      assert.equal(await popup.locator('#downloads .dl').nth(0).locator('.state').textContent(), 'verifying');
+      assert.equal(await popup.locator('#downloads .dl').nth(1).locator('.name').textContent(), 'Download');
+      // Hidden popups stop polling; becoming visible again refreshes at once.
+      await popup.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await sleep(1200);
+      mock.setStatusItems([progressItem({ id: 'p7', fileName: 'visible-again.zip', status: 'downloading', percent: 77.7, downloaded: 777, size: 1000, speed: 0, etaSeconds: null })]);
+      const whileHidden = mock.messages.filter((m) => m.msg.type === 'status').length;
+      await sleep(1300);
+      assert.equal(mock.messages.filter((m) => m.msg.type === 'status').length, whileHidden, 'no polling while hidden');
+      await popup.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await until(async () => (await popup.locator('#downloads .dl .name').first().textContent()) === 'visible-again.zip', 3000, 'visible resumes progress polling');
       // Empty → hidden and polling stops.
       mock.setStatusItems([]);
       await until(async () => (await popup.locator('#downloads').count()) === 0, 4000, 'progress section hidden');
@@ -778,6 +803,14 @@ try {
       await page.click('#zip');
       await mock.waitFor((m) => m.type === 'download', 3000, { since });
       mock.setStatusItems([progressItem({ id: 'toast1', status: 'downloading', percent: 50 })]);
+      const savedWatch = await until(
+        () => sw.evaluate(async () => (await chrome.storage.session.get('prism.finishWatch'))['prism.finishWatch']),
+        3000,
+        'watch state saved in session storage',
+      );
+      assert.equal(typeof savedWatch.since, 'number');
+      assert.equal(savedWatch.target.tabId, tabId);
+      assert.equal(savedWatch.target.incognito, false);
       await sleep(2100);
       mock.setStatusItems([progressItem({ id: 'toast1', status: 'completed', percent: 100, speed: null, etaSeconds: null, finishedAt: Date.now() })]);
       const toast = page.locator('[data-prism-toast] .toast');
@@ -843,7 +876,11 @@ try {
       const swOff = options.locator('label.switch', { has: options.locator('#finishedToast') });
       await swOff.click();
       await until(async () => (await sw.evaluate(async () => (await chrome.storage.local.get('prism.finishedToast'))['prism.finishedToast'])) === false, 2000, 'toast setting off');
-      await sleep(2300); // any running watch notices the setting is off and stops
+      await until(
+        () => sw.evaluate(async () => (await chrome.storage.session.get('prism.finishWatch'))['prism.finishWatch'] === undefined),
+        4000,
+        'watch state cleared when the setting is off',
+      );
       mock.setStatusItems([]);
       since = Date.now();
       await page.click('#zip');

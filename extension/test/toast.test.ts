@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProgressItem } from '../src/shared/protocol';
-import { FinishWatcher, TOAST_KEY, type DownloadToastMessage, type FinishDelegate, type WatchTarget, newlyFinished, toastEnabled } from '../src/shared/toast';
+import { FinishWatcher, TOAST_KEY, WATCH_KEY, type DownloadToastMessage, type FinishDelegate, type WatchSnapshot, type WatchTarget, handoffAccepted, newlyFinished, toastEnabled } from '../src/shared/toast';
 
 const item = (over: Partial<ProgressItem>): ProgressItem => ({
   id: 'a',
@@ -18,13 +18,13 @@ const item = (over: Partial<ProgressItem>): ProgressItem => ({
   ...over,
 });
 
-function harness(statuses: Array<ProgressItem[] | undefined | Error>, enabled = true) {
+function harness(statuses: Array<ProgressItem[] | undefined | Error>, enabled: boolean | (() => boolean) = true, store?: ReturnType<typeof memoryStore>) {
   const calls = { enabled: 0, status: 0, toasts: [] as Array<{ target: WatchTarget; message: DownloadToastMessage }> };
   let i = 0;
   const delegate: FinishDelegate = {
     enabled: async () => {
       calls.enabled++;
-      return enabled;
+      return typeof enabled === 'function' ? enabled() : enabled;
     },
     status: async () => {
       calls.status++;
@@ -35,8 +35,19 @@ function harness(statuses: Array<ProgressItem[] | undefined | Error>, enabled = 
     toast: (target, message) => {
       calls.toasts.push({ target, message });
     },
+    ...(store ? { load: async () => store.get(), save: async (snapshot: WatchSnapshot | undefined) => store.set(snapshot) } : {}),
   };
   return { calls, delegate };
+}
+
+function memoryStore(initial?: unknown) {
+  let value: unknown = initial;
+  return {
+    get: () => value,
+    set: (snapshot: WatchSnapshot | undefined) => {
+      value = snapshot === undefined ? undefined : structuredClone(snapshot);
+    },
+  };
 }
 
 describe('finished-download toast rules', () => {
@@ -163,5 +174,134 @@ describe('finished-download toast rules', () => {
     expect(calls.status).toBe(4);
     await vi.advanceTimersByTimeAsync(500);
     expect(calls.status).toBe(4);
+  });
+
+  it('accepts a handoff only with an explicit accepted: true', () => {
+    expect(handoffAccepted({ accepted: true })).toBe(true);
+    expect(handoffAccepted({ accepted: false })).toBe(false);
+    expect(handoffAccepted({})).toBe(false);
+    expect(handoffAccepted({ accepted: 'true' })).toBe(false);
+    expect(handoffAccepted({ accepted: 1 })).toBe(false);
+    expect(handoffAccepted(undefined)).toBe(false);
+    expect(handoffAccepted(null)).toBe(false);
+    expect(WATCH_KEY).toBe('prism.finishWatch');
+  });
+
+  it('resumes the watch after an MV3 worker restart and keeps announced downloads across another restart', async () => {
+    const store = memoryStore();
+    const started = Date.now();
+    const ongoing = item({ id: 'dl1', status: 'downloading' });
+    const done = item({ id: 'dl1', fileName: 'ubuntu.iso', status: 'completed', size: 3_000, finishedAt: started + 1_500 });
+    const other = item({ id: 'dl2', status: 'downloading' });
+
+    // First worker: handoff accepted, one ongoing poll, then it is suspended (its timer is lost).
+    const first = harness([[ongoing]], true, store);
+    const w1 = new FinishWatcher(first.delegate, { intervalMs: 100, now: () => Date.now() });
+    w1.watch({ tabId: 9, incognito: false }, started);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.calls.status).toBe(1);
+    expect(store.get()).toMatchObject({ target: { tabId: 9, incognito: false }, since: started, handoffAt: started, announced: [] });
+    vi.clearAllTimers();
+
+    // Second worker restores from session storage after the download finished.
+    vi.setSystemTime(started + 2_000);
+    const second = harness([[done, other], [done, other]], true, store);
+    const w2 = new FinishWatcher(second.delegate, { intervalMs: 100, graceMs: 50, now: () => Date.now() });
+    await w2.restore();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.calls.status).toBe(1);
+    expect(second.calls.toasts).toEqual([
+      {
+        target: { tabId: 9, incognito: false },
+        message: { kind: 'downloadToast', outcome: 'completed', files: [{ fileName: 'ubuntu.iso', size: 3_000 }], count: 1 },
+      },
+    ]);
+    // Still ongoing → the watch stays active and persists the announced id.
+    expect(store.get()).toMatchObject({ announced: ['dl1'] });
+    vi.clearAllTimers();
+
+    // Third worker: the persisted announced id prevents a duplicate toast.
+    const third = harness([[done, other]], true, store);
+    const w3 = new FinishWatcher(third.delegate, { intervalMs: 100, now: () => Date.now() });
+    await w3.restore();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(third.calls.status).toBe(1);
+    expect(third.calls.toasts).toHaveLength(0);
+    w3.stop();
+    expect(store.get()).toBeUndefined();
+  });
+
+  it('ignores damaged saved state instead of restoring it', async () => {
+    const invalid = [
+      undefined,
+      null,
+      'broken',
+      {},
+      { since: 1, handoffAt: 1 },
+      { since: NaN, handoffAt: 1, target: { incognito: false } },
+      { since: 1, handoffAt: 1, target: null },
+      { since: 1, handoffAt: 1, target: { incognito: 'no' } },
+      { since: 1, handoffAt: 1, target: { incognito: false, tabId: -1 } },
+    ];
+    for (const raw of invalid) {
+      const store = memoryStore(raw);
+      const { calls, delegate } = harness([[]], true, store);
+      const w = new FinishWatcher(delegate, { intervalMs: 100 });
+      await w.restore();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls.status, JSON.stringify(raw)).toBe(0);
+      expect(calls.toasts).toHaveLength(0);
+    }
+  });
+
+  it('clears the stored watch when it ends naturally or the setting is turned off mid-flight', async () => {
+    const store = memoryStore();
+    const { calls, delegate } = harness([[]], true, store);
+    const w = new FinishWatcher(delegate, { intervalMs: 100, graceMs: 250, now: () => Date.now() });
+    w.watch({ incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.get()).toMatchObject({ since: 1_000_000 });
+    await vi.advanceTimersByTimeAsync(300); // grace over → stops and clears
+    expect(store.get()).toBeUndefined();
+    const polls = calls.status;
+
+    const store2 = memoryStore();
+    let enabled = true;
+    const second = harness([[item({ id: 'dl', status: 'downloading' })], [item({ id: 'dl', status: 'completed', finishedAt: Date.now() })]], () => enabled, store2);
+    const w2 = new FinishWatcher(second.delegate, { intervalMs: 100, graceMs: 1000, now: () => Date.now() });
+    w2.watch({ incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    enabled = false;
+    await vi.advanceTimersByTimeAsync(100); // next poll sees the setting off → stops and clears
+    expect(second.calls.status).toBe(1);
+    expect(store2.get()).toBeUndefined();
+    enabled = true;
+    await vi.advanceTimersByTimeAsync(500); // re-enabling alone does not recreate the lost watch
+    expect(second.calls.status).toBe(1);
+    expect(second.calls.toasts).toHaveLength(0);
+    expect(calls.status).toBe(polls);
+    w2.stop();
+  });
+
+  it('clears saved state when the setting is off at restore time', async () => {
+    const store = memoryStore({ target: { incognito: false }, since: 1_000_000, handoffAt: 1_000_000, announced: [] });
+    const { calls, delegate } = harness([[]], false, store);
+    const w = new FinishWatcher(delegate, { intervalMs: 100 });
+    await w.restore();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.status).toBe(0);
+    expect(store.get()).toBeUndefined();
+  });
+
+  it('matches finished downloads by time window only (any item finishing in it toasts)', async () => {
+    const before = item({ id: 'old', fileName: 'old.zip', status: 'completed', finishedAt: 1_000_000 - 1_501 });
+    const skewIn = item({ id: 'app-started', fileName: 'new.zip', status: 'completed', finishedAt: 1_000_000 - 1_500 });
+    const { calls, delegate } = harness([[before, skewIn]]);
+    const w = new FinishWatcher(delegate, { intervalMs: 100, graceMs: 50, now: () => Date.now() });
+    w.watch({ incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.toasts).toHaveLength(1);
+    expect(calls.toasts[0]!.message.files).toEqual([{ fileName: 'new.zip', size: 1000 }]);
+    expect(calls.toasts[0]!.message.count).toBe(1);
   });
 });

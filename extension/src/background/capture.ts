@@ -29,7 +29,7 @@ import { CAPTURE_DEADLINE_MARGIN_MS, CAPTURE_TIMEOUT_MS, cookieHeaderFor, tabInf
 import { native } from './native';
 import { type RequestInfo, requestByUrl } from './requests';
 import { getState } from './state';
-import { noteHandoff } from './toast';
+import { handoffAccepted, noteHandoff } from './toast';
 
 export const bypass = new BypassTracker();
 
@@ -114,9 +114,10 @@ export async function maybeHandOff({ candidate, req, incognito, onAsk }: HandOff
     const since = Date.now();
     const reply = await native.request({ ...msg, deadline, type: 'download' }, { timeoutMs: CAPTURE_TIMEOUT_MS });
     lastCapture.deliveredMs = performance.now() - t0;
-    lastCapture.result = reply.accepted === true ? 'handed off' : 'declined by app';
-    if (reply.accepted === true) noteHandoff(req?.tabId, incognito, since);
-    return reply.accepted === true;
+    const accepted = handoffAccepted(reply);
+    lastCapture.result = accepted ? 'handed off' : 'declined by app';
+    if (accepted) noteHandoff(req?.tabId, incognito, since);
+    return accepted;
   } catch (e) {
     const err = e as NativeError;
     lastCapture.deliveredMs = performance.now() - t0;

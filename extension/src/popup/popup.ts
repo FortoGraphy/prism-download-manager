@@ -1,9 +1,10 @@
 import { initLanguage, onLanguageChange, setDocumentLanguage, t } from '../shared/i18n';
 import { api, sendInternal } from '../shared/api';
 import { icons, prismMark } from '../shared/icons';
-import { type MediaItem, type StreamFamily, groupStreams, humanDuration, humanSize, humanSpeed, variantLabel } from '../shared/media';
+import { type MediaItem, type StreamFamily, groupStreams, humanSize, variantLabel } from '../shared/media';
 import type { ActionResult, ConnectionInfo, PopupState, ProgressResult } from '../shared/messages';
-import type { BatchKind, ProgressItem } from '../shared/protocol';
+import { type ProgressViewItem, normalizeProgressItems, progressSectionHtml, shouldPollProgress, shouldShowProgress } from '../shared/progress';
+import type { BatchKind } from '../shared/protocol';
 
 setDocumentLanguage();
 
@@ -13,7 +14,7 @@ let tabId = -1;
 let state: PopupState | null = null;
 let busy = false;
 /** The eventual list from the last progress poll; null = nothing shown / unsupported. */
-let progress: ProgressItem[] | null = null;
+let progress: ProgressViewItem[] | null = null;
 let progressTimer: ReturnType<typeof setTimeout> | undefined;
 let progressBusy = false;
 /** The rendition picked in each stream's row (by family key); the best one otherwise. */
@@ -67,144 +68,10 @@ function kindIcon(m: MediaItem): string {
   return icons.film(16);
 }
 
-/** Downloads in Prism (status reply `items`): rows reuse `.media`; values come from core `summary`. */
-function statusLabel(s: ProgressItem['status']): string {
-  switch (s) {
-    case 'connecting':
-      return t('progressConnecting');
-    case 'downloading':
-      return t('progressDownloading');
-    case 'retrying':
-      return t('progressRetrying');
-    case 'paused':
-      return t('progressPaused');
-    case 'processing':
-      return t('progressProcessing');
-    case 'queued':
-      return t('progressQueued');
-    case 'completed':
-      return t('progressCompleted');
-    case 'failed':
-      return t('progressFailed');
-  }
-}
-
-function formatPct(pct: number | null): string {
-  if (pct == null || !Number.isFinite(pct)) return '';
-  if (pct >= 100) return '100%';
-  return `${pct.toFixed(1)}%`;
-}
-
-function bytesPair(done: number, size: number | null): string {
-  if (!size || size <= 0) return humanSize(done) || '';
-  const d = humanSize(done, 2) || '0 B';
-  const s = humanSize(size, 2);
-  const [dn, du] = d.split(' ');
-  const [, su] = s.split(' ');
-  // Same unit: "1.36 / 3.12 GB" (like the mockup). Mixed units keep both and one decimal.
-  return du && du === su ? `${dn} / ${s}` : `${d} / ${humanSize(size)}`;
-}
-
-function progressRow(p: ProgressItem): string {
-  let tile = 'active';
-  let icon = icons.download(16);
-  if (p.status === 'connecting') icon = icons.refresh(16);
-  else if (p.status === 'retrying') {
-    tile = 'paused';
-    icon = icons.refresh(16);
-  } else if (p.status === 'processing') icon = icons.refresh(16);
-  else if (p.status === 'paused') {
-    tile = 'paused';
-    icon = icons.pause(16);
-  } else if (p.status === 'queued') {
-    tile = 'queued';
-    icon = icons.file(16);
-  } else if (p.status === 'completed') {
-    tile = 'done';
-    icon = icons.check(16);
-  } else if (p.status === 'failed') {
-    tile = 'failed';
-    icon = icons.alert(16);
-  }
-
-  const pct = formatPct(p.percent);
-  const showPct = (p.status === 'downloading' || p.status === 'processing') && pct !== '';
-  const warn = p.status === 'paused' || p.status === 'retrying';
-  const stateClass = p.status === 'completed' ? 'ok' : p.status === 'failed' ? 'bad' : warn ? 'warn' : '';
-  const right = showPct ? `<b class="pct">${esc(pct)}</b>` : `<span class="state ${stateClass}">${esc(statusLabel(p.status))}</span>`;
-
-  let bar = 'active';
-  if (warn) bar = 'paused';
-  else if (p.status === 'queued') bar = 'queued';
-  else if (p.status === 'completed') bar = 'done';
-  else if (p.status === 'failed') bar = 'failed';
-  // While connecting/loading (percent null) the bar stays empty; no guessed fill.
-  const width = p.status === 'completed' ? 100 : p.percent == null ? 0 : Math.max(0, Math.min(100, p.percent));
-
-  const size = p.size && p.size > 0 ? p.size : null;
-  let left = '';
-  let rightMeta = '';
-  switch (p.status) {
-    case 'connecting':
-      left = p.detail || t('progressConnecting');
-      rightMeta = size ? humanSize(size) : '';
-      break;
-    case 'downloading': {
-      const speed = humanSpeed(p.speed);
-      const eta = humanDuration(p.etaSeconds);
-      left = speed ? `${speed}${eta ? ` · ${t('progressTimeLeft', eta)}` : ''}` : t('progressDownloading');
-      rightMeta = bytesPair(p.downloaded, size);
-      break;
-    }
-    case 'retrying':
-      left = p.detail || t('progressRetrying');
-      break;
-    case 'processing':
-      left = p.detail || t('progressProcessing');
-      rightMeta = bytesPair(p.downloaded, size);
-      break;
-    case 'paused':
-      left = size ? bytesPair(p.downloaded, size) : t('progressPaused');
-      break;
-    case 'queued':
-      left = p.queue ? t('progressWaitingIn', p.queue) : t('progressQueued');
-      rightMeta = size ? humanSize(size) : '';
-      break;
-    case 'completed':
-      left = t('progressFinished');
-      rightMeta = humanSize(size ?? p.downloaded);
-      break;
-    case 'failed':
-      left = p.error || t('progressFailed');
-      break;
-  }
-  return `<div class="media dl">
-    <span class="kind ${tile}">${icon}</span>
-    <span class="tx">
-      <span class="line"><span class="name" title="${esc(p.fileName)}">${esc(p.fileName)}</span>${right}</span>
-      <span class="bar ${bar}"><i style="width: ${width}%"></i></span>
-      <span class="meta"><span class="left">${esc(left)}</span><span class="sz">${esc(rightMeta)}</span></span>
-    </span>
-  </div>`;
-}
-
-function progressSection(items: ProgressItem[]): string {
-  if (!items.length) return '';
-  const shown = items.slice(0, 3);
-  const more = items.length - shown.length;
-  const speed = items.reduce((sum, p) => sum + (p.status === 'downloading' ? (p.speed ?? 0) : 0), 0);
-  const rate = speed > 0 ? `<span class="spacer"></span><span class="rate">${esc(humanSpeed(speed))}</span>` : '';
-  const moreLine = more > 0 ? `<div class="more">${esc(t('progressMore', String(more)))}</div>` : '';
-  return `<section class="section glass" id="downloads" aria-label="${esc(t('downloads'))}">
-    <h2>${esc(t('downloads'))} <span class="count">${items.length}</span>${rate}</h2>
-    <div class="list">${shown.map(progressRow).join('')}${moreLine}</div>
-  </section>`;
-}
-
 /** The slot between the alert card and the capture row; empty when unreachable/old app/empty. */
 function progressSlotHtml(): string {
-  if (!state || state.connection.state !== 'connected' || !progress?.length) return '';
-  return progressSection(progress);
+  if (!state || !progress || !shouldShowProgress(state.connection.state, progress)) return '';
+  return progressSectionHtml(progress);
 }
 
 function renderProgress(): void {
@@ -219,7 +86,7 @@ function stopProgressPolling(): void {
 
 function scheduleProgressPolling(): void {
   stopProgressPolling();
-  if (!progress?.length || !state || state.connection.state !== 'connected' || document.hidden) return;
+  if (!shouldPollProgress(state?.connection.state, progress, document.hidden)) return;
   progressTimer = setTimeout(() => {
     progressTimer = undefined;
     void refreshProgress();
@@ -246,7 +113,7 @@ async function refreshProgress(): Promise<void> {
       renderProgress();
       return;
     }
-    progress = r.items;
+    progress = normalizeProgressItems(r.items);
     renderProgress();
     scheduleProgressPolling();
   } finally {
@@ -463,3 +330,6 @@ onLanguageChange(() => {
 })();
 
 window.addEventListener('pagehide', stopProgressPolling);
+document.addEventListener('visibilitychange', () => {
+  if (shouldPollProgress(state?.connection.state, progress, document.hidden)) void refreshProgress();
+});

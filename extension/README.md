@@ -103,6 +103,8 @@ of them can win, so disable them while using Prism.
   completes (green, full bar) or fails (red icon, the error text, no bar); click opens Prism,
   × closes, auto-hides after 6 s. Options toggle *Show a notification when a download finishes or
   fails* (extension-local, default on). No new permission.
+  Watch state is kept in `storage.session`, so a restarted MV3 worker resumes the watch; damaged
+  saved state is ignored. A handoff is watched only for an explicit `accepted: true` reply.
   Watches stop when off, when the app is old/unreachable, or after the dialog grace.
 * **Context menus** — Download with Prism (link/image/video/audio; a `magnet:` link goes to the
   app's Add torrent (#197); a video that plays a `blob:` stream opens the Prism menu over it, or the

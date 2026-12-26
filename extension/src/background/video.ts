@@ -11,7 +11,7 @@ import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
 import { getTabMedia } from './sniffer';
 import { getState } from './state';
-import { noteHandoff } from './toast';
+import { handoffAccepted, noteHandoff } from './toast';
 
 export function streamOf(m: MediaItem): VideoStream {
   return {
@@ -166,7 +166,7 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
       };
   const since = Date.now();
   const reply = await native.request(msg, { timeoutMs: actionTimeout() });
-  if (reply.accepted === false) throw new Error(t('videoDeclined'));
+  if (!handoffAccepted(reply)) throw new Error(t('videoDeclined'));
   noteHandoff(tab?.id, incognito, since);
 }
 

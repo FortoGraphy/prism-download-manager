@@ -19,6 +19,7 @@ import { initRequestTracking } from './requests';
 import { clearTab, getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
+import { finishWatcher } from './toast';
 import { downloadMedia, sendVideo, videoOptions } from './video';
 
 export { isAllowedSender };
@@ -84,9 +85,14 @@ api.runtime.onStartup.addListener(() => {
 });
 api.alarms?.create('prism-watchdog', { periodInMinutes: 1 });
 api.alarms?.onAlarm.addListener((a) => {
-  if (a.name === 'prism-watchdog') helloQuietly();
+  if (a.name === 'prism-watchdog') {
+    helloQuietly();
+    void finishWatcher.restore();
+  }
 });
-// Worker (re)start: open the port right away so the first capture is warm.
+// Worker (re)start: restore a watch saved before the worker suspended, and open the port
+// right away so the first capture is warm.
+void finishWatcher.restore();
 helloQuietly();
 
 // ---- internal messages ------------------------------------------------------------
