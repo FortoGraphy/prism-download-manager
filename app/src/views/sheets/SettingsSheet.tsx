@@ -1816,7 +1816,7 @@ function ProxySettings({ s }: { s: Settings }) {
   };
 
   const saveDraft = () => {
-    if (!editing) return;
+    if (!editing || !editing.address.trim()) return;
     const fields = {
       name: editing.name.trim(),
       mode: editing.mode,
@@ -2015,7 +2015,7 @@ function ProxySettings({ s }: { s: Settings }) {
             <button type="button" className="btn btn--sm btn--ghost" onClick={() => setEditing(null)}>
               {t("Cancel")}
             </button>
-            <button type="button" className="btn btn--sm btn--primary" onClick={saveDraft}>
+            <button type="button" className="btn btn--sm btn--primary" onClick={saveDraft} disabled={!editing.address.trim()}>
               {t("Save")}
             </button>
           </div>

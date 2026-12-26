@@ -188,6 +188,7 @@ function openProxyMenu(el: HTMLElement) {
   if (!p) return;
   const address = p.address.trim();
   const active = activeProfileOf(p);
+  const hasProfiles = (p.profiles?.length ?? 0) > 0;
   const protocolItems: MenuEntry[] = (["http", "socks5"] as const).flatMap((m): MenuEntry[] => {
     const list = profilesByMode(p, m);
     if (list.length > 0) {
@@ -207,7 +208,7 @@ function openProxyMenu(el: HTMLElement) {
         },
       ];
     }
-    if (address) {
+    if (address && (!hasProfiles || (p.mode === m && !active))) {
       return [
         {
           label: `${proxyLabel(m)} · ${address}`,
