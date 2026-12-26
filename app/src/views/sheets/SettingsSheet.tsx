@@ -8,7 +8,7 @@ import { ColorPicker } from "../../components/ColorPicker";
 import { BrandTile, LogoMark } from "../../components/LogoMark";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
-import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
+import { api, type HfContext, type IntegrationStatus, type ListFormat, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatAgo, formatDate, formatScheduleDateTime } from "../../lib/format";
 import { getLanguage, getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
@@ -1568,19 +1568,33 @@ function Advanced({ s }: { s: Settings }) {
   const dataDir = useApp((st) => st.dataDir);
   const date = new Date().toISOString().slice(0, 10);
   const json = [{ name: "JSON", extensions: ["json"] }];
+  const [listFormat, setListFormat] = useState<ListFormat>("json");
   const exp = async (kind: "list" | "settings" | "diagnostics") => {
-    const name = kind === "list" ? `prism-downloads-${date}.json` : kind === "settings" ? `prism-settings-${date}.json` : `prism-diagnostics-${date}.zip`;
-    const path = await pickSavePath(name, kind === "diagnostics" ? [{ name: "Zip", extensions: ["zip"] }] : json);
+    const txt = kind === "list" && listFormat === "txt";
+    const name = kind === "list" ? `prism-downloads-${date}.${listFormat}` : kind === "settings" ? `prism-settings-${date}.json` : `prism-diagnostics-${date}.zip`;
+    const filters = kind === "diagnostics" ? [{ name: "Zip", extensions: ["zip"] }] : txt ? [{ name: "Plain text", extensions: ["txt"] }] : json;
+    const path = await pickSavePath(name, filters);
     if (!path) return;
-    const job = kind === "list" ? api.exportList(path) : kind === "settings" ? api.exportSettings(path) : api.exportDiagnostics(path);
+    const job = kind === "list" ? api.exportList(path, listFormat) : kind === "settings" ? api.exportSettings(path) : api.exportDiagnostics(path);
     if (await attempt(job.then(() => true), t("Export failed"))) toast(t("Exported"), { kind: "success", body: path });
   };
   const imp = async (kind: "list" | "settings") => {
-    const path = await pickFile(json);
+    const path = await pickFile(kind === "list" ? [{ name: "JSON / TXT", extensions: ["json", "txt"] }] : json);
     if (!path) return;
     if (kind === "list") {
-      const n = await attempt(api.importList(path), t("Import failed"));
-      if (n !== undefined) toast(t("{count} downloads imported", { count: n }), { kind: "success" });
+      const report = await attempt(api.importList(path), t("Import failed"));
+      if (!report) return;
+      const skipped = report.skipped.length;
+      const action = skipped ? { label: t("View skipped"), run: () => useUi.getState().openDialog({ kind: "importSkipped", ...report }) } : undefined;
+      if (report.imported > 0) {
+        toast(t("{count} downloads imported", { count: report.imported }), {
+          kind: "success",
+          body: skipped ? t("Skipped: {count}", { count: skipped }) : undefined,
+          action,
+        });
+      } else {
+        toast(t("No links found in the file"), { kind: "error", body: skipped ? t("Skipped: {count}", { count: skipped }) : undefined, action });
+      }
     } else {
       const st = await attempt(api.importSettings(path), t("Import failed"));
       if (st) {
@@ -1592,8 +1606,18 @@ function Advanced({ s }: { s: Settings }) {
   return (
     <>
       <Group title={t("Backup")}>
-        <Row title={t("Download list")} hint={t("All downloads with their state, as JSON")}>
+        <Row title={t("Download list")} hint={listFormat === "txt" ? t("One URL per line. Import reads TXT or JSON.") : t("All downloads with their state, as JSON")}>
           <div className="inline">
+            <Segmented
+              size="sm"
+              label={t("Download list")}
+              value={listFormat}
+              onChange={(v) => setListFormat(v)}
+              options={[
+                { value: "json", label: "JSON" },
+                { value: "txt", label: "TXT" },
+              ]}
+            />
             <button type="button" className="btn btn--sm" onClick={() => exp("list")}>
               <Icon name="export" size={14} /> {t("Export…")}
             </button>

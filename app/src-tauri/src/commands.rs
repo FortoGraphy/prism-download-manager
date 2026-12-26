@@ -4,8 +4,8 @@ use crate::windows;
 use prism_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
 use prism_core::grabber::GrabberConfig;
 use prism_core::manager::{
-    BatchDecision, Bootstrap, CaptureDecision, Core, ItemDetails, ItemPatch, NewItem, StartMode,
-    VideoDecision,
+    BatchDecision, Bootstrap, CaptureDecision, Core, ImportReport, ItemDetails, ItemPatch,
+    ListFormat, NewItem, StartMode, VideoDecision,
 };
 use prism_core::model::*;
 use prism_core::settings::Settings;
@@ -926,12 +926,20 @@ pub async fn download_grabbed(
 // ----- import / export ----------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn export_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<()> {
-    std::fs::write(path, core.export_list().map_err(err)?).map_err(err)
+pub async fn export_list(
+    core: State<'_, Core>,
+    path: PathBuf,
+    format: Option<ListFormat>,
+) -> CmdResult<()> {
+    std::fs::write(
+        path,
+        core.export_list(format.unwrap_or_default()).map_err(err)?,
+    )
+    .map_err(err)
 }
 
 #[tauri::command]
-pub async fn import_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<usize> {
+pub async fn import_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<ImportReport> {
     let text = std::fs::read_to_string(path).map_err(err)?;
     core.import_list(&text).map_err(err)
 }

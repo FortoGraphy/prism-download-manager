@@ -23,7 +23,8 @@ export type Dialog =
   | { kind: "refreshUrl"; id: string }
   | { kind: "redownload"; ids: string[] }
   | { kind: "archivePassword"; id: string }
-  | { kind: "newQueue"; ids: string[] };
+  | { kind: "newQueue"; ids: string[] }
+  | ({ kind: "importSkipped" } & import("./api").ImportReport);
 
 export type MenuEntry =
   | {

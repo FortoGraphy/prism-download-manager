@@ -1626,5 +1626,14 @@
   "A proxy just for some sites": "一部のサイトだけプロキシを使用",
   "List them in Settings › Proxy; everything else connects directly.": "「設定 › プロキシ」で指定します。それ以外は直接接続します。",
   "A tidier list": "すっきりしたリスト",
-  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。",
+  "One URL per line. Import reads TXT or JSON.": "1 行に 1 つの URL。インポートは TXT または JSON を読み込みます。",
+  "Skipped: {count}": "スキップ: {count}",
+  "View skipped": "スキップした行を表示",
+  "Skipped lines": "スキップした行",
+  "These lines were skipped:": "次の行はスキップされました:",
+  "Not a link": "リンクではありません",
+  "Already in the list": "すでにリストにあります",
+  "No links found in the file": "ファイルにリンクが見つかりません",
+  "Line {line}": "行 {line}"
 }

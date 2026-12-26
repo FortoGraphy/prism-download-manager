@@ -1746,5 +1746,14 @@
   "A proxy just for some sites": "وكيل لبعض المواقع فقط",
   "List them in Settings › Proxy; everything else connects directly.": "أدرجها في الإعدادات › الوكيل، وكل ما عداها يتصل مباشرةً.",
   "A tidier list": "قائمة أكثر ترتيبًا",
-  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام."
+  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام.",
+  "One URL per line. Import reads TXT or JSON.": "رابط واحد في كل سطر. يستورد TXT أو JSON.",
+  "Skipped: {count}": "تم تخطي: {count}",
+  "View skipped": "عرض المتخطاة",
+  "Skipped lines": "الأسطر المتخطاة",
+  "These lines were skipped:": "تم تخطي هذه الأسطر:",
+  "Not a link": "ليس رابطًا",
+  "Already in the list": "موجود بالفعل في القائمة",
+  "No links found in the file": "لم يتم العثور على روابط في الملف",
+  "Line {line}": "السطر {line}"
 }

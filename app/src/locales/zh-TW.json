@@ -1626,5 +1626,14 @@
   "A proxy just for some sites": "只對部分網站使用代理",
   "List them in Settings › Proxy; everything else connects directly.": "在「設定 › 代理」中列出這些網站；其他項目直接連線。",
   "A tidier list": "更整潔的清單",
-  "Finished downloads can leave the list right away, in Settings › General.": "完成的下載可以立即從清單中移除，位於「設定 › 一般」。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完成的下載可以立即從清單中移除，位於「設定 › 一般」。",
+  "One URL per line. Import reads TXT or JSON.": "每行一個 URL。匯入可讀取 TXT 或 JSON。",
+  "Skipped: {count}": "已略過：{count}",
+  "View skipped": "查看已略過",
+  "Skipped lines": "已略過的行",
+  "These lines were skipped:": "以下行已被略過：",
+  "Not a link": "不是連結",
+  "Already in the list": "已在清單中",
+  "No links found in the file": "檔案中找不到連結",
+  "Line {line}": "第 {line} 行"
 }

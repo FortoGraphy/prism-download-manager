@@ -1674,5 +1674,14 @@
   "A proxy just for some sites": "Un proxy solo per alcuni siti",
   "List them in Settings › Proxy; everything else connects directly.": "Elencali in Impostazioni › Proxy; tutto il resto si connette direttamente.",
   "A tidier list": "Un elenco più ordinato",
-  "Finished downloads can leave the list right away, in Settings › General.": "I download completati possono uscire subito dall’elenco, in Impostazioni › Generali."
+  "Finished downloads can leave the list right away, in Settings › General.": "I download completati possono uscire subito dall’elenco, in Impostazioni › Generali.",
+  "One URL per line. Import reads TXT or JSON.": "Un URL per riga. L’importazione legge TXT o JSON.",
+  "Skipped: {count}": "Saltate: {count}",
+  "View skipped": "Vedi saltate",
+  "Skipped lines": "Righe saltate",
+  "These lines were skipped:": "Queste righe sono state saltate:",
+  "Not a link": "Non è un link",
+  "Already in the list": "Già nella lista",
+  "No links found in the file": "Nessun link trovato nel file",
+  "Line {line}": "Riga {line}"
 }

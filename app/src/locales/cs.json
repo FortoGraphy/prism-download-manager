@@ -1698,5 +1698,14 @@
   "A proxy just for some sites": "Proxy jen pro některé weby",
   "List them in Settings › Proxy; everything else connects directly.": "Vypište je v Nastavení › Proxy. Všechno ostatní se připojí přímo.",
   "A tidier list": "Uklizenější seznam",
-  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné."
+  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné.",
+  "One URL per line. Import reads TXT or JSON.": "Jedna URL na řádek. Import čte TXT nebo JSON.",
+  "Skipped: {count}": "Přeskočeno: {count}",
+  "View skipped": "Zobrazit přeskočené",
+  "Skipped lines": "Přeskočené řádky",
+  "These lines were skipped:": "Tyto řádky byly přeskočeny:",
+  "Not a link": "Není odkaz",
+  "Already in the list": "Už je v seznamu",
+  "No links found in the file": "V souboru nebyly nalezeny žádné odkazy",
+  "Line {line}": "Řádek {line}"
 }

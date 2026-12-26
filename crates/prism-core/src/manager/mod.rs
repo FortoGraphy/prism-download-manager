@@ -80,6 +80,51 @@ pub struct Bootstrap {
     pub captures: Vec<CaptureInfo>,
 }
 
+/// Format of the download list file: JSON with item details, or plain text with one URL a line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ListFormat {
+    #[default]
+    Json,
+    Txt,
+}
+
+/// Why a line in an imported list was not added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkippedReason {
+    NotLink,
+    Duplicate,
+}
+
+/// A line (or JSON item) left out of an import.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SkippedLine {
+    pub line: usize,
+    pub text: String,
+    pub reason: SkippedReason,
+}
+
+impl SkippedLine {
+    fn new(line: usize, text: &str, reason: SkippedReason) -> Self {
+        const MAX_CHARS: usize = 200;
+        let text = text.trim();
+        let text = if text.chars().count() > MAX_CHARS {
+            format!("{}…", text.chars().take(MAX_CHARS).collect::<String>())
+        } else {
+            text.to_string()
+        };
+        Self { line, text, reason }
+    }
+}
+
+/// What an import added, and which lines it skipped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImportReport {
+    pub imported: usize,
+    pub skipped: Vec<SkippedLine>,
+}
+
 /// Fields the user may edit on an existing item (Properties dialog).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -1672,65 +1717,110 @@ impl Core {
 
     // ----- import / export -----------------------------------------------------------------------
 
-    /// Export the download list (without resume data) as JSON.
-    pub fn export_list(&self) -> Result<String> {
+    /// Export the download list (without resume data) as JSON or plain text.
+    pub fn export_list(&self, format: ListFormat) -> Result<String> {
         let st = self.0.state.lock();
         let mut items: Vec<&DownloadItem> = st.items.values().filter(|i| !i.trashed).collect();
-        items.sort_by_key(|i| i.added_at);
-        let list: Vec<serde_json::Value> = items
-            .iter()
-            .map(|i| {
-                serde_json::json!({
-                    "url": i.url, "fileName": i.file_name, "saveDir": i.save_dir, "category": i.category,
-                    "description": i.description, "referer": i.referer, "status": i.status, "size": i.size,
-                    "checksum": i.checksum, "kind": i.kind,
-                })
-            })
-            .collect();
-        Ok(serde_json::to_string_pretty(
-            &serde_json::json!({"app": "prism", "version": 1, "items": list}),
-        )?)
+        items.sort_by_key(|i| (i.added_at, i.position));
+        match format {
+            ListFormat::Json => {
+                let list: Vec<serde_json::Value> = items
+                    .iter()
+                    .map(|i| {
+                        serde_json::json!({
+                            "url": i.url, "fileName": i.file_name, "saveDir": i.save_dir, "category": i.category,
+                            "description": i.description, "referer": i.referer, "status": i.status, "size": i.size,
+                            "checksum": i.checksum, "kind": i.kind,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::to_string_pretty(
+                    &serde_json::json!({"app": "prism", "version": 1, "items": list}),
+                )?)
+            }
+            ListFormat::Txt => {
+                let mut out = items
+                    .iter()
+                    .map(|i| i.url.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                Ok(out)
+            }
+        }
     }
 
     /// Import a list exported by [`export_list`] or a plain text file with one URL per line.
-    pub fn import_list(&self, text: &str) -> Result<usize> {
-        let urls: Vec<ImportedEntry> =
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
-                v["items"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|i| {
-                                Some((
-                                    i["url"].as_str()?.to_string(),
-                                    i["fileName"].as_str().map(String::from),
-                                    i["saveDir"].as_str().map(PathBuf::from),
-                                    i["description"].as_str().map(String::from),
-                                ))
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            } else {
-                text.lines()
-                    .map(str::trim)
-                    .filter(|l| l.contains("://") || l.starts_with("magnet:"))
-                    .map(|l| (l.to_string(), None, None, None))
-                    .collect()
-            };
-        let count = urls.len();
-        let entries = urls
-            .into_iter()
-            .map(|(url, name, dir, desc)| capture::NewItem {
-                url,
-                file_name: name,
-                save_dir: dir,
-                description: desc.unwrap_or_default(),
-                ..Default::default()
-            })
-            .collect();
+    /// Skips duplicate links and lines that aren't links, and reports them by line number.
+    pub fn import_list(&self, text: &str) -> Result<ImportReport> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let mut entries: Vec<capture::NewItem> = Vec::new();
+        let mut skipped: Vec<SkippedLine> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+            if let Some(list) = v["items"].as_array() {
+                for (idx, item) in list.iter().enumerate() {
+                    let line = idx + 1;
+                    let Some(url) = item["url"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|u| !u.is_empty())
+                    else {
+                        skipped.push(SkippedLine::new(
+                            line,
+                            &item.to_string(),
+                            SkippedReason::NotLink,
+                        ));
+                        continue;
+                    };
+                    if !is_list_link(url) {
+                        skipped.push(SkippedLine::new(line, url, SkippedReason::NotLink));
+                        continue;
+                    }
+                    if !seen.insert(url.to_string()) || self.already_listed(url).is_some() {
+                        skipped.push(SkippedLine::new(line, url, SkippedReason::Duplicate));
+                        continue;
+                    }
+                    entries.push(capture::NewItem {
+                        url: url.to_string(),
+                        file_name: item["fileName"].as_str().map(String::from),
+                        save_dir: item["saveDir"].as_str().map(PathBuf::from),
+                        description: item["description"]
+                            .as_str()
+                            .map(String::from)
+                            .unwrap_or_default(),
+                        ..Default::default()
+                    });
+                }
+            }
+        } else {
+            for (idx, raw) in text.lines().enumerate() {
+                let line = idx + 1;
+                let trimmed = raw.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                if !is_list_link(trimmed) {
+                    skipped.push(SkippedLine::new(line, trimmed, SkippedReason::NotLink));
+                    continue;
+                }
+                if !seen.insert(trimmed.to_string()) || self.already_listed(trimmed).is_some() {
+                    skipped.push(SkippedLine::new(line, trimmed, SkippedReason::Duplicate));
+                    continue;
+                }
+                entries.push(capture::NewItem {
+                    url: trimmed.to_string(),
+                    ..Default::default()
+                });
+            }
+        }
+
+        let imported = entries.len();
         self.add_items(entries, StartMode::Later)?;
-        Ok(count)
+        Ok(ImportReport { imported, skipped })
     }
 
     pub fn export_settings(&self) -> Result<String> {
@@ -1819,8 +1909,20 @@ impl Core {
     }
 }
 
-/// `(url, file name, folder, description)` of an imported list entry.
-type ImportedEntry = (String, Option<String>, Option<PathBuf>, Option<String>);
+/// The same links the paste and drop helpers take (`extractUrls` in `app/src/lib/present.ts`).
+fn is_list_link(line: &str) -> bool {
+    if line.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let lower = line.to_ascii_lowercase();
+    ["http://", "https://", "ftp://", "ftps://", "magnet:?"]
+        .iter()
+        .any(|prefix| {
+            lower
+                .strip_prefix(prefix)
+                .is_some_and(|rest| !rest.is_empty())
+        })
+}
 
 fn platform_keep_awake(core: &Core) {
     let busy = !core.0.state.lock().jobs.is_empty();

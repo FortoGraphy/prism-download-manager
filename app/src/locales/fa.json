@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "پروکسی فقط برای بعضی سایت‌ها",
   "List them in Settings › Proxy; everything else connects directly.": "آن‌ها را در تنظیمات › پروکسی فهرست کنید؛ بقیه مستقیم متصل می‌شوند.",
   "A tidier list": "فهرستی مرتب‌تر",
-  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی."
+  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی.",
+  "One URL per line. Import reads TXT or JSON.": "یک نشانی در هر خط. ورود TXT یا JSON را می‌خواند.",
+  "Skipped: {count}": "رد شده: {count}",
+  "View skipped": "نمایش ردشده‌ها",
+  "Skipped lines": "خطوط ردشده",
+  "These lines were skipped:": "این خطوط رد شدند:",
+  "Not a link": "پیوند نیست",
+  "Already in the list": "از قبل در فهرست است",
+  "No links found in the file": "هیچ پیوندی در پرونده پیدا نشد",
+  "Line {line}": "خط {line}"
 }

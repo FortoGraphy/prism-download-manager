@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "Պրոքսի միայն որոշ կայքերի համար",
   "List them in Settings › Proxy; everything else connects directly.": "Նշեք դրանք Կայանքներ › Պրոքսի բաժնում․ մնացածը միանում է ուղիղ։",
   "A tidier list": "Ավելի կոկիկ ցանկ",
-  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։"
+  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։",
+  "One URL per line. Import reads TXT or JSON.": "Մեկ URL յուրաքանչյուր տողում։ Ներմուծումը կարդում է TXT կամ JSON։",
+  "Skipped: {count}": "Բաց թողնված՝ {count}",
+  "View skipped": "Դիտել բաց թողնվածները",
+  "Skipped lines": "Բաց թողնված տողեր",
+  "These lines were skipped:": "Այս տողերը բաց են թողնվել՝",
+  "Not a link": "Հղում չէ",
+  "Already in the list": "Արդեն ցանկում է",
+  "No links found in the file": "Ֆայլում հղումներ չեն գտնվել",
+  "Line {line}": "Տող {line}"
 }

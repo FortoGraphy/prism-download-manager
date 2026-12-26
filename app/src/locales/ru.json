@@ -1698,5 +1698,14 @@
   "A proxy just for some sites": "Прокси только для некоторых сайтов",
   "List them in Settings › Proxy; everything else connects directly.": "Укажите их здесь: Настройки › Прокси. Всё остальное подключается напрямую.",
   "A tidier list": "Более аккуратный список",
-  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные."
+  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные.",
+  "One URL per line. Import reads TXT or JSON.": "По одной ссылке в строке. Импорт читает TXT или JSON.",
+  "Skipped: {count}": "Пропущено: {count}",
+  "View skipped": "Показать пропущенные",
+  "Skipped lines": "Пропущенные строки",
+  "These lines were skipped:": "Эти строки были пропущены:",
+  "Not a link": "Не ссылка",
+  "Already in the list": "Уже в списке",
+  "No links found in the file": "В файле не найдено ссылок",
+  "Line {line}": "Строка {line}"
 }

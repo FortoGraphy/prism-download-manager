@@ -4,7 +4,7 @@ import { Modal } from "../../components/Modal";
 import { FileTile } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
 import { actions } from "../../lib/actions";
-import { api, type ItemPatch } from "../../lib/api";
+import { api, type ImportReport, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
 import { openUrl } from "../../lib/links";
@@ -30,6 +30,7 @@ export function Dialogs() {
       <RedownloadDialog ids={dialog?.kind === "redownload" ? dialog.ids : null} onClose={close} />
       <ArchivePasswordDialog id={dialog?.kind === "archivePassword" ? dialog.id : null} onClose={close} />
       <NewQueueDialog ids={dialog?.kind === "newQueue" ? dialog.ids : null} onClose={close} />
+      <ImportSkippedDialog state={dialog?.kind === "importSkipped" ? dialog : null} onClose={close} />
     </>
   );
 }
@@ -654,6 +655,52 @@ function NewQueueDialog({ ids, onClose }: { ids: string[] | null; onClose: () =>
           <span className="hint">{t("downloads at a time")}</span>
         </div>
       </Field>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+
+/** Lines an imported download list skipped: not links, or links already on the list. */
+function ImportSkippedDialog({ state, onClose }: { state: ImportReport | null; onClose: () => void }) {
+  return (
+    <Modal
+      open={!!state}
+      onClose={onClose}
+      width={560}
+      title={t("Skipped lines")}
+      icon={<Icon name="warning" size={18} className="text-accent" />}
+      footer={
+        <>
+          <span className="spacer" />
+          <button type="button" className="btn btn--primary" onClick={onClose}>
+            {t("Close")}
+          </button>
+        </>
+      }
+    >
+      {state && (
+        <>
+          <p className="dialog-text">
+            {state.imported > 0 ? t("{count} downloads imported", { count: state.imported }) : t("No links found in the file")}. {t("These lines were skipped:")}
+          </p>
+          <div className="card">
+            {state.skipped.map((s, i) => (
+              <div className="srow" key={`${s.line}-${i}`}>
+                <span className="badge">{t("Line {line}", { line: s.line })}</span>
+                <div className="srow__txt">
+                  <div className="srow__t1 t-mono ellipsis" title={s.text}>
+                    {s.text}
+                  </div>
+                </div>
+                <span className={`badge ${s.reason === "duplicate" ? "badge--warning" : "badge--danger"}`}>
+                  {s.reason === "duplicate" ? t("Already in the list") : t("Not a link")}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </Modal>
   );
 }

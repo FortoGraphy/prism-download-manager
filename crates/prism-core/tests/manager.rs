@@ -4,7 +4,10 @@
 
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::ipc::IpcHandler;
-use prism_core::manager::{CaptureDecision, Core, CoreOptions, NewItem, StartMode, VideoDecision};
+use prism_core::manager::{
+    CaptureDecision, Core, CoreOptions, ListFormat, NewItem, SkippedReason, StartMode,
+    VideoDecision,
+};
 use prism_core::model::{DownloadItem, ItemKind, PostAction, Queue, Status};
 use prism_core::settings::ConflictAction;
 use prism_testserver::{HlsFixture, ServerConfig, TestServer, expected_sha256, sha256_hex};
@@ -2456,4 +2459,236 @@ async fn the_limiter_starts_off_when_asked() {
         assert_eq!(d.speed_limit, 500_000, "the limit itself stays");
         core.shutdown().await;
     }
+}
+
+// ----- download list transfer (TXT and JSON) -------------------------------------------------
+
+/// TXT export has the same items and order as JSON export: one URL a line, no trashed items.
+#[tokio::test]
+async fn txt_export_matches_json_items() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    assert_eq!(core.export_list(ListFormat::Txt).unwrap(), "", "empty list");
+
+    let items = core
+        .add_items(
+            vec![
+                NewItem {
+                    url: "https://example.invalid/one.zip".into(),
+                    ..Default::default()
+                },
+                NewItem {
+                    url: "magnet:?xt=urn:btih:abc".into(),
+                    ..Default::default()
+                },
+                NewItem {
+                    url: "ftp://example.invalid/two.iso".into(),
+                    ..Default::default()
+                },
+                NewItem {
+                    url: "https://example.invalid/trashed.zip".into(),
+                    ..Default::default()
+                },
+            ],
+            StartMode::Later,
+        )
+        .unwrap();
+    let trashed = items[3].id.clone();
+    core.delete_items(std::slice::from_ref(&trashed), false, false)
+        .await
+        .unwrap();
+
+    let json: serde_json::Value =
+        serde_json::from_str(&core.export_list(ListFormat::Json).unwrap()).unwrap();
+    let json_urls: Vec<&str> = json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["url"].as_str().unwrap())
+        .collect();
+    assert_eq!(json_urls.len(), 3, "trashed item stays out");
+    let txt = core.export_list(ListFormat::Txt).unwrap();
+    assert_eq!(txt, format!("{}\n", json_urls.join("\n")));
+    assert!(txt.ends_with('\n'));
+    assert!(!txt.contains("trashed.zip"));
+    core.shutdown().await;
+}
+
+/// TXT import: accepts BOM, CRLF, comments and blanks; reports bad lines and duplicates.
+#[tokio::test]
+async fn txt_import_reports_skipped_lines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let existing = core
+        .add_items(
+            vec![
+                NewItem {
+                    url: "https://example.invalid/active.zip".into(),
+                    ..Default::default()
+                },
+                NewItem {
+                    url: "https://example.invalid/trashed.zip".into(),
+                    ..Default::default()
+                },
+            ],
+            StartMode::Later,
+        )
+        .unwrap();
+    let trashed = existing[1].id.clone();
+    core.delete_items(std::slice::from_ref(&trashed), false, false)
+        .await
+        .unwrap();
+
+    let text = "\u{feff}# my links\r\n\
+        https://example.invalid/one.zip\r\n\
+        \r\n\
+        not a link\r\n\
+        https://example.invalid/active.zip\r\n\
+        https://example.invalid/one.zip\r\n\
+        magnet:?xt=urn:btih:abc\r\n\
+        file:///C:/secret.txt\r\n\
+        https://example.invalid/trashed.zip\r\n";
+    let report = core.import_list(text).unwrap();
+    assert_eq!(
+        report.imported, 3,
+        "one.zip, the magnet link and the old trashed link"
+    );
+    assert_eq!(
+        report.skipped,
+        vec![
+            prism_core::manager::SkippedLine {
+                line: 4,
+                text: "not a link".into(),
+                reason: SkippedReason::NotLink,
+            },
+            prism_core::manager::SkippedLine {
+                line: 5,
+                text: "https://example.invalid/active.zip".into(),
+                reason: SkippedReason::Duplicate,
+            },
+            prism_core::manager::SkippedLine {
+                line: 6,
+                text: "https://example.invalid/one.zip".into(),
+                reason: SkippedReason::Duplicate,
+            },
+            prism_core::manager::SkippedLine {
+                line: 8,
+                text: "file:///C:/secret.txt".into(),
+                reason: SkippedReason::NotLink,
+            },
+        ]
+    );
+
+    let list = core.bootstrap().items;
+    assert_eq!(list.len(), 5, "two old items plus three imported");
+    let added: Vec<_> = list
+        .iter()
+        .filter(|i| i.url == "https://example.invalid/one.zip" || i.url.starts_with("magnet:"))
+        .collect();
+    assert_eq!(added.len(), 2);
+    assert!(
+        added.iter().all(|i| i.status == Status::Idle),
+        "imported links don't start"
+    );
+    assert_eq!(core.active_count(), 0);
+    core.shutdown().await;
+}
+
+/// JSON import still restores file name, folder and description, and reports bad or duplicate items.
+#[tokio::test]
+async fn json_import_skips_bad_and_duplicate_items() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let dir = tmp.path().join("custom");
+    let json = serde_json::json!({
+        "app": "prism", "version": 1,
+        "items": [
+            {
+                "url": "https://example.invalid/one.zip",
+                "fileName": "renamed.zip",
+                "saveDir": dir,
+                "description": "kept",
+            },
+            { "fileName": "no-url.zip" },
+            { "url": "https://example.invalid/one.zip", "fileName": "second.zip" },
+        ],
+    });
+    let report = core.import_list(&json.to_string()).unwrap();
+    assert_eq!(report.imported, 1);
+    assert_eq!(report.skipped.len(), 2);
+    assert_eq!(report.skipped[0].line, 2);
+    assert_eq!(report.skipped[0].reason, SkippedReason::NotLink);
+    assert_eq!(report.skipped[1].line, 3);
+    assert_eq!(report.skipped[1].reason, SkippedReason::Duplicate);
+
+    let items = core.bootstrap().items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].file_name, "renamed.zip");
+    assert_eq!(items[0].save_dir, dir);
+    assert_eq!(items[0].description, "kept");
+    assert_eq!(items[0].status, Status::Idle);
+    core.shutdown().await;
+}
+
+/// A file with no links adds nothing and reports every non-empty, non-comment line.
+#[tokio::test]
+async fn txt_import_without_links_reports_every_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let report = core.import_list("hello\n# comment\nworld\n").unwrap();
+    assert_eq!(report.imported, 0);
+    let lines: Vec<(usize, &str)> = report
+        .skipped
+        .iter()
+        .map(|s| (s.line, s.text.as_str()))
+        .collect();
+    assert_eq!(lines, vec![(1, "hello"), (3, "world")]);
+    assert!(
+        report
+            .skipped
+            .iter()
+            .all(|s| s.reason == SkippedReason::NotLink)
+    );
+    assert!(core.bootstrap().items.is_empty());
+    assert!(core.import_list("").unwrap().skipped.is_empty());
+    core.shutdown().await;
+}
+
+/// Exporting TXT and importing it in another core gives the same links in the same order.
+#[tokio::test]
+async fn txt_round_trip_keeps_urls_in_order() {
+    let tmp_a = tempfile::tempdir().unwrap();
+    let tmp_b = tempfile::tempdir().unwrap();
+    let a = core_in(tmp_a.path()).await;
+    a.add_items(
+        vec![
+            NewItem {
+                url: "https://example.invalid/one.zip".into(),
+                ..Default::default()
+            },
+            NewItem {
+                url: "https://example.invalid/two.zip".into(),
+                ..Default::default()
+            },
+            NewItem {
+                url: "magnet:?xt=urn:btih:abc".into(),
+                ..Default::default()
+            },
+        ],
+        StartMode::Later,
+    )
+    .unwrap();
+    let txt = a.export_list(ListFormat::Txt).unwrap();
+    let b = core_in(tmp_b.path()).await;
+    let report = b.import_list(&txt).unwrap();
+    assert_eq!(report.imported, 3);
+    assert!(report.skipped.is_empty());
+    assert_eq!(
+        b.export_list(ListFormat::Txt).unwrap(),
+        txt,
+        "same order after import"
+    );
+    assert!(b.bootstrap().items.iter().all(|i| i.status == Status::Idle));
+    a.shutdown().await;
+    b.shutdown().await;
 }
