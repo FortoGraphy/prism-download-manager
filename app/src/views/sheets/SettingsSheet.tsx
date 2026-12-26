@@ -16,7 +16,7 @@ import { needsRepair } from "../../lib/integration";
 import { neverOpens, normalizeType } from "../../lib/openTypes";
 import { DISCORD_URL, openUrl, REPO_URL } from "../../lib/links";
 import { categoryIcon, displayName } from "../../lib/present";
-import { activeProfileOf, applyProfilePatch, createProfile, deleteProfilePatch, duplicateProfile, updateProfilePatch } from "../../lib/proxyProfiles";
+import { activeProfileOf, applyProfilePatch, createProfile, deleteProfilePatch, duplicateProfile, profilesByMode, updateProfilePatch } from "../../lib/proxyProfiles";
 import { COMPLETE_SOUNDS, SOUND_FILE_EXTENSIONS } from "../../lib/sounds";
 import { playSound, useApp } from "../../lib/store";
 import type { Calendar, Settings } from "../../lib/types";
@@ -1763,15 +1763,17 @@ function ProxySettings({ s }: { s: Settings }) {
   const proxy = s.proxy;
   const profiles = proxy.profiles ?? [];
   const active = activeProfileOf(proxy);
-  const isManual = proxy.mode === "http" || proxy.mode === "socks5";
+  const manualMode = proxy.mode === "http" || proxy.mode === "socks5" ? proxy.mode : null;
+  const isManual = manualMode !== null;
+  const visibleProfiles = manualMode ? profilesByMode(proxy, manualMode) : [];
   const [editing, setEditing] = useState<ProxyDraft | null>(null);
 
   const openNew = () => {
-    const mode: "http" | "socks5" = proxy.mode === "http" ? "http" : "socks5";
+    if (!manualMode) return;
     setEditing({
       id: null,
-      name: `${mode === "http" ? "HTTP(S)" : "SOCKS5"} ${profiles.length + 1}`,
-      mode,
+      name: `${manualMode === "http" ? "HTTP(S)" : "SOCKS5"} ${visibleProfiles.length + 1}`,
+      mode: manualMode,
       address: "",
       username: "",
       password: "",
@@ -1783,18 +1785,18 @@ function ProxySettings({ s }: { s: Settings }) {
   };
 
   const openSaveCurrent = () => {
-    const mode: "http" | "socks5" = proxy.mode === "http" ? "http" : "socks5";
+    if (!manualMode) return;
     setEditing({
       id: null,
-      name: `${mode === "http" ? "HTTP(S)" : "SOCKS5"} ${profiles.length + 1}`,
-      mode,
+      name: `${manualMode === "http" ? "HTTP(S)" : "SOCKS5"} ${visibleProfiles.length + 1}`,
+      mode: manualMode,
       address: proxy.address,
       username: proxy.username,
       password: proxy.password,
       onlyListed: !!proxy.onlyListed,
       onlyForText: (proxy.onlyFor ?? []).join(", "),
       bypassText: proxy.bypass.join(", "),
-      torrents: mode === "socks5" ? !!proxy.torrents : false,
+      torrents: manualMode === "socks5" ? !!proxy.torrents : false,
     });
   };
 
@@ -1848,6 +1850,7 @@ function ProxySettings({ s }: { s: Settings }) {
         label={t("Proxy mode")}
         value={proxy.mode}
         onChange={(v) => {
+          setEditing(null);
           const clearActive = (v === "http" || v === "socks5") && active && active.mode !== v;
           save({ proxy: clearActive ? { mode: v, activeProfile: "" } : { mode: v } });
         }}
@@ -1865,111 +1868,100 @@ function ProxySettings({ s }: { s: Settings }) {
     <>
       <Group>{modeRow}</Group>
 
-      <Group>
-        <div className="proxy-profiles__head">
-          <span className="proxy-profiles__title">{t("Profiles")}</span>
-          <div className="proxy-profiles__actions">
-            {isManual && proxy.address.trim() && !active && (
-              <button type="button" className="btn btn--sm btn--ghost" onClick={openSaveCurrent}>
-                {t("Save current")}
+      {isManual && (
+        <Group>
+          <div className="proxy-profiles__head">
+            <span className="proxy-profiles__title">{t("Profiles")}</span>
+            <div className="proxy-profiles__actions">
+              {proxy.address.trim() && !active && (
+                <button type="button" className="btn btn--sm btn--ghost" onClick={openSaveCurrent}>
+                  {t("Save current")}
+                </button>
+              )}
+              <button type="button" className="btn btn--sm" onClick={openNew}>
+                <Icon name="plus" size={14} strokeWidth={2.2} /> {t("New profile")}
               </button>
-            )}
-            <button type="button" className="btn btn--sm" onClick={openNew}>
-              <Icon name="plus" size={14} strokeWidth={2.2} /> {t("New profile")}
-            </button>
+            </div>
           </div>
-        </div>
-        {profiles.length === 0 ? (
-          <p className="hint proxy-profiles__empty">{t("Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.")}</p>
-        ) : (
-          <div className="proxy-profiles" role="list" aria-label={t("Profiles")}>
-            {profiles.map((p) => {
-              const on = active?.id === p.id;
-              return (
-                <div
-                  key={p.id}
-                  role="listitem"
-                  tabIndex={0}
-                  className={`proxy-profile${on ? " is-active" : ""}`}
-                  onClick={() => save({ proxy: applyProfilePatch(p) })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      save({ proxy: applyProfilePatch(p) });
-                    }
-                  }}
-                >
-                  <span className="proxy-profile__check" aria-hidden="true">
-                    {on && <Icon name="check" size={14} strokeWidth={2.4} />}
-                  </span>
-                  <span className="proxy-profile__name">{p.name.trim() || t("Untitled profile")}</span>
-                  <span className="proxy-profile__badge">{p.mode === "http" ? "HTTP(S)" : "SOCKS5"}</span>
-                  <span className="proxy-profile__addr mono">{p.address.trim() || "—"}</span>
-                  {p.onlyListed && <span className="proxy-profile__tag">{t("Only listed sites")}</span>}
-                  {p.mode === "socks5" && p.torrents && <span className="proxy-profile__tag">{t("Torrents")}</span>}
-                  <div className="proxy-profile__row-actions">
-                    <button
-                      type="button"
-                      className="btn btn--icon btn--ghost"
-                      aria-label={t("Edit profile")}
-                      data-tip={t("Edit profile")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEdit(p);
-                      }}
-                    >
-                      <Icon name="rename" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--icon btn--ghost"
-                      aria-label={t("Duplicate profile")}
-                      data-tip={t("Duplicate profile")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const patch = duplicateProfile(proxy, p.id, t("Copy"));
-                        if (patch) save({ proxy: patch });
-                      }}
-                    >
-                      <Icon name="copy" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--icon btn--ghost"
-                      aria-label={t("Delete profile")}
-                      data-tip={t("Delete profile")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (editing?.id === p.id) setEditing(null);
-                        save({ proxy: deleteProfilePatch(proxy, p.id) });
-                      }}
-                    >
-                      <Icon name="delete" size={14} />
-                    </button>
+          {visibleProfiles.length === 0 ? (
+            <p className="hint proxy-profiles__empty">{t("Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.")}</p>
+          ) : (
+            <div className="proxy-profiles" role="list" aria-label={t("Profiles")}>
+              {visibleProfiles.map((p) => {
+                const on = active?.id === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    role="listitem"
+                    tabIndex={0}
+                    className={`proxy-profile${on ? " is-active" : ""}`}
+                    onClick={() => save({ proxy: applyProfilePatch(p) })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        save({ proxy: applyProfilePatch(p) });
+                      }
+                    }}
+                  >
+                    <span className="proxy-profile__check" aria-hidden="true">
+                      {on && <Icon name="check" size={14} strokeWidth={2.4} />}
+                    </span>
+                    <span className="proxy-profile__name">{p.name.trim() || t("Untitled profile")}</span>
+                    <span className="proxy-profile__addr mono">{p.address.trim() || "—"}</span>
+                    {p.onlyListed && <span className="proxy-profile__tag">{t("Only listed sites")}</span>}
+                    {p.mode === "socks5" && p.torrents && <span className="proxy-profile__tag">{t("Torrents")}</span>}
+                    <div className="proxy-profile__row-actions">
+                      <button
+                        type="button"
+                        className="btn btn--icon btn--ghost"
+                        aria-label={t("Edit profile")}
+                        data-tip={t("Edit profile")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEdit(p);
+                        }}
+                      >
+                        <Icon name="rename" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--icon btn--ghost"
+                        aria-label={t("Duplicate profile")}
+                        data-tip={t("Duplicate profile")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const patch = duplicateProfile(proxy, p.id, t("Copy"));
+                          if (patch) save({ proxy: patch });
+                        }}
+                      >
+                        <Icon name="copy" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--icon btn--ghost"
+                        aria-label={t("Delete profile")}
+                        data-tip={t("Delete profile")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (editing?.id === p.id) setEditing(null);
+                          save({ proxy: deleteProfilePatch(proxy, p.id) });
+                        }}
+                      >
+                        <Icon name="delete" size={14} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Group>
+                );
+              })}
+            </div>
+          )}
+        </Group>
+      )}
 
-      {editing && (
+      {isManual && editing && (
         <Group title={t("Profile details")}>
           <Row title={t("Profile name")}>
             <TextField value={editing.name} onChange={(v) => setEditing({ ...editing, name: v })} label={t("Profile name")} placeholder={t("Untitled profile")} autoFocus />
-          </Row>
-          <Row title={t("Protocol")}>
-            <Segmented
-              size="sm"
-              label={t("Protocol")}
-              value={editing.mode}
-              onChange={(v) => setEditing({ ...editing, mode: v, torrents: v === "socks5" ? editing.torrents : false })}
-              options={[
-                { value: "http", label: "HTTP(S)" },
-                { value: "socks5", label: "SOCKS5" },
-              ]}
-            />
           </Row>
           <Row title={t("Address")}>
             <TextField value={editing.address} onChange={(v) => setEditing({ ...editing, address: v })} label={t("Proxy address")} mono placeholder="127.0.0.1:8080" />
