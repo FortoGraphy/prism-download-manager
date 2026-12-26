@@ -19,6 +19,7 @@ export class DownloadToast {
   private el: HTMLElement | null = null;
   private body: HTMLElement | null = null;
   private title: HTMLElement | null = null;
+  private kindIcon: HTMLElement | null = null;
   private name: HTMLElement | null = null;
   private left: HTMLElement | null = null;
   private size: HTMLElement | null = null;
@@ -26,22 +27,43 @@ export class DownloadToast {
   private hideTimer: ReturnType<typeof setTimeout> | undefined;
   private action: ToastAction | undefined;
   private onDismiss: (() => void) | undefined;
+  private visible = false;
+  private readonly pending: Array<{ msg: DownloadToastMessage; options: DownloadToastOptions }> = [];
 
-  /** Show one toast; replaces the one on screen. */
+  /** Show one toast; a toast already on screen is kept, and this one follows it. */
   show(msg: DownloadToastMessage, options: DownloadToastOptions = {}): void {
+    if (this.visible) {
+      this.pending.push({ msg, options });
+      return;
+    }
+    this.present(msg, options);
+  }
+
+  private present(msg: DownloadToastMessage, options: DownloadToastOptions): void {
     this.ensure();
     const el = this.el!;
     const first = msg.files[0];
     const more = Math.max(0, msg.count - Math.min(msg.files.length, 1));
     const many = msg.count > 1;
+    const failed = msg.outcome === 'failed';
     this.action = options.action;
     this.onDismiss = options.onDismiss;
+    this.visible = true;
 
     el.lang = getLanguage();
     el.dir = isRtl() ? 'rtl' : 'ltr';
-    this.title!.textContent = many ? t('toastManyDone', String(msg.count)) : t('toastDone');
+    el.classList.toggle('failed', failed);
+    this.kindIcon!.innerHTML = failed ? icons.alert(16) : icons.check(16);
+    this.title!.textContent = many
+      ? failed
+        ? t('toastManyFailed', String(msg.count))
+        : t('toastManyDone', String(msg.count))
+      : failed
+        ? t('toastFailed')
+        : t('toastDone');
     this.name!.textContent = first?.fileName ?? '';
-    this.left!.textContent = more ? `${t('toastFinished')} · ${t('toastMore', String(more))}` : t('toastFinished');
+    const leftBase = failed ? first?.error || t('progressFailed') : t('toastFinished');
+    this.left!.textContent = more ? `${leftBase} · ${t('toastMore', String(more))}` : leftBase;
     this.size!.textContent = first?.size ? humanSize(first.size) : '';
     const body = this.body!;
     body.setAttribute('role', this.action ? 'button' : 'group');
@@ -74,19 +96,24 @@ export class DownloadToast {
     const el = this.el;
     if (!el) return;
     el.classList.remove('show');
+    this.visible = false;
     this.onDismiss?.();
     this.onDismiss = undefined;
     if (this.hideTimer) clearTimeout(this.hideTimer);
     this.hideTimer = setTimeout(() => {
+      this.hideTimer = undefined;
       this.host?.remove();
       this.host = null;
       this.el = null;
       this.body = null;
       this.title = null;
+      this.kindIcon = null;
       this.name = null;
       this.left = null;
       this.size = null;
       this.action = undefined;
+      const next = this.pending.shift();
+      if (next) this.present(next.msg, next.options);
     }, 220);
   }
 
@@ -139,6 +166,7 @@ export class DownloadToast {
     this.el = el;
     this.body = el.querySelector<HTMLElement>('.body');
     this.title = el.querySelector<HTMLElement>('.title');
+    this.kindIcon = el.querySelector<HTMLElement>('.kind');
     this.name = el.querySelector<HTMLElement>('.name');
     this.left = el.querySelector<HTMLElement>('.left');
     this.size = el.querySelector<HTMLElement>('.sz');

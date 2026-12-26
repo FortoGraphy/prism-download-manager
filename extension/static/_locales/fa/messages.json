@@ -461,6 +461,17 @@
       }
     }
   },
+  "toastFailed": {
+    "message": "دانلود ناموفق بود"
+  },
+  "toastManyFailed": {
+    "message": "$value1$ دانلود ناموفق بود",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
   "toastFinished": {
     "message": "همین حالا تمام شد"
   },
@@ -476,9 +487,9 @@
     "message": "بستن"
   },
   "finishedToast": {
-    "message": "نمایش اعلان پس از پایان دانلود"
+    "message": "نمایش اعلان پس از پایان یا شکست دانلود"
   },
   "finishedToastHint": {
-    "message": "وقتی Prism دانلود مرورگر را تمام کند، یک اعلان کوچک در صفحه نمایش داده می‌شود."
+    "message": "وقتی Prism دانلود مرورگر را تمام کند یا ناموفق شود، یک اعلان کوچک در صفحه نمایش داده می‌شود."
   }
 }

@@ -803,6 +803,42 @@ try {
       await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 2000, 'toast closed by its action');
       await options.bringToFront();
 
+      // One poll with a completion and a failure: the completion shows first, the failed toast
+      // (with the error and no bar, dark) follows when the first toast is closed.
+      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+      await page.bringToFront();
+      const now = Date.now();
+      mock.setStatusItems([
+        progressItem({ id: 'toastOk', fileName: 'manual-guide.pdf', status: 'completed', percent: 100, downloaded: 2_400_000, size: 2_400_000, speed: null, etaSeconds: null, finishedAt: now }),
+        progressItem({
+          id: 'toastFail',
+          fileName: 'missing-driver.msi',
+          status: 'failed',
+          percent: 37,
+          speed: null,
+          etaSeconds: null,
+          error: 'The server returned 404 Not Found',
+          finishedAt: now,
+        }),
+      ]);
+      await toast.waitFor({ state: 'visible', timeout: 6000 });
+      await sleep(150);
+      assert.equal(await page.locator('[data-prism-toast] .title').textContent(), 'Download complete', 'completion first');
+      assert.equal(await page.locator('[data-prism-toast] .name').textContent(), 'manual-guide.pdf');
+      await page.locator('[data-prism-toast] .x').click();
+      const failedToast = page.locator('[data-prism-toast] .toast.failed');
+      await failedToast.waitFor({ state: 'visible', timeout: 4000 });
+      await sleep(150);
+      assert.equal(await page.locator('[data-prism-toast] .title').textContent(), 'Download failed');
+      assert.equal(await page.locator('[data-prism-toast] .name').textContent(), 'missing-driver.msi');
+      assert.equal(await page.locator('[data-prism-toast] .left').textContent(), 'The server returned 404 Not Found');
+      assert.equal(await page.locator('[data-prism-toast] .bar').isVisible(), false, 'no progress bar on a failed toast');
+      await page.screenshot({ path: join(shots, 'toast-failed-dark.png') });
+      await page.locator('[data-prism-toast] .x').click();
+      await until(async () => (await page.locator('[data-prism-toast]').count()) === 0, 2000, 'failed toast closed by the close button');
+      mock.setStatusItems([]);
+      await options.bringToFront();
+
       // Turn the setting off: no toast and no status watch on the next handoff.
       const swOff = options.locator('label.switch', { has: options.locator('#finishedToast') });
       await swOff.click();
@@ -819,7 +855,7 @@ try {
       assert.equal(mock.messages.filter((m) => m.msg.type === 'status' && m.receivedAt >= since).length, statuses, 'no status watch while off');
       await swOff.click();
       await until(async () => (await sw.evaluate(async () => (await chrome.storage.local.get('prism.finishedToast'))['prism.finishedToast'])) === true, 2000, 'toast setting on');
-      return 'default on, toast shown dark/light, auto-hide 6 s, action opens Prism, off → no toast/watch';
+      return 'default on, toast shown dark/light, failed toast with error, auto-hide 6 s, action opens Prism, off → no toast/watch';
     } finally {
       await options.close();
       mock.setStatusItems([]);

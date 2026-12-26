@@ -100,8 +100,9 @@ of them can win, so disable them while using Prism.
   theme.
 * **Finished-download toast** — after a browser handoff, a background watch polls `status` and
   shows an in-page Shadow DOM toast (bottom corner, same tokens as the popup) when the download
-  completes; click opens Prism, × closes, auto-hides after 6 s. Options toggle *Show a
-  notification when a download finishes* (extension-local, default on). No new permission.
+  completes (green, full bar) or fails (red icon, the error text, no bar); click opens Prism,
+  × closes, auto-hides after 6 s. Options toggle *Show a notification when a download finishes or
+  fails* (extension-local, default on). No new permission.
   Watches stop when off, when the app is old/unreachable, or after the dialog grace.
 * **Context menus** — Download with Prism (link/image/video/audio; a `magnet:` link goes to the
   app's Add torrent (#197); a video that plays a `blob:` stream opens the Prism menu over it, or the
@@ -250,8 +251,8 @@ item. Two shapes:
 Popup open / *Retry* / progress poll: `{ "id": "…", "type": "status", "noLaunch": true }` →
 `{ "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "captureEnabled": true, "items": [ … ] }`.
 `items` is optional (apps before the feature omit it; the extension then hides progress and
-toast watches stop). New apps always send an array: active, queued, paused and finished in the
-last 15 s (max 8), public fields of the app's `summary()` (`id`, `fileName`, `status`, `percent`,
+toast watches stop). New apps always send an array: active, queued, paused and completed or
+failed in the last 15 s (max 8), public fields of the app's `summary()` (`id`, `fileName`, `status`, `percent`,
 `downloaded`, `size`, `speed`, `etaSeconds`, `detail`, `queue`, `error`, `finishedAt`; no URLs or
 paths). Example item:
 ```json

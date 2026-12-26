@@ -116,6 +116,7 @@ export const TOAST_CSS = `
   --text-2: #586079;
   --text-3: #8a91a8;
   --ok: #18a46b;
+  --bad: #e5484d;
   --border: rgba(255, 255, 255, .9);
   --track: rgba(20, 30, 60, .10);
   position: fixed;
@@ -146,6 +147,7 @@ export const TOAST_CSS = `
     --text-2: #a9b0c6;
     --text-3: #727a93;
     --ok: #3ddc97;
+    --bad: #ff6b72;
     --border: rgba(255, 255, 255, .12);
     --track: rgba(255, 255, 255, .08);
     background:
@@ -154,6 +156,8 @@ export const TOAST_CSS = `
     box-shadow: 0 18px 46px rgba(0, 0, 0, .55), 0 1px 0 rgba(255, 255, 255, .08) inset;
   }
 }
+.toast.failed { --ok: var(--bad); }
+.toast.failed .bar { display: none; }
 .head { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; }
 .mark { display: block; flex: none; }
 .title { font-size: 12px; font-weight: 600; letter-spacing: -.005em; color: var(--text); }

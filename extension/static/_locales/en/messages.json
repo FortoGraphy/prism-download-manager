@@ -461,6 +461,17 @@
       }
     }
   },
+  "toastFailed": {
+    "message": "Download failed"
+  },
+  "toastManyFailed": {
+    "message": "$value1$ downloads failed",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
   "toastFinished": {
     "message": "Finished just now"
   },
@@ -476,9 +487,9 @@
     "message": "Dismiss"
   },
   "finishedToast": {
-    "message": "Show a notification when a download finishes"
+    "message": "Show a notification when a download finishes or fails"
   },
   "finishedToastHint": {
-    "message": "A small toast appears in the page when Prism finishes a download from the browser."
+    "message": "A small toast appears in the page when Prism finishes or fails a download from the browser."
   }
 }

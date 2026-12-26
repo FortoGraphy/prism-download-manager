@@ -421,11 +421,19 @@ async fn status_reports_public_download_progress_for_the_extension() {
                     url: server.url("/file/progress-small.bin?size=50000&seed=22&throttle=65536"),
                     ..Default::default()
                 },
+                NewItem {
+                    url: server.url("/status/404"),
+                    ..Default::default()
+                },
             ],
             StartMode::Queue("main".into()),
         )
         .unwrap();
-    let (big, small) = (items[0].id.clone(), items[1].id.clone());
+    let (big, small, bad) = (
+        items[0].id.clone(),
+        items[1].id.clone(),
+        items[2].id.clone(),
+    );
     let mut rx = core.subscribe();
     core.start_queue("main");
     wait_downloaded(&core, &big, 8_000).await;
@@ -513,9 +521,28 @@ async fn status_reports_public_download_progress_for_the_extension() {
     let listed = done["items"].as_array().unwrap();
     let paused_pos = listed.iter().position(|i| i["id"] == big.as_str());
     assert!(paused_pos.is_some(), "paused still listed");
+    // The next queued download fails with 404: listed with its error and finish time,
+    // so the extension can toast the failure too.
+    wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == bad => Some(()),
+        _ => None,
+    })
+    .await;
+    let failed = core
+        .handle(serde_json::json!({"id": "s4", "type": "status"}))
+        .await;
+    let failed_row = failed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == bad.as_str())
+        .expect("recently failed download listed");
+    assert_eq!(failed_row["status"], "failed");
+    assert!(failed_row["error"].as_str().is_some_and(|e| !e.is_empty()));
+    assert!(failed_row["finishedAt"].as_i64().is_some());
     // `ping` stays the small old reply.
     let ping = core
-        .handle(serde_json::json!({"id": "s4", "type": "ping"}))
+        .handle(serde_json::json!({"id": "s5", "type": "ping"}))
         .await;
     assert_eq!(ping["ok"], true);
     assert!(ping.get("items").is_none());

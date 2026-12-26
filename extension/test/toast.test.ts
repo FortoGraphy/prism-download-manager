@@ -55,7 +55,7 @@ describe('finished-download toast rules', () => {
     expect(toastEnabled(false)).toBe(false);
   });
 
-  it('picks only new completions that finished after the handoff', () => {
+  it('picks only new completions and failures that finished after the handoff', () => {
     const announced = new Set<string>(['seen']);
     const items = [
       item({ id: 'old', status: 'completed', finishedAt: 900_000 }),
@@ -64,7 +64,7 @@ describe('finished-download toast rules', () => {
       item({ id: 'new', status: 'completed', finishedAt: 999_000 }),
       item({ id: 'failed', status: 'failed', finishedAt: 1_000_000 }),
     ];
-    expect(newlyFinished(items, 1_000_000, announced).map((i) => i.id)).toEqual(['new']);
+    expect(newlyFinished(items, 1_000_000, announced).map((i) => i.id)).toEqual(['new', 'failed']);
   });
 
   it('does not poll when the setting is off', async () => {
@@ -95,7 +95,7 @@ describe('finished-download toast rules', () => {
     expect(calls.toasts).toHaveLength(1);
     expect(calls.toasts[0]).toEqual({
       target: { tabId: 3, incognito: false },
-      message: { kind: 'downloadToast', files: [{ fileName: 'ubuntu.iso', size: 3_000 }], count: 1 },
+      message: { kind: 'downloadToast', outcome: 'completed', files: [{ fileName: 'ubuntu.iso', size: 3_000 }], count: 1 },
     });
     await vi.advanceTimersByTimeAsync(100); // poll 3: still recent, no second toast
     expect(calls.toasts).toHaveLength(1);
@@ -114,8 +114,24 @@ describe('finished-download toast rules', () => {
     w.watch({ tabId: 1, incognito: false }, 1_000_000);
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.toasts).toHaveLength(1);
+    expect(calls.toasts[0]!.message.outcome).toBe('completed');
     expect(calls.toasts[0]!.message.count).toBe(2);
     expect(calls.toasts[0]!.message.files.map((f) => f.fileName)).toEqual(['file.zip', 'file.zip']);
+  });
+
+  it('toasts failed downloads once with the error, and keeps successes apart', async () => {
+    const failed = item({ id: 'f1', fileName: 'broken.iso', status: 'failed', size: 500, error: 'HTTP 404', finishedAt: 1_000_000 });
+    const done = item({ id: 'c1', fileName: 'ok.iso', status: 'completed', size: 800, finishedAt: 1_000_000 });
+    const { calls, delegate } = harness([[failed, done], [failed, done]]);
+    const w = new FinishWatcher(delegate, { intervalMs: 100, graceMs: 50, now: () => Date.now() });
+    w.watch({ tabId: 2, incognito: false }, 1_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.toasts.map((t) => t.message)).toEqual([
+      { kind: 'downloadToast', outcome: 'completed', files: [{ fileName: 'ok.iso', size: 800 }], count: 1 },
+      { kind: 'downloadToast', outcome: 'failed', files: [{ fileName: 'broken.iso', size: 500, error: 'HTTP 404' }], count: 1 },
+    ]);
+    await vi.advanceTimersByTimeAsync(100); // same two items: announced, no repeats
+    expect(calls.toasts).toHaveLength(2);
   });
 
   it('stops for old apps and request errors', async () => {

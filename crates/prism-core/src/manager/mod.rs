@@ -704,6 +704,7 @@ impl Core {
                 self.with_item(id, |i| {
                     i.status = Status::Failed;
                     i.error = Some(format!("{e:#}"));
+                    i.finished_at = Some(now_ms());
                 });
             }
         }
@@ -1481,6 +1482,7 @@ impl Core {
                 let item = self.with_item(&id, |i| {
                     i.status = Status::Failed;
                     i.error = Some(error.clone());
+                    i.finished_at = Some(now_ms());
                     if resume.is_some() {
                         i.resume = resume;
                     }

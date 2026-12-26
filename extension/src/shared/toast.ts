@@ -1,7 +1,7 @@
 /** Finished-download toast: local setting, watcher rules and message shapes (no DOM/API). */
 import type { ProgressItem } from './protocol';
 
-/** Extension-local setting: show a toast in the page when a download finishes. On by default. */
+/** Extension-local setting: show a toast in the page when a download finishes or fails. On by default. */
 export const TOAST_KEY = 'prism.finishedToast';
 export const TOAST_MS = 6_000;
 export const TOAST_GRACE_MS = 120_000;
@@ -12,14 +12,19 @@ export function toastEnabled(value: unknown): boolean {
   return value !== false;
 }
 
+export type ToastOutcome = 'completed' | 'failed';
+
 export interface ToastFile {
   fileName: string;
   size: number | null;
+  /** Why the download failed (failed toasts only). */
+  error?: string | null;
 }
 
 /** Content script message (background → content, top frame). */
 export interface DownloadToastMessage {
   kind: 'downloadToast';
+  outcome: ToastOutcome;
   files: ToastFile[];
   /** How many downloads finished; more than `files.length` → "+N more" on the toast. */
   count: number;
@@ -54,11 +59,11 @@ export interface FinishWatcherOptions {
 
 const ONGOING = new Set(['queued', 'connecting', 'downloading', 'retrying', 'paused', 'processing']);
 
-/** Completions that belong to a handoff and weren't announced yet. */
+/** Completions and failures that belong to a handoff and weren't announced yet. */
 export function newlyFinished(items: ProgressItem[], since: number, announced: Set<string>): ProgressItem[] {
   return items.filter(
     (i) =>
-      i.status === 'completed' &&
+      (i.status === 'completed' || i.status === 'failed') &&
       typeof i.finishedAt === 'number' &&
       i.finishedAt >= since - FINISHED_SKEW_MS &&
       !announced.has(i.id),
@@ -152,14 +157,27 @@ export class FinishWatcher {
           const first = this.announced.values().next().value;
           if (first !== undefined) this.announced.delete(first);
         }
-        try {
-          this.delegate.toast(this.target, {
-            kind: 'downloadToast',
-            files: done.map((i) => ({ fileName: i.fileName, size: i.size })),
-            count: done.length,
-          });
-        } catch {
-          /* a closed tab is not a reason to stop watching */
+        const completed = done.filter((i) => i.status === 'completed');
+        const failed = done.filter((i) => i.status === 'failed');
+        for (const group of [
+          { outcome: 'completed' as const, items: completed },
+          { outcome: 'failed' as const, items: failed },
+        ]) {
+          if (!group.items.length) continue;
+          try {
+            this.delegate.toast(this.target, {
+              kind: 'downloadToast',
+              outcome: group.outcome,
+              files: group.items.map((i) => ({
+                fileName: i.fileName,
+                size: i.size,
+                ...(group.outcome === 'failed' ? { error: i.error } : {}),
+              })),
+              count: group.items.length,
+            });
+          } catch {
+            /* a closed tab is not a reason to stop watching */
+          }
         }
       }
       const now = this.now();
