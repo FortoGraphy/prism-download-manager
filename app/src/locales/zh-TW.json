@@ -1636,5 +1636,6 @@
   "Delete profile": "刪除設定檔",
   "Profile details": "設定檔詳細資料",
   "Profile name": "設定檔名稱",
-  "Protocol": "通訊協定"
+  "Protocol": "通訊協定",
+  "Edit profile": "編輯設定檔"
 }

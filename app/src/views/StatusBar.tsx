@@ -101,8 +101,8 @@ export function StatusBar() {
         </span>
       )}
       <span className="spacer" />
-      {/* Quick proxy switch (#222), once a proxy or saved profile has been set up in Settings › Proxy. */}
-      {proxy && (proxy.address.trim() || proxy.mode === "none" || (proxy.profiles?.length ?? 0) > 0) && (
+      {/* Quick proxy switch (#222): always available in the bottom bar. */}
+      {proxy && (
         <button type="button" className={`sb sb--btn${proxy.mode === "http" || proxy.mode === "socks5" ? " is-on" : ""}`} onClick={(e) => openProxyMenu(e.currentTarget)} data-tip={t("Proxy")}>
           <Icon name="proxy" size={12} strokeWidth={2} />
           {tr("Proxy {value}", { value: <b>{activeProfileOf(proxy)?.name.trim() || proxyLabel(proxy.mode)}</b> })}
