@@ -228,6 +228,21 @@ export type Theme = "system" | "dark" | "light";
 export type ConflictAction = "ask" | "rename" | "overwrite";
 export type Calendar = "jalali" | "gregorian";
 
+export interface ProxyProfile {
+  id: string;
+  name: string;
+  mode: "http" | "socks5";
+  address: string;
+  username: string;
+  password: string;
+  bypass: string[];
+  /** Only the sites in `onlyFor` use the proxy (#486). */
+  onlyListed?: boolean;
+  onlyFor?: string[];
+  /** A SOCKS5 proxy carries the torrents' peer connections too (#363). */
+  torrents: boolean;
+}
+
 export interface Settings {
   general: {
     launchAtStartup: boolean;
@@ -354,6 +369,10 @@ export interface Settings {
     onlyFor?: string[];
     /** A SOCKS5 proxy carries the torrents' peer connections too (#363). */
     torrents: boolean;
+    /** Saved HTTP(S) and SOCKS5 proxy profiles for quick switching. */
+    profiles?: ProxyProfile[];
+    /** ID of the currently active profile in `profiles`, if any. */
+    activeProfile?: string;
   };
   capture: {
     enabled: boolean;

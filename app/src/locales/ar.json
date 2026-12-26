@@ -1746,5 +1746,15 @@
   "A proxy just for some sites": "وكيل لبعض المواقع فقط",
   "List them in Settings › Proxy; everything else connects directly.": "أدرجها في الإعدادات › الوكيل، وكل ما عداها يتصل مباشرةً.",
   "A tidier list": "قائمة أكثر ترتيبًا",
-  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام."
+  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام.",
+  "Profiles": "الملفات الشخصية",
+  "Save current": "حفظ الإعداد الحالي",
+  "New profile": "ملف جديد",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "احفظ عدة إعدادات HTTP(S) أو SOCKS5 للتبديل بينها بسرعة.",
+  "Untitled profile": "ملف بلا اسم",
+  "Duplicate profile": "تكرار الملف",
+  "Delete profile": "حذف الملف",
+  "Profile details": "تفاصيل الملف",
+  "Profile name": "اسم الملف",
+  "Edit profile": "تعديل الملف"
 }

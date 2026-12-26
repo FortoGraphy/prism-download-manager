@@ -1626,5 +1626,15 @@
   "A proxy just for some sites": "Proxy hanya untuk beberapa situs",
   "List them in Settings › Proxy; everything else connects directly.": "Cantumkan di Pengaturan › Proxy; yang lainnya terhubung langsung.",
   "A tidier list": "Daftar yang lebih rapi",
-  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum."
+  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum.",
+  "Profiles": "Profil",
+  "Save current": "Simpan saat ini",
+  "New profile": "Profil baru",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Simpan beberapa pengaturan HTTP(S) atau SOCKS5 untuk beralih dengan cepat.",
+  "Untitled profile": "Profil tanpa nama",
+  "Duplicate profile": "Duplikat profil",
+  "Delete profile": "Hapus profil",
+  "Profile details": "Detail profil",
+  "Profile name": "Nama profil",
+  "Edit profile": "Edit profil"
 }

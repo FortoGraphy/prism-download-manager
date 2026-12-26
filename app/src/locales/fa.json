@@ -1650,5 +1650,15 @@
   "A proxy just for some sites": "پروکسی فقط برای بعضی سایت‌ها",
   "List them in Settings › Proxy; everything else connects directly.": "آن‌ها را در تنظیمات › پروکسی فهرست کنید؛ بقیه مستقیم متصل می‌شوند.",
   "A tidier list": "فهرستی مرتب‌تر",
-  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی."
+  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی.",
+  "Profiles": "پروفایل‌ها",
+  "Save current": "ذخیره تنظیمات فعلی",
+  "New profile": "پروفایل جدید",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "چند تنظیم HTTP(S) یا SOCKS5 را ذخیره کنید تا سریع بین آن‌ها جابه‌جا شوید.",
+  "Untitled profile": "پروفایل بی‌نام",
+  "Duplicate profile": "تکثیر پروفایل",
+  "Delete profile": "حذف پروفایل",
+  "Profile details": "جزئیات پروفایل",
+  "Profile name": "نام پروفایل",
+  "Edit profile": "ویرایش پروفایل"
 }

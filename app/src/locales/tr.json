@@ -1650,5 +1650,15 @@
   "A proxy just for some sites": "Yalnızca bazı siteler için proxy",
   "List them in Settings › Proxy; everything else connects directly.": "Bunları Ayarlar › Proxy bölümünde listeleyin; geri kalan her şey doğrudan bağlanır.",
   "A tidier list": "Daha düzenli bir liste",
-  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel."
+  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel.",
+  "Profiles": "Profiller",
+  "Save current": "Mevcut olanı kaydet",
+  "New profile": "Yeni profil",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Hızlıca geçiş yapmak için birden fazla HTTP(S) veya SOCKS5 ayarı kaydedin.",
+  "Untitled profile": "Adsız profil",
+  "Duplicate profile": "Profili çoğalt",
+  "Delete profile": "Profili sil",
+  "Profile details": "Profil ayrıntıları",
+  "Profile name": "Profil adı",
+  "Edit profile": "Profili düzenle"
 }
