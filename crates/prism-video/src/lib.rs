@@ -13,6 +13,7 @@
 //! The crate has no dependency on `prism-engine` / `prism-core`.
 
 pub mod choices;
+pub mod clips;
 pub mod error;
 pub mod ffmpeg;
 pub mod index;
@@ -403,6 +404,7 @@ impl VideoService {
     ) -> Result<Probe> {
         let ytdlp = self.require(Tool::YtDlp)?;
         self.learn_ytdlp_version().await;
+        let (_, clip) = clips::split_clip(url);
         let mut target = url.to_string();
         for _ in 0..2 {
             // A redirect to another site's page doesn't take the page's cookies along.
@@ -419,9 +421,19 @@ impl VideoService {
                 opts,
             );
             let json = probe::run_probe_json(&ytdlp, args).await?;
-            match probe::redirect_url(&json) {
+            let next = probe::redirect_url(&json).map(|next| match clip {
+                Some(n) => clips::clip_address(&next, n),
+                None => next,
+            });
+            match next {
                 Some(next) if next != target => target = next,
-                _ => return model::parse_probe_json(&json),
+                _ => {
+                    let mut found = model::parse_probe_json(&json)?;
+                    if let (Some(n), Probe::Video(v)) = (clip, &mut found) {
+                        v.webpage_url = clips::clip_address(&target, n);
+                    }
+                    return Ok(found);
+                }
             }
         }
         Err(VideoError::Other(format!(
