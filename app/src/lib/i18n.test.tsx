@@ -81,6 +81,7 @@ describe("t()", () => {
     expect(resolveLanguage("", ["ja-JP", "it-IT", "en"])).toBe("ja");
     expect(resolveLanguage("ja", ["en-US"])).toBe("ja");
     expect(resolveLanguage("", ["bn-BD"])).toBe("bn");
+    expect(resolveLanguage("", ["uk-UA"])).toBe("uk");
     expect(resolveLanguage("", ["bn-IN"])).toBe("bn");
     expect(resolveLanguage("", ["el-GR"])).toBe("el");
     expect(resolveLanguage("", ["hy-AM"])).toBe("hy");
