@@ -1698,5 +1698,6 @@
   "A proxy just for some sites": "Proxy tylko dla wybranych stron",
   "List them in Settings › Proxy; everything else connects directly.": "Wpisz je w Ustawieniach › Proxy. Cała reszta łączy się bezpośrednio.",
   "A tidier list": "Bardziej uporządkowana lista",
-  "Finished downloads can leave the list right away, in Settings › General.": "Ukończone pobierania mogą od razu znikać z listy: Ustawienia › Ogólne."
+  "Finished downloads can leave the list right away, in Settings › General.": "Ukończone pobierania mogą od razu znikać z listy: Ustawienia › Ogólne.",
+  "Speed units": "Jednostki prędkości"
 }

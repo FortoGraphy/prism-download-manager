@@ -1626,5 +1626,6 @@
   "A proxy just for some sites": "只對部分網站使用代理",
   "List them in Settings › Proxy; everything else connects directly.": "在「設定 › 代理」中列出這些網站；其他項目直接連線。",
   "A tidier list": "更整潔的清單",
-  "Finished downloads can leave the list right away, in Settings › General.": "完成的下載可以立即從清單中移除，位於「設定 › 一般」。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完成的下載可以立即從清單中移除，位於「設定 › 一般」。",
+  "Speed units": "速度單位"
 }

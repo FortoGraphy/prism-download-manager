@@ -7,7 +7,8 @@ import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, inTauri } from "../lib/api";
 import { useThrottledStore } from "../lib/asleep";
-import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
+import { formatBytes, formatDuration } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t, tr } from "../lib/i18n";
 import { canPause, connectionsUnknown, formatPct, progressOf, statusView, toggledSpeedLimit } from "../lib/present";
 import { useApp } from "../lib/store";
@@ -17,6 +18,7 @@ import { copyText, win } from "../lib/win";
 import { windowScale } from "../lib/zoom";
 
 export default function DetailsWindow({ id, simple }: { id: string; simple?: boolean }) {
+  const formatSpeed = useSpeedFormatter();
   const item = useApp((s) => s.items[id]);
   // Twice a second is plenty for a window that stays open while the download runs (#396).
   const progress = useThrottledStore(useApp, (s) => s.progress[id], SHOW_EVERY_MS);

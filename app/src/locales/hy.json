@@ -1650,5 +1650,6 @@
   "A proxy just for some sites": "Պրոքսի միայն որոշ կայքերի համար",
   "List them in Settings › Proxy; everything else connects directly.": "Նշեք դրանք Կայանքներ › Պրոքսի բաժնում․ մնացածը միանում է ուղիղ։",
   "A tidier list": "Ավելի կոկիկ ցանկ",
-  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։"
+  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։",
+  "Speed units": "Արագության միավորներ"
 }

@@ -2,8 +2,9 @@
 
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { Icon, type IconName } from "../design/icons";
-import { formatBytes, parseRate } from "../lib/format";
+import { formatRateInput, parseRate } from "../lib/format";
 import { t } from "../lib/i18n";
+import { useApp } from "../lib/store";
 import { openMenuAt } from "./MenuHost";
 
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
@@ -272,12 +273,14 @@ export function Stepper({ value, onChange, min = 1, max = 99, label }: { value: 
   );
 }
 
-/** Speed input: accepts "5M", "800k", "2.5 MB/s"; 0 / empty = unlimited. */
+/** Speed input: accepts "5M", "800k", "2.5 MB/s", "100 Mb/s"; 0 / empty = unlimited. */
 export function RateField({ value, onCommit, label, width = 130 }: { value: number; onCommit: (bps: number) => void; label: string; width?: number }) {
-  const show = (v: number) => (v > 0 ? `${formatBytes(v)}/s` : "");
+  const megabits = useApp((s) => !!s.settings?.appearance.speedInMegabits);
+  const show = (v: number) => formatRateInput(v, megabits);
   const [local, setLocal] = useState(show(value));
-  useEffect(() => setLocal(show(value)), [value]);
+  useEffect(() => setLocal(formatRateInput(value, megabits)), [value, megabits]);
   const commit = () => {
+    if (local === show(value)) return;
     const bps = local.trim() ? parseRate(local) : 0;
     setLocal(show(bps));
     if (bps !== value) onCommit(bps);

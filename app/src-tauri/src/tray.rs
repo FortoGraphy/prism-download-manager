@@ -285,11 +285,12 @@ pub fn update(app: &AppHandle, active: usize, speed: u64, icon_changed: bool) {
     let tooltip = if active == 0 {
         tr("Prism — idle", &[])
     } else {
+        let megabits = app.state::<Core>().settings().appearance.speed_in_megabits;
         tr(
             "Prism — {count} downloading · {speed}",
             &[
                 ("count", &active.to_string()),
-                ("speed", &human_speed(speed)),
+                ("speed", &human_speed(speed, megabits)),
             ],
         )
     };
@@ -301,7 +302,16 @@ pub fn update(app: &AppHandle, active: usize, speed: u64, icon_changed: bool) {
     set_icon(&tray, active != 0);
 }
 
-fn human_speed(bps: u64) -> String {
+fn human_speed(bps: u64, megabits: bool) -> String {
+    if megabits {
+        let mb = bps as f64 * 8.0 / 1_000_000.0;
+        if mb > 0.0 && mb < 0.001 {
+            return "<0.001 Mb/s".into();
+        }
+        let digits = if mb < 1.0 { 3 } else { 1 };
+        let number = format!("{mb:.digits$}");
+        return format!("{} Mb/s", number.trim_end_matches('0').trim_end_matches('.'));
+    }
     const UNITS: [&str; 4] = ["B/s", "KB/s", "MB/s", "GB/s"];
     let mut v = bps as f64;
     let mut i = 0;

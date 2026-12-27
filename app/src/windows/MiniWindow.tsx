@@ -5,7 +5,8 @@ import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, inTauri } from "../lib/api";
 import { useThrottledStore } from "../lib/asleep";
-import { formatDuration, formatSpeed } from "../lib/format";
+import { formatDuration } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t } from "../lib/i18n";
 import { formatPct, progressOf, statusView } from "../lib/present";
 import { isActive, useApp } from "../lib/store";
@@ -14,6 +15,7 @@ import { windowScale } from "../lib/zoom";
 
 /** Always-on-top glass strip with the active downloads; click opens the main window. */
 export default function MiniWindow() {
+  const formatSpeed = useSpeedFormatter();
   const ids = useApp(useShallow((s) => Object.values(s.items).filter((i) => !i.trashed && (isActive(s.progress[i.id]?.status ?? i.status) || i.status === "queued")).sort((a, b) => a.position - b.position).map((i) => i.id)));
   // Twice a second is plenty for a window that stays on top while downloads run (#396).
   const speed = useThrottledStore(useApp, (s) => Object.values(s.progress).reduce((sum, p) => sum + (p.speed || 0), 0), 500);
@@ -26,7 +28,7 @@ export default function MiniWindow() {
       title={
         <span className="mini__title">
           <Icon name="arrow-down" size={12} strokeWidth={2.4} className="text-accent" />
-          <b className="tnum">{formatSpeed(speed) === "—" ? "0 B/s" : formatSpeed(speed)}</b>
+          <b className="tnum">{formatSpeed(speed, true)}</b>
           <span className="text-tertiary">· {t("{count} in progress", { count: ids.length })}</span>
         </span>
       }
@@ -44,6 +46,7 @@ export default function MiniWindow() {
 }
 
 function MiniRow({ id, onOpen }: { id: string; onOpen: () => void }) {
+  const formatSpeed = useSpeedFormatter();
   const item = useApp((s) => s.items[id]);
   const progress = useThrottledStore(useApp, (s) => s.progress[id], 500);
   if (!item) return null;

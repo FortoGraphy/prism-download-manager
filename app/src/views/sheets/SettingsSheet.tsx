@@ -1082,6 +1082,18 @@ function Appearance({ s }: { s: Settings }) {
           </Row>
         </Group>
         <Group title={t("Layout")}>
+          <Row title={t("Speed units")}>
+            <Segmented
+              size="sm"
+              label={t("Speed units")}
+              value={s.appearance.speedInMegabits ? "megabits" : "bytes"}
+              onChange={(v) => save({ appearance: { speedInMegabits: v === "megabits" } })}
+              options={[
+                { value: "bytes", label: "MB/s" },
+                { value: "megabits", label: "Mb/s" },
+              ]}
+            />
+          </Row>
           <Row title={t("Interface size")} hint={t("Zooms all of Prism's windows, apart from the system's display scaling")}>
             <Select
               label={t("Interface size")}

@@ -1650,5 +1650,6 @@
   "A proxy just for some sites": "Yalnızca bazı siteler için proxy",
   "List them in Settings › Proxy; everything else connects directly.": "Bunları Ayarlar › Proxy bölümünde listeleyin; geri kalan her şey doğrudan bağlanır.",
   "A tidier list": "Daha düzenli bir liste",
-  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel."
+  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel.",
+  "Speed units": "Hız birimleri"
 }

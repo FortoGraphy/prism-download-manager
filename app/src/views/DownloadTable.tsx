@@ -7,7 +7,8 @@ import { FileTile, ProgressBar } from "../components/Visuals";
 import { Icon } from "../design/icons";
 import { actions, patchSettings } from "../lib/actions";
 import { type ColumnDef, type ColumnKey, fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns } from "../lib/columns";
-import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
+import { formatBytes, formatDate, formatDuration } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t } from "../lib/i18n";
 import { bytesLine, canPause, displayName, formatPct, metaLine, progressOf, queueDistance, statusView } from "../lib/present";
 import { shortcutCtrl, shortcutKey } from "../lib/platform";
@@ -418,6 +419,7 @@ const Row = memo(function Row({
   onMouseDown,
   onContextMenu,
 }: RowProps) {
+  const formatSpeed = useSpeedFormatter();
   const item = useApp((s) => s.items[id]);
   const progress = useApp((s) => s.progress[id]);
   const categories = useApp((s) => s.categories);

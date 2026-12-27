@@ -6,7 +6,8 @@ import { FileTile, ProgressBar } from "../components/Visuals";
 import { WindowFrame } from "../components/WindowFrame";
 import { Icon, type IconName } from "../design/icons";
 import { api, inTauri, onAppEvent } from "../lib/api";
-import { formatAgo, formatBytes, formatSpeed } from "../lib/format";
+import { formatAgo, formatBytes } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t } from "../lib/i18n";
 import { openUrl } from "../lib/links";
 import { fullPath } from "../lib/paths";
@@ -796,6 +797,7 @@ function stateIcon(tr: Transfer): IconName {
 }
 
 function TransferRow({ tr, onForget }: { tr: Transfer; onForget: () => void }) {
+  const formatSpeed = useSpeedFormatter();
   const running = isActive(tr.state);
   const first = tr.files[0];
   const title = tr.text != null ? t("Text") : tr.fileCount === 1 && first ? first.name : t("{count} files", { count: tr.fileCount });

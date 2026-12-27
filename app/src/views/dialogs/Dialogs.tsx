@@ -5,7 +5,7 @@ import { FileTile } from "../../components/Visuals";
 import { Icon, type IconName } from "../../design/icons";
 import { actions } from "../../lib/actions";
 import { api, type ItemPatch } from "../../lib/api";
-import { formatBytes } from "../../lib/format";
+import { useSpeedFormatter } from "../../lib/speedDisplay";
 import { t, tr } from "../../lib/i18n";
 import { openUrl } from "../../lib/links";
 import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
@@ -434,13 +434,15 @@ export function expandPreview(pattern: string): { first: string; last: string; c
 // ---------------------------------------------------------------------------------------
 
 function SpeedLimitDialog({ ids, onClose }: { ids: string[] | null; onClose: () => void }) {
+  const formatSpeed = useSpeedFormatter();
+  const megabits = useApp((s) => !!s.settings?.appearance.speedInMegabits);
   const current = useApp((s) => (ids?.length ? s.items[ids[0]]?.speedLimit ?? 0 : 0));
   const [bps, setBps] = useState(0);
   useEffect(() => setBps(current), [current, ids]);
   const save = async () => {
     if (!ids) return;
     await Promise.all(ids.map((id) => attempt(api.updateItem(id, { speedLimit: bps }), t("Could not set the limit"))));
-    toast(bps ? t("Limited to {speed}", { speed: `${formatBytes(bps)}/s` }) : t("Speed limit removed"), { ms: 2000 });
+    toast(bps ? t("Limited to {speed}", { speed: formatSpeed(bps) }) : t("Speed limit removed"), { ms: 2000 });
     onClose();
   };
   return (
@@ -466,13 +468,13 @@ function SpeedLimitDialog({ ids, onClose }: { ids: string[] | null; onClose: () 
       }
     >
       <p className="dialog-text">{ids && ids.length > 1 ? t("Applies to {count} downloads.", { count: ids.length }) : t("Applies to this download only, on top of the global limiter.")}</p>
-      <Field label={t("Maximum speed")} hint={t("e.g. 500k, 2M, 1.5 MB/s. Empty = unlimited.")}>
+      <Field label={t("Maximum speed")} hint={megabits ? "100 Mb/s" : t("e.g. 500k, 2M, 1.5 MB/s. Empty = unlimited.")}>
         <RateField value={bps} onCommit={setBps} label={t("Maximum speed")} width={200} />
       </Field>
       <div className="chips">
         {[256 * 1024, 1024 ** 2, 5 * 1024 ** 2, 10 * 1024 ** 2].map((v) => (
           <button key={v} type="button" className={`chip${bps === v ? " on" : ""}`} onClick={() => setBps(v)}>
-            {formatBytes(v, 0)}/s
+            {formatSpeed(v)}
           </button>
         ))}
       </div>

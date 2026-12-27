@@ -4,7 +4,7 @@ import { IconButton } from "../components/IconButton";
 import { Icon, type IconName } from "../design/icons";
 import { actions } from "../lib/actions";
 import { api } from "../lib/api";
-import { formatBytes } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t, tk } from "../lib/i18n";
 import { canPause, canResume, displayName } from "../lib/present";
 import { useApp } from "../lib/store";
@@ -29,6 +29,7 @@ export const TOOLBAR_TOOLS = [
 export type ToolbarTool = (typeof TOOLBAR_TOOLS)[number][0];
 
 export function Toolbar() {
+  const formatSpeed = useSpeedFormatter();
   const selection = useApp((s) => s.selection);
   const sel = useApp(useShallow((s) => s.selection.map((id) => s.items[id]).filter(Boolean)));
   const view = useApp((s) => s.view);
@@ -86,7 +87,7 @@ export function Toolbar() {
         <IconButton
           icon="speed-limiter"
           className="toolbar-wide-only"
-          label={limiter ? t("Speed limiter on · {limit}", { limit: `${formatBytes(limit)}/s` }) : t("Speed limiter off")}
+          label={limiter ? t("Speed limiter on · {limit}", { limit: formatSpeed(limit) }) : t("Speed limiter off")}
           kbd="Ctrl L"
           pressed={limiter}
           onClick={() => void actions.toggleLimiter()}

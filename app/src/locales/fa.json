@@ -1650,5 +1650,6 @@
   "A proxy just for some sites": "پروکسی فقط برای بعضی سایت‌ها",
   "List them in Settings › Proxy; everything else connects directly.": "آن‌ها را در تنظیمات › پروکسی فهرست کنید؛ بقیه مستقیم متصل می‌شوند.",
   "A tidier list": "فهرستی مرتب‌تر",
-  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی."
+  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی.",
+  "Speed units": "واحدهای سرعت"
 }
