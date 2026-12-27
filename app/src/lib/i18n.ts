@@ -16,6 +16,7 @@ import cs from "../locales/cs.json";
 import de from "../locales/de.json";
 import el from "../locales/el.json";
 import en from "../locales/en.json";
+import uk from "../locales/uk.json";
 import es from "../locales/es.json";
 import fa from "../locales/fa.json";
 import fr from "../locales/fr.json";
@@ -37,6 +38,7 @@ export type Catalog = Record<string, string | PluralEntry>;
 /** Languages in the Language setting, each named in itself. */
 export const LANGUAGES = [
   { code: "en", name: "English" },
+  { code: "uk", name: "Українська" },
   { code: "bn", name: "বাংলা" },
   { code: "cs", name: "Čeština" },
   { code: "de", name: "Deutsch" },
@@ -60,7 +62,7 @@ export const LANGUAGES = [
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, bn, cs, de, el, es, fr, hy, id, it, ja, pl, pt, ru, tr: turkish, vi, zh, "zh-TW": zhTW, ar, fa };
+export const CATALOGS: Record<Language, Catalog> = { en, uk, bn, cs, de, el, es, fr, hy, id, it, ja, pl, pt, ru, tr: turkish, vi, zh, "zh-TW": zhTW, ar, fa };
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
 const RTL: readonly Language[] = ["ar", "fa"];
