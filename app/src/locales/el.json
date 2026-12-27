@@ -1650,5 +1650,6 @@
   "A proxy just for some sites": "Διακομιστής μεσολάβησης μόνο για ορισμένους ιστότοπους",
   "List them in Settings › Proxy; everything else connects directly.": "Ορίστε τους στις Ρυθμίσεις › Διακομιστής μεσολάβησης. Όλα τα άλλα συνδέονται απευθείας.",
   "A tidier list": "Πιο τακτοποιημένη λίστα",
-  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά."
+  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά.",
+  "Speed units": "Μονάδες ταχύτητας"
 }

@@ -3,7 +3,9 @@
 
 import { memo, useId } from "react";
 import { Icon } from "../design/icons";
-import { formatBytes, formatClock, formatSpeed } from "../lib/format";
+import { formatBytes, formatClock } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
+import { useApp } from "../lib/store";
 import { t } from "../lib/i18n";
 import { fileVisual, type ProgressState } from "../lib/present";
 import { smoothPath } from "../lib/ring";
@@ -48,8 +50,10 @@ export const FileTile = memo(function FileTile({ item, size = 28, thumbWidth = 4
   );
 });
 
-/** Area chart for speed history. Horizontal gridlines with labels in MB/s. */
+/** Area chart for speed history. Horizontal gridlines use the selected speed unit. */
 export function SpeedChart({ samples, height = 160, labels = true }: { samples: number[]; height?: number; labels?: boolean }) {
+  const formatSpeed = useSpeedFormatter();
+  const megabits = useApp((s) => !!s.settings?.appearance.speedInMegabits);
   const id = useId().replace(/:/g, "");
   const W = 300;
   const H = 100;
@@ -59,11 +63,11 @@ export function SpeedChart({ samples, height = 160, labels = true }: { samples: 
   const lastY = H - 3 - (last / max) * (H - 6);
   const ticks = [0.25, 0.5, 0.75, 1];
   return (
-    <div className="chart" style={{ height }}>
+    <div className="chart" style={{ height, ...(labels && megabits ? { marginLeft: 78 } : {}) }}>
       {labels &&
         ticks.map((tick) => (
           <span key={tick} className="chart__ylab" style={{ top: `${(1 - tick) * 100}%` }}>
-            {formatBytes(max * tick, 0).replace(" ", " ")}
+            {(megabits ? formatSpeed(max * tick, true) : formatBytes(max * tick, 0)).replace(" ", " ")}
           </span>
         ))}
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
@@ -165,6 +169,7 @@ export function PieceMap({ pieces }: { pieces?: TorrentPieces | null }) {
  *  their share of its speed. In the order the core sends them (most data sent first), so the
  *  lanes don't jump around with every speed change. */
 export function PeerLanes({ peers, max }: { peers: PeerInfo[]; max?: number }) {
+  const formatSpeed = useSpeedFormatter();
   if (!peers.length) return <p className="lanes__empty">{t("No peers connected yet.")}</p>;
   const shown = max ? peers.slice(0, max) : peers;
   const top = Math.max(1, ...peers.map((p) => p.speed));
@@ -189,6 +194,7 @@ export function PeerLanes({ peers, max }: { peers: PeerInfo[]; max?: number }) {
 /** One lane per connection — the segments actually being transferred right now, never the
  *  whole (for HLS/DASH, hundreds-strong) segment list. */
 export function ConnectionLanes({ segments, max, unit = "bytes" }: { segments: SegmentInfo[]; max?: number; unit?: "bytes" | "segments" }) {
+  const formatSpeed = useSpeedFormatter();
   const active = segments.filter((s) => s.state === "active");
   const shown = max ? active.slice(0, max) : active;
   if (!active.length) return <p className="lanes__empty">{t("No active connections.")}</p>;

@@ -262,6 +262,8 @@ export interface Settings {
   };
   appearance: {
     theme: Theme;
+    /** Display transfer rates in decimal Mb/s (default: bytes/s). */
+    speedInMegabits?: boolean;
     /** A preset's name, or "custom" for `customAccent`. */
     accent: string;
     /** The colour picked for the custom accent (`#rrggbb`). */

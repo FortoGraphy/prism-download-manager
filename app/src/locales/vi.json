@@ -1626,5 +1626,6 @@
   "A proxy just for some sites": "Proxy chỉ cho một số trang",
   "List them in Settings › Proxy; everything else connects directly.": "Liệt kê chúng trong Cài đặt › Proxy; mọi thứ khác kết nối trực tiếp.",
   "A tidier list": "Danh sách gọn gàng hơn",
-  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung."
+  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung.",
+  "Speed units": "Đơn vị tốc độ"
 }

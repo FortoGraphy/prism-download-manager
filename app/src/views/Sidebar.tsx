@@ -6,7 +6,7 @@ import { Sparkline } from "../components/Visuals";
 import { Icon, type IconName } from "../design/icons";
 import { actions, patchSettings } from "../lib/actions";
 import { api, type IntegrationStatus } from "../lib/api";
-import { formatBytes, formatSpeed } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t, tr } from "../lib/i18n";
 import { categoryIcon, displayName } from "../lib/present";
 import { Ring } from "../lib/ring";
@@ -289,6 +289,7 @@ function Section({ title, onAdd, addLabel }: { title: string; onAdd?: () => void
 
 /** Total speed with a 60-sample sparkline (1 sample/s, component-level ring buffer). */
 function SpeedCard() {
+  const formatSpeed = useSpeedFormatter();
   const rail = useUi((s) => s.sidebarCollapsed);
   const ring = useRef(new Ring(60));
   const [samples, setSamples] = useState<number[]>([]);
@@ -310,11 +311,10 @@ function SpeedCard() {
 
   const now = samples[samples.length - 1] ?? 0;
   const [num, unit] = useMemo(() => {
-    const s = formatSpeed(now);
-    if (s === "—") return ["0", "B/s"];
+    const s = formatSpeed(now, true);
     const i = s.indexOf(" ");
     return [s.slice(0, i), s.slice(i + 1)];
-  }, [now]);
+  }, [now, formatSpeed]);
 
   return (
     <section className="speedcard" aria-label={t("Total speed")} data-tip={rail ? t("Total speed") : undefined}>
@@ -328,7 +328,7 @@ function SpeedCard() {
       <Sparkline samples={samples.length > 1 ? samples : [0, 0]} />
       <div className="speedcard__row">
         <button type="button" className="linklike" onClick={() => void actions.toggleLimiter()} data-tip={t("Toggle speed limiter")} data-kbd="Ctrl L">
-          <Icon name="speed-limiter" size={13} /> {tr("Limit {limit}", { limit: <b>{limiter ? `${formatBytes(limit)}/s` : t("Off")}</b> })}
+          <Icon name="speed-limiter" size={13} /> {tr("Limit {limit}", { limit: <b>{limiter ? formatSpeed(limit) : t("Off")}</b> })}
         </button>
         <span>{tr("Peak {speed}", { speed: <b>{formatSpeed(peak)}</b> })}</span>
       </div>

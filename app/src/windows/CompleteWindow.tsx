@@ -6,7 +6,8 @@ import { Icon } from "../design/icons";
 import { patchSettings } from "../lib/actions";
 import { api } from "../lib/api";
 import { archiveNote, extractProblem, isExtractable } from "../lib/archive";
-import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
+import { formatBytes, formatDuration } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
 import { useApp } from "../lib/store";
@@ -16,6 +17,7 @@ import { copyText, win } from "../lib/win";
 import { IS_MAC } from "../lib/platform";
 
 export default function CompleteWindow({ id }: { id: string }) {
+  const formatSpeed = useSpeedFormatter();
   const item = useApp((s) => s.items[id]);
   const [dontShow, setDontShow] = useState(false);
 

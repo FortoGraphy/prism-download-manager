@@ -258,6 +258,8 @@ pub enum MotionPref {
 #[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
     pub theme: Theme,
+    /// Display transfer rates in decimal megabits per second instead of bytes per second.
+    pub speed_in_megabits: bool,
     /// A preset's name, or "custom" for [`Self::custom_accent`].
     pub accent: String,
     /// The colour picked for the custom accent (`#rrggbb`).
@@ -313,6 +315,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: Theme::System,
+            speed_in_megabits: false,
             accent: "prism".into(),
             custom_accent: String::new(),
             saved_colors: Vec::new(),
@@ -976,6 +979,16 @@ mod tests {
         general.start_minimized = true;
         assert!(!general.starts_with_main_window(false));
         assert!(!general.starts_with_main_window(true));
+    }
+
+    #[test]
+    fn speed_display_preference_defaults_and_round_trips() {
+        let old: Appearance = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(!old.speed_in_megabits);
+        let bits: Appearance =
+            serde_json::from_value(serde_json::json!({"speedInMegabits": true})).unwrap();
+        assert!(bits.speed_in_megabits);
+        assert_eq!(serde_json::to_value(bits).unwrap()["speedInMegabits"], true);
     }
 
     #[test]

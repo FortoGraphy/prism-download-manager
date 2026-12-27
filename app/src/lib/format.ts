@@ -17,9 +17,19 @@ export function formatBytes(n?: number | null, digits = 1): string {
   return `${v >= 100 ? v.toFixed(0) : v.toFixed(digits)} ${UNITS[i]}`;
 }
 
-export function formatSpeed(bps?: number | null): string {
-  if (!bps) return "—";
-  return `${formatBytes(bps)}/s`;
+/** Rates are stored in bytes/s; Mb/s uses decimal megabits (1 Mb = 1,000,000 bits). */
+export function formatSpeed(bps?: number | null, megabits = false, showZero = false): string {
+  if (bps == null || !Number.isFinite(bps) || bps < 0 || (!showZero && bps === 0)) return "—";
+  if (!megabits) return `${formatBytes(bps)}/s`;
+  const mb = bps * 8 / 1_000_000;
+  if (mb > 0 && mb < 0.001) return "<0.001 Mb/s";
+  return `${Number(mb.toFixed(mb < 1 ? 3 : 1))} Mb/s`;
+}
+
+/** Keep all integer bytes/s representable when editing a limiter in Mb/s. */
+export function formatRateInput(bps: number, megabits: boolean): string {
+  if (bps <= 0) return "";
+  return megabits ? `${Number((bps * 8 / 1_000_000).toFixed(6))} Mb/s` : formatSpeed(bps);
 }
 
 export function formatDuration(secs?: number | null): string {
@@ -99,6 +109,9 @@ export function percent(done: number, total?: number | null): number | null {
 
 /** Parse "5M", "800k", "2.5 MB" etc. into bytes/s (0 on failure). */
 export function parseRate(input: string): number {
+  // Explicit Mb/s is case-sensitive, so the existing MB/s (bytes) syntax stays unchanged.
+  const bits = input.trim().match(/^(\d+(?:\.\d+)?)\s*Mb\/s$/);
+  if (bits) return Math.round(Number(bits[1]) * 1_000_000 / 8);
   const m = input.trim().match(/^(\d+(?:\.\d+)?)\s*([kmg]?)(?:i?b)?(?:\/s)?$/i);
   if (!m) return 0;
   const mult = { "": 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 }[m[2].toLowerCase() as "" | "k" | "m" | "g"];

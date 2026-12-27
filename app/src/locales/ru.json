@@ -1698,5 +1698,6 @@
   "A proxy just for some sites": "Прокси только для некоторых сайтов",
   "List them in Settings › Proxy; everything else connects directly.": "Укажите их здесь: Настройки › Прокси. Всё остальное подключается напрямую.",
   "A tidier list": "Более аккуратный список",
-  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные."
+  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные.",
+  "Speed units": "Единицы скорости"
 }

@@ -1650,5 +1650,6 @@
   "A proxy just for some sites": "শুধু কিছু সাইটের জন্য প্রক্সি",
   "List them in Settings › Proxy; everything else connects directly.": "সেটিংস › প্রক্সি-তে সেগুলোর তালিকা দিন; বাকি সব সরাসরি সংযোগ করে।",
   "A tidier list": "আরও গোছানো তালিকা",
-  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।"
+  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।",
+  "Speed units": "গতির একক"
 }

@@ -1674,5 +1674,6 @@
   "A proxy just for some sites": "Un proxy solo para algunos sitios",
   "List them in Settings › Proxy; everything else connects directly.": "Indícalos en Ajustes › Proxy; todo lo demás se conecta directamente.",
   "A tidier list": "Una lista más ordenada",
-  "Finished downloads can leave the list right away, in Settings › General.": "Las descargas terminadas pueden salir de la lista al instante, en Ajustes › General."
+  "Finished downloads can leave the list right away, in Settings › General.": "Las descargas terminadas pueden salir de la lista al instante, en Ajustes › General.",
+  "Speed units": "Unidades de velocidad"
 }

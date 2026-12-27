@@ -4,7 +4,8 @@ import { useItemDetails } from "../components/useItemDetails";
 import { ConnectionLanes, FileMap, PeerLanes, PieceMap, SpeedChart } from "../components/Visuals";
 import { Icon } from "../design/icons";
 import { actions } from "../lib/actions";
-import { formatBytes, formatClock, formatDate, formatDuration, formatSpeed } from "../lib/format";
+import { formatBytes, formatClock, formatDate, formatDuration } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t, tk } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
 import { connectionsUnknown, displayName, progressOf, statusView } from "../lib/present";
@@ -119,6 +120,7 @@ function ConnectionsTab({ details, done }: { details: ItemDetails | null; done: 
 }
 
 function SpeedTab({ details, id }: { details: ItemDetails | null; id: string }) {
+  const formatSpeed = useSpeedFormatter();
   const progress = useApp((s) => s.progress[id]);
   const ring = useRef(new Ring(120));
   const [, force] = useState(0);
@@ -158,6 +160,7 @@ const Stat = ({ k, v }: { k: string; v: ReactNode }) => (
 );
 
 function InfoTab({ id }: { id: string }) {
+  const formatSpeed = useSpeedFormatter();
   const item = useApp((s) => s.items[id]);
   const progress = useApp((s) => s.progress[id]);
   const cat = useApp((s) => s.categories.find((c) => c.id === item?.category)?.name);
@@ -187,7 +190,7 @@ function InfoTab({ id }: { id: string }) {
       : ([
           [t("Queue"), queue ? displayName(queue) : "—"],
           [t("Connections"), String(item.connections)],
-          [t("Speed limit"), item.speedLimit ? `${formatBytes(item.speedLimit)}/s` : t("None")],
+          [t("Speed limit"), item.speedLimit ? formatSpeed(item.speedLimit) : t("None")],
         ] as [string, ReactNode][])),
     [t("Added"), formatDate(item.addedAt)],
     [t("Finished"), formatDate(item.finishedAt)],

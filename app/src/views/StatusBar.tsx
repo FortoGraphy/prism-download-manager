@@ -4,6 +4,7 @@ import { openMenuAt } from "../components/MenuHost";
 import { patchSettings } from "../lib/actions";
 import { api } from "../lib/api";
 import { formatBytes, formatSpeed } from "../lib/format";
+import { useSpeedFormatter } from "../lib/speedDisplay";
 import { t, tr } from "../lib/i18n";
 import { displayName } from "../lib/present";
 import { isActive, useApp } from "../lib/store";
@@ -13,6 +14,7 @@ import { WHEN_DONE } from "../lib/whenDone";
 
 /** Glass status bar overlaying the bottom of the list. */
 export function StatusBar() {
+  const formatSpeed = useSpeedFormatter();
   const speed = useApp((s) => Object.values(s.progress).reduce((sum, p) => sum + (p.speed || 0), 0));
   const items = useApp((s) => s.items);
   const queues = useApp((s) => s.queues);
@@ -66,7 +68,7 @@ export function StatusBar() {
       {compact && (
         <span className="sb down" data-tip={t("Total download speed")}>
           <Icon name="arrow-down" size={12} strokeWidth={2.2} />
-          <b>{speed ? formatSpeed(speed) : "0 B/s"}</b>
+          <b>{formatSpeed(speed, true)}</b>
         </span>
       )}
       <button type="button" className="sb sb--btn" onClick={(e) => openDownloadsMenu(e.currentTarget)} data-tip={t("Downloads at once")} aria-haspopup="menu">
@@ -109,7 +111,7 @@ export function StatusBar() {
       )}
       <button type="button" className={`sb sb--btn${limiter ? " is-on" : ""}`} onClick={(e) => openLimitMenu(e.currentTarget)} data-tip={t("Speed limit")} data-kbd="Ctrl L">
         <Icon name="speed-limiter" size={12} strokeWidth={2} />
-        {tr("Limit {value}", { value: <b>{limiter ? `${formatBytes(limit)}/s` : t("Off")}</b> })}
+        {tr("Limit {value}", { value: <b>{limiter ? formatSpeed(limit) : t("Off")}</b> })}
       </button>
       {free != null && (
         <span className="sb" data-tip={dir}>
@@ -163,7 +165,8 @@ const DEFAULT_PRESETS = [10 << 20, 2 << 20, 256 << 10];
 /** The Limit button's menu: no limit, or one of the quick limits set in Settings › Speed & queues
  * (the slowest is a "snail mode" that keeps downloads going without taking the line). */
 function openLimitMenu(el: HTMLElement) {
-  const d = useApp.getState().settings?.downloads;
+  const settings = useApp.getState().settings;
+  const d = settings?.downloads;
   if (!d) return;
   const presets = d.speedPresets?.filter((v) => v > 0).length ? d.speedPresets.filter((v) => v > 0) : DEFAULT_PRESETS;
   // The limit set in Settings stays on the list when it isn't one of them.
@@ -172,7 +175,7 @@ function openLimitMenu(el: HTMLElement) {
     void patchSettings({ downloads: limit == null ? { speedLimiterEnabled: false } : { speedLimit: limit, speedLimiterEnabled: true } });
   openMenuAt(el, [
     { label: t("No limit"), checked: !d.speedLimiterEnabled, onSelect: () => pick(null) },
-    ...limits.map((v) => ({ label: `${formatBytes(v)}/s`, checked: d.speedLimiterEnabled && d.speedLimit === v, onSelect: () => pick(v) })),
+    ...limits.map((v) => ({ label: formatSpeed(v, settings?.appearance.speedInMegabits), checked: d.speedLimiterEnabled && d.speedLimit === v, onSelect: () => pick(v) })),
     { separator: true },
     { label: t("Speed limit settings…"), icon: "options", onSelect: () => useUi.getState().openSheet({ kind: "settings", section: "speed" }) },
   ]);

@@ -1626,5 +1626,6 @@
   "A proxy just for some sites": "一部のサイトだけプロキシを使用",
   "List them in Settings › Proxy; everything else connects directly.": "「設定 › プロキシ」で指定します。それ以外は直接接続します。",
   "A tidier list": "すっきりしたリスト",
-  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。",
+  "Speed units": "速度の単位"
 }

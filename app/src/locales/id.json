@@ -1626,5 +1626,6 @@
   "A proxy just for some sites": "Proxy hanya untuk beberapa situs",
   "List them in Settings › Proxy; everything else connects directly.": "Cantumkan di Pengaturan › Proxy; yang lainnya terhubung langsung.",
   "A tidier list": "Daftar yang lebih rapi",
-  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum."
+  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum.",
+  "Speed units": "Satuan kecepatan"
 }
