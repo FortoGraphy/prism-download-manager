@@ -13,6 +13,15 @@
   "Peers": "Máy ngang hàng",
   "No peers connected yet.": "Chưa có máy ngang hàng nào được kết nối.",
   "Pieces {done} / {total}": "Mảnh {done} / {total}",
+  "Pieces": "Mảnh",
+  "High priority": "Ưu tiên cao",
+  "Normal priority": "Ưu tiên bình thường",
+  "Low priority": "Ưu tiên thấp",
+  "Mixed": "Hỗn hợp",
+  "Priority of {name}": "Mức ưu tiên của {name}",
+  "Piece size": "Kích thước mảnh",
+  "Pieces per square": "Số mảnh mỗi ô",
+  "Download complete — all pieces are in.": "Đã tải xong — đã có đủ các mảnh.",
   "Segment {number}": "Phân đoạn {number}",
   "+ {count} more connections": {
     "other": "+ {count} kết nối khác"

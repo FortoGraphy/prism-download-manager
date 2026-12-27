@@ -37,7 +37,7 @@ const LISTENER_MODE: ListenerMode = if cfg!(windows) {
 
 type ManagedTorrentHandle = Arc<ManagedTorrent>;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -186,6 +186,8 @@ pub struct TorrentProgress {
 pub struct TorrentPieces {
     pub total: u32,
     pub done: u32,
+    /// Bytes per piece (the last one can be shorter).
+    pub piece_size: u32,
     /// The pieces in equal runs, in order: the share (0..=1) of each run already downloaded.
     pub map: Vec<f32>,
 }
@@ -566,7 +568,20 @@ impl TorrentEngine {
                 .get((i / 8) as usize)
                 .is_some_and(|b| (b >> (7 - i % 8)) & 1 == 1)
         };
-        Some(piece_map(total, runs, has))
+        let piece_size = self
+            .handle(info_hash)?
+            .with_metadata(|m| m.info.lengths().default_piece_length())
+            .ok()?;
+        Some(TorrentPieces {
+            piece_size,
+            ..piece_map(total, runs, has)
+        })
+    }
+
+    /// How many bytes of each file (by index) are in. None while the torrent is starting.
+    pub fn file_progress(&self, info_hash: &str) -> Option<Vec<u64>> {
+        let files = self.handle(info_hash)?.stats().file_progress;
+        (!files.is_empty()).then_some(files)
     }
 
     /// The peers the torrent is connected to, the ones that sent the most first.
@@ -597,6 +612,41 @@ impl TorrentEngine {
         let handle = self.handle(info_hash).context("unknown torrent")?;
         let files = files.iter().copied().collect();
         self.session.update_only_files(&handle, &files).await
+    }
+
+    /// The order set by [`Self::set_priorities`], if any.
+    pub fn file_order(&self, info_hash: &str) -> Option<Vec<usize>> {
+        self.handle(info_hash)?.file_order()
+    }
+
+    /// Downloads the files `high` (indexes) before the others and `low` after them, from now on;
+    /// files at the same priority go by name. The session doesn't remember it after a restart.
+    pub fn set_priorities(&self, info_hash: &str, high: &[usize], low: &[usize]) -> Result<()> {
+        let handle = self.handle(info_hash).context("unknown torrent")?;
+        let meta = meta_from_handle(&handle).context("the torrent has no metadata yet")?;
+        if let Some(f) = high.iter().chain(low).find(|f| **f >= meta.files.len()) {
+            anyhow::bail!("not a file of this torrent: {f}");
+        }
+        if high.is_empty() && low.is_empty() {
+            return handle.update_file_order(None);
+        }
+        let (high, low): (HashSet<_>, HashSet<_>) = (high.iter().collect(), low.iter().collect());
+        let rank = |f: &TorrentFile| {
+            if high.contains(&f.index) {
+                0
+            } else if low.contains(&f.index) {
+                2
+            } else {
+                1
+            }
+        };
+        let mut files: Vec<_> = meta
+            .files
+            .iter()
+            .map(|f| (rank(f), Path::new(&f.path), f.index))
+            .collect();
+        files.sort_unstable();
+        handle.update_file_order(Some(files.into_iter().map(|(.., index)| index).collect()))
     }
 
     pub async fn pause(&self, info_hash: &str) -> Result<()> {
@@ -733,7 +783,12 @@ fn piece_map(total: u32, runs: usize, has: impl Fn(u32) -> bool) -> TorrentPiece
             0.0
         });
     }
-    TorrentPieces { total, done, map }
+    TorrentPieces {
+        total,
+        done,
+        map,
+        ..Default::default()
+    }
 }
 
 /// Drops the torrents `keep` says no to from the session's saved state (librqbit's

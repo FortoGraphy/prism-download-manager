@@ -22,7 +22,7 @@ export function applyPreviewParams() {
 
   const sel = q.get("select");
   const tab = q.get("tab");
-  if (tab === "connections" || tab === "speed" || tab === "info") ui.setBottom({ bottomTab: tab, bottomOpen: true });
+  if (tab === "files" || tab === "pieces" || tab === "connections" || tab === "speed" || tab === "info") ui.setBottom({ bottomTab: tab, bottomOpen: true });
   const filter = q.get("filter");
   if (filter === "active" || filter === "queued" || filter === "completed" || filter === "failed") ui.setFilter(filter);
   const view = q.get("view");

@@ -18,6 +18,8 @@ import type {
   SegmentInfo,
   Settings,
   Status,
+  TorrentContents,
+  TorrentPriority,
   VideoCapture,
   ZipFile,
 } from "./types";
@@ -277,6 +279,35 @@ function tick() {
   if (progress.length) emit({ type: "progress", payload: progress });
 }
 setInterval(tick, 250);
+
+/** The demo torrent's files, with their share of its size. */
+const demoFiles: { path: string; share: number; priority: TorrentPriority }[] = [
+  { path: "debian-13.1.0-amd64-netinst.iso", share: 0.62, priority: "normal" },
+  { path: "docs/install-guide.pdf", share: 0.06, priority: "high" },
+  { path: "docs/release-notes.pdf", share: 0.02, priority: "normal" },
+  { path: "firmware/firmware-bundle.tar.zst", share: 0.2, priority: "low" },
+  { path: "firmware/firmware-extra.tar.zst", share: 0.1, priority: "skip" },
+];
+
+/** What is in so far, put down to the files by priority as Prism downloads them. */
+function demoContents(item?: DownloadItem): TorrentContents {
+  if (!item) return { files: [], pieces: null };
+  const size = item.size ?? 0;
+  const files = demoFiles.map((f, index) => ({ index, path: f.path, size: Math.round(f.share * size), downloaded: 0, priority: f.priority }));
+  const wanted = files.filter((f) => f.priority !== "skip");
+  let left = (item.downloaded / (size || 1)) * wanted.reduce((n, f) => n + f.size, 0);
+  for (const p of ["high", "normal", "low"])
+    for (const f of wanted.filter((w) => w.priority === p)) {
+      f.downloaded = Math.min(f.size, Math.round(left));
+      left -= f.downloaded;
+    }
+  const pieceSize = 1024 * 1024;
+  const map = files.flatMap((f) => {
+    const n = Math.max(1, Math.round(f.size / pieceSize));
+    return Array.from({ length: n }, (_, i) => (i < Math.floor((f.downloaded / (f.size || 1)) * n) ? 1 : 0));
+  });
+  return { files, pieces: item.status === "completed" ? null : { total: map.length, done: map.filter(Boolean).length, pieceSize, map } };
+}
 
 // ----- commands --------------------------------------------------------------------------
 
@@ -830,6 +861,12 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   torrent_files: async () => ({ meta: await commands.inspect_torrent({}), selected: [0, 2, 3, 4] }),
   set_torrent_files: () => undefined,
+  torrent_contents: ({ id }) => demoContents(items[id as string]),
+  set_torrent_priority: ({ files, priority }) => {
+    const change = files as number[];
+    if (priority === "skip" && demoFiles.every((f, i) => change.includes(i) || f.priority === "skip")) throw new Error("Pick at least one file");
+    for (const i of change) demoFiles[i].priority = priority as TorrentPriority;
+  },
   native_material: () => true,
   media_inspect: async ({ paths }) => {
     await sleep(350);

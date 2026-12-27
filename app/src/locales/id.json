@@ -13,6 +13,15 @@
   "Peers": "Peer",
   "No peers connected yet.": "Belum ada peer yang terhubung.",
   "Pieces {done} / {total}": "Bagian {done} / {total}",
+  "Pieces": "Bagian",
+  "High priority": "Prioritas tinggi",
+  "Normal priority": "Prioritas normal",
+  "Low priority": "Prioritas rendah",
+  "Mixed": "Campuran",
+  "Priority of {name}": "Prioritas {name}",
+  "Piece size": "Ukuran bagian",
+  "Pieces per square": "Bagian per kotak",
+  "Download complete — all pieces are in.": "Unduhan selesai — semua bagian sudah lengkap.",
   "Segment {number}": "Segmen {number}",
   "+ {count} more connections": {
     "other": "+ {count} koneksi lagi"

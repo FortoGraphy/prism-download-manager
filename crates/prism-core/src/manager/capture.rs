@@ -1506,6 +1506,56 @@ impl Core {
         Ok(())
     }
 
+    /// A torrent's files, how much of each is in and its pieces, for the details pane.
+    pub fn torrent_contents(&self, id: &str) -> Result<jobs::TorrentContents> {
+        let item = self.item(id).ok_or_else(|| anyhow!("unknown download"))?;
+        if item.kind != ItemKind::Torrent {
+            return Err(anyhow!("not a torrent"));
+        }
+        Ok(jobs::torrent_contents(self, &item))
+    }
+
+    /// Downloads `files` (indexes) of a torrent before or after its others, or not at all, from
+    /// now on. Kept with the download.
+    pub async fn set_torrent_priority(
+        &self,
+        id: &str,
+        files: Vec<usize>,
+        priority: jobs::TorrentPriority,
+    ) -> Result<()> {
+        // Two changes at once would both start from the same files and one would be lost.
+        let _one = self.0.torrent_priorities.lock().await;
+        let (meta, before) = self.torrent_files(id).await?;
+        if files.is_empty() || files.iter().any(|f| *f >= meta.files.len()) {
+            return Err(anyhow!("not a file of this torrent"));
+        }
+        let before: std::collections::BTreeSet<usize> = before.into_iter().collect();
+        let mut picked = before.clone();
+        if priority == jobs::TorrentPriority::Skip {
+            picked.retain(|f| !files.contains(f));
+        } else {
+            picked.extend(&files);
+        }
+        if picked != before {
+            self.set_torrent_files(id, picked.into_iter().collect())
+                .await?;
+        }
+        self.with_item(id, |i| {
+            let mut p = jobs::FilePriorities::of(i);
+            p.set(&files, priority);
+            if let Some(r) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                r.insert("priorities".into(), serde_json::json!(p));
+            }
+        });
+        // Not in the session yet, or not any more: the job hands them over when it starts.
+        if let Some(hash) = self.item(id).as_ref().and_then(jobs::torrent_hash)
+            && self.0.torrent.get().is_some_and(|e| e.is_managed(&hash))
+        {
+            jobs::apply_priorities(self, id, &hash);
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn add_torrent(
         &self,
