@@ -97,6 +97,7 @@ pub(crate) struct Disc {
     pub(crate) inbound_cable: Option<(String, Instant)>,
     pub(crate) inbound_network: HashMap<String, (String, Instant)>,
     pub(crate) passive: Option<Device>,
+    pub(crate) links: crate::duplex::Links,
 }
 
 /// Our announcement goes out this often (and other devices answer it, so the list stays fresh).
@@ -208,6 +209,13 @@ pub(crate) fn recheck_cable(inner: &Arc<Inner>) {
     for (ip, port, expected) in targets {
         {
             let mut st = inner.st.lock();
+            if expected
+                .as_ref()
+                .and_then(|fp| st.devices.get(fp))
+                .is_some_and(|dev| st.disc.links.for_device(dev).is_some())
+            {
+                continue;
+            }
             let probes = &mut st.disc.last_probe;
             probes.retain(|_, t| t.elapsed() < Duration::from_millis(750));
             if probes.contains_key(&ip) {
@@ -242,6 +250,9 @@ pub(crate) fn recheck_cable(inner: &Arc<Inner>) {
                 Some(info.fingerprint.clone()),
                 false,
             );
+            if info.prism.as_ref().is_some_and(|p| p.duplex) {
+                crate::duplex::offer(&inner, local, &d);
+            }
             inner.upsert_device(d);
         });
     }
@@ -489,6 +500,16 @@ pub(crate) fn refresh_interfaces(inner: &Arc<Inner>) -> bool {
             return false;
         }
         let was_offline = st.status.problem.as_deref() == Some("noNetwork");
+        if st
+            .status
+            .interfaces
+            .iter()
+            .filter(|i| i.direct())
+            .map(|i| i.ip)
+            .ne(now.iter().filter(|i| i.direct()).map(|i| i.ip))
+        {
+            st.disc.links = Default::default();
+        }
         st.disc.inbound_cable = None;
         st.disc.inbound_network.clear();
         st.disc.last_probe.clear();

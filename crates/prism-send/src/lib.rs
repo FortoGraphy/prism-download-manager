@@ -6,6 +6,7 @@
 
 mod client;
 mod discovery;
+mod duplex;
 pub mod fsutil;
 pub mod identity;
 pub mod model;

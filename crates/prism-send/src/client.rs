@@ -32,6 +32,15 @@ fn builder() -> reqwest::ClientBuilder {
 /// connection ends before a single byte of a request (texts and file names travel in the first
 /// one, GHSA-65fm-7m56-7r96).
 pub(crate) fn pinned(id: &Identity, fingerprint: &str) -> anyhow::Result<reqwest::Client> {
+    Ok(builder()
+        .tls_backend_preconfigured(pinned_config(id, fingerprint)?)
+        .build()?)
+}
+
+pub(crate) fn pinned_config(
+    id: &Identity,
+    fingerprint: &str,
+) -> anyhow::Result<rustls::ClientConfig> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cert = rustls::pki_types::CertificateDer::from(id.cert_der.clone());
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(id.key_der.clone().into());
@@ -43,7 +52,7 @@ pub(crate) fn pinned(id: &Identity, fingerprint: &str) -> anyhow::Result<reqwest
             provider,
         }))
         .with_client_auth_cert(vec![cert], key)?;
-    Ok(builder().tls_backend_preconfigured(tls).build()?)
+    Ok(tls)
 }
 
 /// What [`OnlyThis`] says about another certificate, and the code the app shows for it.
@@ -237,23 +246,59 @@ pub(crate) enum Prepared {
     Failed(String),
 }
 
+/// Scoped to one selected endpoint. A broken cable never falls back to Wi-Fi.
+#[derive(Clone)]
+pub(crate) struct TransferClient {
+    pub http: reqwest::Client,
+    channel: Option<crate::duplex::Channel>,
+}
+
+impl TransferClient {
+    pub fn new(inner: &crate::service::Inner, http: reqwest::Client, peer: &Device) -> Self {
+        Self {
+            http,
+            channel: inner.st.lock().disc.links.for_device(peer),
+        }
+    }
+
+    pub async fn send(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, String> {
+        let Some(channel) = &self.channel else {
+            return request.send().await.map_err(|e| net_error(&e));
+        };
+        let request = request.build().map_err(|e| net_error(&e))?;
+        let limit = request.timeout().copied();
+        let send = channel.send(request);
+        if let Some(limit) = limit {
+            tokio::time::timeout(limit, send)
+                .await
+                .map_err(|_| "timeout".to_string())?
+        } else {
+            send.await
+        }
+    }
+}
+
 /// Asks the device to take the files; waits while its user decides.
 pub(crate) async fn prepare(
-    client: &reqwest::Client,
+    client: &TransferClient,
     dev: &Device,
     req: &PrepareUploadRequest,
     pin: Option<&str>,
 ) -> Prepared {
     let mut b = client
+        .http
         .post(url(dev, &format!("{API}/prepare-upload")))
         .json(req)
         .timeout(Duration::from_secs(15 * 60));
     if let Some(p) = pin {
         b = b.query(&[("pin", p)]);
     }
-    let r = match b.send().await {
+    let r = match client.send(b).await {
         Ok(r) => r,
-        Err(e) => return Prepared::Failed(net_error(&e)),
+        Err(e) => return Prepared::Failed(e),
     };
     if dev.https
         && !dev.fingerprint.is_empty()
@@ -279,17 +324,16 @@ pub(crate) async fn prepare(
 
 /// Tells the device the session is over (no session yet: the question we asked is withdrawn).
 pub(crate) async fn cancel(
-    client: &reqwest::Client,
+    client: &TransferClient,
     dev: &Device,
     session: Option<&str>,
 ) -> Result<(), String> {
-    let mut b = client.post(url(dev, &format!("{API}/cancel")));
+    let mut b = client.http.post(url(dev, &format!("{API}/cancel")));
     if let Some(s) = session {
         b = b.query(&[("sessionId", s)]);
     }
-    b.timeout(Duration::from_secs(3))
-        .send()
+    client
+        .send(b.timeout(Duration::from_secs(3)))
         .await
         .map(|_| ())
-        .map_err(|e| net_error(&e))
 }

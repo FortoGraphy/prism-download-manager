@@ -80,6 +80,7 @@ pub(crate) struct InFile {
 }
 
 pub(crate) struct Incoming {
+    pub receiver: Option<uuid::Uuid>,
     pub id: String,
     pub ip: IpAddr,
     pub peer: PeerRef,
@@ -643,6 +644,7 @@ pub(crate) fn our_info(st: &State, announce: Option<bool>) -> DeviceInfo {
         prism: Some(PrismCaps {
             version: PRISM_EXTENSION,
             parts: true,
+            duplex: true,
         }),
     }
 }
@@ -834,11 +836,11 @@ impl SendService {
             });
             st.cfg = cfg.clone();
         }
-        let router = crate::server::router(self.inner.clone());
+        let inner = self.inner.clone();
         tokio::spawn(crate::server::serve(
             listener,
             acceptor,
-            router,
+            inner,
             cancel.clone(),
         ));
         {
@@ -874,7 +876,15 @@ impl SendService {
                 .transfers
                 .iter()
                 .filter(|(_, t)| !t.info.state.is_over())
-                .map(|(id, t)| (id.clone(), t.remote.clone()))
+                .map(|(id, t)| {
+                    (
+                        id.clone(),
+                        t.remote.clone().filter(|(dev, _)| {
+                            // Closing a receive session already withdraws that session's transfers.
+                            st.disc.links.for_device(dev).is_none()
+                        }),
+                    )
+                })
                 .collect();
             let incoming = st.incoming.take();
             for w in st.pin_waiters.drain() {
@@ -899,7 +909,11 @@ impl SendService {
             if let Some((dev, session)) = remote {
                 let _ = tokio::time::timeout(
                     Duration::from_secs(2),
-                    crate::client::cancel(&run.client, &dev, Some(&session)),
+                    crate::client::cancel(
+                        &crate::client::TransferClient::new(&self.inner, run.client.clone(), &dev),
+                        &dev,
+                        Some(&session),
+                    ),
                 )
                 .await;
             }
@@ -1036,6 +1050,9 @@ impl SendService {
         let Some(d) = self.inner.st.lock().endpoint(id, expected_ip).cloned() else {
             return false;
         };
+        if self.inner.st.lock().disc.links.for_device(&d).is_some() {
+            return true;
+        }
         let Ok(ip) = d.ip.parse() else {
             return false;
         };
@@ -1148,6 +1165,7 @@ impl SendService {
             let mut st = self.inner.st.lock();
             st.devices.remove(id);
             st.fallback.remove(id);
+            st.disc.links.forget(id);
         }
         self.inner.emit_devices();
     }
@@ -1226,14 +1244,22 @@ impl SendService {
             if let Some((dev, session)) = remote {
                 let _ = tokio::time::timeout(
                     Duration::from_secs(3),
-                    crate::client::cancel(&client, &dev, Some(&session)),
+                    crate::client::cancel(
+                        &crate::client::TransferClient::new(&self.inner, client, &dev),
+                        &dev,
+                        Some(&session),
+                    ),
                 )
                 .await;
             } else if let Some(dev) = waiting_at {
                 // Still asking: the other device closes its question.
                 let _ = tokio::time::timeout(
                     Duration::from_secs(3),
-                    crate::client::cancel(&client, &dev, None),
+                    crate::client::cancel(
+                        &crate::client::TransferClient::new(&self.inner, client, &dev),
+                        &dev,
+                        None,
+                    ),
                 )
                 .await;
             }

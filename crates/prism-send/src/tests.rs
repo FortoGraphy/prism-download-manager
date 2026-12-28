@@ -864,3 +864,215 @@ async fn direct_heartbeat_proves_identity_and_never_sends_files() {
     a.svc.stop().await;
     b.svc.stop().await;
 }
+
+// Only the desktop can dial. The laptop never learns the desktop's listening
+// port, so its file must travel on the authenticated receive session.
+async fn one_way(laptop: &mut Node, desktop: &Node) -> Device {
+    let ip = std::net::Ipv4Addr::LOCALHOST;
+    let (client, _) = desktop.svc.inner.running().unwrap();
+    let info = crate::client::cable_info(&client, ip.into(), laptop.port())
+        .await
+        .unwrap();
+    let peer = crate::service::device_from(
+        &info,
+        ip.into(),
+        laptop.port(),
+        true,
+        Some(info.fingerprint.clone()),
+        false,
+    );
+    desktop.svc.inner.upsert_device(peer.clone());
+    crate::duplex::offer(&desktop.svc.inner, ip, &peer);
+    let id = desktop.fingerprint();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            if let Some(d) = laptop.svc.devices().into_iter().find(|d| {
+                d.id == id
+                    && laptop
+                        .svc
+                        .inner
+                        .st
+                        .lock()
+                        .disc
+                        .links
+                        .for_device(d)
+                        .is_some()
+            }) {
+                assert_ne!(d.port, desktop.port());
+                return d;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the desktop did not offer its receiver")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duplex_both_pcs_send_and_receive_with_only_one_dialer() {
+    let mut a = node("Laptop", |_| {}).await;
+    let mut b = node("Desktop", |_| {}).await;
+    let peer = one_way(&mut a, &b).await;
+    let addr = vec![peer.ip.clone()];
+    let mut wrong = peer.clone();
+    wrong.ip = "169.254.1.23".into();
+    assert!(
+        a.svc
+            .inner
+            .st
+            .lock()
+            .disc
+            .links
+            .for_device(&wrong)
+            .is_none()
+    );
+    wrong = peer.clone();
+    wrong.fingerprint = "someone else".into();
+    assert!(
+        a.svc
+            .inner
+            .st
+            .lock()
+            .disc
+            .links
+            .for_device(&wrong)
+            .is_none()
+    );
+    assert_eq!(
+        a.svc.routes(&b.fingerprint()).await.network.as_ref(),
+        Some(&peer.ip)
+    );
+    assert_eq!(
+        b.svc.routes(&a.fingerprint()).await.network.as_ref(),
+        Some(&peer.ip)
+    );
+    let source = tempfile::tempdir().unwrap();
+    let file = source.path().join("from-laptop.bin");
+    let back = source.path().join("from-desktop.bin");
+    write(&file, &noise(33 * 1024 * 1024, 123));
+    write(&back, &noise(144444, 56));
+    let out = a
+        .svc
+        .send_selected(
+            &[b.fingerprint()],
+            &addr,
+            vec![SendItem::Path(file.clone())],
+        )
+        .unwrap();
+    let rev = b
+        .svc
+        .send_selected(
+            &[a.fingerprint()],
+            &addr,
+            vec![SendItem::Path(back.clone())],
+        )
+        .unwrap();
+    let request = b.request().await;
+    let reverse = a.request().await;
+    assert!(!b.folder.join("from-laptop.bin").exists());
+    b.svc.respond(&request.id, true, None);
+    a.svc.respond(&reverse.id, true, None);
+    let sent = a.transfer_over(&out[0]).await;
+    assert_eq!(sent.state, TransferState::Done, "{sent:?}");
+    assert!(sent.fast);
+    assert_eq!(b.transfer_over(&rev[0]).await.state, TransferState::Done);
+    assert_eq!(sha(&file), sha(&b.folder.join("from-laptop.bin")));
+    assert_eq!(sha(&back), sha(&a.folder.join("from-desktop.bin")));
+    b.svc.stop().await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while a.svc.inner.st.lock().disc.links.for_device(&peer).is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    a.svc.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duplex_preserves_pin_decline_and_withdrawal() {
+    let mut a = node("Laptop", |_| {}).await;
+    let mut b = node("Desktop", |c| c.pin = Some("1234".into())).await;
+    let peer = one_way(&mut a, &b).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("private.txt");
+    write(&f, b"must not arrive");
+    for withdraw in [false, true] {
+        let out = a
+            .svc
+            .send_selected(
+                std::slice::from_ref(&peer.id),
+                std::slice::from_ref(&peer.ip),
+                vec![SendItem::Path(f.clone())],
+            )
+            .unwrap();
+        a.wait("PIN", |e| {
+            matches!(e, SendEvent::NeedPin { wrong: false, .. }).then_some(())
+        })
+        .await;
+        a.svc.provide_pin(&out[0], Some("1234".into()));
+        let req = b.request().await;
+        if withdraw {
+            a.svc.cancel(&out[0]).await;
+            b.wait("withdrawal", |e| {
+                matches!(e, SendEvent::RequestClosed { id, .. } if id==&req.id).then_some(())
+            })
+            .await;
+            assert_eq!(
+                a.transfer_over(&out[0]).await.state,
+                TransferState::Cancelled
+            );
+        } else {
+            b.svc.respond(&req.id, false, None);
+            assert_eq!(
+                a.transfer_over(&out[0]).await.state,
+                TransferState::Declined
+            );
+        }
+        assert!(!b.folder.join("private.txt").exists());
+    }
+    a.svc.stop().await;
+    b.svc.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duplex_disconnect_closes_the_prompt_and_can_reconnect() {
+    let mut a = node("Laptop", |_| {}).await;
+    let mut b = node("Desktop", |_| {}).await;
+    let peer = one_way(&mut a, &b).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("again.txt");
+    write(&f, b"reconnected");
+    let send = |svc: &SendService| {
+        svc.send_selected(
+            std::slice::from_ref(&peer.id),
+            std::slice::from_ref(&peer.ip),
+            vec![SendItem::Path(f.clone())],
+        )
+        .unwrap()
+    };
+    let first = send(&a.svc);
+    let req = b.request().await;
+    a.svc.inner.st.lock().disc.links = Default::default();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        b.wait("closed", |e| {
+            matches!(e, SendEvent::RequestClosed { id, .. } if id==&req.id).then_some(())
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        a.transfer_over(&first[0]).await.state,
+        TransferState::Failed
+    );
+    assert!(!b.folder.join("again.txt").exists());
+    one_way(&mut a, &b).await;
+    let next = send(&a.svc);
+    let req = b.request().await;
+    b.svc.respond(&req.id, true, None);
+    assert_eq!(a.transfer_over(&next[0]).await.state, TransferState::Done);
+    assert_eq!(sha(&f), sha(&b.folder.join("again.txt")));
+    a.svc.stop().await;
+    b.svc.stop().await;
+}

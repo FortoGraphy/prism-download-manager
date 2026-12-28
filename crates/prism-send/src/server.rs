@@ -31,6 +31,7 @@ type Svc = Arc<Inner>;
 /// Who is on the other end of a connection.
 #[derive(Clone, Debug)]
 pub(crate) struct Conn {
+    pub receiver: Option<uuid::Uuid>,
     pub ip: IpAddr,
     /// Fingerprint of the certificate the other device showed, if it showed one.
     pub fingerprint: Option<String>,
@@ -98,7 +99,7 @@ pub(crate) fn tls_acceptor(id: &Identity) -> anyhow::Result<TlsAcceptor> {
         .with_safe_default_protocol_versions()?
         .with_client_cert_verifier(Arc::new(AnyClientCert(provider)))
         .with_single_cert(vec![cert], key)?;
-    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec(), crate::duplex::PROTOCOL.to_vec()];
     Ok(TlsAcceptor::from(Arc::new(cfg)))
 }
 
@@ -106,9 +107,10 @@ pub(crate) fn tls_acceptor(id: &Identity) -> anyhow::Result<TlsAcceptor> {
 pub(crate) async fn serve(
     listener: TcpListener,
     tls: TlsAcceptor,
-    router: Router,
+    inner: Svc,
     cancel: CancellationToken,
 ) {
+    let router = router(inner.clone());
     let mut conns = tokio::task::JoinSet::new();
     loop {
         let (tcp, peer) = tokio::select! {
@@ -126,6 +128,7 @@ pub(crate) async fn serve(
         let _ = tcp.set_nodelay(true);
         let tls = tls.clone();
         let router = router.clone();
+        let inner = inner.clone();
         conns.spawn(async move {
             let stream = match tokio::time::timeout(Duration::from_secs(10), tls.accept(tcp)).await
             {
@@ -139,9 +142,16 @@ pub(crate) async fn serve(
                 .and_then(|c| c.first())
                 .map(|c| fingerprint(c.as_ref()));
             let conn = Conn {
+                receiver: None,
                 ip: canonical(peer.ip()),
                 fingerprint: fp,
             };
+            if stream.get_ref().1.alpn_protocol() == Some(crate::duplex::PROTOCOL) {
+                if let Some(fp) = conn.fingerprint {
+                    let _ = crate::duplex::accept(inner, stream, fp).await;
+                }
+                return;
+            }
             let svc = hyper_util::service::TowerToHyperService::new(router.layer(Extension(conn)));
             let io = hyper_util::rt::TokioIo::new(stream);
             if let Err(e) = hyper::server::conn::http1::Builder::new()
@@ -165,17 +175,22 @@ fn canonical(ip: IpAddr) -> IpAddr {
 }
 
 pub(crate) fn router(svc: Svc) -> Router {
-    Router::new()
+    transfers()
         .route("/api/localsend/v2/register", post(register))
         .route("/api/localsend/v1/register", post(register))
-        .route("/api/localsend/v2/info", get(info))
         .route("/api/localsend/v1/info", get(info))
+        .with_state(svc)
+}
+
+/// Only the Send protocol is available on the peer's receive session.
+pub(crate) fn transfers() -> Router<Svc> {
+    Router::new()
+        .route("/api/localsend/v2/info", get(info))
         .route("/api/localsend/v2/prepare-upload", post(prepare_upload))
         .route("/api/localsend/v2/upload", post(upload))
         .route("/api/localsend/v2/cancel", post(cancel))
         .route("/api/prism/v1/upload-part", post(upload_part))
         .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
-        .with_state(svc)
 }
 
 fn status(code: StatusCode, msg: &str) -> Response {
@@ -325,6 +340,7 @@ async fn prepare_upload(
         let auto = verified && dev.favourite && enough;
         let cancel = CancellationToken::new();
         st.incoming = Some(Incoming {
+            receiver: conn.receiver,
             id: id.clone(),
             ip: conn.ip,
             peer: peer.clone(),
@@ -338,7 +354,10 @@ async fn prepare_upload(
     };
     let request = {
         let st = svc.st.lock();
-        let mut r = request_of(st.incoming.as_ref().unwrap());
+        let Some(inc) = st.incoming.as_ref().filter(|inc| inc.id == id) else {
+            return status(StatusCode::FORBIDDEN, "Request closed");
+        };
+        let mut r = request_of(inc);
         r.verified = verified;
         r
     };
@@ -510,7 +529,7 @@ fn claim(
     else {
         return Err(status(StatusCode::FORBIDDEN, "Invalid session"));
     };
-    if inc.ip != conn.ip {
+    if inc.ip != conn.ip || inc.receiver != conn.receiver {
         return Err(status(StatusCode::FORBIDDEN, "Invalid token or IP address"));
     }
     let folder = inc.folder.clone();
@@ -886,31 +905,60 @@ async fn cancel(
 ) -> Response {
     let inc = {
         let mut st = svc.st.lock();
-        match (&q.session_id, st.incoming.as_ref()) {
+        match (
+            &q.session_id,
+            st.incoming
+                .as_ref()
+                .filter(|inc| inc.receiver == conn.receiver),
+        ) {
             (Some(s), Some(i)) if &i.id == s && i.ip == conn.ip => st.incoming.take(),
             // Older apps cancel without a session id.
             (None, Some(i)) if i.ip == conn.ip => st.incoming.take(),
             _ => None,
         }
     };
-    if let Some(mut inc) = inc {
-        inc.cancel.cancel();
-        if let Some(d) = inc.decide.take() {
-            let _ = d.send(Decision::Decline);
-            svc.emit(SendEvent::RequestClosed {
-                id: inc.id.clone(),
-                reason: "cancelled".into(),
-            });
-        }
-        crate::service::remove_unfinished(&inc);
-        if inc.accepted {
-            svc.set_transfer(&inc.id, |t| t.cancel.cancel());
-            svc.finish(
-                &inc.id,
-                TransferState::Cancelled,
-                Some("cancelledByOther".into()),
-            );
-        }
+    if let Some(inc) = inc {
+        withdraw(&svc, inc);
     }
     StatusCode::OK.into_response()
+}
+
+/// A closed receive session must not leave a pending dialog or a busy slot.
+/// Ordinary connections and a newer session for the same IP are independent.
+pub(crate) fn receive_ended(svc: &Svc, receiver: uuid::Uuid) {
+    let inc = {
+        let mut st = svc.st.lock();
+        if st
+            .incoming
+            .as_ref()
+            .is_some_and(|i| i.receiver == Some(receiver))
+        {
+            st.incoming.take()
+        } else {
+            None
+        }
+    };
+    if let Some(inc) = inc {
+        withdraw(svc, inc);
+    }
+}
+
+fn withdraw(svc: &Svc, mut inc: Incoming) {
+    inc.cancel.cancel();
+    if let Some(d) = inc.decide.take() {
+        let _ = d.send(Decision::Decline);
+        svc.emit(SendEvent::RequestClosed {
+            id: inc.id.clone(),
+            reason: "cancelled".into(),
+        });
+    }
+    crate::service::remove_unfinished(&inc);
+    if inc.accepted {
+        svc.set_transfer(&inc.id, |t| t.cancel.cancel());
+        svc.finish(
+            &inc.id,
+            TransferState::Cancelled,
+            Some("cancelledByOther".into()),
+        );
+    }
 }

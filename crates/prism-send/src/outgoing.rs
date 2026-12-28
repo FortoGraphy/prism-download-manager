@@ -159,6 +159,7 @@ async fn run(
         }
     }
 
+    let http = client::TransferClient::new(&inner, http, &dev);
     // Ask; a PIN may be needed (and may be wrong).
     let mut pin: Option<String> = None;
     let accepted = loop {
@@ -298,7 +299,7 @@ async fn run(
 
 #[allow(clippy::too_many_arguments)]
 async fn send_file(
-    http: &reqwest::Client,
+    http: &client::TransferClient,
     dev: &Device,
     session: &str,
     f: &OutFile,
@@ -357,7 +358,7 @@ async fn send_file(
 
 #[allow(clippy::too_many_arguments)]
 async fn upload(
-    http: &reqwest::Client,
+    http: &client::TransferClient,
     dev: &Device,
     session: &str,
     f: &OutFile,
@@ -410,13 +411,14 @@ async fn upload(
         q.push(("length", len.to_string()));
     }
     let mut rb = http
+        .http
         .post(client::url(dev, &path))
         .query(&q)
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream");
     if f.text.is_none() {
         rb = rb.header(reqwest::header::CONTENT_LENGTH, len);
     }
-    let send = rb.body(body).send();
+    let send = http.send(rb.body(body));
     let result = tokio::select! {
         _ = cancel.cancelled() => Err("cancelled".to_string()),
         r = send => match r {
@@ -426,7 +428,7 @@ async fn upload(
                 403 | 409 => "otherDeviceError",
                 _ => "otherDeviceError",
             }.to_string()),
-            Err(e) => Err(client::net_error(&e)),
+            Err(e) => Err(e),
         },
     };
     if result.is_err() {
