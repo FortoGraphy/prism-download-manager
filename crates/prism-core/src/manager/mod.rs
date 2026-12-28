@@ -1995,6 +1995,14 @@ fn forget_credentials(item: &mut DownloadItem) {
     let Some(req) = item.request.as_mut().and_then(|r| r.as_object_mut()) else {
         return;
     };
+    // A video keeps its page's session in `context`.
+    if let Some(context) = req.get_mut("context").and_then(|c| c.as_object_mut()) {
+        drop_credentials(context);
+    }
+    drop_credentials(req);
+}
+
+fn drop_credentials(req: &mut serde_json::Map<String, serde_json::Value>) {
     for key in ["cookies", "auth"] {
         req.remove(key);
     }
@@ -2054,6 +2062,29 @@ mod torrent_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Also a video's, which keeps its page's session in `context`.
+    #[test]
+    fn a_finished_download_keeps_no_credentials() {
+        let mut item = DownloadItem {
+            request: Some(serde_json::json!({
+                "cookies": "sid=1", "auth": {"username": "u", "password": "p"},
+                "headers": [["Authorization", "Bearer x"], ["Accept", "*/*"]],
+                "pageUrl": "https://e.com/v",
+                "context": {"cookies": "sid=1", "userAgent": "Test", "headers": [["Cookie", "sid=1"]]},
+            })),
+            ..Default::default()
+        };
+        forget_credentials(&mut item);
+        assert_eq!(
+            item.request.unwrap(),
+            serde_json::json!({
+                "headers": [["Accept", "*/*"]],
+                "pageUrl": "https://e.com/v",
+                "context": {"userAgent": "Test", "headers": []},
+            })
+        );
+    }
 
     /// The shown speed changes once a second and doesn't jump, but starts and stops at once.
     #[test]
