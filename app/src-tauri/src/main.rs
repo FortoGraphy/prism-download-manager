@@ -385,6 +385,7 @@ fn main() {
             send::send_update,
             send::send_set_favourite,
             send::send_refresh,
+            send::send_check_route,
             send::send_add_device,
             send::send_remove_device,
             send::send_items,

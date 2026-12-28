@@ -798,3 +798,69 @@ async fn only_a_proof_makes_a_favourite_and_moves_it() {
     let d = entry(&v, &fp).unwrap();
     assert!(d.favourite && d.verified && d.port == t.port(), "{d:?}");
 }
+
+#[tokio::test]
+async fn chosen_path_is_checked_in_both_directions_and_carries_the_file() {
+    let mut a = node("A", |_| {}).await;
+    let mut b = node("B", |_| {}).await;
+    let peer = a.add(&b).await;
+    let ids = [peer.id.clone()];
+    let urls = a.svc.routes(&peer.id).await;
+    assert_eq!(urls.network.as_deref(), Some(peer.ip.as_str()));
+    assert!(urls.ethernet.is_none());
+    assert_eq!(
+        b.svc
+            .routes(&a.fingerprint())
+            .await
+            .incoming_network
+            .as_deref(),
+        Some("127.0.0.1")
+    );
+    let bad = a.svc.send_selected(
+        &ids,
+        &["169.254.20.7".into()],
+        vec![SendItem::Text("test".into())],
+    );
+    assert_eq!(bad.unwrap_err(), "routeChanged");
+    assert!(a.svc.transfers().is_empty());
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("test.bin");
+    write(&path, &noise(100_000, 1));
+    let sent = a
+        .svc
+        .send_selected(
+            &ids,
+            std::slice::from_ref(&peer.ip),
+            vec![SendItem::Path(path.clone())],
+        )
+        .unwrap();
+    let req = b.request().await;
+    b.svc.respond(&req.id, true, None);
+    let out = a.transfer_over(&sent[0]).await;
+    assert_eq!(out.state, TransferState::Done);
+    assert_eq!(out.peer_ip, peer.ip);
+    assert_eq!(b.transfer_over(&req.id).await.state, TransferState::Done);
+    assert_eq!(sha(&path), sha(&b.folder.join("test.bin")));
+    a.svc.stop().await;
+    b.svc.stop().await;
+}
+
+#[tokio::test]
+async fn direct_heartbeat_proves_identity_and_never_sends_files() {
+    let a = node("Sender", |_| {}).await;
+    let b = node("Receiver", |_| {}).await;
+    let (client, _) = a.svc.inner.running().unwrap();
+    let result = crate::client::cable_info(&client, "127.0.0.1".parse().unwrap(), b.port())
+        .await
+        .unwrap();
+    assert_eq!(result.fingerprint, b.fingerprint());
+    assert!(b.svc.devices().is_empty());
+    let peer = a.add(&b).await;
+    assert!(a.svc.check_route(&peer.id, &peer.ip).await);
+    assert!(!a.svc.check_route(&peer.id, "169.254.20.1").await);
+    assert!(!a.svc.check_route("other", &peer.ip).await);
+    assert!(a.svc.transfers().is_empty());
+    assert!(b.svc.transfers().is_empty());
+    a.svc.stop().await;
+    b.svc.stop().await;
+}

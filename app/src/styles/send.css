@@ -51,6 +51,26 @@
 .sdevs__add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .sdevs__add small { grid-column: 1 / -1; font-size: 11.5px; }
 .sdevs__list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding: 2px; }
+.sdevice-pair {
+  border-radius: 12px; padding: 2px; background: var(--control-bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.sdevice-pair .sdevice.on { box-shadow: none; }
+.sdevice-routes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 6px; }
+.sdevice-routes button {
+  font: inherit; color: inherit; border: 0; border-radius: 8px; cursor: pointer;
+  background: color-mix(in srgb, var(--text-secondary) 7%, transparent);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 7px 3px;
+}
+.sdevice-routes button:hover { background: var(--state-hover); }
+.sdevice-routes button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.sdevice-routes b { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; }
+.sdevice-routes i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-tertiary); }
+.sdevice-routes [data-connected="true"] i { background: var(--success); }
+.sdevice-routes small { font-size: 11px; line-height: 1.35; color: var(--text-secondary); overflow-wrap: anywhere; }
 .sdevice {
   display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 48px;
   padding-block: 6px; padding-inline: 8px 10px; border-radius: 11px; cursor: pointer; outline-offset: 1px;

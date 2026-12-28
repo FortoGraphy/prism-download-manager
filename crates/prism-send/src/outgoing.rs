@@ -41,6 +41,7 @@ pub(crate) fn start(inner: Arc<Inner>, dev: Device, items: Vec<SendItem>) -> Str
     let info = TransferInfo {
         id: id.clone(),
         direction: Direction::Out,
+        peer_ip: dev.ip.clone(),
         device: peer_ref(&dev),
         state: TransferState::Preparing,
         files: Vec::new(),

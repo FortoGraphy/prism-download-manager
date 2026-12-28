@@ -34,5 +34,8 @@ network-interface = "2"
 fs4 = { version = "1.1", features = ["sync"] }
 getrandom = "0.4"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
 [dev-dependencies]
 tempfile = { workspace = true }

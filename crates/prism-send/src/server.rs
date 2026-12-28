@@ -193,6 +193,9 @@ async fn register(
     let port = info.port.unwrap_or(DEFAULT_PORT);
     let https = info.protocol.unwrap_or_default() == Scheme::Https;
     let d = device_from(&info, conn.ip, port, https, conn.fingerprint.clone(), false);
+    if let Some(fp) = conn.fingerprint {
+        svc.note_request(fp, conn.ip);
+    }
     svc.heard_of(d);
     let mut ours = svc.our_info(None);
     ours.port = None;
@@ -200,7 +203,10 @@ async fn register(
     Json(ours).into_response()
 }
 
-async fn info(State(svc): State<Svc>) -> Response {
+async fn info(State(svc): State<Svc>, Extension(conn): Extension<Conn>) -> Response {
+    if let Some(fp) = conn.fingerprint {
+        svc.note_request(fp, conn.ip);
+    }
     let mut ours = svc.our_info(None);
     ours.port = None;
     ours.protocol = None;
@@ -406,6 +412,7 @@ async fn prepare_upload(
     let info = TransferInfo {
         id: id.clone(),
         direction: Direction::In,
+        peer_ip: conn.ip.to_string(),
         device: peer,
         state: TransferState::Sending,
         files,

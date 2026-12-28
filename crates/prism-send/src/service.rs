@@ -115,6 +115,8 @@ pub(crate) struct State {
     pub identity: Option<Identity>,
     pub status: Status,
     pub devices: HashMap<String, Device>,
+    // A second, certificate-verified address for the same device while a cable is preferred.
+    fallback: HashMap<String, Device>,
     pub incoming: Option<Incoming>,
     pub transfers: HashMap<String, Transfer>,
     pub order: Vec<String>,
@@ -139,6 +141,20 @@ const FORGET_AFTER: Duration = Duration::from_secs(75);
 const HISTORY_FILE: &str = "history.json";
 const HISTORY_MAX: usize = 100;
 
+fn link_local(d: &Device) -> bool {
+    d.ip.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_link_local())
+}
+
+impl State {
+    fn endpoint(&self, id: &str, ip: &str) -> Option<&Device> {
+        self.devices
+            .get(id)
+            .into_iter()
+            .chain(self.fallback.get(id))
+            .find(|d| d.ip == ip && d.verified && d.https && d.fingerprint == id)
+    }
+}
+
 impl Inner {
     pub fn emit(&self, e: SendEvent) {
         let _ = self.events.send(e);
@@ -154,6 +170,71 @@ impl Inner {
         self.emit(SendEvent::Status(s));
     }
 
+    // Only a TLS request identifies the remote peer. Never offer this as an
+    // outbound endpoint without a successful request in the other direction.
+    pub(crate) fn note_request(&self, fp: String, ip: IpAddr) {
+        let mut st = self.st.lock();
+        let now = Instant::now();
+        if matches!(ip, IpAddr::V4(v) if v.is_link_local()) {
+            if !st.status.interfaces.iter().any(net::Interface::direct)
+                || st
+                    .identity
+                    .as_ref()
+                    .is_some_and(|own| own.fingerprint == fp)
+            {
+                return;
+            }
+            let first = st
+                .disc
+                .inbound_cable
+                .as_ref()
+                .is_none_or(|(id, t)| *id != fp || t.elapsed() >= Duration::from_secs(7));
+            st.disc.inbound_cable = Some((fp.clone(), now));
+            let changed = !st.devices.contains_key(&fp)
+                && st
+                    .disc
+                    .passive
+                    .as_ref()
+                    .is_none_or(|p| p.id != fp || p.ip != ip.to_string());
+            if changed {
+                st.disc.passive = Some(Device {
+                    id: fp.clone(),
+                    fingerprint: fp.clone(),
+                    alias: ip.to_string(),
+                    model: None,
+                    device_type: DeviceType::Desktop,
+                    ip: ip.to_string(),
+                    port: DEFAULT_PORT,
+                    https: true,
+                    verified: true,
+                    prism: true,
+                    favourite: false,
+                    manual: false,
+                    last_seen: now_ms(),
+                });
+            }
+            drop(st);
+            if changed {
+                self.emit_devices();
+            }
+            if first {
+                self.emit(SendEvent::RouteChanged(fp));
+            }
+        } else {
+            let seen = &mut st.disc.inbound_network;
+            seen.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(12));
+            if seen.len() < 64 || seen.contains_key(&fp) {
+                let address = ip.to_string();
+                let changed = seen.get(&fp).is_none_or(|(old, _)| *old != address);
+                seen.insert(fp.clone(), (address, now));
+                drop(st);
+                if changed {
+                    self.emit(SendEvent::RouteChanged(fp));
+                }
+            }
+        }
+    }
+
     pub fn emit_devices(&self) {
         let list = self.devices();
         self.emit(SendEvent::Devices(list));
@@ -162,6 +243,11 @@ impl Inner {
     pub fn devices(&self) -> Vec<Device> {
         let st = self.st.lock();
         let mut v: Vec<Device> = st.devices.values().cloned().collect();
+        if let Some(peer) = &st.disc.passive
+            && !st.devices.contains_key(&peer.id)
+        {
+            v.push(peer.clone());
+        }
         v.sort_by(|a, b| {
             b.favourite
                 .cmp(&a.favourite)
@@ -194,6 +280,44 @@ impl Inner {
             {
                 return o.clone();
             }
+            // Never let an announcement alone redirect a verified peer. Keep the
+            // other proven address warm so an unplug needs no new discovery cycle.
+            if let Some(o) = &old
+                && o.verified
+                && d.verified
+                && o.https
+                && d.https
+                && !d.fingerprint.is_empty()
+                && o.fingerprint == d.fingerprint
+                && st.status.interfaces.iter().any(net::Interface::direct)
+            {
+                match (link_local(o), link_local(&d)) {
+                    (true, false)
+                        if !d.manual
+                            && o.last_seen >= now_ms() - FORGET_AFTER.as_millis() as i64 =>
+                    {
+                        d.favourite = is_favourite(&st.cfg, &d);
+                        d.manual |= st.fallback.get(&key).is_some_and(|prev| prev.manual);
+                        let changed = st
+                            .fallback
+                            .get(&key)
+                            .is_none_or(|old| old.ip != d.ip || old.port != d.port);
+                        st.fallback.insert(key.clone(), d);
+                        drop(st);
+                        if changed {
+                            self.emit(SendEvent::RouteChanged(key));
+                        }
+                        return o.clone();
+                    }
+                    (false, true) => {
+                        st.fallback.insert(key.clone(), o.clone());
+                    }
+                    _ => {}
+                }
+            }
+            if !link_local(&d) {
+                st.fallback.remove(&key);
+            }
             if let Some(o) = &old {
                 d.manual |= o.manual;
                 d.verified |= o.verified;
@@ -213,6 +337,7 @@ impl Inner {
                 o.alias != d.alias
                     || o.ip != d.ip
                     || o.port != d.port
+                    || o.verified != d.verified
                     || o.prism != d.prism
                     || o.https != d.https
                     || o.favourite != d.favourite
@@ -228,6 +353,32 @@ impl Inner {
     /// Adds a device that only said who it is. Over HTTPS it's then asked to prove it: that is
     /// what moves a known device to its new address.
     pub fn heard_of(self: &Arc<Self>, d: Device) -> Device {
+        // An incoming request proves only the inbound direction. Ask the peer
+        // over HTTPS before offering its cable address as a destination.
+        if link_local(&d) && d.https {
+            if d.verified {
+                let mut st = self.st.lock();
+                if let Some(p) = &mut st.disc.passive
+                    && p.id == d.id
+                    && p.alias != d.alias
+                {
+                    p.alias = d.alias.clone();
+                    drop(st);
+                    self.emit_devices();
+                }
+            }
+            if self
+                .st
+                .lock()
+                .status
+                .interfaces
+                .iter()
+                .any(net::Interface::direct)
+            {
+                crate::discovery::ask_for_proof(self, &d);
+            }
+            return d;
+        }
         let known = self.upsert_device(d.clone());
         let proven = known.verified && known.ip == d.ip && known.port == d.port;
         if d.https && !d.verified && !proven {
@@ -237,12 +388,45 @@ impl Inner {
     }
 
     pub fn forget_stale_devices(&self) {
-        let cutoff = now_ms() - FORGET_AFTER.as_millis() as i64;
+        let now = now_ms();
+        let cutoff = now - FORGET_AFTER.as_millis() as i64;
+        // Allow three missed two-second heartbeats before retiring a cable address.
+        let cable_cutoff = now - 7_000;
         let removed = {
             let mut st = self.st.lock();
-            let before = st.devices.len();
-            st.devices.retain(|_, d| d.manual || d.last_seen >= cutoff);
-            before != st.devices.len()
+            let connected = st.status.interfaces.iter().any(net::Interface::direct);
+            let expired = st.disc.passive.as_ref().is_some_and(|p| {
+                st.devices.contains_key(&p.id)
+                    || !connected
+                    || !st.disc.inbound_cable.as_ref().is_some_and(|(fp, seen)| {
+                        *fp == p.id && seen.elapsed() < Duration::from_secs(7)
+                    })
+            });
+            if expired {
+                st.disc.passive = None;
+            }
+            let State {
+                devices, fallback, ..
+            } = &mut *st;
+            fallback.retain(|_, d| d.last_seen >= cutoff);
+            let mut changed = expired;
+            devices.retain(|id, d| {
+                if link_local(d) && (!connected || d.last_seen < cable_cutoff) {
+                    if let Some(alternate) = fallback.remove(id) {
+                        *d = alternate;
+                        changed = true;
+                        return true;
+                    }
+                    if !d.manual || !connected {
+                        changed = true;
+                        return false;
+                    }
+                }
+                let keep = d.manual || d.last_seen >= cutoff;
+                changed |= !keep;
+                keep
+            });
+            changed
         };
         if removed {
             self.emit_devices();
@@ -552,6 +736,7 @@ impl SendService {
                     identity: None,
                     status,
                     devices: HashMap::new(),
+                    fallback: HashMap::new(),
                     incoming: None,
                     transfers: HashMap::new(),
                     order: Vec::new(),
@@ -640,6 +825,7 @@ impl SendService {
             st.identity = Some(identity);
             st.history = history;
             st.devices.clear();
+            st.fallback.clear();
             st.run = Some(Run {
                 cancel: cancel.clone(),
                 client,
@@ -696,7 +882,9 @@ impl SendService {
             }
             st.status.running = false;
             st.status.multicast = false;
+            st.disc = crate::discovery::Disc::default();
             st.devices.clear();
+            st.fallback.clear();
             (run, outgoing, incoming)
         };
         let Some(run) = run else { return };
@@ -774,6 +962,9 @@ impl SendService {
             renamed = st.cfg.alias != cfg.alias;
             st.status.alias = cfg.alias.clone();
             st.status.pin = cfg.pin.as_deref().is_some_and(|p| !p.is_empty());
+            for d in st.fallback.values_mut() {
+                d.favourite = is_favourite(&cfg, d);
+            }
             for d in st.devices.values_mut() {
                 d.favourite = is_favourite(&cfg, d);
             }
@@ -798,7 +989,12 @@ impl SendService {
         let inner = self.inner.clone();
         tokio::spawn(async move {
             inner.st.lock().scan_gen += 1;
-            crate::discovery::refresh_interfaces(&inner);
+            if crate::discovery::refresh_interfaces(&inner)
+                && let Some((_, cancel)) = inner.running()
+            {
+                crate::discovery::start_listening(&inner, &cancel);
+            }
+            crate::discovery::recheck_cable(&inner);
             crate::discovery::announce_now(&inner).await;
             crate::discovery::scan(&inner).await;
         });
@@ -832,9 +1028,127 @@ impl SendService {
         Err(last)
     }
 
+    /// Verify the exact destination shown in the UI, without sending metadata or files.
+    pub(crate) async fn check_route(&self, id: &str, expected_ip: &str) -> bool {
+        let Some((http, cancel)) = self.inner.running() else {
+            return false;
+        };
+        let Some(d) = self.inner.st.lock().endpoint(id, expected_ip).cloned() else {
+            return false;
+        };
+        let Ok(ip) = d.ip.parse() else {
+            return false;
+        };
+        let info = tokio::select! {
+            _ = cancel.cancelled() => return false,
+            info = crate::client::cable_info(&http, ip, d.port) => info,
+        };
+        info.is_some_and(|i| i.fingerprint == d.fingerprint)
+            && self
+                .inner
+                .st
+                .lock()
+                .endpoint(id, expected_ip)
+                .is_some_and(|now| now.port == d.port)
+    }
+
+    /// Independently test the two paths to a single TLS identity. Return only
+    /// endpoints still owned by that identity after both requests finish.
+    pub async fn routes(&self, id: &str) -> RouteStatus {
+        let (a, b) = {
+            let st = self.inner.st.lock();
+            (st.devices.get(id).cloned(), st.fallback.get(id).cloned())
+        };
+        let probe = |d: Option<Device>| async move {
+            let d = d?;
+            // A silent secondary path must not hold up the working link for a full TCP timeout.
+            tokio::time::timeout(Duration::from_millis(850), self.check_route(id, &d.ip))
+                .await
+                .ok()?
+                .then_some(d)
+        };
+        let (a, b) = tokio::join!(probe(a), probe(b));
+        let st = self.inner.st.lock();
+        let mut result = RouteStatus::default();
+        for d in [a, b].into_iter().flatten() {
+            if st.endpoint(id, &d.ip).is_none() {
+                continue;
+            }
+            if link_local(&d) {
+                if st.status.interfaces.iter().any(net::Interface::direct) {
+                    result.ethernet = Some(d.ip);
+                }
+            } else {
+                result.network = Some(d.ip);
+            }
+        }
+        if st.status.interfaces.iter().any(net::Interface::direct) {
+            result.incoming = st
+                .disc
+                .inbound_cable
+                .as_ref()
+                .is_some_and(|(fp, time)| fp == id && time.elapsed() < Duration::from_secs(7));
+        }
+        result.incoming_network = st
+            .disc
+            .inbound_network
+            .get(id)
+            .filter(|(_, time)| time.elapsed() < Duration::from_secs(12))
+            .map(|(ip, _)| ip.clone());
+        result
+    }
+
+    /// Resolve each explicitly chosen IP against verified destinations under one lock.
+    /// A changed IP forces a fresh selection check, never a fallback to another adapter.
+    pub fn send_selected(
+        &self,
+        ids: &[String],
+        ips: &[String],
+        items: Vec<SendItem>,
+    ) -> Result<Vec<String>, String> {
+        if items.is_empty() || ids.is_empty() || ids.len() != ips.len() {
+            return Err("nothingToSend".into());
+        }
+        let chosen = {
+            let st = self.inner.st.lock();
+            if st.run.is_none() {
+                return Err("notRunning".into());
+            }
+            ids.iter()
+                .zip(ips)
+                .map(|(id, ip)| {
+                    if ip.is_empty() {
+                        // Legacy non-Prism clients that do not implement /info.
+                        return st
+                            .devices
+                            .get(id)
+                            .filter(|d| !d.prism)
+                            .cloned()
+                            .ok_or("routeChanged");
+                    }
+                    st.endpoint(id, ip)
+                        .filter(|d| {
+                            !link_local(d)
+                                || st.status.interfaces.iter().any(net::Interface::direct)
+                        })
+                        .cloned()
+                        .ok_or("routeChanged")
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        Ok(chosen
+            .into_iter()
+            .map(|d| crate::outgoing::start(self.inner.clone(), d, items.clone()))
+            .collect())
+    }
+
     /// Forgets a device added by its address.
     pub fn remove_device(&self, id: &str) {
-        self.inner.st.lock().devices.remove(id);
+        {
+            let mut st = self.inner.st.lock();
+            st.devices.remove(id);
+            st.fallback.remove(id);
+        }
         self.inner.emit_devices();
     }
 
@@ -1032,5 +1346,202 @@ mod tests {
             Some(("10.0.0.2".parse().unwrap(), 53318))
         );
         assert_eq!(parse_address("phone"), None);
+    }
+}
+
+#[cfg(test)]
+mod direct_tests {
+    use super::*;
+    use crate::net::{Interface, LinkKind};
+
+    fn peer(ip: &str) -> Device {
+        Device {
+            id: "peer".into(),
+            fingerprint: "peer".into(),
+            alias: "Desktop".into(),
+            ip: ip.into(),
+            port: DEFAULT_PORT,
+            https: true,
+            verified: true,
+            prism: true,
+            favourite: false,
+            manual: false,
+            model: None,
+            device_type: DeviceType::Desktop,
+            last_seen: now_ms(),
+        }
+    }
+
+    fn connected() -> SendService {
+        let svc = SendService::new();
+        svc.inner.st.lock().status.interfaces.push(Interface {
+            name: "Ethernet".into(),
+            ip: Ipv4Addr::new(169, 254, 20, 1),
+            prefix: 16,
+            kind: LinkKind::Wired,
+            link_mbps: Some(500),
+        });
+        svc
+    }
+
+    #[tokio::test]
+    async fn address_changes_and_inbound_status_are_identity_bound() {
+        let svc = connected();
+        svc.inner.upsert_device(peer("192.168.1.2"));
+        svc.inner.st.lock().disc.inbound_cable = Some(("other".into(), Instant::now()));
+        assert!(!svc.routes("peer").await.incoming);
+        svc.inner.st.lock().disc.inbound_cable = Some(("peer".into(), Instant::now()));
+        assert!(svc.routes("peer").await.incoming);
+        assert_eq!(svc.devices()[0].ip, "192.168.1.2");
+        svc.inner.upsert_device(peer("169.254.45.3"));
+        svc.inner.upsert_device(peer("169.254.99.8"));
+        assert_eq!(svc.devices().len(), 1);
+        assert_eq!(svc.devices()[0].ip, "169.254.99.8");
+        {
+            let st = svc.inner.st.lock();
+            assert!(st.endpoint("peer", "169.254.45.3").is_none());
+            assert!(st.endpoint("peer", "169.254.99.8").is_some());
+            assert!(st.endpoint("peer", "192.168.1.2").is_some());
+            assert!(st.endpoint("other", "192.168.1.2").is_none());
+        }
+        svc.inner.st.lock().disc.inbound_cable =
+            Some(("peer".into(), Instant::now() - Duration::from_secs(13)));
+        assert!(!svc.routes("peer").await.incoming);
+        svc.inner.st.lock().status.interfaces.clear();
+        svc.inner.forget_stale_devices();
+        assert_eq!(svc.devices()[0].ip, "192.168.1.2");
+    }
+
+    #[tokio::test]
+    async fn passive_receiver_is_visible_but_never_an_outbound_route() {
+        let svc = connected();
+        svc.inner
+            .note_request("peer".into(), "169.254.99.8".parse().unwrap());
+        assert_eq!(svc.devices().len(), 1);
+        let routes = svc.routes("peer").await;
+        assert!(routes.incoming);
+        assert!(routes.ethernet.is_none());
+        assert!(
+            svc.inner
+                .st
+                .lock()
+                .endpoint("peer", "169.254.99.8")
+                .is_none()
+        );
+        svc.inner.upsert_device(peer("192.168.1.2"));
+        assert_eq!(svc.devices().len(), 1);
+        svc.inner.st.lock().status.interfaces.clear();
+        svc.inner.forget_stale_devices();
+        assert!(!svc.routes("peer").await.incoming);
+    }
+
+    #[test]
+    fn first_inbound_proof_wakes_the_ui_without_a_polling_loop() {
+        let svc = connected();
+        let mut events = svc.subscribe();
+        svc.inner.upsert_device(peer("192.168.1.2"));
+        let _ = events.try_recv();
+        let ip = "169.254.1.2".parse().unwrap();
+        svc.inner.note_request("peer".into(), ip);
+        assert!(matches!(events.try_recv(), Ok(SendEvent::RouteChanged(id)) if id == "peer"));
+        svc.inner.note_request("peer".into(), ip);
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn verified_cable_wins_in_either_order_and_unplug_restores_wifi() {
+        for cable_first in [true, false] {
+            let svc = connected();
+            let wifi = peer("192.168.1.2");
+            let wired = peer("169.254.45.3");
+            if !cable_first {
+                svc.inner.upsert_device(wifi.clone());
+            }
+            svc.inner.upsert_device(wired.clone());
+            svc.inner.upsert_device(wifi.clone());
+            assert_eq!(svc.devices().len(), 1);
+            assert_eq!(svc.devices()[0].ip, wired.ip);
+            svc.inner.st.lock().status.interfaces.clear();
+            svc.inner.forget_stale_devices();
+            assert_eq!(svc.devices()[0].ip, wifi.ip);
+        }
+    }
+
+    #[test]
+    fn incoming_cable_registration_does_not_prove_outbound_connectivity() {
+        let svc = connected();
+        let wifi = peer("192.168.1.2");
+        svc.inner.upsert_device(wifi.clone());
+        svc.inner.heard_of(peer("169.254.45.3"));
+        assert_eq!(svc.devices()[0].ip, wifi.ip);
+        svc.inner.upsert_device(peer("169.254.45.3"));
+        assert_eq!(svc.devices()[0].ip, "169.254.45.3");
+        svc.inner
+            .st
+            .lock()
+            .devices
+            .get_mut("peer")
+            .unwrap()
+            .last_seen -= 20_000;
+        svc.inner.forget_stale_devices();
+        assert_eq!(svc.devices()[0].ip, wifi.ip);
+    }
+
+    #[test]
+    fn unverified_cable_cannot_move_a_known_device() {
+        let svc = connected();
+        let wifi = peer("192.168.1.2");
+        svc.inner.upsert_device(wifi.clone());
+        let mut claim = peer("169.254.45.3");
+        claim.verified = false;
+        svc.inner.upsert_device(claim);
+        assert_eq!(svc.devices()[0].ip, wifi.ip);
+    }
+
+    #[test]
+    fn cable_refresh_survives_wifi_updates_without_inbound_announcements() {
+        let svc = connected();
+        let wired = peer("169.254.45.3");
+        svc.inner.upsert_device(wired.clone());
+        svc.inner
+            .st
+            .lock()
+            .devices
+            .get_mut("peer")
+            .unwrap()
+            .last_seen -= 20_000;
+        svc.inner.upsert_device(wired.clone());
+        svc.inner.upsert_device(peer("192.168.1.2"));
+        svc.inner.forget_stale_devices();
+        assert_eq!(svc.devices()[0].ip, wired.ip);
+    }
+
+    #[test]
+    fn stale_cable_falls_back_and_removed_devices_stay_removed() {
+        let svc = connected();
+        let wifi = peer("192.168.1.2");
+        svc.inner.upsert_device(wifi.clone());
+        let mut old = peer("169.254.45.3");
+        old.last_seen = 0;
+        svc.inner.upsert_device(old);
+        svc.inner.forget_stale_devices();
+        assert_eq!(svc.devices()[0].ip, wifi.ip);
+        svc.inner.upsert_device(peer("169.254.45.3"));
+        svc.remove_device("peer");
+        svc.inner.st.lock().status.interfaces.clear();
+        svc.inner.forget_stale_devices();
+        assert!(svc.devices().is_empty());
+    }
+
+    #[test]
+    fn stale_wifi_is_not_restored_when_cable_disappears() {
+        let svc = connected();
+        let mut wifi = peer("192.168.1.2");
+        wifi.last_seen = 0;
+        svc.inner.upsert_device(wifi);
+        svc.inner.upsert_device(peer("169.254.45.3"));
+        svc.inner.st.lock().status.interfaces.clear();
+        svc.inner.forget_stale_devices();
+        assert!(svc.devices().is_empty());
     }
 }

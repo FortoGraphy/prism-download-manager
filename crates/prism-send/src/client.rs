@@ -180,6 +180,30 @@ pub(crate) async fn register(
     Ok((info, fp))
 }
 
+/// Check that the device is still accepting HTTPS on this cable. /info is
+/// read-only and does not trigger another registration in the reverse direction.
+pub(crate) async fn cable_info(
+    client: &reqwest::Client,
+    ip: IpAddr,
+    port: u16,
+) -> Option<DeviceInfo> {
+    let r = client
+        .get(format!("{}{API}/info", base(Scheme::Https, ip, port)))
+        .timeout(Duration::from_millis(1800))
+        .send()
+        .await
+        .ok()?;
+    if !r.status().is_success()
+        || r.url().host_str()? != ip.to_string()
+        || r.url().port_or_known_default()? != port
+    {
+        return None;
+    }
+    let proven = server_fingerprint(&r)?;
+    let info = r.json::<DeviceInfo>().await.ok()?;
+    (info.fingerprint == proven && !proven.is_empty()).then_some(info)
+}
+
 /// The same, quick, for scanning many addresses.
 pub(crate) async fn probe(
     client: &reqwest::Client,

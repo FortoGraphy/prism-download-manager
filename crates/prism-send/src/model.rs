@@ -10,6 +10,15 @@ pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+#[derive(Debug, Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouteStatus {
+    pub ethernet: Option<String>,
+    pub network: Option<String>,
+    pub incoming: bool,
+    pub incoming_network: Option<String>,
+}
+
 /// Another device on the network.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -107,6 +116,8 @@ pub struct PeerRef {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferInfo {
+    /// The endpoint of this transfer, independent of later discovery updates.
+    pub peer_ip: String,
     pub id: String,
     pub direction: Direction,
     pub device: PeerRef,
@@ -216,6 +227,8 @@ pub struct Status {
 pub enum SendEvent {
     Status(Status),
     Devices(Vec<Device>),
+    /// A new direction became reachable without changing the visible peer address.
+    RouteChanged(String),
     Request(IncomingRequest),
     /// A request ended before the user answered ("cancelled", "timeout").
     RequestClosed {
