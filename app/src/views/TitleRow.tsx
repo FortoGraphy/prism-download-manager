@@ -54,63 +54,66 @@ export function TitleRow() {
 
   return (
     <div className="titlerow">
-      <div className="titlerow__text">
-        <h1>{title}</h1>
-        <div className="sub tnum">
-          {t("{count} items", { count: stats.total })}
-          {stats.active > 0 && ` · ${t("{count} downloading", { count: stats.active })}`}
-          {stats.bytes > 0 && ` · ${t("{size} total", { size: formatBytes(stats.bytes) })}`}
+      <div className="titlerow__view">
+        <div className="titlerow__text">
+          <h1>{title}</h1>
+          <div className="sub tnum">
+            {t("{count} items", { count: stats.total })}
+            {stats.active > 0 && ` · ${t("{count} downloading", { count: stats.active })}`}
+            {stats.bytes > 0 && ` · ${t("{size} total", { size: formatBytes(stats.bytes) })}`}
+          </div>
         </div>
-      </div>
-      {queue && (
-        <div className="titlerow__actions">
-          {queue.running ? (
-            <button type="button" className="btn btn--sm" onClick={() => void attempt(api.stopQueue(queue.id))}>
-              <Icon name="stop-queue" size={15} /> {t("Stop queue")}
+        {queue && (
+          <div className="titlerow__actions">
+            {queue.running ? (
+              <button type="button" className="btn btn--sm" onClick={() => void attempt(api.stopQueue(queue.id))}>
+                <Icon name="stop-queue" size={15} /> {t("Stop queue")}
+              </button>
+            ) : (
+              <button type="button" className="btn btn--sm" onClick={() => void attempt(api.startQueue(queue.id))}>
+                <Icon name="start-queue" size={15} /> {t("Start queue")}
+              </button>
+            )}
+            <button type="button" className="btn btn--sm btn--ghost" onClick={() => useUi.getState().openSheet({ kind: "scheduler", queueId: queue.id })}>
+              <Icon name="scheduler" size={15} /> {t("Schedule")}
             </button>
-          ) : (
-            <button type="button" className="btn btn--sm" onClick={() => void attempt(api.startQueue(queue.id))}>
-              <Icon name="start-queue" size={15} /> {t("Start queue")}
-            </button>
-          )}
-          <button type="button" className="btn btn--sm btn--ghost" onClick={() => useUi.getState().openSheet({ kind: "scheduler", queueId: queue.id })}>
-            <Icon name="scheduler" size={15} /> {t("Schedule")}
+          </div>
+        )}
+        {view.kind === "trash" && stats.total > 0 && (
+          <button type="button" className="btn btn--sm btn--danger" onClick={() => void attempt(api.emptyTrash(), t("Could not empty the trash"))}>
+            <Icon name="delete" size={15} /> {t("Empty trash")}
           </button>
-        </div>
-      )}
-      {view.kind === "trash" && stats.total > 0 && (
-        <button type="button" className="btn btn--sm btn--danger" onClick={() => void attempt(api.emptyTrash(), t("Could not empty the trash"))}>
-          <Icon name="delete" size={15} /> {t("Empty trash")}
-        </button>
-      )}
-      {view.kind === "grabber" && (
-        <button type="button" className="btn btn--sm" onClick={() => useUi.getState().openSheet({ kind: "grabber", projectId: view.id })}>
-          <Icon name="grabber" size={15} /> {t("Open project")}
-        </button>
-      )}
-      <span className="spacer" />
-      <Segmented<StatusFilter>
-        label={t("Filter by status")}
-        value={filter}
-        onChange={(f) => useUi.getState().setFilter(f)}
-        options={[
-          { value: "all", label: t("All"), count: stats.byFilter.all },
-          { value: "active", label: t("Active"), count: stats.byFilter.active },
-          { value: "queued", label: t("Waiting"), count: stats.byFilter.queued },
-          { value: "completed", label: t("Completed"), count: stats.byFilter.completed },
-          { value: "failed", label: t("Failed"), count: stats.byFilter.failed },
-          // Only while some finished file is gone (or the filter is on), so it never just sits there.
-          ...(stats.byFilter.missing > 0 || filter === "missing" ? [{ value: "missing" as const, label: t("Missing"), count: stats.byFilter.missing }] : []),
-        ]}
-      />
-      <IconButton
-        variant="button"
-        icon={density === "compact" ? "list" : "grid"}
-        size={16}
-        label={density === "compact" ? t("Comfortable rows") : t("Compact rows")}
-        onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
-      />
-      <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, columnMenu())} />
+        )}
+        {view.kind === "grabber" && (
+          <button type="button" className="btn btn--sm" onClick={() => useUi.getState().openSheet({ kind: "grabber", projectId: view.id })}>
+            <Icon name="grabber" size={15} /> {t("Open project")}
+          </button>
+        )}
+      </div>
+      <div className="titlerow__tools">
+        <Segmented<StatusFilter>
+          label={t("Filter by status")}
+          value={filter}
+          onChange={(f) => useUi.getState().setFilter(f)}
+          options={[
+            { value: "all", label: t("All"), count: stats.byFilter.all },
+            { value: "active", label: t("Active"), count: stats.byFilter.active },
+            { value: "queued", label: t("Waiting"), count: stats.byFilter.queued },
+            { value: "completed", label: t("Completed"), count: stats.byFilter.completed },
+            { value: "failed", label: t("Failed"), count: stats.byFilter.failed },
+            // Only while some finished file is gone (or the filter is on), so it never just sits there.
+            ...(stats.byFilter.missing > 0 || filter === "missing" ? [{ value: "missing" as const, label: t("Missing"), count: stats.byFilter.missing }] : []),
+          ]}
+        />
+        <IconButton
+          variant="button"
+          icon={density === "compact" ? "list" : "grid"}
+          size={16}
+          label={density === "compact" ? t("Comfortable rows") : t("Compact rows")}
+          onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
+        />
+        <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, columnMenu())} />
+      </div>
     </div>
   );
 }

@@ -19,6 +19,8 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 const REQUEST_SECONDS: f64 = 2.0;
 /// A request only doubles when it ran at least this much faster than the previous one.
 const SPEED_RISING: f64 = 1.1;
+/// Lost connections of one download that go to the log.
+const NOTED_FAILURES: u32 = 12;
 
 enum Pump {
     /// The assignment is finished (or was shrunk/raced away below the cursor).
@@ -327,6 +329,11 @@ impl<F: RangeFetcher> Worker<F> {
             delay,
         });
         tracing::debug!(worker = self.id, attempt = *failures, ?delay, error = %e.error, "retrying");
+        // The diagnostics should say why a download goes slowly or stands (#550), in a few lines.
+        if ctx.noted_failures.fetch_add(1, Ordering::Relaxed) < NOTED_FAILURES {
+            let connected = ctx.connected.load(Ordering::Acquire);
+            tracing::info!(host = %ctx.host, connected, attempt = *failures, error = %e.error, "connection lost, asking again");
+        }
         ctx.table.set_retrying(a.seg, true);
         let stopped = tokio::select! {
             _ = tokio::time::sleep(delay) => false,

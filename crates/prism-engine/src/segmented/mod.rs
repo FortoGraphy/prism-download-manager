@@ -11,7 +11,7 @@ pub(crate) mod writer;
 
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -144,6 +144,8 @@ pub(crate) struct SegCtx {
     /// Set once the server rate-limited requests (`429`/`503`): from then on every request
     /// covers the whole remaining segment, minimizing the number of requests.
     pub few_requests: AtomicBool,
+    /// Lost connections written to the log so far (the first few say why, #550).
+    pub noted_failures: AtomicU32,
 }
 
 impl SegCtx {
