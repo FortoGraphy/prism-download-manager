@@ -251,11 +251,13 @@ fn fake_ytdlp(dir: &Path, fixture: &str) -> PathBuf {
     std::fs::write(dir.join("probe.json"), json.to_string()).unwrap();
     #[cfg(windows)]
     {
+        // args.txt is read as UTF-8, even when the section name contains an en dash.
         let exe = dir.join("yt-dlp.cmd");
         std::fs::write(
             &exe,
             "@echo off\r\n\
              if \"%1\"==\"--version\" (echo 2026.10.10& exit /b 0)\r\n\
+             chcp 65001 >nul\r\n\
              echo %*>>\"%~dp0args.txt\"\r\n\
              ping -n 2 127.0.0.1 >nul\r\n\
              type \"%~dp0probe.json\"\r\n",

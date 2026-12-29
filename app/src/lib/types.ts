@@ -241,6 +241,8 @@ export interface Settings {
     progressWindowInBackgroundOnly: boolean;
     showCompletionDialog: boolean;
     completionWindowInBackgroundOnly: boolean;
+    /** Not for downloads in a queue (#479). */
+    noCompletionWindowForQueues?: boolean;
     notifications: boolean;
     confirmDelete: boolean;
     useTrash: boolean;
@@ -253,6 +255,8 @@ export interface Settings {
     removeDeletedFiles: boolean;
     /** Finished downloads leave the list after this many days (0 = never, #224). */
     removeFinishedAfterDays?: number;
+    /** They leave the list a few seconds after they finish (#492). */
+    removeFinishedAtOnce?: boolean;
     /** macOS: no Dock icon while Prism waits in the menu bar. */
     hideDockIcon: boolean;
   };
@@ -299,6 +303,8 @@ export interface Settings {
     maxSimultaneous: number;
     speedLimit: number;
     speedLimiterEnabled: boolean;
+    /** Prism starts with the limiter off (#478). */
+    limiterOffOnStart?: boolean;
     /** Limits offered by the status bar's Limit menu, fastest first. */
     speedPresets?: number[];
     /** Start again what was running when Prism closed (#213). */
@@ -334,6 +340,8 @@ export interface Settings {
     torrentPort?: number;
     torrentFolder?: string;
     torrentWatch?: string;
+    /** Torrents save their files without a folder of their own (#487). */
+    torrentNoFolder?: boolean;
   };
   proxy: {
     mode: "none" | "system" | "http" | "socks5";
@@ -341,6 +349,9 @@ export interface Settings {
     username: string;
     password: string;
     bypass: string[];
+    /** Only the sites in `onlyFor` use the proxy (#486). */
+    onlyListed?: boolean;
+    onlyFor?: string[];
     /** A SOCKS5 proxy carries the torrents' peer connections too (#363). */
     torrents: boolean;
   };
@@ -403,6 +414,9 @@ export interface Settings {
     /** "av1", "vp9", "h264", or "" for Prism's usual order (#152). */
     preferredCodec?: string;
     container: string;
+    /** Finished .ts and .mkv files become .mp4, without encoding again (#437). */
+    remuxToMp4?: boolean;
+    removeAfterRemux?: boolean;
     audioFormat: string;
     embedSubtitles: boolean;
     /** Also keep the subtitles as files next to the video (#108). */
@@ -554,6 +568,7 @@ export type CoreEvent =
   | { type: "completed"; payload: DownloadItem }
   | { type: "failed"; payload: DownloadItem }
   | { type: "queueFinished"; payload: { queue_id: string; name: string } }
+  | { type: "whenDoneChanged"; payload: PostAction }
   | { type: "postActionPending"; payload: { action: PostAction; seconds: number } }
   | { type: "playSound"; payload: { kind: string } }
   | { type: "notify"; payload: { title: string; body: string } }

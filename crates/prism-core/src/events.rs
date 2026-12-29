@@ -151,6 +151,8 @@ pub enum CoreEvent {
         action: PostAction,
         seconds: u32,
     },
+    /// What happens once every download is done (#467); `None` = nothing.
+    WhenDoneChanged(PostAction),
     PlaySound {
         kind: String,
     },

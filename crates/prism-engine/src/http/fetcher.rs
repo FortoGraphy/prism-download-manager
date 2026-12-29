@@ -455,6 +455,9 @@ impl HttpFetcher {
                         content_md5: None,
                     });
                 }
+                // Some hosts allow full GETs but forbid byte ranges. Try once without
+                // Range, preserving the original error if access is still forbidden.
+                403 if use_ranges => use_ranges = false,
                 416 if use_ranges => {
                     if header_string(&headers, header::CONTENT_RANGE)
                         .and_then(|v| parse_unsatisfied_range(&v))
@@ -629,8 +632,15 @@ impl HttpFetcher {
                     });
                 }
                 // A made-up code in the middle of a download (HTTP 468, #463): file hosts cut a
-                // connection this way after a while, and asking again goes on.
+                // connection this way after a while, and asking again goes on. Asked the way
+                // Resume asks: through the original link (the address it redirected to can be the
+                // one that ran out) and over a new connection.
                 452..=499 if self.ctx.was_probed() => {
+                    if via_final {
+                        self.ctx.sources.drop_final(src);
+                    }
+                    self.client = build_client(&self.ctx.spec);
+                    self.ntlm_ready = false;
                     return Err(FetchError {
                         kind: FailKind::Transient,
                         error: EngineError::Http { status },

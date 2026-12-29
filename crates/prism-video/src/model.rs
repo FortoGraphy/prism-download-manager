@@ -48,6 +48,8 @@ pub struct VideoOptions {
     pub proxy: Option<String>,
     /// Hosts that skip [`Self::proxy`] (Settings → Proxy → Proxy bypass), see [`proxy_bypassed`].
     pub proxy_bypass: Vec<String>,
+    /// When not empty, only these hosts use [`Self::proxy`] (#486), written the same way.
+    pub proxy_only: Vec<String>,
     /// Use an ffmpeg found on PATH instead of downloading a managed copy.
     pub prefer_system_ffmpeg: bool,
     /// `-N` for yt-dlp fragment downloads.
@@ -73,6 +75,7 @@ impl Default for VideoOptions {
             user_agent: None,
             proxy: None,
             proxy_bypass: Vec::new(),
+            proxy_only: Vec::new(),
             prefer_system_ffmpeg: true,
             concurrent_fragments: 8,
             delete_temp_inputs: true,
@@ -80,6 +83,13 @@ impl Default for VideoOptions {
             preferred_codec: None,
         }
     }
+}
+
+/// Whether a request to `host` connects directly although a proxy is set: `host` isn't on the
+/// list of the only sites that use it (`only`, empty = every site, #486), or is on `bypass`.
+pub fn skips_proxy(host: &str, bypass: &[String], only: &[String]) -> bool {
+    let limited = only.iter().any(|e| !e.trim().is_empty());
+    (limited && !proxy_bypassed(host, only)) || proxy_bypassed(host, bypass)
 }
 
 /// Whether `host` is on a proxy bypass list: `*` (every host), `<local>` (a name without a

@@ -14,6 +14,7 @@ import type {
   GrabberConfig,
   GrabberProject,
   ItemDetails,
+  PostAction,
   Queue,
   Settings,
   Statistics,
@@ -317,6 +318,8 @@ export const api = {
   stopQueue: (id: string) => invoke<void>("stop_queue", { id }),
   nextScheduleRuns: () => invoke<[string, string | null][]>("next_schedule_runs"),
   cancelPostAction: () => invoke<void>("cancel_post_action"),
+  whenDone: () => invoke<PostAction>("when_done"),
+  setWhenDone: (action: PostAction) => invoke<void>("set_when_done", { action }),
   upsertCategory: (category: Category) => invoke<Category[]>("upsert_category", { category }),
   deleteCategory: (id: string) => invoke<Category[]>("delete_category", { id }),
 
@@ -329,7 +332,8 @@ export const api = {
     invoke<number>("download_grabbed", { projectId, urls, saveDir, keepStructure }),
 
   exportList: (path: string) => invoke<void>("export_list", { path }),
-  importList: (path: string) => invoke<number>("import_list", { path }),
+  /** `null`: a text file, its links open in "Download links". */
+  importList: (path: string) => invoke<number | null>("import_list", { path }),
   exportSettings: (path: string) => invoke<void>("export_settings", { path }),
   importSettings: (path: string) => invoke<Settings>("import_settings", { path }),
   exportDiagnostics: (path: string) => invoke<void>("export_diagnostics", { path }),

@@ -3,7 +3,7 @@
 import type { IconName } from "../design/icons/names";
 import { fileExtension, formatBytes, hostOf, percent } from "./format";
 import { t, tk } from "./i18n";
-import type { Category, DownloadItem, Progress, Status } from "./types";
+import type { Category, DownloadItem, ItemKind, Progress, SegmentInfo, Status } from "./types";
 import { formatRange, ltr } from "./videoPart";
 
 export type Tone = "accent" | "success" | "warning" | "danger" | "info" | "neutral";
@@ -246,4 +246,10 @@ export function middleTruncate(name: string, max = 48): string {
   const ext = fileExtension(name);
   const tail = ext ? ext.length + 6 : 8;
   return `${name.slice(0, max - tail - 1)}…${name.slice(name.length - tail)}`;
+}
+
+/** yt-dlp downloads some videos itself and doesn't report its connections: that's unknown,
+ *  not none (#484). `segments` is undefined until the details are loaded. */
+export function connectionsUnknown(kind: ItemKind, status: Status, segments: SegmentInfo[] | undefined): boolean {
+  return kind === "video" && status === "downloading" && segments?.length === 0;
 }

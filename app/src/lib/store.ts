@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { api, onCoreEvent } from "./api";
 import { isAsleep, onAsleepChange } from "./asleep";
 import { parseHex, setCustomAccent } from "./color";
+import { IS_WINDOWS } from "./platform";
 import { parseRoute } from "./route";
 import { customSoundFile, NATIVE_SOUNDS, soundFile } from "./sounds";
 import { applyZoom, uiZoom } from "./zoom";
@@ -14,6 +15,7 @@ import type {
   CoreEvent,
   DownloadItem,
   GrabberProject,
+  PostAction,
   Progress,
   Queue,
   Settings,
@@ -47,6 +49,8 @@ export interface AppState {
   search: string;
   sort: { key: SortKey; dir: 1 | -1 };
   postAction: { action: string; deadline: number } | null;
+  /** What happens once every download is done (#467), for this run of Prism. */
+  whenDone: PostAction["type"];
   /** Finished downloads whose file is gone from its folder (#225), checked by `refreshMissing`. */
   missing: Record<string, true>;
 
@@ -83,6 +87,7 @@ export const useApp = create<AppState>((set, get) => ({
   search: "",
   sort: { key: "added", dir: -1 },
   postAction: null,
+  whenDone: "none",
   missing: {},
 
   refreshMissing: async () => {
@@ -115,6 +120,7 @@ export const useApp = create<AppState>((set, get) => ({
     });
     applyAppearance(boot.settings);
     await onCoreEvent(handleEvent);
+    void api.whenDone().then((a) => set({ whenDone: a?.type ?? "none" }), () => {});
   },
 
   setView: (view) => set({ view, selection: [], anchor: null }),
@@ -220,6 +226,9 @@ export function handleEvent(e: CoreEvent) {
         postAction: { action: e.payload.action.type, deadline: Date.now() + e.payload.seconds * 1000 },
       });
       break;
+    case "whenDoneChanged":
+      useApp.setState({ whenDone: e.payload.type });
+      break;
     case "grabber":
       if (e.payload.event.type === "finished") {
         api.grabberProjects().then((grabberProjects) => useApp.setState({ grabberProjects }));
@@ -262,6 +271,9 @@ export function applyAppearance(s: Settings) {
   root.classList.toggle("no-blur", a.reduceTransparency || light);
   root.classList.toggle("reduce-motion", motionReduced(a));
   root.classList.toggle("window-material", a.windowMaterial && nativeMaterial && !light);
+  // Windows 10 (the Windows without a material) draws a square outline around every window: rounded
+  // corners inside it left a gap in each corner (#505).
+  root.classList.toggle("square-corners", IS_WINDOWS && !nativeMaterial);
   // A dialog keeps the frame it was created with (only the main window's changes while it's
   // open): with the class following the setting, one open at the switch lost its buttons.
   if (!frameSet || parseRoute(location.hash).name === "main") {

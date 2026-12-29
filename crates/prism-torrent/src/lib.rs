@@ -431,7 +431,21 @@ impl TorrentEngine {
         only_files: Option<Vec<usize>>,
         paused: bool,
     ) -> Result<String> {
-        self.add_with_peers(source, output_folder, only_files, paused, None)
+        self.add_inner(source, output_folder, only_files, paused, None, false)
+            .await
+    }
+
+    /// [`Self::add`], straight into `output_folder` when `flat` (#487): a torrent with several
+    /// files gets no folder of its own. The caller makes sure nothing there has their names.
+    pub async fn add_to(
+        &self,
+        source: &TorrentSource,
+        output_folder: &Path,
+        only_files: Option<Vec<usize>>,
+        paused: bool,
+        flat: bool,
+    ) -> Result<String> {
+        self.add_inner(source, output_folder, only_files, paused, None, flat)
             .await
     }
 
@@ -446,6 +460,19 @@ impl TorrentEngine {
         paused: bool,
         peers: Option<Vec<SocketAddr>>,
     ) -> Result<String> {
+        self.add_inner(source, output_folder, only_files, paused, peers, false)
+            .await
+    }
+
+    async fn add_inner(
+        &self,
+        source: &TorrentSource,
+        output_folder: &Path,
+        only_files: Option<Vec<usize>>,
+        paused: bool,
+        peers: Option<Vec<SocketAddr>>,
+        flat: bool,
+    ) -> Result<String> {
         let meta = self.layout(source).await?;
         // The session writes every file of the torrent (picked or not) at the folder joined
         // with its path. librqbit refuses `..` and separators in a path, but on Windows a part
@@ -456,7 +483,7 @@ impl TorrentEngine {
                 f.path
             );
         }
-        let folder = files_root(output_folder, &meta);
+        let folder = files_root(output_folder, &meta, flat);
         let (add, trackers) = source.to_add(&self.extra_trackers());
         let opts = AddTorrentOptions {
             paused,
@@ -793,8 +820,9 @@ pub fn unpicked_new_files(
     output_folder: &Path,
     meta: &TorrentMeta,
     picked: &[usize],
+    flat: bool,
 ) -> Vec<usize> {
-    let root = files_root(output_folder, meta);
+    let root = files_root(output_folder, meta, flat);
     meta.files
         .iter()
         .filter(|f| !picked.contains(&f.index))
@@ -805,8 +833,8 @@ pub fn unpicked_new_files(
 
 /// Deletes the torrent's `files` (indexes) in `output_folder`, then the folders of the torrent
 /// that are empty because of it. Nothing else in those folders is touched.
-pub fn delete_files(output_folder: &Path, meta: &TorrentMeta, files: &[usize]) {
-    let root = files_root(output_folder, meta);
+pub fn delete_files(output_folder: &Path, meta: &TorrentMeta, files: &[usize], flat: bool) {
+    let root = files_root(output_folder, meta, flat);
     let mut folders = std::collections::BTreeSet::new();
     for f in &meta.files {
         if !files.contains(&f.index) || !stays_inside(&f.path) {
@@ -830,9 +858,20 @@ pub fn delete_files(output_folder: &Path, meta: &TorrentMeta, files: &[usize]) {
     }
 }
 
-/// The folder the paths of the torrent's files start from.
-fn files_root(output_folder: &Path, meta: &TorrentMeta) -> PathBuf {
-    if meta.files.len() >= 2 {
+/// The torrent's files in `output_folder`, those whose names stay inside it.
+pub fn file_paths(output_folder: &Path, meta: &TorrentMeta, flat: bool) -> Vec<PathBuf> {
+    let root = files_root(output_folder, meta, flat);
+    meta.files
+        .iter()
+        .filter(|f| stays_inside(&f.path))
+        .map(|f| root.join(&f.path))
+        .collect()
+}
+
+/// The folder the paths of the torrent's files start from: `output_folder` for a single file and
+/// for a torrent added without a folder of its own (`flat`).
+fn files_root(output_folder: &Path, meta: &TorrentMeta, flat: bool) -> PathBuf {
+    if meta.files.len() >= 2 && !flat {
         content_path(output_folder, meta)
     } else {
         output_folder.to_path_buf()

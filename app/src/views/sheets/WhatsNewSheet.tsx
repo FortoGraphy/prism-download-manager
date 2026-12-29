@@ -29,6 +29,37 @@ type Change = {
  */
 const CHANGES: Change[] = [
   {
+    since: "1.4.4",
+    icon: "power",
+    title: tk("Sleep or shut down at the end"),
+    body: tk("Click the number of active downloads at the bottom: pick what happens when everything finishes, and how many run at once."),
+  },
+  {
+    since: "1.4.4",
+    icon: "video",
+    title: tk("TS and MKV saved as MP4"),
+    body: tk("Finished videos become MP4 without losing quality. Turn it on in Settings › Video & streams."),
+    credit: "Manaswint",
+  },
+  {
+    since: "1.4.4",
+    icon: "torrent",
+    title: tk("Torrents straight into your folder"),
+    body: tk("Turn off their own folders in Settings › Connection."),
+  },
+  {
+    since: "1.4.4",
+    icon: "proxy",
+    title: tk("A proxy just for some sites"),
+    body: tk("List them in Settings › Proxy; everything else connects directly."),
+  },
+  {
+    since: "1.4.4",
+    icon: "finished",
+    title: tk("A tidier list"),
+    body: tk("Finished downloads can leave the list right away, in Settings › General."),
+  },
+  {
     since: "1.4.3",
     icon: "torrent",
     title: tk("More for torrents"),
@@ -184,7 +215,7 @@ export function WhatsNewSheet() {
         <BrandTile size={52} />
         <div>
           <h2>{t("Prism {version} is here", { version })}</h2>
-          <p className="text-secondary">{t("More for torrents, better sound, links pasted into the list and two new languages.")}</p>
+          <p className="text-secondary">{t("Sleep at the end, TS and MKV as MP4, torrents without a folder and a tidier list.")}</p>
         </div>
       </header>
 

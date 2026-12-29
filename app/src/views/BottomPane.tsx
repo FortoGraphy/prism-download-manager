@@ -7,7 +7,7 @@ import { actions } from "../lib/actions";
 import { formatBytes, formatClock, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t, tk } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
-import { displayName, progressOf, statusView } from "../lib/present";
+import { connectionsUnknown, displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { useApp, useCategoriesShown } from "../lib/store";
 import type { ItemDetails } from "../lib/types";
@@ -105,14 +105,15 @@ function ConnectionsTab({ details, done }: { details: ItemDetails | null; done: 
   }
   const size = details.item.size ?? 0;
   const unit = details.item.kind === "hls" || details.item.kind === "dash" ? "segments" : "bytes";
+  const unknown = connectionsUnknown(details.item.kind, details.progress?.status ?? details.item.status, details.segments);
   return (
     <div className="pane__conn">
       <div className="pane__map">
         <span>{t("File map")}</span>
         <FileMap segments={details.segments} size={size} unit={unit} />
-        <span className="tnum">{t("{count} segments", { count: details.segments.length })}</span>
+        <span className="tnum">{unknown ? "—" : t("{count} segments", { count: details.segments.length })}</span>
       </div>
-      <ConnectionLanes segments={details.segments} unit={unit} />
+      {unknown ? <p className="lanes__empty">{t("Connection details aren't available for this video.")}</p> : <ConnectionLanes segments={details.segments} unit={unit} />}
     </div>
   );
 }
