@@ -63,7 +63,7 @@ export function SpeedChart({ samples, height = 160, labels = true }: { samples: 
       {labels &&
         ticks.map((tick) => (
           <span key={tick} className="chart__ylab" style={{ top: `${(1 - tick) * 100}%` }}>
-            {formatBytes(max * tick, 0).replace(" ", " ")}
+            {formatBytes(max * tick, 0).replace(" ", " ")}/s
           </span>
         ))}
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">

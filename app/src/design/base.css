@@ -290,12 +290,15 @@ table { border-collapse: collapse; border-spacing: 0; }
   overflow: hidden; /* keeps the shimmer inside the filled part */
   transform-origin: left center;
   transform: scaleX(var(--value));
-  transition: transform var(--dur-progress) var(--ease-linear);
+  /* Progress comes every 250 ms. In a few steps, a bar still glides (#546), and the window isn't
+     drawn 60 times a second for it. */
+  transition: transform var(--dur-progress) steps(4);
 }
 
 /* Shimmer: a soft highlight travelling across the *filled* part only. It is
    a child of the fill, so it inherits the fill's scaleX and never leaks
-   into the empty track. transform-only animation → compositor thread. */
+   into the empty track. transform-only animation → compositor thread; in
+   steps, or the whole window is drawn 60 times a second for it. */
 .progress[data-state="active"] .progress__fill { box-shadow: 0 0 10px -1px rgb(var(--accent-rgb) / 0.6); }
 .progress[data-state="active"] .progress__fill::after {
   content: "";
@@ -309,7 +312,7 @@ table { border-collapse: collapse; border-spacing: 0; }
       rgb(255 255 255 / 0.42) 50%,
       rgb(255 255 255 / 0) 100%);
   transform: translateX(-100%);
-  animation: prism-shimmer var(--dur-shimmer) var(--ease-in-out) infinite;
+  animation: prism-shimmer var(--dur-shimmer) steps(30) infinite;
   will-change: transform;
 }
 .progress[data-state="paused"]    { --_fill: rgb(var(--warning-rgb) / 0.85); }

@@ -107,7 +107,11 @@ pub(crate) struct State {
     pub jobs: HashMap<String, Job>,
     /// Items whose job is being made (see [`Core::start_item`]).
     pub starting: HashSet<String>,
+    /// The numbers of finished jobs whose files were deleted before their end was told.
+    pub dropped: HashSet<u64>,
     pub captures: HashMap<String, capture::PendingCapture>,
+    /// Captures confirmed before their server answered.
+    pub confirmed: HashMap<String, capture::Confirmed>,
     pub batches: HashMap<String, BatchInfo>,
     pub videos: HashMap<String, VideoCapture>,
     /// Recent yt-dlp probes by page URL (the in-page menu probes, then picks a format).
@@ -250,6 +254,7 @@ impl Core {
             queues,
             jobs: HashMap::new(),
             captures: HashMap::new(),
+            confirmed: HashMap::new(),
             batches: HashMap::new(),
             videos: HashMap::new(),
             video_probes: HashMap::new(),
@@ -259,6 +264,7 @@ impl Core {
             dirty: HashSet::new(),
             queue_was_busy: HashSet::new(),
             starting: HashSet::new(),
+            dropped: HashSet::new(),
             last_schedule_tick: chrono::Local::now().naive_local(),
         };
         let core = Core(Arc::new(Inner {
@@ -754,8 +760,7 @@ impl Core {
 
     /// Whether the item has a newer job than `serial`.
     pub(crate) fn started_again(&self, id: &str, serial: u64) -> bool {
-        let st = self.0.state.lock();
-        st.starting.contains(id) || st.jobs.get(id).is_some_and(|j| j.serial() != serial)
+        has_newer_job(&self.0.state.lock(), id, serial)
     }
 
     pub fn pause_items(&self, ids: &[String]) {
@@ -925,13 +930,12 @@ impl Core {
         let use_trash = self.settings().general.use_trash && !permanent;
         let mut removed = Vec::new();
         for id in ids {
-            let Some(item) = self.item(id) else { continue };
+            let Some(mut item) = self.item(id) else {
+                continue;
+            };
             let leaving_list = !use_trash || item.trashed;
             if leaving_list || delete_files {
-                let job = self.0.state.lock().jobs.remove(id);
-                if let Some(job) = job {
-                    job.cancel(delete_files);
-                }
+                item = self.drop_job(id, delete_files).unwrap_or(item);
                 if item.kind == ItemKind::Torrent {
                     self.forget_torrent(&item, delete_files).await;
                 }
@@ -979,6 +983,32 @@ impl Core {
         Ok(())
     }
 
+    /// Ends a download's job, whose files are not wanted any more, and returns the download as
+    /// the job left it. One that had just put the whole file into its place has it, although the
+    /// list doesn't say so yet; any other has none, whatever it was doing.
+    ///
+    /// The job is asked after it was cancelled: either it sees that and leaves nothing, or its
+    /// file is here. All in one step with the list, see [`Self::handle_outcome`].
+    fn drop_job(&self, id: &str, delete_files: bool) -> Option<DownloadItem> {
+        let mut st = self.0.state.lock();
+        let job = st.jobs.remove(id);
+        if let Some(job) = &job {
+            job.cancel(delete_files);
+        }
+        let mut item = st.items.get(id).cloned()?;
+        let Some(job) = job else { return Some(item) };
+        item.status = Status::Paused;
+        if let Some(path) = job.finished_file()
+            && let (Some(dir), Some(name)) = (path.parent(), path.file_name())
+        {
+            item.save_dir = dir.to_path_buf();
+            item.file_name = name.to_string_lossy().into_owned();
+            item.status = Status::Completed;
+            st.dropped.insert(job.serial());
+        }
+        Some(item)
+    }
+
     /// The files on disk that belong to the list's other items. Two items can have the same name
     /// (one failed or its file was moved away, then the other came): deleting one used to delete
     /// the file the other was still writing (#392, #433).
@@ -1015,9 +1045,11 @@ impl Core {
             _ => false,
         };
         // Finished, trashed before, or Prism just started: the session doesn't know it, and a
-        // torrent with several files is a folder, not one file.
+        // torrent with several files is a folder, not one file. One that never was in the session
+        // has nothing: files of its names were there before it.
         if delete_files
             && !removed
+            && jobs::torrent_began(item)
             && let Some(meta) = jobs::torrent_layout(item)
         {
             let dir = item.save_dir.clone();
@@ -1153,10 +1185,8 @@ impl Core {
     /// Download again from scratch (keeps settings, discards data).
     pub fn redownload(&self, id: &str) -> Result<()> {
         let _rt = crate::rt::enter();
-        if let Some(job) = self.0.state.lock().jobs.remove(id) {
-            job.cancel(true);
-        }
-        let item = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
+        let item = self.drop_job(id, true);
+        let item = item.ok_or_else(|| anyhow!("unknown item"))?;
         // Received from another device: there's no address to fetch it from again, and its file
         // must stay.
         if item.kind == ItemKind::Received {
@@ -1327,33 +1357,33 @@ impl Core {
         }
     }
 
-    async fn handle_outcome(&self, outcome: JobOutcome) {
+    async fn handle_outcome(&self, mut outcome: JobOutcome) {
         let id = outcome.id.clone();
         // A job can end before `start_item` has put it on the list.
         while self.0.state.lock().starting.contains(&id) {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
-        if self.started_again(&id, outcome.serial) {
-            // "Download again" while it ran: the old job's end says nothing about the new one.
-            return;
+        {
+            let mut st = self.0.state.lock();
+            // It was finished, but its files were deleted before that was told here.
+            if st.dropped.remove(&outcome.serial) {
+                outcome.result = jobs::JobResult::Cancelled;
+            }
+            if has_newer_job(&st, &id, outcome.serial) {
+                // "Download again" while it ran: the old job's end says nothing about the new one.
+                return;
+            }
+            st.jobs.remove(&id);
+            // In one step with that: whoever deletes it from now on finds no job, and has to know
+            // whether it has a file, and which one.
+            if let Some(i) = st.items.get_mut(&id) {
+                note_end(i, &outcome.result);
+            }
         }
-        self.0.state.lock().jobs.remove(&id);
         platform_keep_awake(self);
         match outcome.result {
             jobs::JobResult::Completed { path, size } => {
-                let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                self.with_item(&id, |i| {
-                    i.status = Status::Processing;
-                    if let Some(name) = file_name {
-                        i.file_name = name;
-                    }
-                    if let Some(dir) = path.parent() {
-                        i.save_dir = dir.to_path_buf();
-                    }
-                    i.size = Some(size);
-                    i.downloaded = size;
-                    i.resume = None;
-                });
+                self.with_item(&id, |_| ());
                 let av = self.settings().antivirus;
                 // A torrent without a folder of its own: its files are scanned and marked one by
                 // one, there's nothing else to point at (#487).
@@ -1467,34 +1497,13 @@ impl Core {
                 }
                 self.note_ended(true);
             }
-            jobs::JobResult::Paused { resume } => {
+            jobs::JobResult::Paused { .. } => {
                 self.note_ended(false);
-                self.with_item(&id, |i| {
-                    if resume.is_some() {
-                        i.resume = resume;
-                    }
-                    if i.status != Status::Completed {
-                        i.status = Status::Paused;
-                    }
-                });
+                self.with_item(&id, |_| ());
             }
             jobs::JobResult::Cancelled => self.note_ended(false),
-            jobs::JobResult::Failed {
-                error,
-                resume,
-                resumable,
-            } => {
-                let item = self.with_item(&id, |i| {
-                    i.status = Status::Failed;
-                    i.error = Some(error.clone());
-                    if resume.is_some() {
-                        i.resume = resume;
-                    }
-                    if let Some(r) = resumable {
-                        i.resumable = Some(r);
-                    }
-                    i.clone()
-                });
+            jobs::JobResult::Failed { .. } => {
+                let item = self.with_item(&id, |i| i.clone());
                 if let Some(item) = item {
                     let s = self.settings();
                     if s.sounds.enabled && s.sounds.on_failed {
@@ -1693,44 +1702,44 @@ impl Core {
     }
 
     /// Import a list exported by [`export_list`] or a plain text file with one URL per line.
-    pub fn import_list(&self, text: &str) -> Result<usize> {
-        let urls: Vec<ImportedEntry> =
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
-                v["items"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|i| {
-                                Some((
-                                    i["url"].as_str()?.to_string(),
-                                    i["fileName"].as_str().map(String::from),
-                                    i["saveDir"].as_str().map(PathBuf::from),
-                                    i["description"].as_str().map(String::from),
-                                ))
-                            })
-                            .collect()
+    /// An exported list goes into the list as it is. Any other text is read for its links, one on
+    /// a line, and those open in "Download links", where they are picked and get their folder
+    /// (#510, #549); `None` says so.
+    pub fn import_list(&self, text: &str) -> Result<Option<usize>> {
+        let text = text.trim_start_matches('\u{feff}');
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+            let links: Vec<BatchEntry> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| l.contains("://") || l.starts_with("magnet:"))
+                .map(|l| BatchEntry {
+                    url: l.to_string(),
+                    ..Default::default()
+                })
+                .collect();
+            anyhow::ensure!(!links.is_empty(), "no links in this file");
+            self.open_batch("Batch download".into(), None, links);
+            return Ok(None);
+        };
+        let entries: Vec<capture::NewItem> = v["items"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|i| {
+                        Some(capture::NewItem {
+                            url: i["url"].as_str()?.to_string(),
+                            file_name: i["fileName"].as_str().map(String::from),
+                            save_dir: i["saveDir"].as_str().map(PathBuf::from),
+                            description: i["description"].as_str().unwrap_or_default().into(),
+                            ..Default::default()
+                        })
                     })
-                    .unwrap_or_default()
-            } else {
-                text.lines()
-                    .map(str::trim)
-                    .filter(|l| l.contains("://") || l.starts_with("magnet:"))
-                    .map(|l| (l.to_string(), None, None, None))
                     .collect()
-            };
-        let count = urls.len();
-        let entries = urls
-            .into_iter()
-            .map(|(url, name, dir, desc)| capture::NewItem {
-                url,
-                file_name: name,
-                save_dir: dir,
-                description: desc.unwrap_or_default(),
-                ..Default::default()
             })
-            .collect();
+            .unwrap_or_default();
+        let count = entries.len();
         self.add_items(entries, StartMode::Later)?;
-        Ok(count)
+        Ok(Some(count))
     }
 
     pub fn export_settings(&self) -> Result<String> {
@@ -1819,8 +1828,47 @@ impl Core {
     }
 }
 
-/// `(url, file name, folder, description)` of an imported list entry.
-type ImportedEntry = (String, Option<String>, Option<PathBuf>, Option<String>);
+/// See [`Core::started_again`].
+fn has_newer_job(st: &State, id: &str, serial: u64) -> bool {
+    st.starting.contains(id) || st.jobs.get(id).is_some_and(|j| j.serial() != serial)
+}
+
+/// What a job that ended leaves in its item.
+fn note_end(i: &mut DownloadItem, result: &jobs::JobResult) {
+    match result {
+        jobs::JobResult::Completed { path, size } => {
+            i.status = Status::Processing;
+            if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+                i.save_dir = dir.to_path_buf();
+                i.file_name = name.to_string_lossy().into_owned();
+            }
+            i.size = Some(*size);
+            i.downloaded = *size;
+            i.resume = None;
+        }
+        jobs::JobResult::Cancelled => {}
+        jobs::JobResult::Paused { resume } => {
+            if resume.is_some() {
+                i.resume = resume.clone();
+            }
+            if i.status != Status::Completed {
+                i.status = Status::Paused;
+            }
+        }
+        jobs::JobResult::Failed {
+            error,
+            resume,
+            resumable,
+        } => {
+            i.status = Status::Failed;
+            i.error = Some(error.clone());
+            if resume.is_some() {
+                i.resume = resume.clone();
+            }
+            i.resumable = resumable.or(i.resumable);
+        }
+    }
+}
 
 fn platform_keep_awake(core: &Core) {
     let busy = !core.0.state.lock().jobs.is_empty();
@@ -1900,10 +1948,31 @@ fn move_torrent_files(item: &DownloadItem, to: &Path) -> Result<()> {
 
 fn remove_item_files(item: &DownloadItem, others: &FilesOfOthers) {
     // A torrent without a folder of its own has no file or folder of that name (#487).
-    if file_name_stays_inside(item) && !jobs::torrent_flat(item) && !others.has(&item.path()) {
+    if file_name_stays_inside(item)
+        && !jobs::torrent_flat(item)
+        && has_its_file(item)
+        && !others.has(&item.path())
+    {
         let _ = std::fs::remove_file(item.path());
     }
     remove_partial_files(item, others);
+}
+
+/// Whether the file under the download's name is its own. Until it is finished it writes into a
+/// part file, and one that hasn't begun has only a name for the list: a file that is called so is
+/// the user's, or the one it is to replace.
+fn has_its_file(item: &DownloadItem) -> bool {
+    match item.status {
+        _ if item.kind == ItemKind::Torrent => jobs::torrent_began(item),
+        // The second one without its job (`Core::drop_job`): its file is only being checked.
+        Status::Completed | Status::Processing => true,
+        // The check found something in it.
+        _ => {
+            item.finished_at.is_some()
+                && item.resume.is_none()
+                && item.size == Some(item.downloaded)
+        }
+    }
 }
 
 /// Whether the item's file name, joined to its folder, stays in that folder. A name can come
@@ -1995,6 +2064,14 @@ fn forget_credentials(item: &mut DownloadItem) {
     let Some(req) = item.request.as_mut().and_then(|r| r.as_object_mut()) else {
         return;
     };
+    // A video keeps its page's session in `context`.
+    if let Some(context) = req.get_mut("context").and_then(|c| c.as_object_mut()) {
+        drop_credentials(context);
+    }
+    drop_credentials(req);
+}
+
+fn drop_credentials(req: &mut serde_json::Map<String, serde_json::Value>) {
     for key in ["cookies", "auth"] {
         req.remove(key);
     }
@@ -2054,6 +2131,29 @@ mod torrent_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Also a video's, which keeps its page's session in `context`.
+    #[test]
+    fn a_finished_download_keeps_no_credentials() {
+        let mut item = DownloadItem {
+            request: Some(serde_json::json!({
+                "cookies": "sid=1", "auth": {"username": "u", "password": "p"},
+                "headers": [["Authorization", "Bearer x"], ["Accept", "*/*"]],
+                "pageUrl": "https://e.com/v",
+                "context": {"cookies": "sid=1", "userAgent": "Test", "headers": [["Cookie", "sid=1"]]},
+            })),
+            ..Default::default()
+        };
+        forget_credentials(&mut item);
+        assert_eq!(
+            item.request.unwrap(),
+            serde_json::json!({
+                "headers": [["Accept", "*/*"]],
+                "pageUrl": "https://e.com/v",
+                "context": {"userAgent": "Test", "headers": []},
+            })
+        );
+    }
 
     /// The shown speed changes once a second and doesn't jump, but starts and stops at once.
     #[test]
@@ -2144,6 +2244,24 @@ mod tests {
         core.shutdown().await;
     }
 
+    /// The antivirus found something in the finished file: it failed, but the file is there and
+    /// "Delete with the file" has to take it.
+    #[test]
+    fn a_file_with_a_virus_is_the_downloads_own() {
+        let mut item = DownloadItem {
+            status: Status::Failed,
+            size: Some(5),
+            downloaded: 5,
+            ..Default::default()
+        };
+        assert!(!has_its_file(&item));
+        item.finished_at = Some(1);
+        assert!(has_its_file(&item));
+        // Its file was deleted with it, and it was taken out of the trash.
+        item.downloaded = 0;
+        assert!(!has_its_file(&item));
+    }
+
     /// GHSA-p4jr-mgjh-7vfr: deleting a download with its files removes only what is in its
     /// folder, whatever its name says.
     #[test]
@@ -2156,6 +2274,7 @@ mod tests {
         let item = |name: &str| DownloadItem {
             file_name: name.into(),
             save_dir: save_dir.clone(),
+            status: Status::Completed,
             ..Default::default()
         };
         let mut hostile = vec!["../precious.txt".to_string()];
