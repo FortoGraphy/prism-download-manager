@@ -255,9 +255,11 @@ async fn a_torrent_in_the_trash_leaves_the_session() {
 
     s.core.restore_items(ids);
     s.core.start_items(ids);
-    s.until("not running again", |c| received(c, &id) == a.len() as u64)
-        .await;
-    assert!(s.managed(&hash));
+    // Its row shows the data it has even before the session has the torrent.
+    s.until("not running again", |c| {
+        s.managed(&hash) && received(c, &id) == a.len() as u64
+    })
+    .await;
     s.core.shutdown().await;
 }
 

@@ -1809,21 +1809,15 @@ async fn an_expired_link_is_refreshed_and_the_download_resumes_where_it_stopped(
     let paused = wait_paused(&core, id).await;
     tokio::time::sleep(Duration::from_millis(1600)).await;
 
-    // Resuming tells the user the link expired, and keeps what was downloaded.
+    // Resuming tells the user the link expired, and keeps what was downloaded. (Waits for the
+    // event: it comes after the status, and must not be taken for the next start's.)
+    let mut rx = core.subscribe();
     core.start_items(std::slice::from_ref(id));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    let failed = loop {
-        let d = core.item_details(id).unwrap();
-        if d.progress.is_none() && d.item.status == Status::Failed {
-            break d.item;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "status {:?}",
-            d.item.status
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    let failed = wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == *id => Some(item.clone()),
+        _ => None,
+    })
+    .await;
     eprintln!("after expiry: error {:?}", failed.error);
     assert!(
         failed
