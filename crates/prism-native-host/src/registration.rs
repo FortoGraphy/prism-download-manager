@@ -20,7 +20,8 @@
 //!   (and Firefox's). Flatpak browsers are detected and
 //!   reported as unsupported.
 //! * **macOS** — `~/Library/Application Support/<browser>/NativeMessagingHosts`,
-//!   Firefox in `~/Library/Application Support/Mozilla/NativeMessagingHosts`.
+//!   with Brave reading Chrome's directory and Firefox reading
+//!   `~/Library/Application Support/Mozilla/NativeMessagingHosts`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -568,7 +569,7 @@ mod platform {
             .ok_or(RegistrationError::NoDir("home"))
     }
 
-    /// Browser profile root (for detection) and the NativeMessagingHosts dirs it reads.
+    /// Browser profile root for detection and manifest destinations, lookup directory first.
     fn dirs(b: Browser, loc: &Locations) -> Result<(PathBuf, Vec<PathBuf>), RegistrationError> {
         let home = home(loc)?;
         if cfg!(target_os = "macos") {
@@ -579,12 +580,18 @@ mod platform {
                 // dir, so Chrome Dev/Beta/Canary need their own copy.
                 Browser::Chrome => {
                     let google = base.join("Google");
-                    channel_dirs(vec![
-                        google.join("Chrome"),
+                    let stable = google.join("Chrome");
+                    let mut channels = vec![
                         google.join("Chrome Dev"),
                         google.join("Chrome Beta"),
                         google.join("Chrome Canary"),
-                    ])
+                    ];
+                    // Brave or Opera can leave just a manifest under Chrome. Don't mistake
+                    // that for the active profile when only Dev, Beta or Canary is installed.
+                    if in_use(&stable) || !channels.iter().any(|root| in_use(root)) {
+                        channels.insert(0, stable);
+                    }
+                    channel_dirs(channels)
                 }
                 Browser::ChromeForTesting => (
                     base.join("Google/Chrome for Testing"),
@@ -592,7 +599,13 @@ mod platform {
                 ),
                 Browser::Chromium => (base.join("Chromium"), vec![nmh("Chromium")]),
                 Browser::Edge => (base.join("Microsoft Edge"), vec![nmh("Microsoft Edge")]),
-                Browser::Brave => brave(&base),
+                // BraveMainDelegate::PreSandboxStartup overrides the macOS lookup path (#562).
+                // Keep the per-channel copies and use Brave's own profiles for detection.
+                Browser::Brave => {
+                    let (profile, mut dirs) = brave(&base);
+                    dirs.insert(0, nmh("Google/Chrome"));
+                    (profile, dirs)
+                }
                 Browser::Vivaldi => (base.join("Vivaldi"), vec![nmh("Vivaldi")]),
                 // Opera reportedly only works with Chrome's directory on macOS.
                 Browser::Opera => (
@@ -665,17 +678,15 @@ mod platform {
         }
     }
 
-    /// Brave and Brave Origin across all channels (stable, Beta, Dev, Nightly), each with its
-    /// own folder that reads native messaging manifests from there.
+    /// Profile and per-channel directories for Brave and Brave Origin (stable, Beta, Dev, Nightly).
     fn brave(base: &Path) -> (PathBuf, Vec<PathBuf>) {
         let vendor = base.join("BraveSoftware");
         channel_dirs(BRAVE_CHANNELS.iter().map(|c| vendor.join(c)).collect())
     }
 
     /// Browsers with one profile dir per channel or build (Chrome stable, Dev, Beta, Canary;
-    /// Brave and Brave Origin), each reading native messaging manifests only from its own dir:
-    /// every one that exists, or the first when none does, so `status` still has a path and
-    /// nothing is created for a browser that isn't there.
+    /// Brave and Brave Origin). Include every existing channel, or the first when none exists
+    /// so `status` still has a path.
     fn channel_dirs(roots: Vec<PathBuf>) -> (PathBuf, Vec<PathBuf>) {
         let mut found: Vec<PathBuf> = roots.iter().filter(|r| r.exists()).cloned().collect();
         if found.is_empty() {
@@ -792,7 +803,7 @@ mod platform {
     }
 
     pub fn unregister(browsers: &[Browser], loc: &Locations) -> Result<(), RegistrationError> {
-        // Dirs still needed by browsers that stay registered (Opera shares Chrome's).
+        // Opera and, on macOS, Brave share Chrome's directory.
         let mut keep = Vec::new();
         for o in Browser::ALL.iter().filter(|o| !browsers.contains(o)) {
             keep.extend(dirs(*o, loc)?.1);
@@ -826,11 +837,15 @@ mod platform {
             location: String::new(),
             note: None,
         };
-        let Ok((profile, nmh_dirs)) = dirs(b, loc) else {
+        let Ok((profile, mut nmh_dirs)) = dirs(b, loc) else {
             st.note = Some("home directory not found".into());
             return st;
         };
         st.installed = in_use(&profile) || other_profiles(b, loc).iter().any(|p| in_use(p));
+        if cfg!(target_os = "macos") && b == Browser::Brave {
+            // A channel-local copy alone cannot satisfy Brave's lookup.
+            nmh_dirs.truncate(1);
+        }
         st.location = nmh_dirs[0].to_string_lossy().into();
         for d in &nmh_dirs {
             let f = d.join(manifest_name());
@@ -1413,8 +1428,59 @@ mod tests {
         assert!(!manifest(&dev).exists());
     }
 
-    /// Brave and Brave Origin Beta/Dev/Nightly channels each keep their own profile directory
-    /// under `BraveSoftware/` and read native messaging manifests only from there.
+    /// #562: Brave looks for the host in Chrome's directory even on a Mac without Chrome.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn brave_uses_chromes_manifest_on_macos() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = dir.path().join(crate::HOST_BINARY_NAME);
+        fs::write(&host, b"").unwrap();
+        let base = dir.path().join("Library/Application Support");
+        let chrome = base.join("Google/Chrome");
+        let shared = chrome
+            .join("NativeMessagingHosts")
+            .join(format!("{HOST_NAME}.json"));
+        used(&base.join("BraveSoftware/Brave-Browser"));
+        let mut opts = RegisterOptions::new(&host);
+        opts.locations.home = Some(dir.path().to_path_buf());
+        let loc = &opts.locations;
+
+        register(&opts).unwrap();
+        let st = &status(&[Browser::Brave], &host, loc)[0];
+        assert!(st.installed && st.registered && st.points_to_this_host);
+        assert_eq!(st.manifest_path.as_ref(), Some(&shared));
+        assert!(!status(&[Browser::Chrome], &host, loc)[0].installed);
+
+        // A copy in Brave's profile alone does not make the extension work.
+        fs::remove_file(&shared).unwrap();
+        assert!(!status(&[Browser::Brave], &host, loc)[0].registered);
+        register(&opts).unwrap();
+        assert!(shared.is_file());
+
+        // Chrome Dev still needs its own manifest when Brave created the stable directory.
+        let dev = base.join("Google/Chrome Dev");
+        used(&dev);
+        let st = &status(&[Browser::Chrome], &host, loc)[0];
+        assert!(st.installed && !st.registered);
+        register(&opts).unwrap();
+        assert!(
+            dev.join("NativeMessagingHosts")
+                .join(format!("{HOST_NAME}.json"))
+                .is_file()
+        );
+
+        // A partial unregister must keep the shared file in either direction.
+        unregister(&[Browser::Chrome, Browser::Opera], loc).unwrap();
+        assert!(!status(&[Browser::Chrome], &host, loc)[0].registered);
+        assert!(status(&[Browser::Brave], &host, loc)[0].points_to_this_host);
+        used(&chrome);
+        unregister(&[Browser::Brave], loc).unwrap();
+        assert!(status(&[Browser::Chrome], &host, loc)[0].points_to_this_host);
+        unregister(&[], loc).unwrap();
+        assert!(!shared.exists());
+    }
+
+    /// Brave and Brave Origin Beta/Dev/Nightly channels each get a copy in their own profile.
     #[cfg(not(windows))]
     #[test]
     fn brave_origin_nightly_channel_is_detected_and_registered() {
