@@ -69,7 +69,7 @@
   background: var(--surface-base);
   box-shadow: var(--shadow-sheet);
   display: grid;
-  grid-template-rows: 52px 60px auto minmax(0, 1fr) auto;
+  grid-template-rows: 52px minmax(60px, auto) auto minmax(0, 1fr) auto;
 }
 /* Compact view: no sidebar, the list takes the whole window. */
 .win--compact .sheet { inset-inline-start: 8px; }
@@ -151,8 +151,9 @@
 .toolbar .spacer { flex: 1; align-self: stretch; }
 .toolbar .tb-btn { flex: none; }
 /* The search gives way first, then the buttons drop out. */
-.search { width: 248px; margin-inline-end: 6px; flex: 0 1000 248px; min-width: 140px; }
+.search { width: 248px; margin-inline-end: 6px; flex: 0 1000 248px; min-width: 140px; container-type: inline-size; }
 .search .kbd { margin-inline-start: auto; }
+@container (max-width: 150px) { .search .kbd { display: none; } }
 .search__clear { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text-tertiary); }
 .search__clear:hover { color: var(--text-primary); background: var(--state-hover); }
 .toolbar .caption { height: 52px; margin-inline-start: 6px; flex: none; }
@@ -161,8 +162,15 @@
   .toolbar .toolbar-wide-only { display: none; }
 }
 
-.titlerow { display: flex; align-items: center; gap: 12px; padding: 0 16px 0 20px; min-width: 0; }
-.titlerow h1 { font-size: 19px; font-weight: 650; letter-spacing: -0.022em; white-space: nowrap; }
+/* Keep the filters and view buttons together when they need their own line (#556). */
+.titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 16px 6px 20px; min-width: 0; container-type: inline-size; }
+.titlerow__view, .titlerow__tools { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.titlerow__tools { margin-inline-start: auto; }
+.titlerow__tools .btn--icon { flex: none; }
+.titlerow .segmented { height: auto; flex-wrap: wrap; }
+.titlerow .segmented__item { height: calc(var(--control-h) - 4px); }
+@container (max-width: 540px) { .titlerow .segmented__item { padding-inline: var(--space-1_5); } }
+.titlerow h1 { font-size: 19px; font-weight: 650; letter-spacing: -0.022em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titlerow .sub { color: var(--text-tertiary); font-size: var(--text-sm); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .titlerow__text { min-width: 0; }
 .titlerow__actions { display: flex; gap: 6px; }

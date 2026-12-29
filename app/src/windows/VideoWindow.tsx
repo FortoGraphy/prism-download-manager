@@ -11,6 +11,7 @@ import { autoSubtitleFor, noSubtitlesFor, subtitleFiles, splitLangs, trackLangs 
 import { getLocale, t, tk } from "../lib/i18n";
 import { patchSettings } from "../lib/actions";
 import { opensByDefault } from "../lib/openTypes";
+import { toggleRange } from "../lib/selection";
 import { useApp } from "../lib/store";
 import type { SniffedStream, StartMode, VideoCapture, VideoSection } from "../lib/types";
 import { attempt, toast } from "../lib/ui";
@@ -664,6 +665,8 @@ function ChoiceRow({ c, on, onPick }: { c: VideoChoice; on: boolean; onPick: () 
 
 function Playlist({ entries, checked, onChange }: { entries: PlaylistEntry[]; checked: Set<string>; onChange: (s: Set<string>) => void }) {
   const all = entries.every((e) => checked.has(e.url));
+  // The last row clicked: Shift+click takes everything from there (#537).
+  const last = useRef<string | null>(null);
   return (
     <div className="plist">
       <div className="plist__head">
@@ -674,15 +677,13 @@ function Playlist({ entries, checked, onChange }: { entries: PlaylistEntry[]; ch
       <div className="plist__rows">
         {entries.map((e, i) => {
           // The row and its checkbox both toggle (the checkbox stops its click from reaching the row).
-          const toggle = () => {
-            const n = new Set(checked);
-            if (n.has(e.url)) n.delete(e.url);
-            else n.add(e.url);
-            onChange(n);
+          const toggle = (shift: boolean) => {
+            onChange(toggleRange(entries.map((x) => x.url), checked, e.url, shift ? last.current : null));
+            last.current = e.url;
           };
           return (
-            <div key={e.url} className="plist__row" onClick={toggle}>
-              <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.title ?? e.url })} onChange={toggle} />
+            <div key={e.url} className="plist__row" onClick={(ev) => toggle(ev.shiftKey)}>
+              <Checkbox checked={checked.has(e.url)} label={t("Select {name}", { name: e.title ?? e.url })} onChange={(_, shift) => toggle(shift)} />
               <span className="tnum text-tertiary">{i + 1}</span>
               <span className="thumb" style={e.thumbnail ? { backgroundImage: `url("${e.thumbnail}")` } : undefined} />
               <span className="ellipsis">{e.title ?? e.url}</span>

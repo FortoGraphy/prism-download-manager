@@ -1,7 +1,38 @@
-# Prism 1.4.4 — Sleep when it's done, and calmer downloads
+# Prism 1.4.5 — Fixes, and lists of links from a text file
 
 A fast, open-source download manager for Windows, Linux and macOS, with browser integration
 and video downloads.
+
+## What's new in 1.4.5
+
+A smaller update, mostly fixes.
+
+* **Links from a text file** ([#510](https://github.com/FortoGraphy/prism-download-manager/issues/510), [#549](https://github.com/FortoGraphy/prism-download-manager/issues/549)). *Settings* → *Advanced* → *Download list* →
+  *Import…* also takes a .txt file with one link per line. The links open in a list where you pick
+  what to download and where to.
+* **Shift+click in playlists** ([#537](https://github.com/FortoGraphy/prism-download-manager/issues/537)). Click one video, then another with Shift held, and
+  everything between them is ticked or unticked.
+* **Windows open faster** ([#504](https://github.com/FortoGraphy/prism-download-manager/issues/504)). Each one loads only the language you use, and progress bars take
+  less of your processor. By limburatorul ([PR #559](https://github.com/FortoGraphy/prism-download-manager/pull/559)). Thank you!
+
+### Fixes
+
+* **Delete with files only takes Prism's own file.** Deleting a download that had never started could
+  also delete another file of the same name in that folder. *Download again* had the same problem.
+* **Narrow windows** ([#556](https://github.com/FortoGraphy/prism-download-manager/issues/556)). The title and the filters above the list no longer overlap. By XMbht
+  ([PR #557](https://github.com/FortoGraphy/prism-download-manager/pull/557)). Thank you!
+* **Speed chart** ([#524](https://github.com/FortoGraphy/prism-download-manager/issues/524)). Its scale says MB/s instead of MB. By cbhat5 ([PR #525](https://github.com/FortoGraphy/prism-download-manager/pull/525)).
+* **Google Photos albums** ([#553](https://github.com/FortoGraphy/prism-download-manager/issues/553)). *Download all* is left to the browser. Google gives the file
+  only to the browser that asked for it, so Prism got a web page instead.
+* **Servers that refuse parts of a file.** When a server allows only the whole file, Prism now
+  downloads it in one piece instead of failing. By Manaswint ([PR #515](https://github.com/FortoGraphy/prism-download-manager/pull/515)).
+* **Download later keeps its size** when you click it before the server has answered.
+* **Cookies of finished videos** are removed from Prism's database, as they already were for files.
+  By Basheer009 ([PR #552](https://github.com/FortoGraphy/prism-download-manager/pull/552)).
+* **Less memory on Linux.** Every closed window left a process running until Prism quit. By m-badawi
+  ([PR #512](https://github.com/FortoGraphy/prism-download-manager/pull/512)). Thank you!
+* **Browsers from Flatpak** ([#452](https://github.com/FortoGraphy/prism-download-manager/issues/452)). Prism no longer calls them ready when it can't reach them.
+* **Diagnostics say why connections drop**, which helps with slow or stuck downloads ([#550](https://github.com/FortoGraphy/prism-download-manager/issues/550)).
 
 ## What's new in 1.4.4
 
