@@ -282,19 +282,34 @@ impl JobShared {
     ) {
         *self.final_state.lock().expect("final state lock") = final_state;
         crate::parts::release(self.id);
-        let state = match &result {
-            Ok(_) => DownloadState::Completed,
-            Err(EngineError::Paused) => DownloadState::Paused,
-            Err(EngineError::Cancelled) => DownloadState::Cancelled,
-            Err(_) => DownloadState::Failed,
-        };
-        {
+        let mut result = result;
+        let state = {
             let mut m = self.meta();
+            // Deleted while its file got its place: the file goes too. In one step with the state:
+            // whoever deletes it later sees that it is finished and where the file is.
+            if let Ok(c) = &result
+                && self.stop_reason() == Some(StopReason::Cancel { delete_file: true })
+            {
+                for file in std::iter::once(&c.path).chain(&c.extra_files) {
+                    let _ = std::fs::remove_file(file);
+                }
+                result = Err(EngineError::Cancelled);
+            }
+            if let Ok(c) = &result {
+                m.final_path = Some(c.path.clone());
+            }
             m.speed = 0;
             m.eta = None;
             m.active = 0;
-        }
-        self.set_state(state);
+            m.state = match &result {
+                Ok(_) => DownloadState::Completed,
+                Err(EngineError::Paused) => DownloadState::Paused,
+                Err(EngineError::Cancelled) => DownloadState::Cancelled,
+                Err(_) => DownloadState::Failed,
+            };
+            m.state
+        };
+        self.emit(DownloadEvent::StateChanged { state });
         match &result {
             Ok(c) => self.emit(DownloadEvent::Completed(c.clone())),
             Err(EngineError::Paused) | Err(EngineError::Cancelled) => {}

@@ -79,3 +79,18 @@ export function moveSelect(order: string[], state: SelectionState, key: MoveKey,
   }
   return { selection: [id], anchor: id };
 }
+
+/** Turns `id` on or off, and with `from` (the row clicked before, with Shift held) everything
+ *  between the two as well, to the state `id` gets. */
+export function toggleRange(ids: readonly string[], checked: ReadonlySet<string>, id: string, from: string | null): Set<string> {
+  const next = new Set(checked);
+  const at = ids.indexOf(id);
+  const start = from === null ? -1 : ids.indexOf(from);
+  const range = at < 0 || start < 0 ? [id] : ids.slice(Math.min(at, start), Math.max(at, start) + 1);
+  const on = !checked.has(id);
+  for (const x of range) {
+    if (on) next.add(x);
+    else next.delete(x);
+  }
+  return next;
+}

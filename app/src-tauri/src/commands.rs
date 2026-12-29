@@ -931,7 +931,7 @@ pub async fn export_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<()> 
 }
 
 #[tauri::command]
-pub async fn import_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<usize> {
+pub async fn import_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<Option<usize>> {
     let text = std::fs::read_to_string(path).map_err(err)?;
     core.import_list(&text).map_err(err)
 }
