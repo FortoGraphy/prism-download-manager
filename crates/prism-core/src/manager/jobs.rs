@@ -187,6 +187,19 @@ impl Job {
         }
     }
 
+    /// The whole file in its place, when the job has just ended with it. After [`Self::cancel`]
+    /// with the files: `None` means that the job itself leaves none behind.
+    pub fn finished_file(&self) -> Option<PathBuf> {
+        match self {
+            Job::Engine(j) => {
+                let s = j.handle.snapshot();
+                (s.state == DownloadState::Completed).then_some(s.path)?
+            }
+            Job::Video(j) => j.made.lock().clone(),
+            Job::Torrent(_) => None,
+        }
+    }
+
     pub fn cancel(&self, delete_files: bool) {
         match self {
             Job::Engine(j) => j.handle.cancel(delete_files),
@@ -584,6 +597,13 @@ pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
         .map(String::from)
 }
 
+/// Whether the torrent has ever been in the session. Until then nothing on the disk is its own,
+/// also where files have its names.
+pub(crate) fn torrent_began(item: &DownloadItem) -> bool {
+    let noted = |key| item.request.as_ref().is_some_and(|r| r.get(key).is_some());
+    item.status == Status::Completed || item.downloaded > 0 || noted("flat") || noted("infoHash")
+}
+
 /// The files (indexes) Prism made for a torrent without being asked for them: the session
 /// creates every file of a torrent. They go once the torrent is finished.
 fn placeholder_files(item: &DownloadItem) -> Vec<usize> {
@@ -958,6 +978,8 @@ pub(crate) struct VideoJob {
     handles: Mutex<Vec<DownloadHandle>>,
     cancel: CancellationToken,
     stop: Mutex<Option<StopKind>>,
+    /// The whole video, once it is in its place.
+    made: Mutex<Option<PathBuf>>,
 }
 
 impl VideoJob {
@@ -972,26 +994,42 @@ impl VideoJob {
             handles: Mutex::new(Vec::new()),
             cancel: CancellationToken::new(),
             stop: Mutex::new(None),
+            made: Mutex::new(None),
         });
         let core = core.clone();
         let item = item.clone();
         let j = job.clone();
         tokio::spawn(async move {
             let result = j.run(&core, &item).await;
-            let stop = *j.stop.lock();
+            let stop = {
+                let stop = j.stop.lock();
+                // In one step with the look: whoever deletes it after this finds the file.
+                if let Ok((path, _)) = &result
+                    && matches!(*stop, None | Some(StopKind::Pause))
+                {
+                    *j.made.lock() = Some(path.clone());
+                }
+                *stop
+            };
             let resume = j.resume_json();
             let result = match (result, stop) {
+                // Paused when it was whole already: paused, it would be downloaded once more.
+                (Ok((path, size)), None | Some(StopKind::Pause)) => {
+                    JobResult::Completed { path, size }
+                }
                 (_, Some(StopKind::Pause)) => JobResult::Paused { resume },
-                (_, Some(StopKind::Cancel | StopKind::CancelDelete)) => {
-                    // Started again meanwhile: the new job works in the same folder.
-                    if stop == Some(StopKind::CancelDelete)
-                        && !core.started_again(&item.id, j.serial)
-                    {
-                        let _ = tokio::fs::remove_dir_all(video_temp_dir(&item)).await;
+                (made, Some(StopKind::Cancel | StopKind::CancelDelete)) => {
+                    if stop == Some(StopKind::CancelDelete) {
+                        if let Ok((path, _)) = made {
+                            let _ = tokio::fs::remove_file(path).await;
+                        }
+                        // Started again meanwhile: the new job works in the same folder.
+                        if !core.started_again(&item.id, j.serial) {
+                            let _ = tokio::fs::remove_dir_all(video_temp_dir(&item)).await;
+                        }
                     }
                     JobResult::Cancelled
                 }
-                (Ok((path, size)), None) => JobResult::Completed { path, size },
                 (Err(e), None) => JobResult::Failed {
                     error: format!("{e:#}"),
                     resume,

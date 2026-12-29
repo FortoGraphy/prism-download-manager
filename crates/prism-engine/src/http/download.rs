@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -333,6 +333,7 @@ async fn transfer_once(
         max_retries: req.max_retries.unwrap_or(cfg.max_retries),
         race: ranged && !short_lived,
         few_requests: AtomicBool::new(short_lived),
+        noted_failures: AtomicU32::new(0),
     });
     if ranged {
         spawn_mirror_validation(setup.ctx.clone(), job.clone());
