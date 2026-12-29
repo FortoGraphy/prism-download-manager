@@ -10,26 +10,7 @@
 
 import { createElement, Fragment, type ReactNode } from "react";
 import type { Calendar } from "./types";
-import ar from "../locales/ar.json";
-import bn from "../locales/bn.json";
-import cs from "../locales/cs.json";
-import de from "../locales/de.json";
-import el from "../locales/el.json";
 import en from "../locales/en.json";
-import es from "../locales/es.json";
-import fa from "../locales/fa.json";
-import fr from "../locales/fr.json";
-import hy from "../locales/hy.json";
-import id from "../locales/id.json";
-import it from "../locales/it.json";
-import ja from "../locales/ja.json";
-import pl from "../locales/pl.json";
-import pt from "../locales/pt.json";
-import ru from "../locales/ru.json";
-import turkish from "../locales/tr.json";
-import vi from "../locales/vi.json";
-import zh from "../locales/zh.json";
-import zhTW from "../locales/zh-TW.json";
 
 export type PluralEntry = Partial<Record<Intl.LDMLPluralRule, string>>;
 export type Catalog = Record<string, string | PluralEntry>;
@@ -60,7 +41,17 @@ export const LANGUAGES = [
 
 export type Language = (typeof LANGUAGES)[number]["code"];
 
-export const CATALOGS: Record<Language, Catalog> = { en, bn, cs, de, el, es, fr, hy, id, it, ja, pl, pt, ru, tr: turkish, vi, zh, "zh-TW": zhTW, ar, fa };
+/** The catalogs loaded so far. Each window is a page of its own: with all of them built in, every
+ *  one read 2 MB of texts to show a single language. */
+export const CATALOGS: Partial<Record<Language, Catalog>> & { en: Catalog } = { en };
+
+const FILES = import.meta.glob<Catalog>(["../locales/*.json", "!../locales/en.json"], { import: "default" });
+
+/** Loads the catalog of the language a setting stands for; `setLanguage` can use it then. */
+export async function loadLanguage(setting: string | undefined): Promise<void> {
+  const lang = resolveLanguage(setting);
+  CATALOGS[lang] ??= await FILES[`../locales/${lang}.json`]!();
+}
 
 /** Languages written right to left: the whole layout mirrors (`<html dir="rtl">`). */
 const RTL: readonly Language[] = ["ar", "fa"];
@@ -128,7 +119,7 @@ export function getLocale(): string {
 type Vars = Record<string, string | number>;
 
 function lookup(key: string, vars?: Vars): string {
-  const entry = CATALOGS[current][key] ?? CATALOGS.en[key] ?? key;
+  const entry = CATALOGS[current]?.[key] ?? CATALOGS.en[key] ?? key;
   if (typeof entry === "string") return entry;
   const n = Number(vars?.count ?? 0);
   const form = entry[plurals.select(n)] ?? entry.other;
