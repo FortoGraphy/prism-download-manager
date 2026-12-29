@@ -24,6 +24,7 @@
 #![warn(missing_docs)]
 
 mod backoff;
+pub mod browser_media;
 mod checksum;
 mod config;
 mod encoding;

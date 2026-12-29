@@ -185,6 +185,7 @@ export interface VideoStream {
 }
 
 export interface VideoRequest {
+  popupAssist?: boolean;
   type: 'video';
   pageUrl: string;
   title?: string;
@@ -200,6 +201,7 @@ export interface VideoRequest {
 }
 
 export interface VideoReply extends OkReply {
+  browserOnly?: boolean;
   accepted: boolean;
 }
 
@@ -276,6 +278,7 @@ export interface HostPingReply extends OkReply {
 }
 
 export type AppRequest =
+  | { type: 'browserMedia'; action: 'begin' | 'data' | 'ready' | 'abort' | 'finish'; session?: string; title?: string; pageUrl?: string; mime?: string; size?: number; offset?: number; data?: string }
   | HelloRequest
   | DownloadRequest
   | BatchRequest
@@ -287,6 +290,7 @@ export type AppRequest =
   | { type: 'hostPing' };
 
 export interface ReplyMap {
+  browserMedia: OkReply & { session?: string; ready?: boolean };
   hello: HelloReply;
   download: DownloadReply;
   batch: BatchReply;

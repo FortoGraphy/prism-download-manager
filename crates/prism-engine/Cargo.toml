@@ -18,6 +18,7 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 futures-util = { workspace = true }
 bytes = { workspace = true }
+http = "1"
 reqwest = { workspace = true }
 url = { workspace = true }
 percent-encoding = { workspace = true }
