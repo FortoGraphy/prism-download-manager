@@ -5,7 +5,7 @@ import { WindowFrame } from "../components/WindowFrame";
 import { Icon } from "../design/icons";
 import { api, inTauri } from "../lib/api";
 import { useThrottledStore } from "../lib/asleep";
-import { formatDuration, formatSpeed } from "../lib/format";
+import { formatDuration, formatSpeed, formatZeroSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { formatPct, progressOf, statusView } from "../lib/present";
 import { isActive, useApp } from "../lib/store";
@@ -26,7 +26,7 @@ export default function MiniWindow() {
       title={
         <span className="mini__title">
           <Icon name="arrow-down" size={12} strokeWidth={2.4} className="text-accent" />
-          <b className="tnum">{formatSpeed(speed) === "—" ? "0 B/s" : formatSpeed(speed)}</b>
+          <b className="tnum">{speed ? formatSpeed(speed) : formatZeroSpeed()}</b>
           <span className="text-tertiary">· {t("{count} in progress", { count: ids.length })}</span>
         </span>
       }

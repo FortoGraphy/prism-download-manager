@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "Διακομιστής μεσολάβησης μόνο για ορισμένους ιστότοπους",
   "List them in Settings › Proxy; everything else connects directly.": "Ορίστε τους στις Ρυθμίσεις › Διακομιστής μεσολάβησης. Όλα τα άλλα συνδέονται απευθείας.",
   "A tidier list": "Πιο τακτοποιημένη λίστα",
-  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά."
+  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "Εισαγάγετε ταχύτητα όπως 5 MB/s ή 10 Mbps",
+  "Speed unit": "Μονάδα ταχύτητας",
+  "How download speeds and limits are shown": "Πώς εμφανίζονται οι ταχύτητες λήψης και τα όρια",
+  "{count} links exported": "Εξήχθησαν {count} σύνδεσμοι",
+  "Link list (.txt)": "Λίστα συνδέσμων (.txt)",
+  "Plain text file with one download address per line": "Απλό αρχείο κειμένου με μία διεύθυνση ανά γραμμή",
+  "Export or import links": "Εξαγωγή ή εισαγωγή συνδέσμων",
+  "Export links (.txt)…": "Εξαγωγή συνδέσμων (.txt)…",
+  "Import links (.txt)…": "Εισαγωγή συνδέσμων (.txt)…"
 }

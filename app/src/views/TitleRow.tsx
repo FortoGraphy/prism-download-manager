@@ -10,11 +10,13 @@ import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { isActive, useApp } from "../lib/store";
 import { matchesFilter } from "../lib/present";
-import { attempt, type StatusFilter, useUi } from "../lib/ui";
-import { isMissing, useViewTitle } from "./useListing";
+import { attempt, type StatusFilter, toast, useUi } from "../lib/ui";
+import { pickFile, pickSavePath } from "../lib/win";
+import { isMissing, useViewTitle, useVisibleIds } from "./useListing";
 
 export function TitleRow() {
   const title = useViewTitle();
+  const visibleIds = useVisibleIds();
   const view = useApp((s) => s.view);
   const items = useApp((s) => s.items);
   const missing = useApp((s) => s.missing);
@@ -109,6 +111,41 @@ export function TitleRow() {
         size={16}
         label={density === "compact" ? t("Comfortable rows") : t("Compact rows")}
         onClick={() => void patchSettings({ appearance: { density: density === "compact" ? "comfortable" : "compact" } })}
+      />
+      <IconButton
+        variant="button"
+        icon="export"
+        size={16}
+        label={t("Export or import links")}
+        onClick={(e) => {
+          const date = new Date().toISOString().slice(0, 10);
+          const txt = [{ name: "Text", extensions: ["txt"] }];
+          openMenuAt(e.currentTarget, [
+            {
+              label: t("Export links (.txt)…"),
+              icon: "export",
+              disabled: !visibleIds.length,
+              onSelect: () =>
+                void (async () => {
+                  const path = await pickSavePath(`prism-links-${date}.txt`, txt);
+                  if (!path) return;
+                  const n = await attempt(api.exportUrls(path, visibleIds), t("Export failed"));
+                  if (n !== undefined) toast(t("{count} links exported", { count: n }), { kind: "success", body: path });
+                })(),
+            },
+            {
+              label: t("Import links (.txt)…"),
+              icon: "import",
+              onSelect: () =>
+                void (async () => {
+                  const path = await pickFile(txt);
+                  if (!path) return;
+                  const n = await attempt(api.importList(path), t("Import failed"));
+                  if (n !== undefined) toast(t("{count} downloads imported", { count: n }), { kind: "success" });
+                })(),
+            },
+          ]);
+        }}
       />
       <IconButton variant="button" icon="columns" size={16} label={t("Columns")} onClick={(e) => openMenuAt(e.currentTarget, columnMenu())} />
     </div>

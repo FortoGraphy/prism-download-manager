@@ -3,7 +3,7 @@ import { Icon } from "../design/icons";
 import { openMenuAt } from "../components/MenuHost";
 import { patchSettings } from "../lib/actions";
 import { api } from "../lib/api";
-import { formatBytes, formatSpeed } from "../lib/format";
+import { formatBytes, formatSpeed, formatZeroSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
 import { displayName } from "../lib/present";
 import { isActive, useApp } from "../lib/store";
@@ -66,7 +66,7 @@ export function StatusBar() {
       {compact && (
         <span className="sb down" data-tip={t("Total download speed")}>
           <Icon name="arrow-down" size={12} strokeWidth={2.2} />
-          <b>{speed ? formatSpeed(speed) : "0 B/s"}</b>
+          <b>{speed ? formatSpeed(speed) : formatZeroSpeed()}</b>
         </span>
       )}
       <button type="button" className="sb sb--btn" onClick={(e) => openDownloadsMenu(e.currentTarget)} data-tip={t("Downloads at once")} aria-haspopup="menu">

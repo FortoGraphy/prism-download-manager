@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { Icon, type IconName } from "../design/icons";
-import { formatBytes, parseRate } from "../lib/format";
+import { formatSpeed, tryParseRate } from "../lib/format";
 import { t } from "../lib/i18n";
 import { openMenuAt } from "./MenuHost";
 
@@ -274,18 +274,38 @@ export function Stepper({ value, onChange, min = 1, max = 99, label }: { value: 
 
 /** Speed input: accepts "5M", "800k", "2.5 MB/s"; 0 / empty = unlimited. */
 export function RateField({ value, onCommit, label, width = 130 }: { value: number; onCommit: (bps: number) => void; label: string; width?: number }) {
-  const show = (v: number) => (v > 0 ? `${formatBytes(v)}/s` : "");
+  const show = (v: number) => (v > 0 ? formatSpeed(v) : "");
   const [local, setLocal] = useState(show(value));
-  useEffect(() => setLocal(show(value)), [value]);
+  const [invalid, setInvalid] = useState(false);
+  useEffect(() => {
+    setLocal(show(value));
+    setInvalid(false);
+  }, [value]);
   const commit = () => {
-    const bps = local.trim() ? parseRate(local) : 0;
+    const bps = local.trim() ? tryParseRate(local) : 0;
+    if (bps === null) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
     setLocal(show(bps));
     if (bps !== value) onCommit(bps);
   };
   return (
-    <label className="input" style={{ width }}>
+    <label className={`input${invalid ? " input--invalid" : ""}`} style={{ width }} data-tip={invalid ? t("Enter a speed like 5 MB/s or 10 Mbps") : undefined}>
       <Icon name="speed-limiter" size={14} />
-      <input aria-label={label} value={local} placeholder={t("Unlimited")} onChange={(e) => setLocal(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+      <input
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        value={local}
+        placeholder={t("Unlimited")}
+        onChange={(e) => {
+          setLocal(e.target.value);
+          if (invalid) setInvalid(false);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
+      />
     </label>
   );
 }

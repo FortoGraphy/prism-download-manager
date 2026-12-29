@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "Yalnızca bazı siteler için proxy",
   "List them in Settings › Proxy; everything else connects directly.": "Bunları Ayarlar › Proxy bölümünde listeleyin; geri kalan her şey doğrudan bağlanır.",
   "A tidier list": "Daha düzenli bir liste",
-  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel."
+  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "5 MB/s veya 10 Mbps gibi bir hız girin",
+  "Speed unit": "Hız birimi",
+  "How download speeds and limits are shown": "İndirme hızlarının ve sınırlarının nasıl gösterileceği",
+  "{count} links exported": "{count} bağlantı dışa aktarıldı",
+  "Link list (.txt)": "Bağlantı listesi (.txt)",
+  "Plain text file with one download address per line": "Satır başına bir indirme adresi içeren düz metin dosyası",
+  "Export or import links": "Bağlantıları dışa veya içe aktar",
+  "Export links (.txt)…": "Bağlantıları dışa aktar (.txt)…",
+  "Import links (.txt)…": "Bağlantıları içe aktar (.txt)…"
 }

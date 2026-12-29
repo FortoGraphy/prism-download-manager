@@ -1626,5 +1626,14 @@
   "A proxy just for some sites": "只對部分網站使用代理",
   "List them in Settings › Proxy; everything else connects directly.": "在「設定 › 代理」中列出這些網站；其他項目直接連線。",
   "A tidier list": "更整潔的清單",
-  "Finished downloads can leave the list right away, in Settings › General.": "完成的下載可以立即從清單中移除，位於「設定 › 一般」。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完成的下載可以立即從清單中移除，位於「設定 › 一般」。",
+  "Enter a speed like 5 MB/s or 10 Mbps": "請輸入如 5 MB/s 或 10 Mbps 的速度",
+  "Speed unit": "速度單位",
+  "How download speeds and limits are shown": "下載速度和限制值的顯示方式",
+  "{count} links exported": "已匯出 {count} 個連結",
+  "Link list (.txt)": "連結清單 (.txt)",
+  "Plain text file with one download address per line": "每行一個下載位址的純文字檔案",
+  "Export or import links": "匯出或匯入連結",
+  "Export links (.txt)…": "匯出連結 (.txt)…",
+  "Import links (.txt)…": "匯入連結 (.txt)…"
 }

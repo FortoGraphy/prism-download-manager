@@ -1650,5 +1650,14 @@
   "A proxy just for some sites": "پروکسی فقط برای بعضی سایت‌ها",
   "List them in Settings › Proxy; everything else connects directly.": "آن‌ها را در تنظیمات › پروکسی فهرست کنید؛ بقیه مستقیم متصل می‌شوند.",
   "A tidier list": "فهرستی مرتب‌تر",
-  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی."
+  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی.",
+  "Enter a speed like 5 MB/s or 10 Mbps": "سرعتی مانند 5 MB/s یا 10 Mbps وارد کنید",
+  "Speed unit": "واحد سرعت",
+  "How download speeds and limits are shown": "نحوه نمایش سرعت دانلود و محدودیت‌ها",
+  "{count} links exported": "{count} پیوند ذخیره شد",
+  "Link list (.txt)": "فهرست پیوندها (‎.txt)",
+  "Plain text file with one download address per line": "فایل متنی ساده با یک نشانی دانلود در هر خط",
+  "Export or import links": "خروجی یا ورودی پیوندها",
+  "Export links (.txt)…": "خروجی پیوندها (‎.txt)…",
+  "Import links (.txt)…": "ورودی پیوندها (‎.txt)…"
 }
