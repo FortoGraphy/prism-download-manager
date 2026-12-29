@@ -1626,5 +1626,15 @@
   "A proxy just for some sites": "仅对部分网站使用代理",
   "List them in Settings › Proxy; everything else connects directly.": "在“设置 › 代理”中列出这些网站；其他内容直接连接。",
   "A tidier list": "更整洁的列表",
-  "Finished downloads can leave the list right away, in Settings › General.": "完成的下载可以立即从列表中移除，在“设置 › 常规”中设置。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完成的下载可以立即从列表中移除，在“设置 › 常规”中设置。",
+  "Profiles": "配置文件",
+  "Save current": "保存当前设置",
+  "New profile": "新建配置",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "保存多个 HTTP(S) 或 SOCKS5 设置以便快速切换。",
+  "Untitled profile": "未命名配置",
+  "Duplicate profile": "复制配置",
+  "Delete profile": "删除配置",
+  "Profile details": "配置详情",
+  "Profile name": "配置名称",
+  "Edit profile": "编辑配置"
 }

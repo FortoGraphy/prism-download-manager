@@ -589,6 +589,26 @@ pub enum ProxyMode {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default, rename_all = "camelCase")]
+pub struct ProxyProfile {
+    pub id: String,
+    pub name: String,
+    pub mode: ProxyMode,
+    /// `host:port` or full URL.
+    pub address: String,
+    pub username: String,
+    pub password: String,
+    /// Hosts that bypass the proxy (wildcards allowed).
+    pub bypass: Vec<String>,
+    /// Only the hosts in [`Self::only_for`] use the proxy (#486).
+    pub only_listed: bool,
+    pub only_for: Vec<String>,
+    /// A SOCKS5 proxy carries the torrents' connections to peers too (#363). Read when the
+    /// torrent session starts.
+    pub torrents: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Proxy {
     pub mode: ProxyMode,
     /// `host:port` or full URL.
@@ -603,6 +623,10 @@ pub struct Proxy {
     /// A SOCKS5 proxy carries the torrents' connections to peers too (#363). Read when the
     /// torrent session starts.
     pub torrents: bool,
+    /// Saved HTTP(S) and SOCKS5 proxy profiles for quick switching.
+    pub profiles: Vec<ProxyProfile>,
+    /// ID of the currently active profile in [`Self::profiles`], if any.
+    pub active_profile: String,
 }
 
 impl Proxy {
@@ -1208,5 +1232,43 @@ mod tests {
         assert!(!s.appearance.material());
         s.appearance.lightweight = false;
         assert!(s.appearance.material());
+    }
+
+    #[test]
+    fn proxy_profiles_default_and_round_trip() {
+        let old: Settings =
+            serde_json::from_str(r#"{"proxy":{"mode":"socks5","address":"127.0.0.1:1080"}}"#)
+                .unwrap();
+        assert!(old.proxy.profiles.is_empty());
+        assert!(old.proxy.active_profile.is_empty());
+
+        let mut s = Settings::default();
+        s.apply_patch(&serde_json::json!({
+            "proxy": {
+                "activeProfile": "p1",
+                "profiles": [
+                    {
+                        "id": "p1",
+                        "name": "Local SOCKS",
+                        "mode": "socks5",
+                        "address": "127.0.0.1:10808",
+                        "username": "u",
+                        "password": "secret",
+                        "bypass": ["localhost"],
+                        "onlyListed": true,
+                        "onlyFor": ["example.com"],
+                        "torrents": true
+                    }
+                ]
+            }
+        }))
+        .unwrap();
+        assert_eq!(s.proxy.active_profile, "p1");
+        assert_eq!(s.proxy.profiles.len(), 1);
+        assert_eq!(s.proxy.profiles[0].name, "Local SOCKS");
+        assert_eq!(s.proxy.profiles[0].mode, ProxyMode::Socks5);
+        assert!(s.proxy.profiles[0].only_listed);
+        assert_eq!(s.proxy.profiles[0].only_for, vec!["example.com"]);
+        assert!(s.proxy.profiles[0].torrents);
     }
 }

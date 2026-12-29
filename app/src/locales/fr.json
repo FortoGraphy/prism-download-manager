@@ -1674,5 +1674,15 @@
   "A proxy just for some sites": "Un proxy pour certains sites seulement",
   "List them in Settings › Proxy; everything else connects directly.": "Indiquez-les dans Paramètres › Proxy ; tout le reste se connecte directement.",
   "A tidier list": "Une liste mieux rangée",
-  "Finished downloads can leave the list right away, in Settings › General.": "Les téléchargements terminés peuvent quitter la liste immédiatement, dans Paramètres › Général."
+  "Finished downloads can leave the list right away, in Settings › General.": "Les téléchargements terminés peuvent quitter la liste immédiatement, dans Paramètres › Général.",
+  "Profiles": "Profils",
+  "Save current": "Enregistrer l'actuel",
+  "New profile": "Nouveau profil",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Enregistrez plusieurs configurations HTTP(S) ou SOCKS5 pour basculer rapidement.",
+  "Untitled profile": "Profil sans nom",
+  "Duplicate profile": "Dupliquer le profil",
+  "Delete profile": "Supprimer le profil",
+  "Profile details": "Détails du profil",
+  "Profile name": "Nom du profil",
+  "Edit profile": "Modifier le profil"
 }

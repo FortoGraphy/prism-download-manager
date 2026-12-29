@@ -1650,5 +1650,15 @@
   "A proxy just for some sites": "Διακομιστής μεσολάβησης μόνο για ορισμένους ιστότοπους",
   "List them in Settings › Proxy; everything else connects directly.": "Ορίστε τους στις Ρυθμίσεις › Διακομιστής μεσολάβησης. Όλα τα άλλα συνδέονται απευθείας.",
   "A tidier list": "Πιο τακτοποιημένη λίστα",
-  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά."
+  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά.",
+  "Profiles": "Προφίλ",
+  "Save current": "Αποθήκευση τρέχοντος",
+  "New profile": "Νέο προφίλ",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Αποθηκεύστε πολλές ρυθμίσεις HTTP(S) ή SOCKS5 για γρήγορη εναλλαγή.",
+  "Untitled profile": "Ανώνυμο προφίλ",
+  "Duplicate profile": "Διπλασιασμός προφίλ",
+  "Delete profile": "Διαγραφή προφίλ",
+  "Profile details": "Λεπτομέρειες προφίλ",
+  "Profile name": "Όνομα προφίλ",
+  "Edit profile": "Επεξεργασία προφίλ"
 }

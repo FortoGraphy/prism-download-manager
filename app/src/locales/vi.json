@@ -1626,5 +1626,15 @@
   "A proxy just for some sites": "Proxy chỉ cho một số trang",
   "List them in Settings › Proxy; everything else connects directly.": "Liệt kê chúng trong Cài đặt › Proxy; mọi thứ khác kết nối trực tiếp.",
   "A tidier list": "Danh sách gọn gàng hơn",
-  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung."
+  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung.",
+  "Profiles": "Hồ sơ",
+  "Save current": "Lưu cấu hình hiện tại",
+  "New profile": "Hồ sơ mới",
+  "Save multiple HTTP(S) or SOCKS5 setups to switch between them quickly.": "Lưu nhiều cấu hình HTTP(S) hoặc SOCKS5 để chuyển đổi nhanh.",
+  "Untitled profile": "Hồ sơ chưa đặt tên",
+  "Duplicate profile": "Nhân bản hồ sơ",
+  "Delete profile": "Xóa hồ sơ",
+  "Profile details": "Chi tiết hồ sơ",
+  "Profile name": "Tên hồ sơ",
+  "Edit profile": "Chỉnh sửa hồ sơ"
 }
