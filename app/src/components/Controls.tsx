@@ -28,7 +28,8 @@ export function Checkbox({
   indeterminate,
 }: {
   checked: boolean;
-  onChange: (v: boolean) => void;
+  /** `shift`: clicked with Shift held. */
+  onChange: (v: boolean, shift: boolean) => void;
   label?: string;
   children?: ReactNode;
   indeterminate?: boolean;
@@ -42,7 +43,7 @@ export function Checkbox({
       aria-label={children ? undefined : label}
       onClick={(e) => {
         e.stopPropagation();
-        onChange(!checked);
+        onChange(!checked, e.shiftKey);
       }}
     >
       {indeterminate ? <Icon name="minus" size={12} strokeWidth={2.5} /> : checked ? <Icon name="check" size={12} strokeWidth={2.5} /> : null}
@@ -56,7 +57,7 @@ export function Checkbox({
       className="check"
       onClick={(e) => {
         e.preventDefault();
-        onChange(!checked);
+        onChange(!checked, e.shiftKey);
       }}
     >
       {box}

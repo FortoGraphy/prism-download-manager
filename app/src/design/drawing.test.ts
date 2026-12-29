@@ -6,6 +6,7 @@ import type { Settings } from "../lib/types";
 declare const process: { getBuiltinModule(id: "node:fs"): { readFileSync(path: URL, encoding: "utf8"): string } };
 const read = (rel: string) => process.getBuiltinModule("node:fs").readFileSync(new URL(rel, import.meta.url), "utf8");
 const base = read("./base.css");
+const components = read("./components.css");
 const shell = read("../styles/shell.css");
 
 /** The declarations of every rule whose selector list is exactly `selector`, one after another. */
@@ -25,6 +26,12 @@ describe("drawing only what changes (#396)", () => {
     for (const part of [".progress__fill", ".lane__fill", ".lane__head", ".segbar__seg::before"]) {
       expect(base).toContain(`html:not([data-window="main"]) ${part}`);
     }
+  });
+
+  it("bars in the list glide and loop in steps", () => {
+    expect(rule(base, ".progress__fill")).toMatch(/transition: transform .*steps\(/);
+    expect(rule(base, '.progress[data-state="active"] .progress__fill::after')).toContain("steps(");
+    expect(rule(components, ".status-dot--live")).toContain("steps(");
   });
 
   it("the opaque window frame blurs nothing behind it, except on the preview's pretend desktop", () => {

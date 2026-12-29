@@ -68,6 +68,14 @@ pub(crate) struct PendingCapture {
     pub opened: std::time::Instant,
 }
 
+/// A confirmed download whose server hasn't answered yet (see [`Core::answered_late`]).
+pub(crate) enum Confirmed {
+    /// On its way to the list, with the answer that came meanwhile.
+    Adding(Option<jobs::ProbeResult>),
+    /// The item in the list.
+    Added(String),
+}
+
 /// How long the same link handed over by the browser again brings its open dialog forward
 /// instead of opening a second one (#196: two copies of the extension, or a site that starts
 /// the same download twice).
@@ -617,6 +625,8 @@ impl Core {
             let mut st = self.0.state.lock();
             let categories_list = st.categories.clone();
             let Some(p) = st.captures.get_mut(id) else {
+                drop(st);
+                self.answered_late(id, result.ok());
                 return;
             };
             p.info.probing = false;
@@ -679,6 +689,49 @@ impl Core {
             p.info.clone()
         };
         self.emit(CoreEvent::CaptureUpdated(info));
+    }
+
+    /// The server answered a link that was confirmed meanwhile: a download that waits in the list
+    /// gets its size now, not only once it runs.
+    fn answered_late(&self, capture: &str, answer: Option<jobs::ProbeResult>) {
+        let item = {
+            let mut st = self.0.state.lock();
+            match st.confirmed.remove(capture) {
+                // Not on the list yet: `confirm_capture` takes the answer with it.
+                Some(Confirmed::Adding(_)) => {
+                    let adding = Confirmed::Adding(answer);
+                    st.confirmed.insert(capture.to_string(), adding);
+                    return;
+                }
+                Some(Confirmed::Added(item)) => item,
+                None => return,
+            }
+        };
+        if let Some(answer) = answer {
+            self.note_answer(&item, answer);
+        }
+    }
+
+    fn note_answer(&self, id: &str, probe: jobs::ProbeResult) {
+        // Running, or run before: it knows better itself.
+        let waits = {
+            let st = self.0.state.lock();
+            !st.jobs.contains_key(id)
+                && !st.starting.contains(id)
+                && st.items.get(id).is_some_and(|i| {
+                    matches!(i.kind, ItemKind::Http | ItemKind::Ftp)
+                        && i.size.is_none()
+                        && i.downloaded == 0
+                        && i.status != Status::Completed
+                })
+        };
+        if waits {
+            self.with_item(id, |i| {
+                i.size = probe.size;
+                i.resumable = Some(probe.resumable);
+                i.final_url = Some(probe.final_url);
+            });
+        }
     }
 
     /// Retry the probe (e.g. after the user entered credentials in the dialog).
@@ -761,13 +814,17 @@ impl Core {
     }
 
     pub fn confirm_capture(&self, d: CaptureDecision) -> Result<DownloadItem> {
-        let pending = self
-            .0
-            .state
-            .lock()
-            .captures
-            .remove(&d.id)
-            .ok_or_else(|| anyhow!("capture expired"))?;
+        let pending = {
+            let mut st = self.0.state.lock();
+            let pending = st
+                .captures
+                .remove(&d.id)
+                .ok_or_else(|| anyhow!("capture expired"))?;
+            if pending.info.probing {
+                st.confirmed.insert(d.id.clone(), Confirmed::Adding(None));
+            }
+            pending
+        };
         let mut n = pending.item;
         let info = pending.info;
         let save_dir = d.save_dir.clone().unwrap_or(info.save_dir.clone());
@@ -799,8 +856,25 @@ impl Core {
         }
         n.conflict = d.conflict.or(Some(ConflictAction::Rename));
         n.open_when_finished = d.open_when_finished;
-        let mut items = self.add_items(vec![n], d.mode)?;
-        let item = items.pop().ok_or_else(|| anyhow!("nothing added"))?;
+        let added = self
+            .add_items(vec![n], d.mode)
+            .and_then(|mut items| items.pop().ok_or_else(|| anyhow!("nothing added")));
+        let answer = {
+            let mut st = self.0.state.lock();
+            match (st.confirmed.remove(&d.id), &added) {
+                (Some(Confirmed::Adding(None)), Ok(item)) => {
+                    let item = item.id.clone();
+                    st.confirmed.insert(d.id.clone(), Confirmed::Added(item));
+                    None
+                }
+                (Some(Confirmed::Adding(answer)), _) => answer,
+                _ => None,
+            }
+        };
+        let item = added?;
+        if let Some(answer) = answer {
+            self.note_answer(&item.id, answer);
+        }
         if let Some(final_url) = info.final_url {
             self.with_item(&item.id, |i| {
                 i.final_url = Some(final_url);
@@ -1655,6 +1729,14 @@ impl Core {
         if !get || !http {
             return None;
         }
+        if works_only_in_the_browser(&n.url) {
+            return Some(Err(jobs::ProbeFailure {
+                message: "a link made for the browser that asked for it".into(),
+                needs_auth: false,
+                browser_only: true,
+                not_found: false,
+            }));
+        }
         let tried = tokio::time::timeout(TRY_LINK_TIME, jobs::probe(self, n, settings))
             .await
             .ok();
@@ -2227,13 +2309,24 @@ impl Core {
     }
 }
 
-/// Sites where the in-page button asks the app for formats (yt-dlp) instead of only
-/// offering sniffed streams. The extension uses this list once connected (`capture_rules`), and
-/// ships the same one as its default (`DEFAULT_VIDEO_SITES`, kept equal by a test there).
 /// How long a browser download's link is tried before Prism takes it over: well inside the
 /// extension's hand-off timeout (5 s), after which it would keep the download in the browser.
 const TRY_LINK_TIME: std::time::Duration = std::time::Duration::from_millis(2500);
 
+/// Links that give their file only to the browser that asked for it, once: albums from Google
+/// Photos ("Download all") answer Prism with a sign-in page (#553).
+fn works_only_in_the_browser(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| {
+        u.host_str().is_some_and(|h| {
+            h.to_ascii_lowercase()
+                .ends_with("-photos-data-export.googleusercontent.com")
+        })
+    })
+}
+
+/// Sites where the in-page button asks the app for formats (yt-dlp) instead of only
+/// offering sniffed streams. The extension uses this list once connected (`capture_rules`), and
+/// ships the same one as its default (`DEFAULT_VIDEO_SITES`, kept equal by a test there).
 const VIDEO_SITES: &[&str] = &[
     "youtube.com",
     "youtu.be",
@@ -2992,6 +3085,83 @@ mod file_name_tests {
         let text = add("text/plain");
         assert_eq!(text.kind, ItemKind::Http);
         assert_eq!(text.file_name, "803491.m3u8");
+        core.shutdown().await;
+    }
+
+    /// "Download later" clicked before the server answered: the size comes when it does.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_late_answer_still_gives_the_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let capture = |name: &str| {
+            let url = format!("https://cdn.example.invalid/{name}");
+            let new = NewItem {
+                url: url.clone(),
+                ..Default::default()
+            };
+            (core.capture(new, CaptureSource::Browser), url)
+        };
+        let answer = |url: &str| jobs::ProbeResult {
+            final_url: url.into(),
+            file_name: "other.bin".into(),
+            size: Some(4096),
+            mime: None,
+            resumable: true,
+        };
+        let later = |id: &str| CaptureDecision {
+            id: id.into(),
+            mode: StartMode::Later,
+            ..Default::default()
+        };
+        let (info, url) = capture("a.bin");
+        assert!(info.probing);
+        let item = core.confirm_capture(later(&info.id)).unwrap();
+        assert_eq!(item.size, None);
+        core.apply_probe(&info.id, Ok(answer(&url)), &core.settings());
+        let item = core.item(&item.id).unwrap();
+        assert_eq!((item.size, item.resumable), (Some(4096), Some(true)));
+        // The name is the one that was confirmed.
+        assert_eq!(item.file_name, "a.bin");
+        // An answer for a dialog that was closed belongs to nothing.
+        let (closed, url) = capture("b.bin");
+        core.cancel_capture(&closed.id);
+        core.apply_probe(&closed.id, Ok(answer(&url)), &core.settings());
+        assert_eq!(core.bootstrap().items.len(), 1);
+        core.shutdown().await;
+    }
+
+    /// #553: Prism got a sign-in page instead of an album from Google Photos.
+    #[test]
+    fn google_photos_albums_stay_in_the_browser() {
+        let only = works_only_in_the_browser;
+        assert!(only(
+            "https://doc-3g-7k-photos-data-export.googleusercontent.com/export/x?authuser=0"
+        ));
+        assert!(!only("https://lh3.googleusercontent.com/pw/photo.jpg"));
+        assert!(!only("https://drive.usercontent.google.com/download?id=1"));
+        assert!(!only(
+            "https://a-photos-data-export.googleusercontent.com.example.com/x"
+        ));
+    }
+
+    /// A text file with links opens them to be picked (#510, #549); an exported list goes in.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_text_file_with_links_opens_them_to_be_picked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let text = "\u{feff}https://e.com/1.zip\r\n\r\nmy notes\r\nhttps://e.com/2.zip\r\nhttps://e.com/1.zip";
+        assert_eq!(core.import_list(text).unwrap(), None);
+        {
+            let st = core.0.state.lock();
+            let batch = st.batches.values().next().unwrap();
+            let urls: Vec<&str> = batch.entries.iter().map(|e| e.url.as_str()).collect();
+            assert_eq!(urls, ["https://e.com/1.zip", "https://e.com/2.zip"]);
+            assert!(st.items.is_empty());
+        }
+        assert!(core.import_list("nothing here").is_err());
+        let list = r#"{"items":[{"url":"https://e.com/3.zip","fileName":"three.zip"}]}"#;
+        assert_eq!(core.import_list(list).unwrap(), Some(1));
+        assert_eq!(core.bootstrap().items[0].file_name, "three.zip");
         core.shutdown().await;
     }
 

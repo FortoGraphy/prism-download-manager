@@ -121,7 +121,7 @@ function SearchBox() {
       <input
         ref={ref}
         value={search}
-        placeholder={t("Search downloads")}
+        placeholder={t("Search")}
         aria-label={t("Search downloads")}
         onChange={(e) => useApp.getState().setSearch(e.target.value)}
         onKeyDown={(e) => {

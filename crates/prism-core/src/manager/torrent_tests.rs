@@ -293,6 +293,21 @@ async fn deleting_with_files_deletes_the_torrents_files_only() {
     s.core.delete_items(ids, true, true).await.unwrap();
     assert!(!s.dl().join("late").exists());
     assert!(s.dl().exists(), "never the download folder itself");
+    // One that never ran has no files: these were the user's before.
+    s.write("mine/a.bin", b"mine");
+    s.write("mine.bin", b"mine");
+    let several = torrent("mine", &[("a.bin", a.clone()), ("b.bin", a.clone())]);
+    let single = torrent("mine.bin", &[("", a)]);
+    for (source, name) in [(several, "mine"), (single, "mine.bin")] {
+        let (dl, later) = (Some(s.dl()), StartMode::Later);
+        let item = (s.core).add_torrent(source, name.into(), None, None, dl, None, later);
+        s.core
+            .delete_items(&[item.unwrap().id], true, true)
+            .await
+            .unwrap();
+    }
+    assert!(s.dl().join("mine/a.bin").exists());
+    assert!(s.dl().join("mine.bin").exists());
     s.core.shutdown().await;
 }
 
