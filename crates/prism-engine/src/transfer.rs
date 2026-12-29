@@ -502,6 +502,41 @@ mod tests {
         }
     }
 
+    /// Deleted when its file has just got its place: the file goes with it. Deleted later, the
+    /// file is whoever's deletes it, and the job says where it is.
+    #[tokio::test]
+    async fn a_download_deleted_at_its_very_end_leaves_no_file() {
+        for late in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (job, _writer) = job_and_writer(&dir.path().join("file.bin.prismpart"));
+            let path = dir.path().join("file.bin");
+            std::fs::write(&path, b"whole").unwrap();
+            let cancel = || job.request_stop(StopReason::Cancel { delete_file: true });
+            if !late {
+                cancel();
+            }
+            let done = Completed {
+                path: path.clone(),
+                size: 5,
+                checksum_ok: None,
+                elapsed: Default::default(),
+                transferred: 5,
+                extra_files: Vec::new(),
+                warning: None,
+            };
+            job.finish(Ok(done), None);
+            if late {
+                cancel();
+            }
+            let s = job.snapshot();
+            assert_eq!(s.state == DownloadState::Completed, late);
+            assert_eq!(path.exists(), late);
+            if late {
+                assert_eq!(s.path, Some(path));
+            }
+        }
+    }
+
     #[test]
     fn destination_policies() {
         let dir = tempfile::tempdir().unwrap();

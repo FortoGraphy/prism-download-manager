@@ -202,7 +202,7 @@
 }
 
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.status-dot--live { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18); animation: prism-pulse var(--dur-pulse) var(--ease-in-out) infinite; }
+.status-dot--live { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18); animation: prism-pulse var(--dur-pulse) steps(10) infinite; }
 
 /* ---- File tiles & video thumbnails ------------------------------------------- */
 .file-tile {

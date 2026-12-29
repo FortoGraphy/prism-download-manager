@@ -1825,3 +1825,37 @@ async fn a_made_up_status_sends_the_download_back_to_its_own_link() {
     assert!(refused.load(Ordering::Relaxed) >= 1);
     assert!(tickets.load(Ordering::Relaxed) >= 2);
 }
+
+#[tokio::test]
+async fn forbidden_range_falls_back_to_full_get() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = request(
+        &srv.url("/full-only/a.bin?size=65536&seed=11"),
+        dir.path(),
+        8,
+    );
+    let engine = engine();
+    assert!(!engine.probe(&req).await.unwrap().resumable);
+    let h = engine.start(req, None, vec![]);
+    let done = wait(&h, 15).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(11, 65536));
+    let requests = srv.stats().requests;
+    assert_eq!(requests.len(), 4);
+    for pair in requests.as_chunks::<2>().0 {
+        assert!(pair[0].range.is_some());
+        assert!(pair[1].range.is_none());
+    }
+}
+
+#[tokio::test]
+async fn forbidden_full_get_still_fails() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = request(&srv.url("/status/403"), dir.path(), 8);
+    assert!(matches!(
+        engine().probe(&req).await,
+        Err(EngineError::Http { status: 403 })
+    ));
+    assert_eq!(srv.stats().requests.len(), 2);
+}

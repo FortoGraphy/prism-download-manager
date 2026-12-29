@@ -736,6 +736,33 @@ mod platform {
         })
     }
 
+    /// Whether the browser is there only as a Flatpak. Its folder in `~/.config` can be left from a
+    /// package that is gone, and said "ready" for a browser Prism can't reach (#452).
+    fn only_flatpak(b: Browser, id: &str, loc: &Locations, home: &Path) -> bool {
+        let test = loc.home.is_some();
+        let there = home.join(".local/share/flatpak/app").join(id).exists()
+            || (!test && Path::new("/var/lib/flatpak/app").join(id).exists());
+        let programs: &[&str] = match b {
+            Browser::Chrome => &["google-chrome", "google-chrome-stable"],
+            Browser::Chromium => &["chromium", "chromium-browser"],
+            Browser::Edge => &["microsoft-edge", "microsoft-edge-stable"],
+            Browser::Brave => &["brave", "brave-browser"],
+            Browser::Vivaldi => &["vivaldi", "vivaldi-stable"],
+            Browser::Opera => &["opera"],
+            // Firefox and its relatives also run from a folder of their own, off the PATH.
+            _ => return false,
+        };
+        let path = if test {
+            Some(home.join("bin").into_os_string())
+        } else {
+            std::env::var_os("PATH")
+        };
+        there
+            && !path.is_some_and(|path| {
+                std::env::split_paths(&path).any(|d| programs.iter().any(|p| d.join(p).exists()))
+            })
+    }
+
     /// Snap name of a Chromium-based browser, to detect confined installs we can't serve (#170).
     /// Snap Firefox is handled apart: it reaches the host through the WebExtensions portal.
     fn snap_name(b: Browser) -> Option<&'static str> {
@@ -824,8 +851,8 @@ mod platform {
             }
         }
         if let (Some(id), Ok(h)) = (flatpak_id(b), home(loc))
-            && !st.installed
             && h.join(".var/app").join(id).exists()
+            && (!st.installed || only_flatpak(b, id, loc, &h))
         {
             st.installed = true;
             st.supported = false;
@@ -925,6 +952,34 @@ mod tests {
     fn used(profile: &Path) {
         fs::create_dir_all(profile).unwrap();
         fs::write(profile.join("Local State"), "{}").unwrap();
+    }
+
+    /// #452: Vivaldi from Flatpak said "ready" because of a folder an older package had left.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_browser_that_is_only_a_flatpak_is_not_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let loc = Locations {
+            home: Some(home.to_path_buf()),
+            ..Default::default()
+        };
+        let host = home.join("prism-native-host");
+        let vivaldi = || {
+            let st = status(&[Browser::Vivaldi], &host, &loc).remove(0);
+            (st.installed, st.supported)
+        };
+        used(&home.join(".config/vivaldi"));
+        assert_eq!(vivaldi(), (true, true));
+        // Its data is there, but the Flatpak itself was removed.
+        fs::create_dir_all(home.join(".var/app/com.vivaldi.Vivaldi")).unwrap();
+        assert_eq!(vivaldi(), (true, true));
+        fs::create_dir_all(home.join(".local/share/flatpak/app/com.vivaldi.Vivaldi")).unwrap();
+        assert_eq!(vivaldi(), (true, false));
+        // The .deb next to it works.
+        fs::create_dir_all(home.join("bin")).unwrap();
+        fs::write(home.join("bin/vivaldi-stable"), "").unwrap();
+        assert_eq!(vivaldi(), (true, true));
     }
 
     #[test]
