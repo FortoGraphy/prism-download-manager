@@ -289,13 +289,15 @@ table { border-collapse: collapse; border-spacing: 0; }
   background: var(--_fill);
   overflow: hidden; /* keeps the shimmer inside the filled part */
   transform-origin: left center;
+  /* No tween: progress comes every 250 ms, so one kept every bar drawing 60 frames a second for
+     steps of mostly under a pixel. */
   transform: scaleX(var(--value));
-  transition: transform var(--dur-progress) var(--ease-linear);
 }
 
 /* Shimmer: a soft highlight travelling across the *filled* part only. It is
    a child of the fill, so it inherits the fill's scaleX and never leaks
-   into the empty track. transform-only animation → compositor thread. */
+   into the empty track. transform-only animation → compositor thread; in
+   steps, or the whole window is drawn 60 times a second for it. */
 .progress[data-state="active"] .progress__fill { box-shadow: 0 0 10px -1px rgb(var(--accent-rgb) / 0.6); }
 .progress[data-state="active"] .progress__fill::after {
   content: "";
@@ -309,7 +311,7 @@ table { border-collapse: collapse; border-spacing: 0; }
       rgb(255 255 255 / 0.42) 50%,
       rgb(255 255 255 / 0) 100%);
   transform: translateX(-100%);
-  animation: prism-shimmer var(--dur-shimmer) var(--ease-in-out) infinite;
+  animation: prism-shimmer var(--dur-shimmer) steps(30) infinite;
   will-change: transform;
 }
 .progress[data-state="paused"]    { --_fill: rgb(var(--warning-rgb) / 0.85); }
@@ -373,7 +375,6 @@ table { border-collapse: collapse; border-spacing: 0; }
     scroll-behavior: auto !important;
   }
   .progress[data-state="active"] .progress__fill::after { display: none; }
-  .progress__fill { transition: none; }
 }
 /* App-level override (Settings → Appearance → Reduce motion). */
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
