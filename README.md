@@ -20,6 +20,12 @@
 </p>
 
 <p align="center">
+  <a href="https://www.star-history.com/fortography/prism-download-manager#trending"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=trending&theme=dark"><img alt="GitHub Trending: best rank #7 in Rust, 20 December 2026" src="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=trending" height="52"></picture></a>
+  &nbsp;
+  <a href="https://www.star-history.com/fortography/prism-download-manager"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=rank&theme=dark"><img alt="GitHub global rank by stars" src="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=rank" height="52"></picture></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/FortoGraphy/prism-download-manager/releases/latest"><b>⬇&nbsp;Download</b></a> ·
   <a href="https://prismdl.site/"><b>Website</b></a> ·
   <a href="https://prismdl.site/demo/"><b>🖱&nbsp;Try&nbsp;the&nbsp;live&nbsp;demo</b></a> ·
