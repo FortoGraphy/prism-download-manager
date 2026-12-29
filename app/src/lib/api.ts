@@ -332,7 +332,8 @@ export const api = {
     invoke<number>("download_grabbed", { projectId, urls, saveDir, keepStructure }),
 
   exportList: (path: string) => invoke<void>("export_list", { path }),
-  importList: (path: string) => invoke<number>("import_list", { path }),
+  /** `null`: a text file, its links open in "Download links". */
+  importList: (path: string) => invoke<number | null>("import_list", { path }),
   exportSettings: (path: string) => invoke<void>("export_settings", { path }),
   importSettings: (path: string) => invoke<Settings>("import_settings", { path }),
   exportDiagnostics: (path: string) => invoke<void>("export_diagnostics", { path }),

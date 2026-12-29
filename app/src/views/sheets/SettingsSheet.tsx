@@ -1576,11 +1576,11 @@ function Advanced({ s }: { s: Settings }) {
     if (await attempt(job.then(() => true), t("Export failed"))) toast(t("Exported"), { kind: "success", body: path });
   };
   const imp = async (kind: "list" | "settings") => {
-    const path = await pickFile(json);
+    const path = await pickFile(kind === "list" ? [{ name: "JSON, TXT", extensions: ["json", "txt"] }] : json);
     if (!path) return;
     if (kind === "list") {
       const n = await attempt(api.importList(path), t("Import failed"));
-      if (n !== undefined) toast(t("{count} downloads imported", { count: n }), { kind: "success" });
+      if (typeof n === "number") toast(t("{count} downloads imported", { count: n }), { kind: "success" });
     } else {
       const st = await attempt(api.importSettings(path), t("Import failed"));
       if (st) {
