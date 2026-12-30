@@ -63,7 +63,7 @@ export interface DownloadItem {
   media?: MediaInfo | null;
   /** How it was fetched; also what became of its archive (`archive`, #339) and the download
    * window's "Open when finished" (`openWhenFinished`, #391). */
-  request?: { archive?: ArchiveNote; openWhenFinished?: boolean } | null;
+  request?: { archive?: ArchiveNote; openWhenFinished?: boolean; sourcePage?: string } | null;
 }
 
 /** What became of a finished archive's extraction (Settings › Downloads › Archives, #339). */

@@ -9,7 +9,7 @@ import { variantOptions } from '../shared/variants';
 import { bestTitle } from '../shared/titles';
 import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
-import { getTabMedia } from './sniffer';
+import { getTabMedia, mediaSourcePage } from './sniffer';
 import { getState } from './state';
 
 export function streamOf(m: MediaItem): VideoStream {
@@ -25,7 +25,11 @@ export function streamOf(m: MediaItem): VideoStream {
 
 const rank = (m: MediaItem) => (m.kind === 'hls' || m.kind === 'dash' ? 0 : m.kind === 'video' ? 1 : 2);
 
-const option = (m: MediaItem, group: VideoOption['group']): VideoOption => ({ id: `s:${m.key}`, label: mediaLabel(m), detail: mediaDetail(m), group, stream: streamOf(m) });
+const option = (m: MediaItem, group: VideoOption['group']): VideoOption => ({
+  id: `s:${m.key}`, label: mediaLabel(m), detail: mediaDetail(m), group, stream: streamOf(m),
+  sourcePage: mediaSourcePage(m),
+  frameUrl: m.frameUrl,
+});
 
 /** At most this many manifests are read for their qualities per menu, each for at most this long:
  *  the menu waits for them, and a slow or failing one keeps its single entry. */
@@ -116,9 +120,10 @@ export async function videoOptions(
         label: f.label,
         group: f.kind === 'audio' ? 'audio' : 'video',
         formatId: f.id,
+        sourcePage: pageUrl === msg.postUrl ? pageUrl : tab?.url,
         ...(f.note ? { detail: f.note } : {}),
       }));
-      if (options.length) return { source: 'probe', pageUrl, ...(reply.title ? { title: reply.title } : {}), options };
+      if (options.length) return { source: 'probe', pageUrl, tabUrl: tab?.url, ...(reply.title ? { title: reply.title } : {}), options };
       notice = t('videoNoFormats');
     } catch (e) {
       notice = noticeFor(e as NativeError);
@@ -132,15 +137,21 @@ export async function videoOptions(
   const rest = media.filter((m) => !ownKeys.has(m.key)).sort((a, b) => rank(a) - rank(b) || (b.size ?? 0) - (a.size ?? 0));
   const incognito = !!tab?.incognito;
   let budget = EXPAND_MAX;
-  const entries = (m: MediaItem, group: VideoOption['group']) =>
-    (m.kind === 'hls' || m.kind === 'dash') && !locksAccount(m.url, m.frameUrl, msg.pageUrl, tab?.url) && budget-- > 0
+  const entries = (m: MediaItem, group: VideoOption['group']) => {
+    if (isExcluded([m.url, m.frameUrl], st.settings.excludedSites)) return Promise.resolve([]);
+    return (m.kind === 'hls' || m.kind === 'dash') && !locksAccount(m.url, m.frameUrl, msg.pageUrl, tab?.url) && budget-- > 0
       ? expandStream(m, group, msg.pageUrl, incognito) : Promise.resolve([option(m, group)]);
+  };
   const expanded = await Promise.all([...own.map((m) => entries(m, 'element')), ...rest.map((m) => entries(m, 'stream'))]);
   const options = expanded.flat();
-  return { source: 'sniffed', options, ...(notice ? { notice } : {}) };
+  return { source: 'sniffed', options, tabUrl: tab?.url, ...(notice ? { notice } : {}) };
 }
 
-export async function sendVideo(pageUrl: string, title: string, option: VideoOption, tab: chrome.tabs.Tab | undefined): Promise<void> {
+export async function sendVideo(pageUrl: string, title: string, option: VideoOption, tab: chrome.tabs.Tab | undefined, sourcePage?: string): Promise<void> {
+  const { settings } = await getState();
+  if (isExcluded([pageUrl, tab?.url, sourcePage, option.frameUrl, option.stream?.url], settings.excludedSites)) {
+    throw new Error(t('videoSiteExcluded'));
+  }
   const incognito = !!tab?.incognito;
   const msg: VideoRequest = option.formatId
     ? {
@@ -150,6 +161,7 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
         formatId: option.formatId,
         formatLabel: option.label,
         streams: [],
+        ...(!incognito && sourcePage ? { sourcePage } : {}),
         cookies: await cookieHeaderFor(pageUrl, incognito),
         userAgent: userAgent(),
         incognito,
@@ -159,6 +171,7 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
         pageUrl,
         title,
         streams: option.stream ? [option.stream] : [],
+        ...(!incognito && sourcePage ? { sourcePage } : {}),
         cookies: option.stream ? await cookieHeaderFor(option.stream.url, incognito) : '',
         userAgent: userAgent(),
         incognito,
@@ -169,10 +182,14 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
 
 /** Popup "Download" on a sniffed media item. */
 export async function downloadMedia(tabId: number, key: string): Promise<void> {
-  const tab = await tabInfo(tabId);
   const m = (await getTabMedia(tabId)).find((x) => x.key === key);
-  if (!m) throw new Error(t('mediaGone'));
+  const tab = await tabInfo(tabId);
+  const sourcePage = m && mediaSourcePage(m);
+  if (!m || !tab || !(await getTabMedia(tabId)).includes(m)
+      || (sourcePage !== undefined && sourcePage.split('#')[0] !== tab.url?.split('#')[0])) {
+    throw new Error(t('mediaGone'));
+  }
   // The tab's title without "(3) " and " | Facebook"; the stream's name when the tab names only the site (#321).
   const title = bestTitle(tab?.title, m.name) || tab?.title || m.name;
-  await sendVideo(tab?.url ?? m.frameUrl ?? '', title, { id: `s:${m.key}`, label: mediaLabel(m), group: 'stream', stream: streamOf(m) }, tab);
+  await sendVideo(tab.url ?? m.frameUrl ?? '', title, option(m, 'stream'), tab, sourcePage ? tab.url : undefined);
 }

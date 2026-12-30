@@ -24,10 +24,10 @@ export function variantOptions(base: VideoOption, kind: 'hls' | 'dash', variants
     .slice()
     .sort((a, b) => variantHeight(b) - variantHeight(a) || (b.bandwidth ?? 0) - (a.bandwidth ?? 0))
     .map((v) => ({
+      ...base,
       id: `${base.id}:${v.index}`,
       label: variantLabel(v),
       detail: [kind.toUpperCase(), ...(v.bandwidth ? [`${Math.round(v.bandwidth / 1000)} kbps`] : [])].join(' · '),
-      group: base.group,
       stream: { ...stream, quality: variantLabel(v), variantIndex: v.index },
     }));
 }

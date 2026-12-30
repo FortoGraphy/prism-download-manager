@@ -33,10 +33,14 @@ async function listen(serve) {
 // Different ports make the iframe cross-origin, with no external sites required.
 const child = await listen((path) => path === '/feed' ? players : undefined);
 const site = await listen((path) => {
+  path = new URL(path, 'http://fixture').pathname;
   if (path === '/feed') return players;
   if (path === '/embed') {
     return html(`<section><button onclick="this.parentElement.requestFullscreen()">Fullscreen</button>
       <iframe src="${child.origin}/feed" allowfullscreen></iframe></section>`);
+  }
+  if (path === '/nested') {
+    return html(`<iframe src="${site.origin.replace('127.0.0.1', 'localhost')}/embed"></iframe>`);
   }
   if (path === '/standalone') {
     return html('<div style="height:100vh;overflow:clip"><main style="padding-top:205px"><video id="first" preload="none"></video></main></div>');
@@ -65,6 +69,85 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const feed = `${site.origin}/feed`;
+  // Exercise the real floating button and native message payload in both frame contexts.
+  const captures = async () => sw.evaluate(() => globalThis.sourceCaptures);
+  await sw.evaluate(() => {
+    const native = globalThis.__prism.native;
+    const original = native.request;
+    globalThis.sourceCaptures = [];
+    native.request = async function (message, options) {
+      if (message.type !== 'video') return original.call(this, message, options);
+      globalThis.sourceCaptures.push(message);
+      return { accepted: true };
+    };
+  });
+  for (const path of ['/feed', '/embed', '/nested']) {
+    const sourcePage = `${site.origin}${path}?capture=1`;
+    await page.goto(sourcePage);
+    const scope = path === '/feed' ? page : path === '/embed' ? page.frameLocator('iframe') : page.frameLocator('iframe').frameLocator('iframe');
+    await show(scope, '#first');
+    await overlay(scope).getByRole('button', { name: 'Download' }).click();
+    await menu(scope).getByRole('menuitem').first().click();
+    await scope.locator('[data-prism-video-button] .pill.done').waitFor();
+    const video = (await captures()).at(-1);
+    assert.equal(video.pageUrl, path === '/feed' ? sourcePage : `${child.origin}/feed`);
+    assert.equal(video.sourcePage, sourcePage);
+  }
+
+  await page.goto(`${site.origin}/embed`);
+  const childFrame = page.frameLocator('iframe');
+  await show(childFrame, '#first');
+  await overlay(childFrame).getByRole('button', { name: 'Download' }).click();
+  const choice = menu(childFrame).getByRole('menuitem').first();
+  await choice.waitFor();
+  await page.evaluate(() => history.pushState({}, '', '/new-view'));
+  await choice.click();
+  await childFrame.locator('[data-prism-video-button] .pill.err').waitFor();
+  assert.equal((await captures()).length, 3);
+  await overlay(childFrame).getByRole('button', { name: 'Download' }).click();
+  await choice.click();
+  await childFrame.locator('[data-prism-video-button] .pill.done').waitFor();
+  assert.equal((await captures()).at(-1).sourcePage, `${site.origin}/new-view`);
+  console.log('Source capture: top level, cross-origin iframe, nested iframe and stale menu after navigation');
+
+  // Best can be clicked while a probe is still running in an embedded player.
+  await context.route('https://player.vimeo.com/video/12345', (route) => route.fulfill({
+    contentType: 'text/html', body: players,
+  }));
+  await page.route(`${site.origin}/best`, (route) => route.fulfill({
+    contentType: 'text/html',
+    body: html('<iframe src="https://player.vimeo.com/video/12345"></iframe>'),
+  }));
+  await sw.evaluate(() => {
+    const native = globalThis.__prism.native;
+    const original = native.request;
+    native.request = function (message, options) {
+      if (message.type === 'probeVideo' && message.pageUrl === 'https://player.vimeo.com/video/12345') return new Promise(() => {});
+      return original.call(this, message, options);
+    };
+  });
+  await page.goto(`${site.origin}/best`);
+  const embedded = page.frameLocator('iframe');
+  await show(embedded, '#first');
+  await overlay(embedded).getByRole('button', { name: 'Download' }).click();
+  await menu(embedded).getByRole('menuitem', { name: /Best quality/ }).click();
+  await embedded.locator('[data-prism-video-button] .pill.done').waitFor();
+  const best = (await captures()).at(-1);
+  assert.equal(best.sourcePage, `${site.origin}/best`);
+  assert.equal(best.pageUrl, 'https://player.vimeo.com/video/12345');
+  console.log('Instant Best quality retains the publisher when chosen in an iframe');
+
+  await page.goto(`${site.origin}/best`);
+  await show(embedded, '#first');
+  await overlay(embedded).getByRole('button', { name: 'Download' }).click();
+  const instant = menu(embedded).getByRole('menuitem', { name: /Best quality/ });
+  await instant.and(embedded.locator('button:not([disabled])')).waitFor();
+  const beforeBest = (await captures()).length;
+  await page.evaluate(() => history.pushState({}, '', '/changed-during-probe'));
+  await instant.click();
+  await embedded.locator('[data-prism-video-button] .pill.err').waitFor({ timeout: 2500 });
+  assert.equal((await captures()).length, beforeBest);
+
   await page.goto(feed);
   await show(page, '#first');
   await overlay(page).getByRole('button', { name: 'Hide Prism for this video' }).press('Enter');
@@ -317,7 +400,9 @@ try {
     return globalThis.sentVideos[0];
   });
   assert.equal(sent?.title, 'Our trip to the mountains');
+  assert.equal(sent?.pageUrl, 'https://www.facebook.com/watch/?v=1234567890123456');
   console.log('Facebook post video titled after the post, not its ID (#321)');
+
 } finally {
   await context?.close();
   site.close();

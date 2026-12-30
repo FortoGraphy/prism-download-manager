@@ -21,6 +21,10 @@ const keyFor = (tabId: number) => `media:${tabId}`;
 /** The page each tab shows (without its #fragment), to tell a single-page app's new view from a scroll. */
 const pages = new Map<number, string>();
 const pageOf = (url: string) => url.split('#')[0]!;
+export const tabPage = (tabId: number) => pages.get(tabId);
+// Attribution stays in memory. A worker restart leaves old session entries unattributed.
+const sourcePages = new WeakMap<MediaItem, string>();
+export const mediaSourcePage = (item: MediaItem) => sourcePages.get(item);
 
 type TabMediaListener = (tabId: number) => void;
 const listeners = new Set<TabMediaListener>();
@@ -48,12 +52,12 @@ export function getTabMedia(tabId: number): Promise<MediaItem[]> {
   if (!p) {
     p = (session ? session.get(keyFor(tabId)) : Promise.resolve({} as Record<string, unknown>))
       .then((r) => {
+        // Navigation may already have replaced this list while storage was loading.
+        const current = tabs.get(tabId);
+        if (current) return current;
         const list = (r[keyFor(tabId)] as MediaItem[] | undefined) ?? [];
-        // Items sniffed while loading take precedence.
-        const cur = tabs.get(tabId);
-        const merged = cur ? cur.reduce((acc, m) => addMedia(acc, m).list, list) : list;
-        tabs.set(tabId, merged);
-        return merged;
+        tabs.set(tabId, list);
+        return list;
       })
       .catch(() => tabs.get(tabId) ?? [])
       .finally(() => loaded.delete(tabId));
@@ -84,9 +88,20 @@ export function clearTab(tabId: number, keepUrl?: string): void {
   if (cur.length !== kept.length) notify(tabId);
 }
 
-async function record(tabId: number, item: MediaItem): Promise<void> {
-  const cur = await getTabMedia(tabId);
-  const { list, changed } = addMedia(cur, item);
+async function record(tabId: number, item: MediaItem, sourcePage?: string): Promise<void> {
+  await getTabMedia(tabId);
+  const cur = tabs.get(tabId) ?? [];
+  if (sourcePage && pageOf(sourcePage) !== pageOf(pages.get(tabId) ?? '')) return;
+  const previous = cur.find((m) => m.key === item.key);
+  const previousPage = previous && sourcePages.get(previous);
+  // Reobserving a stream after a background restart uses the fresh request context.
+  // The restored record could have come with a different player and headers.
+  const refreshed = sourcePage && (!previousPage || pageOf(previousPage) !== pageOf(sourcePage));
+  const prior = previous && refreshed ? cur.filter((m) => m !== previous) : cur;
+  const { list, changed } = addMedia(prior, item);
+  const added = list.find((m) => m.key === item.key);
+  const page = refreshed ? sourcePage : previousPage;
+  if (added && page) sourcePages.set(added, page);
   if (!changed) return;
   tabs.set(tabId, list);
   persist(tabId);
@@ -128,7 +143,7 @@ export function initSniffer(): void {
           ? { frameUrl: (d as { documentUrl?: string }).documentUrl ?? (d as { initiator?: string }).initiator! }
           : {}),
       };
-      void record(d.tabId, item);
+      void record(d.tabId, item, req?.tabPage);
     },
     { urls: ['<all_urls>'], types: SNIFF_TYPES },
     ['responseHeaders'],
@@ -137,22 +152,28 @@ export function initSniffer(): void {
   // New document in the tab → forget the previous page's media.
   api.webNavigation?.onCommitted.addListener((d) => {
     if (d.frameId !== 0) return;
-    pages.set(d.tabId, pageOf(d.url));
+    pages.set(d.tabId, d.url);
     clearTab(d.tabId, d.url);
   });
   // A single-page app shows another view without loading a page (Dragonchan12, #230): the list
-  // belongs to the view. Only a new address counts, a #fragment change doesn't; nor does the first
-  // change after a worker restart, when the previous address isn't known.
+  // belongs to the view. Keep it across fragment changes when the prior route is known.
   api.webNavigation?.onHistoryStateUpdated?.addListener((d) => {
     if (d.frameId !== 0) return;
     const page = pageOf(d.url);
     const before = pages.get(d.tabId);
-    pages.set(d.tabId, page);
-    if (before !== undefined && before !== page) clearTab(d.tabId, d.url);
+    pages.set(d.tabId, d.url);
+    if (before === undefined || pageOf(before) !== page) clearTab(d.tabId, d.url);
   });
   api.tabs.onRemoved.addListener((tabId) => {
     tabs.delete(tabId);
     pages.delete(tabId);
     session?.remove(keyFor(tabId)).catch(() => {});
   });
+  // A background restart does not navigate already-open tabs. Seed the page map
+  // for future requests, keeping any navigation already observed by the listeners.
+  void api.tabs.query({}).then((knownTabs) => {
+    for (const { id, url } of knownTabs) {
+      if (id !== undefined && url && !pages.has(id)) pages.set(id, url);
+    }
+  }).catch(() => {});
 }

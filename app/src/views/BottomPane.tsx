@@ -7,7 +7,7 @@ import { actions } from "../lib/actions";
 import { formatBytes, formatClock, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t, tk } from "../lib/i18n";
 import { fullPath } from "../lib/paths";
-import { connectionsUnknown, displayName, progressOf, statusView } from "../lib/present";
+import { connectionsUnknown, displayName, progressOf, sourcePageOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { useApp, useCategoriesShown } from "../lib/store";
 import type { ItemDetails } from "../lib/types";
@@ -165,6 +165,8 @@ function InfoTab({ id }: { id: string }) {
   const showCats = useCategoriesShown();
   if (!item) return null;
   const p = progressOf(item, progress);
+  const sourcePage = sourcePageOf(item);
+  const sourceText = sourcePage ?? (item.referer !== item.url ? item.referer : undefined);
   // [label, value, text to copy, the value is a web page to open (#224)]
   // A file from another device (Prism Send) has no address, resume or queue of its own.
   const received = item.kind === "received";
@@ -173,7 +175,7 @@ function InfoTab({ id }: { id: string }) {
     ...(received ? ([[t("Received from"), item.media?.title ?? "—"]] as [string, ReactNode][]) : ([[t("Address"), item.url, item.url]] as [string, ReactNode, string][])),
     ...(item.finalUrl && item.finalUrl !== item.url ? ([[t("Final address"), item.finalUrl, item.finalUrl]] as [string, ReactNode, string][]) : []),
     // The page the download came from (#224).
-    ...(item.referer && item.referer !== item.url ? ([[t("Source page"), item.referer, item.referer, true]] as [string, ReactNode, string, boolean][]) : []),
+    ...(sourceText ? ([[t("Source page"), sourceText, sourceText, !!sourcePage]] as [string, ReactNode, string, boolean][]) : []),
     [t("Saved to"), fullPath(item.saveDir, item.fileName), fullPath(item.saveDir, item.fileName)],
     ...(item.media?.section
       ? ([[t("Part of the video"), `${ltr(formatRange(item.media.section))} · ${formatClock(item.media.section.end - item.media.section.start)}`]] as [string, ReactNode][])

@@ -784,12 +784,19 @@ export class VideoButton {
     if (best) {
       this.menu.insertAdjacentHTML(
         'beforeend',
-        `<button class="item" role="menuitem" data-id="best"><span class="ic">${icons.film(18)}</span><span class="tx"><span class="l">${t('bestQuality')}</span><span class="d">${t('downloadBeforeList')}</span></span><span class="go">${icons.download(16)}</span></button>`,
+        `<button class="item" role="menuitem" data-id="best" disabled><span class="ic">${icons.film(18)}</span><span class="tx"><span class="l">${t('bestQuality')}</span><span class="d">${t('downloadBeforeList')}</span></span><span class="go">${icons.download(16)}</span></button>`,
       );
-      this.menu.querySelector<HTMLButtonElement>('.item[data-id="best"]')!.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (!e.isTrusted) return;
-        void this.choose({ id: 'fmt:best', label: t('bestQuality'), group: 'video', formatId: 'best' }, ctx.title, ctx.key, best);
+      const button = this.menu.querySelector<HTMLButtonElement>('.item[data-id="best"]')!;
+      // Snapshot the publisher without waiting for the native quality probe.
+      void sendInternal<{ tabUrl?: string }>({ kind: 'videoMenuContext' }).then((opened) => {
+        if (session !== this.menuSession || !button.isConnected) return;
+        button.disabled = false;
+        button.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!e.isTrusted) return;
+          const sourcePage = ctx.postUrl ?? opened?.tabUrl;
+          void this.choose({ id: 'fmt:best', label: t('bestQuality'), group: 'video', formatId: 'best', sourcePage }, ctx.title, ctx.key, best, opened?.tabUrl);
+        });
       });
     }
     const res = await this.options();
@@ -833,7 +840,7 @@ export class VideoButton {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!e.isTrusted || !opt) return;
-        void this.choose(opt, titleOf(res, title), key, opt.formatId ? res.pageUrl : undefined);
+        void this.choose(opt, titleOf(res, title), key, opt.formatId ? res.pageUrl : undefined, res.tabUrl);
       });
     });
   }
@@ -845,7 +852,7 @@ export class VideoButton {
   }
 
   /** `pageUrl`: the page the app read this format from (the post on a feed), else this page. */
-  private async choose(option: VideoOption, title: string, key: string, pageUrl?: string): Promise<void> {
+  private async choose(option: VideoOption, title: string, key: string, pageUrl?: string, tabUrl?: string): Promise<void> {
     if (!this.menuOpen || this.fullscreen.active) return;
     const ctx = this.context();
     this.closeMenu();
@@ -853,7 +860,8 @@ export class VideoButton {
     const session = this.menuSession;
     const label = this.pill.querySelector('.label')!;
     if (this.current) label.textContent = t('sending');
-    const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, title, option });
+    const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, tabUrl, title, option });
+    if (!r?.ok) this.cache.delete(key);
     if (!this.current || session !== this.menuSession || ctx.key !== this.context().key) return;
     if (r?.ok) {
       this.pill.classList.add('done');

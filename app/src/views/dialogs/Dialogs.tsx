@@ -8,7 +8,7 @@ import { api, type ItemPatch } from "../../lib/api";
 import { formatBytes } from "../../lib/format";
 import { t, tr } from "../../lib/i18n";
 import { openUrl } from "../../lib/links";
-import { CATEGORY_ICON_CHOICES, categoryIcon, displayName } from "../../lib/present";
+import { CATEGORY_ICON_CHOICES, categoryIcon, displayName, sourcePageOf } from "../../lib/present";
 import { useApp, useCategoriesShown } from "../../lib/store";
 import type { Category, Queue } from "../../lib/types";
 import { attempt, toast, useUi } from "../../lib/ui";
@@ -487,7 +487,7 @@ function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => v
   const [url, setUrl] = useState("");
   useEffect(() => setUrl(""), [id]);
   // The page the download came from has the fresh link (discussion 438).
-  const page = item?.referer && /^https?:/i.test(item.referer) && item.referer !== item.url ? item.referer : null;
+  const page = item && sourcePageOf(item);
   const save = async () => {
     if (!item || !url.trim()) return;
     const r = await attempt(api.updateItem(item.id, { url: url.trim() }), t("The new address was rejected"));

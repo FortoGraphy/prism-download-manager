@@ -34,6 +34,8 @@ pub struct NewItem {
     pub category: Option<String>,
     pub description: String,
     pub referer: Option<String>,
+    /// Browser source webpage for display, independent of the HTTP Referer.
+    pub source_page: Option<String>,
     pub cookies: Option<String>,
     pub user_agent: Option<String>,
     pub headers: Vec<(String, String)>,
@@ -370,6 +372,12 @@ impl Core {
             }
             Some(req)
         });
+        if let (Some(page), Some(obj)) = (
+            &n.source_page,
+            request.as_mut().and_then(|r| r.as_object_mut()),
+        ) {
+            obj.insert("sourcePage".into(), serde_json::json!(page));
+        }
         super::extract::set_open_choice(&mut request, n.open_when_finished);
         // A torrent link added without its torrent (a batch, quiet copied links): the torrent
         // engine reads it from the link itself (#20).
@@ -565,6 +573,7 @@ impl Core {
                         c.info.source == CaptureSource::Browser
                             && c.item.url == n.url
                             && c.item.file_name == n.file_name
+                            && c.item.source_page == n.source_page
                             && c.opened.elapsed() < SAME_CAPTURE_WINDOW
                     })
                 })
@@ -1221,7 +1230,7 @@ impl Core {
                 page_url,
                 browser: Some(b),
                 ..
-            }) = pending
+            }) = &pending
         {
             d.context = Some(serde_json::json!({
                 "cookies": b.cookies, "userAgent": b.user_agent, "referer": page_url,
@@ -1297,6 +1306,10 @@ impl Core {
                 d.duration,
                 None,
             );
+            n.source_page = pending
+                .as_ref()
+                .filter(|v| v.page_url == d.page_url)
+                .and_then(|v| v.browser.as_ref()?.source_page.clone());
             if let Some(part) = d.section.and_then(|s| s.part_of(d.duration)) {
                 only_part(&mut n, part);
             }
@@ -2120,6 +2133,10 @@ impl Core {
                 let Some(page_url) = s("pageUrl") else {
                     return fail("bad_request", "missing pageUrl".into());
                 };
+                let source_page = s("sourcePage").filter(|page| {
+                    msg.get("incognito").and_then(|v| v.as_bool()) == Some(false)
+                        && is_source_page(page)
+                });
                 let streams: Vec<serde_json::Value> = msg
                     .get("streams")
                     .and_then(|v| v.as_array())
@@ -2169,11 +2186,12 @@ impl Core {
                             Some(BrowserSession {
                                 cookies: s("cookies"),
                                 user_agent: s("userAgent"),
+                                source_page,
                             }),
                         );
                         return serde_json::json!({"ok": true, "accepted": true, "downloadId": v.id});
                     }
-                    let n = self.video_item(
+                    let mut n = self.video_item(
                         &settings,
                         page_url.clone(),
                         &choice,
@@ -2184,6 +2202,7 @@ impl Core {
                         duration,
                         None,
                     );
+                    n.source_page = source_page;
                     // The confirmation is off: it starts right away.
                     let mode = if settings.downloads.auto_start {
                         StartMode::Now
@@ -2232,6 +2251,7 @@ impl Core {
                         }
                     });
                     let mut n = NewItem {
+                        source_page: source_page.filter(|page| page != &url),
                         url,
                         kind: Some(match kind.as_str() {
                             "hls" => ItemKind::Hls,
@@ -2300,6 +2320,7 @@ impl Core {
                     Some(BrowserSession {
                         cookies: s("cookies"),
                         user_agent: s("userAgent"),
+                        source_page,
                     }),
                 );
                 serde_json::json!({"ok": true, "accepted": true})
@@ -2661,6 +2682,15 @@ fn drop_session(msg: &mut serde_json::Value) {
         }
         _ => {}
     }
+}
+
+fn is_source_page(page: &str) -> bool {
+    url::Url::parse(page).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https")
+            && u.host().is_some()
+            && u.username().is_empty()
+            && u.password().is_none()
+    })
 }
 
 fn header_list(v: Option<&serde_json::Value>) -> Vec<(String, String)> {
@@ -3817,6 +3847,143 @@ mod file_name_tests {
             .add_stream(stream(&webm), page, None, StartMode::Later)
             .unwrap();
         assert_eq!(untitled.file_name, "1080p.webm");
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_browser_stream_persists_its_source_page_separately_from_request_headers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let page = "https://publisher.example/posts/42";
+        let player = "https://player.example/embed/42";
+        let origin = "https://player.example";
+        let referer = "https://player.example/";
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let mut ids = Vec::new();
+        for (name, source, incognito, expected) in [
+            ("valid", Some(page), false, Some(page)),
+            ("old-extension", None, false, None),
+            ("invalid", Some("javascript:alert(1)"), false, None),
+            (
+                "credentials",
+                Some("https://name:secret@publisher.example/42"),
+                false,
+                None,
+            ),
+            ("private", Some(page), true, None),
+        ] {
+            let reply = core
+                .handle_message(json!({
+                    "type": "video",
+                    "sourcePage": source,
+                    "pageUrl": player,
+                    "incognito": incognito,
+                    "streams": [{
+                        "url": server.url(&format!("/file/{name}.mp4?size=1000&type=video/mp4")),
+                        "kind": "direct",
+                        "headers": {"rEfErEr": referer, "Origin": origin},
+                    }],
+                }))
+                .await;
+            ids.push((
+                reply["downloadId"].as_str().expect("added").to_string(),
+                expected,
+            ));
+        }
+        core.shutdown().await;
+        drop(core);
+
+        let core = core_in(tmp.path()).await;
+        for (id, expected) in ids {
+            let item = core.item(&id).expect("persisted");
+            assert_eq!(item.referer.as_deref(), Some(referer));
+            assert_eq!(item.media.unwrap().page_url.as_deref(), Some(player));
+            let request = item.request.unwrap();
+            assert_eq!(request["sourcePage"].as_str(), expected);
+            assert_eq!(request["referer"].as_str(), Some(referer));
+            assert!(
+                request["headers"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(["Origin", origin]))
+            );
+        }
+        core.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn shared_media_from_distinct_pages_keeps_separate_capture_contexts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&json!({"general": {"showCaptureDialog": true}}))
+            .unwrap();
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let mut ids = Vec::new();
+        for page in [
+            "https://one.example/posts/42",
+            "https://two.example/posts/42",
+        ] {
+            let reply = core
+                .handle_message(json!({
+                    "type": "video", "incognito": false, "sourcePage": page,
+                    "pageUrl": "https://player.example/watch",
+                    "streams": [{"url": server.url("/file/shared.mp4"), "kind": "direct"}]
+                }))
+                .await;
+            ids.push((reply["downloadId"].as_str().unwrap().to_string(), page));
+        }
+        assert_ne!(ids[0].0, ids[1].0);
+        for (id, page) in ids {
+            let item = core
+                .confirm_capture(CaptureDecision {
+                    id,
+                    mode: StartMode::Later,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(item.request.unwrap()["sourcePage"], page);
+        }
+        core.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_resolved_format_keeps_its_publisher_through_confirmation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        let page = "https://publisher.example/article";
+        let player = "https://player.example/embed/42";
+        for show in [false, true] {
+            core.update_settings(&json!({"general": {"showCaptureDialog": show}}))
+                .unwrap();
+            let reply = core
+                .handle_message(json!({
+                    "type": "video", "incognito": false, "sourcePage": page,
+                    "pageUrl": player, "formatId": "best", "title": "Fixture",
+                }))
+                .await;
+            let id = reply["downloadId"].as_str().unwrap();
+            let item = if show {
+                core.confirm_video(VideoDecision {
+                    capture_id: id.into(),
+                    page_url: player.into(),
+                    mode: StartMode::Later,
+                    ..Default::default()
+                })
+                .unwrap()
+                .pop()
+                .unwrap()
+            } else {
+                core.item(id).unwrap()
+            };
+            let request = item.request.unwrap();
+            assert_eq!(request["sourcePage"], page);
+            assert_eq!(request["pageUrl"], player);
+            assert_eq!(request["context"]["referer"], player);
+        }
         core.shutdown().await;
     }
 

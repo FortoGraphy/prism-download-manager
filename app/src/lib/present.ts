@@ -6,6 +6,19 @@ import { t, tk } from "./i18n";
 import type { Category, DownloadItem, ItemKind, Progress, SegmentInfo, Status } from "./types";
 import { formatRange, ltr } from "./videoPart";
 
+/** Older captures only have the HTTP referrer. */
+export function sourcePageOf(item: Pick<DownloadItem, "request" | "referer" | "url">): string | undefined {
+  for (const page of [item.request?.sourcePage, item.referer]) {
+    if (typeof page !== "string" || page === item.url) continue;
+    try {
+      const url = new URL(page);
+      if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) return page;
+    } catch {
+      // Ignore an invalid stored URL.
+    }
+  }
+}
+
 export type Tone = "accent" | "success" | "warning" | "danger" | "info" | "neutral";
 export type ProgressState = "active" | "paused" | "queued" | "completed" | "error";
 
