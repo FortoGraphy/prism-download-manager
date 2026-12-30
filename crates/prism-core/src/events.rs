@@ -92,6 +92,7 @@ pub struct VideoCapture {
 pub struct BrowserSession {
     pub cookies: Option<String>,
     pub user_agent: Option<String>,
+    pub source_page: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

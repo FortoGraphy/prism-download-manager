@@ -23,12 +23,18 @@ export interface VideoOption {
   formatId?: string;
   /** For sniffed streams. */
   stream?: VideoStream;
+  /** Top-level page that was observed when the stream was requested. */
+  sourcePage?: string;
+  /** Player frame observed when a stream was requested. */
+  frameUrl?: string;
 }
 
 export interface VideoOptionsResult {
   source: 'probe' | 'sniffed';
   /** The page the app read the formats from (the hovered post on a feed); downloads use it. */
   pageUrl?: string;
+  /** Top-level URL when the sniffed options were requested. */
+  tabUrl?: string;
   title?: string;
   options: VideoOption[];
   notice?: string;
@@ -37,7 +43,8 @@ export interface VideoOptionsResult {
 export type InternalMessage =
   | { kind: 'bypass'; url?: string; ts: number }
   | { kind: 'videoOptions'; pageUrl: string; title: string; sources?: ElementSource[]; postUrl?: string }
-  | { kind: 'videoDownload'; pageUrl: string; title: string; option: VideoOption }
+  | { kind: 'videoMenuContext' }
+  | { kind: 'videoDownload'; pageUrl: string; tabUrl?: string; title: string; option: VideoOption }
   | { kind: 'popupState'; tabId: number }
   | { kind: 'refreshStatus' }
   | { kind: 'downloadMedia'; tabId: number; key: string }

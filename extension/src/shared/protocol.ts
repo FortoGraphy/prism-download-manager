@@ -187,6 +187,8 @@ export interface VideoStream {
 export interface VideoRequest {
   type: 'video';
   pageUrl: string;
+  /** The full source webpage for display. Never used as request context. */
+  sourcePage?: string;
   title?: string;
   /** Set when the user picked a format from a `probeVideo` reply. */
   formatId?: string;

@@ -6,6 +6,8 @@ const base: VideoOption = {
   id: 's:https://cdn.example/master.m3u8',
   label: 'master.m3u8',
   group: 'stream',
+  sourcePage: 'https://publisher.example/article/42',
+  frameUrl: 'https://player.example/embed/42',
   stream: { url: 'https://cdn.example/master.m3u8', kind: 'hls', quality: '720p', headers: { Referer: 'https://site.example/watch' } },
 };
 
@@ -24,6 +26,8 @@ describe('stream qualities in the video menu', () => {
     // The manifest's URL, headers and group stay; the quality is the picked variant's.
     expect(opts[0]!.stream).toEqual({ ...base.stream, quality: '1080p', variantIndex: 1 });
     expect(opts[0]!.group).toBe('stream');
+    expect(opts.map((o) => o.sourcePage)).toEqual(opts.map(() => base.sourcePage));
+    expect(opts.map((o) => o.frameUrl)).toEqual(opts.map(() => base.frameUrl));
     expect(new Set(opts.map((o) => o.id)).size).toBe(3);
   });
 

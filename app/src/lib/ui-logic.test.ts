@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns, toggleColumn } from "./columns";
-import { bytesToBase64, categoryForFiles, connectionsUnknown, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView, toggledSpeedLimit } from "./present";
+import { bytesToBase64, categoryForFiles, connectionsUnknown, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, sourcePageOf, statusView, toggledSpeedLimit } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
 import { clickSelect, dragSelect, moveSelect } from "./selection";
@@ -25,6 +25,23 @@ const item = (over: Partial<DownloadItem> = {}): DownloadItem => ({
   position: 0,
   mirrors: [],
   ...over,
+});
+
+describe("sourcePageOf", () => {
+  const referer = "https://player.example/";
+  it("prefers the complete source over the player's referrer", () => {
+    const sourcePage = "https://publisher.example/posts/42?video=2#player";
+    expect(sourcePageOf(item({ referer, request: { sourcePage } }))).toBe(sourcePage);
+  });
+  it("falls back for older records and invalid source pages", () => {
+    expect(sourcePageOf(item({ referer }))).toBe(referer);
+    expect(sourcePageOf(item({ referer, request: { sourcePage: "javascript:alert(1)" } }))).toBe(referer);
+    expect(sourcePageOf(item({ referer, request: { sourcePage: "https://me:secret@publisher.example/" } }))).toBe(referer);
+  });
+  it("does not offer the file itself as a page", () => {
+    const url = "https://example.com/file.zip";
+    expect(sourcePageOf(item({ url, referer: url, request: { sourcePage: url } }))).toBeUndefined();
+  });
 });
 
 describe("connectionsUnknown", () => {

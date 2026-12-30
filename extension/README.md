@@ -238,6 +238,11 @@ item. Two shapes:
 `size`, `quality`, `mime`, `headers` are optional. `kind: "direct"` is a progressive file
 (treat like a download with those headers). Reply: `{ "ok": true, "accepted": true }`.
 
+Either shape can include an optional `sourcePage`. It carries the full HTTP(S) webpage the
+user can return to, such as the top-level page embedding the player. `pageUrl` still identifies
+the document or post used for media resolution and `headers.Referer` still carries the request
+referrer. Private captures omit `sourcePage`. Older hosts and apps can ignore the field.
+
 ### `status`
 Popup open / *Retry*: `{ "id": "…", "type": "status", "noLaunch": true }` →
 `{ "ok": true, "app": { "name": "Prism", "version": "1.0.0" }, "captureEnabled": true }`.

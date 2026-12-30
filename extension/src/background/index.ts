@@ -16,7 +16,7 @@ import { EXTENSION_VERSION, actionTimeout, detectBrowser, tabInfo, userAgent } f
 import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus';
 import { native } from './native';
 import { initRequestTracking } from './requests';
-import { clearTab, getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
+import { clearTab, getTabMedia, initSniffer, onTabMediaChanged, tabPage } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
 import { downloadMedia, sendVideo, videoOptions } from './video';
@@ -40,7 +40,7 @@ onLanguageChange(() => {
 });
 void initLanguage();
 
-initRequestTracking();
+initRequestTracking(tabPage);
 initSniffer();
 // An open popup follows the page: streams arriving while it's open, a navigation clearing the list.
 onTabMediaChanged((tabId) => {
@@ -98,9 +98,25 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       return { ok: true };
     case 'videoOptions':
       return videoOptions(msg, sender.tab);
-    case 'videoDownload':
-      await sendVideo(msg.pageUrl, msg.title, msg.option, sender.tab);
+    case 'videoMenuContext':
+      return { tabUrl: sender.tab?.url };
+    case 'videoDownload': {
+      const tabUrl = sender.tab?.url;
+      // A child frame can survive top-level history navigation. Its old menu must
+      // not attribute a capture to the newly displayed route.
+      const route = tabUrl?.split('#')[0];
+      if (msg.tabUrl !== undefined && msg.tabUrl.split('#')[0] !== route) return { ok: false } satisfies ActionResult;
+      let sourcePage: string | undefined;
+      if (msg.tabUrl !== undefined && tabUrl) {
+        if (msg.option.formatId) {
+          sourcePage = msg.option.sourcePage === msg.tabUrl ? tabUrl : msg.option.sourcePage;
+        } else if (msg.option.group === 'element' || msg.option.sourcePage?.split('#')[0] === route) {
+          sourcePage = tabUrl;
+        }
+      }
+      await sendVideo(msg.pageUrl, msg.title, msg.option, sender.tab, sourcePage);
       return { ok: true } satisfies ActionResult;
+    }
     case 'popupState': {
       const [state, media, tab] = await Promise.all([getState(), getTabMedia(msg.tabId), tabInfo(msg.tabId)]);
       const visible = visibleMedia(media);

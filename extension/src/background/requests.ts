@@ -11,6 +11,8 @@ export interface RequestInfo {
   url: string;
   /** First URL of a redirect chain. */
   originalUrl?: string;
+  /** Top-level page when this request started, including across redirects. */
+  tabPage?: string;
   method: string;
   tabId: number;
   frameId: number;
@@ -46,7 +48,7 @@ function header(headers: chrome.webRequest.HttpHeader[] | undefined, name: strin
   return h?.value;
 }
 
-export function initRequestTracking(): void {
+export function initRequestTracking(tabPage: (tabId: number) => string | undefined): void {
   const filter: chrome.webRequest.RequestFilter = { urls: ['<all_urls>'], types: TRACKED_TYPES };
   const spec: string[] = ['requestHeaders'];
   const extra = (api.webRequest as unknown as { OnSendHeadersOptions?: { EXTRA_HEADERS?: string } }).OnSendHeadersOptions?.EXTRA_HEADERS;
@@ -66,6 +68,7 @@ export function initRequestTracking(): void {
         origin: header(d.requestHeaders, 'origin'),
         cookie: header(d.requestHeaders, 'cookie'),
         ts: Date.now(),
+        tabPage: prev ? prev.tabPage : d.type === 'main_frame' ? undefined : tabPage(d.tabId),
         ...(prev ? { originalUrl: prev.originalUrl ?? prev.url } : {}),
       };
       byId.set(d.requestId, info);

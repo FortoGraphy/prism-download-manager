@@ -682,6 +682,7 @@ try {
       let since = Date.now();
       await row.locator('[data-act="media"]').click();
       const { msg } = await mock.waitFor((m) => JSON.stringify(m).includes('post-360p.mp4'), 3000, { since });
+      assert.equal(msg.sourcePage, `${site.origin}/spa.html`);
       // After the "Sent to Prism" note has gone.
       await popup.locator('.toast.show').waitFor({ state: 'detached', timeout: 4000 }).catch(() => {});
       await until(async () => !(await popup.locator('.toast.show').count()), 4000, 'the toast to go');
@@ -693,6 +694,10 @@ try {
       await spa.evaluate(() => (location.hash = 'comments'));
       await sleep(400);
       assert.equal((await sniffed()).length >= 3, true, 'a #fragment change keeps the list');
+      since = Date.now();
+      await row.locator('[data-act="media"]').click();
+      const afterHash = await mock.waitFor((m) => m.type === 'video' && JSON.stringify(m).includes('post-360p.mp4'), 3000, { since });
+      assert.equal(afterHash.msg.sourcePage, `${site.origin}/spa.html#comments`);
       await spa.evaluate(() => history.pushState({}, '', '/spa/other'));
       await popup.locator('.empty').waitFor({ timeout: 3000 });
       await spa.evaluate(() => window.play('/media/ad.mp4?spa=2'));
