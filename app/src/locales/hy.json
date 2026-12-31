@@ -725,6 +725,8 @@
   "Save {format} downloads as MP4": "Պահել {format} ներբեռնումները որպես MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Պատճենել համատեղելի ուղիները առանց վերակոդավորման։ Անհրաժեշտ են FFmpeg և FFprobe։",
   "Permanently delete the original after verifying the MP4": "MP4-ը ստուգելուց հետո ընդմիշտ ջնջել բնօրինակը",
+  "Check that finished videos play": "Ստուգել, որ ավարտված տեսանյութերը նվագարկվում են",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Վնասված տեսանյութը նշվում է որպես ձախողված, որպեսզի կարողանաք նորից ներբեռնել։ Պահանջում է FFmpeg և FFprobe։",
   "Container": "Կոնտեյներ",
   "Audio format": "Աուդիո ձեւաչափ",
   "Embed subtitles": "Ներկառուցել ենթագրերը",

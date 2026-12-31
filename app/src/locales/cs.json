@@ -753,6 +753,8 @@
   "Save {format} downloads as MP4": "Ukládat stažené soubory {format} jako MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Kopíruje kompatibilní stopy bez překódování. Vyžaduje FFmpeg a FFprobe.",
   "Permanently delete the original after verifying the MP4": "Po ověření MP4 trvale odstranit původní soubor",
+  "Check that finished videos play": "Kontrolovat, že se dokončená videa přehrají",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Poškozené video se označí jako neúspěšné, abyste ho mohli stáhnout znovu. Vyžaduje FFmpeg a FFprobe.",
   "Container": "Kontejner",
   "Audio format": "Formát zvuku",
   "Embed subtitles": "Vložit titulky",

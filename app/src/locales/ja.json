@@ -711,6 +711,8 @@
   "Save {format} downloads as MP4": "{format} のダウンロードを MP4 で保存",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "対応するトラックを再エンコードせずにコピーします。FFmpeg と FFprobe が必要です。",
   "Permanently delete the original after verifying the MP4": "MP4 の検証後に元のファイルを完全に削除",
+  "Check that finished videos play": "完了した動画が再生できるか確認する",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "破損した動画は失敗として表示され、もう一度ダウンロードできます。FFmpeg と FFprobe が必要です。",
   "Container": "コンテナ",
   "Audio format": "音声形式",
   "Embed subtitles": "字幕を埋め込む",

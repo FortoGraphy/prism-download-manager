@@ -711,6 +711,8 @@
   "Save {format} downloads as MP4": "Lưu tệp tải xuống {format} dưới dạng MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Sao chép các luồng tương thích mà không mã hóa lại. Cần FFmpeg và FFprobe.",
   "Permanently delete the original after verifying the MP4": "Xóa vĩnh viễn tệp gốc sau khi xác minh MP4",
+  "Check that finished videos play": "Kiểm tra video đã tải xong có phát được không",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Video bị hỏng được đánh dấu là thất bại để bạn tải lại. Cần FFmpeg và FFprobe.",
   "Container": "Định dạng tệp",
   "Audio format": "Định dạng âm thanh",
   "Embed subtitles": "Nhúng phụ đề",

@@ -711,6 +711,8 @@
   "Save {format} downloads as MP4": "将下载的 {format} 文件保存为 MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "直接复制兼容的轨道，无需重新编码。需要 FFmpeg 和 FFprobe。",
   "Permanently delete the original after verifying the MP4": "验证 MP4 后永久删除原文件",
+  "Check that finished videos play": "检查已完成的视频能否播放",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "损坏的视频会标记为失败，方便您重新下载。需要 FFmpeg 和 FFprobe。",
   "Container": "容器格式",
   "Audio format": "音频格式",
   "Embed subtitles": "嵌入字幕",

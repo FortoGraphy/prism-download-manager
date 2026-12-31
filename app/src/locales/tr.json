@@ -725,6 +725,8 @@
   "Save {format} downloads as MP4": "{format} indirmelerini MP4 olarak kaydet",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Uyumlu parçaları yeniden kodlamadan kopyalar. FFmpeg ve FFprobe gerektirir.",
   "Permanently delete the original after verifying the MP4": "MP4 doğrulandıktan sonra özgün dosyayı kalıcı olarak sil",
+  "Check that finished videos play": "Tamamlanan videoların oynatıldığını denetle",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Bozuk video başarısız olarak işaretlenir, böylece yeniden indirebilirsiniz. FFmpeg ve FFprobe gerekir.",
   "Container": "Kapsayıcı",
   "Audio format": "Ses biçimi",
   "Embed subtitles": "Altyazıları göm",

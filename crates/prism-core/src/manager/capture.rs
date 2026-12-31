@@ -3460,6 +3460,9 @@ mod file_name_tests {
             .unwrap();
         let tmp = tempfile::tempdir().unwrap();
         let core = core_in(tmp.path()).await;
+        // The test server's files are only called videos.
+        core.update_settings(&json!({"video": {"checkPlayback": false}}))
+            .unwrap();
         let dl = tmp.path().join("dl");
         let cd = "attachment%3B%20filename%3D%22Real%20name.mkv%22";
         let short = server.url(&format!("/file/a1b2c3d4?size=2000&cd={cd}"));

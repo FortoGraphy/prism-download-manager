@@ -792,6 +792,8 @@
   "Save {format} downloads as MP4": "حفظ تنزيلات {format} بصيغة MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "نسخ المسارات المتوافقة دون إعادة ترميز. يتطلب FFmpeg وFFprobe.",
   "Permanently delete the original after verifying the MP4": "حذف الملف الأصلي نهائيًا بعد التحقق من ملف MP4",
+  "Check that finished videos play": "التحقق من أن مقاطع الفيديو المكتملة تعمل",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "يُعلَّم المقطع التالف كفاشل لتتمكن من تنزيله مجددًا. يتطلب FFmpeg وFFprobe.",
   "Container": "الحاوية",
   "Audio format": "صيغة الصوت",
   "Embed subtitles": "تضمين الترجمات",

@@ -12,6 +12,7 @@ mod extract;
 mod grab;
 mod jobs;
 mod peek;
+mod playback;
 mod queues;
 mod received;
 mod remux;
@@ -1237,9 +1238,13 @@ impl Core {
         let core = self.clone();
         tokio::spawn(async move {
             while let Some(outcome) = outcomes.recv().await {
-                // A large remux must not delay unrelated job outcomes.
+                // A large remux or a playback check must not delay unrelated job outcomes.
                 if let jobs::JobResult::Completed { path, .. } = &outcome.result
-                    && remux::format(path, &core.0.state.lock().settings.video).is_some()
+                    && {
+                        let video = &core.0.state.lock().settings.video;
+                        remux::format(path, video).is_some()
+                            || playback::format(path, video).is_some()
+                    }
                 {
                     let worker = core.clone();
                     tokio::spawn(async move { worker.handle_outcome(outcome).await });
@@ -1413,7 +1418,7 @@ impl Core {
                         break;
                     }
                 }
-                let error = match &scan {
+                let mut error = match &scan {
                     crate::antivirus::ScanResult::Infected { detail } => {
                         Some(format!("Antivirus: threat detected\n{detail}"))
                     }
@@ -1427,10 +1432,14 @@ impl Core {
                 } else {
                     None
                 };
+                let path = converted.as_ref().map_or(path, |r| r.path.clone());
+                // The conversion has checked every packet already.
+                if error.is_none() && converted.is_none() {
+                    error = self.check_playback(&id, &path).await;
+                }
                 if self.started_again(&id, outcome.serial) {
                     return;
                 }
-                let path = converted.as_ref().map_or(path, |r| r.path.clone());
                 let item = self.with_item(&id, |i| {
                     if let Some(remux) = &converted {
                         i.file_name = path.file_name().unwrap().to_string_lossy().into_owned();

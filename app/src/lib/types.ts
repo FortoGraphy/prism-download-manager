@@ -419,6 +419,8 @@ export interface Settings {
     /** Finished .ts and .mkv files become .mp4, without encoding again (#437). */
     remuxToMp4?: boolean;
     removeAfterRemux?: boolean;
+    /** A finished video that can't be played counts as failed. */
+    checkPlayback?: boolean;
     audioFormat: string;
     embedSubtitles: boolean;
     /** Also keep the subtitles as files next to the video (#108). */

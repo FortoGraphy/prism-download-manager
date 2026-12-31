@@ -725,6 +725,8 @@
   "Save {format} downloads as MP4": "{format} ডাউনলোড MP4 হিসেবে সংরক্ষণ করুন",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "পুনরায় এনকোড না করে সামঞ্জস্যপূর্ণ ট্র্যাক কপি করুন। FFmpeg ও FFprobe প্রয়োজন।",
   "Permanently delete the original after verifying the MP4": "MP4 যাচাইয়ের পর মূল ফাইল স্থায়ীভাবে মুছুন",
+  "Check that finished videos play": "সম্পূর্ণ ভিডিও চলে কি না যাচাই করুন",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "ক্ষতিগ্রস্ত ভিডিও ব্যর্থ হিসেবে চিহ্নিত হয়, যাতে আবার ডাউনলোড করতে পারেন। FFmpeg ও FFprobe প্রয়োজন।",
   "Container": "কনটেইনার",
   "Audio format": "অডিও ফরম্যাট",
   "Embed subtitles": "সাবটাইটেল যুক্ত করুন",

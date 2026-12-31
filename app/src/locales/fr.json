@@ -739,6 +739,8 @@
   "Save {format} downloads as MP4": "Enregistrer les téléchargements {format} en MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Copier les pistes compatibles sans réencodage. Nécessite FFmpeg et FFprobe.",
   "Permanently delete the original after verifying the MP4": "Supprimer définitivement l’original après vérification du MP4",
+  "Check that finished videos play": "Vérifier que les vidéos terminées sont lisibles",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Une vidéo endommagée est marquée comme échouée pour que vous puissiez la retélécharger. Nécessite FFmpeg et FFprobe.",
   "Container": "Conteneur",
   "Audio format": "Format audio",
   "Embed subtitles": "Intégrer les sous-titres",

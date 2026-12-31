@@ -727,6 +727,8 @@
   "Save {format} downloads as MP4": "Αποθήκευση λήψεων {format} ως MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Αντιγραφή συμβατών κομματιών χωρίς νέα κωδικοποίηση. Απαιτούνται FFmpeg και FFprobe.",
   "Permanently delete the original after verifying the MP4": "Οριστική διαγραφή του πρωτοτύπου μετά την επαλήθευση του MP4",
+  "Check that finished videos play": "Έλεγχος ότι τα ολοκληρωμένα βίντεο αναπαράγονται",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Ένα κατεστραμμένο βίντεο σημειώνεται ως αποτυχημένο, ώστε να το κατεβάσετε ξανά. Απαιτεί FFmpeg και FFprobe.",
   "Container": "Περιέκτης",
   "Audio format": "Μορφή ήχου",
   "Embed subtitles": "Ενσωμάτωση υποτίτλων",

@@ -732,6 +732,8 @@
   "Save {format} downloads as MP4": "ذخیرهٔ دانلودهای {format} به صورت MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "کپی ترک‌های سازگار بدون کدگذاری مجدد. نیازمند FFmpeg و FFprobe است.",
   "Permanently delete the original after verifying the MP4": "حذف دائمی فایل اصلی پس از تأیید MP4",
+  "Check that finished videos play": "بررسی پخش‌شدن ویدیوهای کامل‌شده",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "ویدیوی خراب ناموفق علامت می‌خورد تا بتوانید دوباره آن را دانلود کنید. به FFmpeg و FFprobe نیاز دارد.",
   "Container": "قالب فایل",
   "Audio format": "فرمت صدا",
   "Embed subtitles": "تعبیه زیرنویس",

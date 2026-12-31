@@ -1506,6 +1506,7 @@ function Video({ s }: { s: Settings }) {
         {s.video.remuxToMp4 && (
           <Toggle title={t("Permanently delete the original after verifying the MP4")} value={s.video.removeAfterRemux ?? false} onChange={(v) => save({ video: { removeAfterRemux: v } })} />
         )}
+        <Toggle title={t("Check that finished videos play")} hint={t("A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.")} value={s.video.checkPlayback ?? true} onChange={(v) => save({ video: { checkPlayback: v } })} />
         <Row title={t("Audio format")}>
           <Segmented size="sm" label={t("Audio format")} value={s.video.audioFormat} onChange={(v) => save({ video: { audioFormat: v } })} options={["mp3", "m4a", "opus", "flac"].map((c) => ({ value: c, label: c.toUpperCase() }))} />
         </Row>

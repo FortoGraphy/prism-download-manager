@@ -753,6 +753,8 @@
   "Save {format} downloads as MP4": "Сохранять загрузки {format} в формате MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Копировать совместимые дорожки без перекодирования. Нужны FFmpeg и FFprobe.",
   "Permanently delete the original after verifying the MP4": "Безвозвратно удалить оригинал после проверки MP4",
+  "Check that finished videos play": "Проверять, что готовые видео воспроизводятся",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Повреждённое видео помечается как неудачное, чтобы его можно было скачать снова. Нужны FFmpeg и FFprobe.",
   "Container": "Контейнер",
   "Audio format": "Формат звука",
   "Embed subtitles": "Вшивать субтитры",

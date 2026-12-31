@@ -717,6 +717,8 @@
   "Save {format} downloads as MP4": "Simpan unduhan {format} sebagai MP4",
   "Copy compatible tracks without re-encoding. Requires FFmpeg and FFprobe.": "Salin trek yang kompatibel tanpa mengodekan ulang. Memerlukan FFmpeg dan FFprobe.",
   "Permanently delete the original after verifying the MP4": "Hapus berkas asli secara permanen setelah MP4 diverifikasi",
+  "Check that finished videos play": "Periksa apakah video yang selesai dapat diputar",
+  "A damaged one is marked as failed, so you can download it again. Requires FFmpeg and FFprobe.": "Video yang rusak ditandai gagal agar Anda dapat mengunduhnya lagi. Memerlukan FFmpeg dan FFprobe.",
   "Container": "Kontainer",
   "Audio format": "Format audio",
   "Embed subtitles": "Sematkan subtitel",
