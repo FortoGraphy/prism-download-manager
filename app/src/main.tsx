@@ -9,7 +9,11 @@ import "./styles/windows.css";
 import "./styles/sheets.css";
 import "./styles/guide.css";
 import { App } from "./App";
+import { ProblemBoundary } from "./components/Problem";
 import { IS_MAC, IS_WINDOWS } from "./lib/platform";
+import { watchProblems } from "./lib/problems";
+
+watchProblems();
 
 // Which corners windows have (see shell.css).
 document.documentElement.dataset.os = IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "linux";
@@ -34,4 +38,8 @@ window.addEventListener("contextmenu", (e) => {
   if (!wantsWebMenu(e.target)) e.preventDefault();
 });
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <ProblemBoundary>
+    <App />
+  </ProblemBoundary>,
+);

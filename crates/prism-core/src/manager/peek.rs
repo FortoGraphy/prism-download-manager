@@ -342,16 +342,26 @@ impl Core {
             let _ = tokio::fs::remove_file(&part).await;
             return Err(e);
         }
-        // A file of that name may have turned up in the meantime.
-        let target = if tokio::fs::try_exists(&target).await.unwrap_or(true) {
-            prism_engine::filename::unique_path(dir, &name, PART, false).ok_or(PeekProblem::Disk)?
-        } else {
-            target
+        // A file of that name may have turned up in the meantime: then it gets the next one.
+        let (from, dir) = (part.clone(), dir.to_path_buf());
+        let named = tokio::task::spawn_blocking(move || {
+            prism_engine::name_when_free(&from, || {
+                if target.exists() {
+                    prism_engine::filename::unique_path(&dir, &name, PART, false)
+                } else {
+                    Some(target.clone())
+                }
+            })
+        })
+        .await
+        .unwrap_or_else(|e| Err(std::io::Error::other(e)));
+        let target = match named {
+            Ok(target) => target,
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(disk(e));
+            }
         };
-        if let Err(e) = tokio::fs::rename(&part, &target).await {
-            let _ = tokio::fs::remove_file(&part).await;
-            return Err(disk(e));
-        }
         let av = self.settings().antivirus;
         if let crate::antivirus::ScanResult::Infected { detail } =
             crate::antivirus::scan(&av, &target).await

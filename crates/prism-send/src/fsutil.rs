@@ -2,6 +2,7 @@
 //! folder, and never overwrite a file that's already there.
 
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const RESERVED: &[&str] = &[
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
@@ -118,6 +119,77 @@ pub fn part_path(final_path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// Gives a received file its name, or the next free one. On Windows another program (an
+/// antivirus, a player making a preview) may be reading the file that was just written; while it
+/// does, the file can't be renamed. Prism waits, and when that takes too long the file is copied:
+/// it was received whole, and sending it again ended the same way every time.
+pub async fn give_name(part: &Path, wanted: &Path) -> std::io::Result<PathBuf> {
+    give_name_within(part, wanted, Duration::from_secs(20)).await
+}
+
+async fn give_name_within(
+    part: &Path,
+    wanted: &Path,
+    patience: Duration,
+) -> std::io::Result<PathBuf> {
+    let started = Instant::now();
+    let mut pause = Duration::from_millis(50);
+    loop {
+        // The name may have been taken meanwhile by something else: never overwrite.
+        let target = free_name(wanted);
+        let e = match tokio::fs::rename(part, &target).await {
+            Ok(()) => return Ok(target),
+            Err(e) => e,
+        };
+        // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+        if !(cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))) {
+            return Err(e);
+        }
+        if started.elapsed() < patience {
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(Duration::from_secs(1));
+            continue;
+        }
+        tracing::info!("send: another program holds the received file, copying it");
+        let target = free_name(wanted);
+        if let Err(copying) = tokio::fs::copy(part, &target).await {
+            tracing::warn!("send: copy: {copying}");
+            let _ = tokio::fs::remove_file(&target).await;
+            return Err(e);
+        }
+        remove_later(part.to_path_buf());
+        return Ok(target);
+    }
+}
+
+/// `wanted`, or the next free name beside it.
+fn free_name(wanted: &Path) -> PathBuf {
+    if !wanted.exists() {
+        return wanted.to_path_buf();
+    }
+    let dir = wanted.parent().map(Path::to_path_buf).unwrap_or_default();
+    let name = wanted
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    unique_path(&dir, &name)
+}
+
+/// Removes a part file as soon as the program that holds it lets go (for up to ten minutes).
+fn remove_later(part: PathBuf) {
+    tokio::spawn(async move {
+        for _ in 0..120 {
+            match tokio::fs::remove_file(&part).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+                _ => return,
+            }
+        }
+        tracing::warn!("send: {} is still in use and stays", part.display());
+    });
+}
+
 /// Free space where `dir` is (or its nearest existing parent).
 pub fn free_space(dir: &Path) -> Option<u64> {
     let mut d = dir;
@@ -196,5 +268,59 @@ mod tests {
     fn knows_free_space_of_a_folder_not_made_yet() {
         let dir = tempfile::tempdir().unwrap();
         assert!(free_space(&dir.path().join("not/yet/made")).unwrap() > 0);
+    }
+
+    /// Reads the file and lets nobody rename or delete it, as an antivirus does.
+    #[cfg(windows)]
+    fn hold(p: &Path) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(p)
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_received_file_never_replaces_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let wanted = dir.path().join("a.mp4");
+        std::fs::write(&wanted, b"mine").unwrap();
+        std::fs::write(part_path(&wanted), b"received").unwrap();
+        let got = give_name(&part_path(&wanted), &wanted).await.unwrap();
+        assert_ne!(got, wanted);
+        assert_eq!(std::fs::read(&got).unwrap(), b"received");
+        assert_eq!(std::fs::read(&wanted).unwrap(), b"mine");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_file_in_use_gets_its_name_a_moment_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let wanted = dir.path().join("a.mp4");
+        std::fs::write(part_path(&wanted), b"received").unwrap();
+        let held = hold(&part_path(&wanted));
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            drop(held);
+        });
+        let got = give_name(&part_path(&wanted), &wanted).await.unwrap();
+        assert_eq!(got, wanted);
+        assert!(!part_path(&wanted).exists());
+        assert_eq!(std::fs::read(&got).unwrap(), b"received");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_file_that_stays_in_use_is_copied() {
+        let dir = tempfile::tempdir().unwrap();
+        let wanted = dir.path().join("a.mp4");
+        std::fs::write(part_path(&wanted), b"received").unwrap();
+        let _held = hold(&part_path(&wanted));
+        let got = give_name_within(&part_path(&wanted), &wanted, Duration::from_millis(200))
+            .await
+            .unwrap();
+        assert_eq!(got, wanted);
+        assert_eq!(std::fs::read(&got).unwrap(), b"received");
     }
 }

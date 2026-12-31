@@ -141,10 +141,17 @@ impl Job {
                     DownloadState::Finalizing => Some("Finishing".to_string()),
                     _ => j.detail.lock().clone(),
                 };
+                // A download that goes on knows what it has only once the server answered; until
+                // then the window showed 0 % (#546).
+                let downloaded = if s.state == DownloadState::Probing {
+                    s.downloaded.max(item.downloaded)
+                } else {
+                    s.downloaded
+                };
                 Progress {
                     id: item.id.clone(),
                     status,
-                    downloaded: s.downloaded,
+                    downloaded,
                     size: s.total.or(item.size),
                     speed: s.speed,
                     eta_secs: s.eta.map(|d| d.as_secs()),
@@ -2386,6 +2393,12 @@ impl Core {
         Ok(serde_json::to_value(outcome)?)
     }
 
+    /// The button in Settings: also when Prism uses a yt-dlp installed on the computer.
+    pub async fn update_ytdlp_now(&self) -> Result<serde_json::Value> {
+        let outcome = self.0.video.update_or_get_ytdlp().await;
+        Ok(serde_json::to_value(outcome.map_err(|e| anyhow!("{e}"))?)?)
+    }
+
     /// Looks for a newer yt-dlp after a video failed; `true` when one was installed. At most once
     /// an hour: the daily check gets the rest, and a site that refuses everybody would ask for
     /// every video. Not when the user keeps yt-dlp as it is (Settings › Video).
@@ -2401,7 +2414,7 @@ impl Core {
             }
             *last = Some(Instant::now());
         }
-        match self.0.video.update_ytdlp().await {
+        match self.0.video.update_or_get_ytdlp().await {
             Ok(prism_video::UpdateOutcome::Updated { .. }) => true,
             Ok(_) => false,
             Err(e) => {

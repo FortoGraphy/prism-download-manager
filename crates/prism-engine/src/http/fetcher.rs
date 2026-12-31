@@ -169,6 +169,7 @@ impl HttpFetcher {
         if self.ctx.own_name.load(Ordering::Relaxed) {
             headers.insert(header::USER_AGENT, HeaderValue::from_static(OWN_NAME));
         }
+        headers.insert(header::ACCEPT_ENCODING, self.ctx.encoding.header());
         let mut rb = client.request(method, url.clone()).headers(headers);
         if let Some((from, to)) = range {
             let v = match to {
@@ -308,6 +309,9 @@ impl HttpFetcher {
             if self.ctx.auth.uses_ntlm() {
                 self.ntlm_ready = resp.status() != StatusCode::UNAUTHORIZED;
             }
+            if resp.status().is_success() {
+                self.ctx.encoding.accepted();
+            }
             return Ok(resp);
         }
     }
@@ -375,6 +379,7 @@ impl HttpFetcher {
         use_ranges: bool,
     ) -> Result<Probe, FetchError> {
         let url = self.ctx.sources.original();
+        let ranges_wanted = use_ranges;
         let mut use_ranges = use_ranges;
         loop {
             let range = use_ranges.then_some((0, first_chunk));
@@ -445,6 +450,7 @@ impl HttpFetcher {
                 // Some hosts allow full GETs but forbid byte ranges. Try once without
                 // Range, preserving the original error if access is still forbidden.
                 403 if use_ranges => use_ranges = false,
+                403 if self.ctx.encoding.try_as_chrome() => use_ranges = ranges_wanted,
                 416 if use_ranges => {
                     if header_string(&headers, header::CONTENT_RANGE)
                         .and_then(|v| parse_unsatisfied_range(&v))
@@ -572,6 +578,8 @@ impl HttpFetcher {
                     )));
                 }
                 401 | 407 => return Err(FetchError::fatal(EngineError::AuthRequired)),
+                // The first answer of a resumed download (see `PlainEncoding`).
+                403 if self.ctx.encoding.try_as_chrome() => continue,
                 403 | 404 | 410 => {
                     if via_final && switch(&mut switches) {
                         // Signed redirect target expired: go through the original URL again.

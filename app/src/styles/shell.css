@@ -343,8 +343,8 @@ html.system-frame:not([data-window="mini"], [data-window="dropzone"]) .wframe::a
 .lane { display: grid; grid-template-columns: 20px minmax(80px, 1fr) 118px 74px; align-items: center; gap: 12px; height: 18px; font-size: 11px; }
 .lane__id { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-tertiary); }
 .lane__track { position: relative; height: 7px; border-radius: 3.5px; background: var(--track-bg); }
-.lane__fill { position: absolute; inset: 0; border-radius: 3.5px; background: var(--c); box-shadow: 0 0 8px -1px var(--c); transform-origin: left center; transition: transform var(--dur-progress) linear; }
-.lane__head { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: #fff; box-shadow: 0 0 6px 1px var(--c); transition: left var(--dur-progress) linear; }
+.lane__fill { position: absolute; inset: 0; border-radius: 3.5px; background: var(--c); box-shadow: 0 0 8px -1px var(--c); transform-origin: left center; transition: transform var(--dur-progress) steps(var(--progress-steps)); }
+.lane__head { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: #fff; box-shadow: 0 0 6px 1px var(--c); transition: left var(--dur-progress) steps(var(--progress-steps)); }
 [data-theme="light"] .lane__head { background: var(--surface-inverse); }
 .lane__range { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-tertiary); text-align: end; white-space: nowrap; }
 .lane__speed { text-align: end; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-secondary); white-space: nowrap; }

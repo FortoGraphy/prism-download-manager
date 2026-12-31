@@ -54,7 +54,7 @@ Outputs (in `target/release/bundle/`):
 | Platform | Artifacts |
 |---|---|
 | Windows | `nsis/Prism_<ver>_x64-setup.exe`, `msi/Prism_<ver>_x64_en-US.msi` |
-| Linux | `deb/Prism_<ver>_amd64.deb`, `rpm/Prism-<ver>-1.x86_64.rpm`, `appimage/Prism_<ver>_amd64.AppImage` |
+| Linux | `deb/Prism_<ver>_amd64.deb`, `rpm/Prism-<ver>-1.x86_64.rpm`, `appimage/Prism_<ver>_amd64.AppImage` (on ARM64: `_arm64.deb`, `.aarch64.rpm`, `_aarch64.AppImage`) |
 
 Windows portable zip (after `tauri:build`):
 
@@ -95,8 +95,8 @@ npm run build --prefix extension && (cd app && npm run tauri:build)
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs tests, clippy and type checks on Windows, Linux and macOS.
-`.github/workflows/release.yml` builds all bundles (Windows x64, Linux x64, macOS arm64 and
-x64) on tag push and uploads them as workflow artifacts.
+`.github/workflows/release.yml` builds all bundles (Windows x64, Linux x64 and arm64,
+macOS arm64 and x64) on tag push and uploads them as workflow artifacts.
 
 ## Browser extension
 

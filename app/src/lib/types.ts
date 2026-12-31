@@ -277,6 +277,8 @@ export interface Settings {
     /** Lightweight mode (#396): no glass, window material, shadows or animations, for older
      *  graphics cards and slow PCs. Missing in settings from before 1.4.0. */
     lightweight?: boolean;
+    /** The windows are drawn without the graphics card (#566, #568); needs a restart. */
+    softwareRendering?: boolean;
     visibleColumns: string[];
     /** Just the download list: no sidebar, details pane or tips. */
     compactView: boolean;

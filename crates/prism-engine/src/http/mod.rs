@@ -8,7 +8,7 @@ pub(crate) mod remote;
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -214,6 +214,43 @@ pub(crate) struct HttpCtx {
     /// Requests go out under Prism's own name instead of a browser's: the server hung up on that
     /// one (see `HttpFetcher::send_raw`).
     pub own_name: AtomicBool,
+    pub encoding: PlainEncoding,
+}
+
+/// How requests ask for the file as it is, not compressed (`Accept-Encoding`). Some servers (LG's
+/// pictures, #575) refuse a plain `identity` as something no browser says, but take what Chrome
+/// asks for videos with. It's tried once, when the server's first answers are a refusal.
+#[derive(Default)]
+pub(crate) struct PlainEncoding(AtomicU8);
+
+impl PlainEncoding {
+    const UNKNOWN: u8 = 0;
+    const PLAIN: u8 = 1;
+    const AS_CHROME: u8 = 2;
+
+    pub fn header(&self) -> HeaderValue {
+        HeaderValue::from_static(if self.0.load(Ordering::Relaxed) == Self::AS_CHROME {
+            "identity;q=1, *;q=0"
+        } else {
+            "identity"
+        })
+    }
+
+    /// The server answered: what was asked with is right.
+    pub fn accepted(&self) {
+        let _ = self.settle(Self::PLAIN);
+    }
+
+    /// The server refused. `true` the first time, if it hasn't answered anything yet: ask again.
+    pub fn try_as_chrome(&self) -> bool {
+        self.settle(Self::AS_CHROME)
+    }
+
+    fn settle(&self, to: u8) -> bool {
+        self.0
+            .compare_exchange(Self::UNKNOWN, to, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    }
 }
 
 /// Range requests answered with the whole file in a row before a new download starts over

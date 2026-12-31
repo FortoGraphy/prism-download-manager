@@ -340,7 +340,7 @@ export const api = {
 
   toolStatus: () => invoke<ToolStatus>("tool_status"),
   ensureTools: () => invoke<ToolStatus>("ensure_tools"),
-  updateYtdlp: () => invoke<unknown>("update_ytdlp"),
+  updateYtdlp: () => invoke<{ status: "upToDate" | "updated" | "notManaged"; path?: string | null }>("update_ytdlp"),
   integrationStatus: () => invoke<IntegrationStatus>("integration_status"),
   repairIntegration: () => invoke<IntegrationStatus>("repair_integration"),
   extensionDir: () => invoke<string | null>("extension_dir"),
@@ -361,6 +361,12 @@ export const api = {
   removeOldFinished: () => invoke<number>("remove_old_finished"),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   quit: () => invoke<void>("quit_app"),
+  /** A line for Prism's log (`lib/problems.ts`). */
+  uiProblem: (message: string) => invoke<void>("ui_problem", { message }),
+  uiReady: (ready: number, drawn: number) => invoke<void>("ui_ready", { ready, drawn }),
+  /** Whether this Prism draws without the graphics card; a changed setting needs a restart. */
+  drawingInSoftware: () => invoke<boolean>("drawing_in_software"),
+  restartDrawing: () => invoke<void>("restart_drawing"),
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),
 };
 

@@ -9,9 +9,9 @@ Download the latest version from the **[Releases page](https://github.com/FortoG
 | Windows (no install) | `Prism-<version>-windows-x64-portable.zip` | Unzip anywhere (USB stick works). Settings stay next to `prism.exe`. |
 | macOS 11+ — Apple Silicon (M1–M4) | `Prism_<version>_aarch64.dmg` | |
 | macOS 11+ — Intel | `Prism_<version>_x64.dmg` | |
-| Ubuntu, Debian, Mint, Pop!_OS, elementary | `Prism_<version>_amd64.deb` | |
-| Fedora, openSUSE, RHEL | `Prism-<version>-1.x86_64.rpm` | |
-| Any other Linux | `Prism_<version>_amd64.AppImage` | |
+| Ubuntu, Debian, Mint, Pop!_OS, elementary | `Prism_<version>_amd64.deb` | ARM64: `Prism_<version>_arm64.deb` |
+| Fedora, openSUSE, RHEL | `Prism-<version>-1.x86_64.rpm` | ARM64: `Prism-<version>-1.aarch64.rpm` |
+| Any other Linux | `Prism_<version>_amd64.AppImage` | ARM64: `Prism_<version>_aarch64.AppImage` |
 
 Every release also contains `SHA256SUMS.txt`, and from 1.2.8 on each file has a build
 provenance attestation: see [Verify a download](../../SECURITY.md#verify-a-download).

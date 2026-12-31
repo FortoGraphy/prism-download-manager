@@ -32,6 +32,7 @@ export const LANGUAGES = [
   { code: "pt", name: "Português (Brasil)" },
   { code: "ru", name: "Русский" },
   { code: "tr", name: "Türkçe" },
+  { code: "uk", name: "Українська" },
   { code: "vi", name: "Tiếng Việt" },
   { code: "zh", name: "简体中文" },
   { code: "zh-TW", name: "繁體中文" },

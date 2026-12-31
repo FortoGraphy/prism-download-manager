@@ -345,7 +345,7 @@ export default function VideoWindow({ id }: { id: string }) {
   };
 
   return (
-    <WindowFrame kind="video" title={t("Download video")} icon={<Icon name="video" size={17} className="text-accent" />} onClose={cancel} className="video">
+    <WindowFrame kind="video" title={t("Download video")} icon={<Icon name="video" size={17} className="text-accent" />} onClose={cancel} enterConfirms className="video">
       <div className="wbody">
         <div className="vhead">
           <span className="vthumb" style={probe?.kind === "video" && probe.thumbnail ? { backgroundImage: `url("${probe.thumbnail}")` } : undefined}>
