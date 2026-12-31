@@ -759,21 +759,14 @@ fn is_disk_full(code: i32) -> bool {
 
 async fn finish_file(svc: &Svc, t: &Target) -> Response {
     let part = fsutil::part_path(&t.final_path);
-    // The reserved name may have been taken meanwhile by something else: never overwrite.
-    let mut target = t.final_path.clone();
-    if target.exists() {
-        let dir = target.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        let name = target
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        target = fsutil::unique_path(&dir, &name);
-    }
-    if let Err(e) = tokio::fs::rename(&part, &target).await {
-        tracing::warn!("send: rename {}: {e}", part.display());
-        fail_file(svc, t, StatusCode::INTERNAL_SERVER_ERROR);
-        return status(StatusCode::INTERNAL_SERVER_ERROR, "Cannot save the file");
-    }
+    let target = match fsutil::give_name(&part, &t.final_path).await {
+        Ok(target) => target,
+        Err(e) => {
+            tracing::warn!("send: rename {}: {e}", part.display());
+            fail_file(svc, t, StatusCode::INTERNAL_SERVER_ERROR);
+            return status(StatusCode::INTERNAL_SERVER_ERROR, "Cannot save the file");
+        }
+    };
     let (from, all_over, any_failed) = {
         let mut st = svc.st.lock();
         let Some(inc) = st.incoming.as_mut() else {

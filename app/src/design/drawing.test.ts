@@ -20,11 +20,17 @@ const rule = (css: string, selector: string): string => {
 // something changes. Seven to sixteen percent of an RX 580 went on a window that tweened its bars
 // and looped its shimmer at 60 frames a second.
 describe("drawing only what changes (#396)", () => {
-  it("download windows loop nothing and tween nothing", () => {
+  it("download windows loop nothing and move their bars ten times a second", () => {
     expect(rule(base, 'html:not([data-window="main"]) .progress[data-state="active"] .progress__fill::after')).toContain("display: none");
     expect(rule(base, 'html:not([data-window="main"]) .status-dot--live')).toContain("animation: none");
-    for (const part of [".progress__fill", ".lane__fill", ".lane__head", ".segbar__seg::before"]) {
-      expect(base).toContain(`html:not([data-window="main"]) ${part}`);
+    const pace = rule(base, 'html:not([data-window="main"])');
+    const [ms, steps] = [/--dur-progress: (\d+)ms/, /--progress-steps: (\d+)/].map((re) => Number(re.exec(pace)?.[1]));
+    expect((steps * 1000) / ms).toBeLessThanOrEqual(10);
+    // A bar that moves at any other pace would draw the window 60 times a second again.
+    for (const css of [base, components, shell]) {
+      for (const line of css.split("\n").filter((l) => l.includes("var(--dur-progress)") && !l.includes("opacity"))) {
+        expect(line).toContain("var(--dur-progress) steps(var(--progress-steps))");
+      }
     }
   });
 

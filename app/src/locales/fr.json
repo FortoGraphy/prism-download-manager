@@ -784,7 +784,6 @@
   "Settings imported": "Paramètres importés",
   "Backup": "Sauvegarde",
   "Download list": "Liste des téléchargements",
-  "All downloads with their state, as JSON": "Tous les téléchargements avec leur état, au format JSON",
   "Export…": "Exporter…",
   "Import…": "Importer…",
   "Settings": "Paramètres",
@@ -1674,5 +1673,16 @@
   "A proxy just for some sites": "Un proxy pour certains sites seulement",
   "List them in Settings › Proxy; everything else connects directly.": "Indiquez-les dans Paramètres › Proxy ; tout le reste se connecte directement.",
   "A tidier list": "Une liste mieux rangée",
-  "Finished downloads can leave the list right away, in Settings › General.": "Les téléchargements terminés peuvent quitter la liste immédiatement, dans Paramètres › Général."
+  "Finished downloads can leave the list right away, in Settings › General.": "Les téléchargements terminés peuvent quitter la liste immédiatement, dans Paramètres › Général.",
+  "Draw without the graphics card": "Afficher sans la carte graphique",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Pour les fenêtres qui restent vides ou clignotent, ou un pilote graphique qui occupe beaucoup de mémoire. Prend effet après un redémarrage.",
+  "Restart Prism": "Redémarrer Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism n’a pas pu afficher cette fenêtre. Vos téléchargements continuent.",
+  "Prism is still starting…": "Prism est encore en train de démarrer…",
+  "This takes longer than usual.": "Cela prend plus de temps que d’habitude.",
+  "Load it again": "Recharger",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism utilise le yt-dlp situé dans {path} et ne le met pas à jour",
+  "All downloads with their state, or only their links": "Tous les téléchargements avec leur état, ou seulement leurs liens",
+  "Everything (JSON)": "Tout (JSON)",
+  "Only the links (TXT)": "Seulement les liens (TXT)"
 }

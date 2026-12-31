@@ -153,6 +153,7 @@
   --dur-slow: 320ms;     /* dialogs, panels, sidebar collapse                */
   --dur-slower: 480ms;   /* completion celebration, onboarding               */
   --dur-progress: 250ms; /* progress-bar width tween == engine tick (4 Hz)   */
+  --progress-steps: 4;   /* its movements in that time: 16 a second          */
   --dur-shimmer: 1.8s;   /* active progress shimmer loop                     */
   --dur-pulse: 2.4s;     /* "downloading" status pulse                       */
 

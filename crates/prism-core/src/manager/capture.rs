@@ -2313,13 +2313,18 @@ impl Core {
 /// extension's hand-off timeout (5 s), after which it would keep the download in the browser.
 const TRY_LINK_TIME: std::time::Duration = std::time::Duration::from_millis(2500);
 
-/// Links that give their file only to the browser that asked for it, once: albums from Google
-/// Photos ("Download all") answer Prism with a sign-in page (#553).
+/// Links that give their file only to the browser that asked for it. Albums from Google Photos
+/// ("Download all") answer Prism with a sign-in page (#553). The files of Telegram Web exist only
+/// inside its page, which puts them together from encrypted messages; its server answers 302 with
+/// no address.
 fn works_only_in_the_browser(url: &str) -> bool {
+    const TELEGRAM_WEB: [&str; 4] = ["web", "weba", "webk", "webz"];
     url::Url::parse(url).is_ok_and(|u| {
         u.host_str().is_some_and(|h| {
-            h.to_ascii_lowercase()
-                .ends_with("-photos-data-export.googleusercontent.com")
+            let h = h.to_ascii_lowercase();
+            h.ends_with("-photos-data-export.googleusercontent.com")
+                || h.strip_suffix(".telegram.org")
+                    .is_some_and(|name| TELEGRAM_WEB.contains(&name))
         })
     })
 }
@@ -3132,12 +3137,18 @@ mod file_name_tests {
 
     /// #553: Prism got a sign-in page instead of an album from Google Photos.
     #[test]
-    fn google_photos_albums_stay_in_the_browser() {
+    fn files_only_a_browser_gets_stay_there() {
         let only = works_only_in_the_browser;
         assert!(only(
             "https://doc-3g-7k-photos-data-export.googleusercontent.com/export/x?authuser=0"
         ));
         assert!(!only("https://lh3.googleusercontent.com/pw/photo.jpg"));
+        assert!(only("https://web.telegram.org/a/progressive/document1"));
+        assert!(only(
+            "https://webk.telegram.org/k/stream/%7B%22dcId%22%3A2%7D"
+        ));
+        assert!(!only("https://telegram.org/dl/desktop/win64"));
+        assert!(!only("https://web.telegram.org.example.com/a/1"));
         assert!(!only("https://drive.usercontent.google.com/download?id=1"));
         assert!(!only(
             "https://a-photos-data-export.googleusercontent.com.example.com/x"
@@ -3162,6 +3173,13 @@ mod file_name_tests {
         let list = r#"{"items":[{"url":"https://e.com/3.zip","fileName":"three.zip"}]}"#;
         assert_eq!(core.import_list(list).unwrap(), Some(1));
         assert_eq!(core.bootstrap().items[0].file_name, "three.zip");
+        // And out again as text: each address once, and only what is an address.
+        let more = r#"{"items":[{"url":"https://e.com/3.zip","fileName":"again.zip"},{"url":"magnet:?xt=urn:btih:1","fileName":"m"}]}"#;
+        assert_eq!(core.import_list(more).unwrap(), Some(2));
+        let links = core.export_links();
+        let mut lines: Vec<&str> = links.lines().collect();
+        lines.sort_unstable();
+        assert_eq!(lines, ["https://e.com/3.zip", "magnet:?xt=urn:btih:1"]);
         core.shutdown().await;
     }
 

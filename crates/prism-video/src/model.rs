@@ -1024,6 +1024,44 @@ impl RawInfo {
             .and_then(|t| t.url.clone())
     }
 
+    /// The page's own videos (entries with formats, but only the page's address) get addresses
+    /// of their own, and its photos (neither formats nor another address) are left out. The
+    /// others lead to a video's page, as in an ordinary playlist.
+    fn address_clips(&mut self) {
+        let page = self
+            .webpage_url
+            .clone()
+            .or_else(|| self.original_url.clone());
+        let Some(page) = page else { return };
+        let mut i = 0;
+        self.entries.retain_mut(|e| {
+            i += 1;
+            let elsewhere = e.webpage_url.as_ref().is_some_and(|u| *u != page);
+            if !e.formats.is_empty() && !elsewhere {
+                let n = to_u32(e.playlist_index).filter(|n| *n > 0).unwrap_or(i);
+                let address = crate::clips::clip_address(&page, n);
+                e.url = Some(address.clone());
+                e.webpage_url = Some(address);
+                return true;
+            }
+            e.url.is_some() || elsewhere
+        });
+    }
+
+    pub(crate) fn into_probe(mut self) -> Probe {
+        if !self.is_playlist() {
+            return Probe::Video(Box::new(self.into_video()));
+        }
+        self.address_clips();
+        match self.entries.as_slice() {
+            // One video of a post, or a post with only one.
+            [only] if !only.formats.is_empty() => {
+                Probe::Video(Box::new(self.entries.remove(0).into_video()))
+            }
+            _ => Probe::Playlist(self.into_playlist()),
+        }
+    }
+
     pub(crate) fn into_playlist(self) -> PlaylistInfo {
         let entries = self
             .entries
@@ -1183,9 +1221,5 @@ fn joined(list: &[String]) -> Option<String> {
 /// Parse `yt-dlp -J` output into a [`Probe`].
 pub fn parse_probe_json(json: &str) -> crate::Result<Probe> {
     let raw: RawInfo = serde_json::from_str(json)?;
-    Ok(if raw.is_playlist() {
-        Probe::Playlist(raw.into_playlist())
-    } else {
-        Probe::Video(Box::new(raw.into_video()))
-    })
+    Ok(raw.into_probe())
 }

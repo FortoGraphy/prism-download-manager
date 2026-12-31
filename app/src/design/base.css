@@ -292,7 +292,7 @@ table { border-collapse: collapse; border-spacing: 0; }
   transform: scaleX(var(--value));
   /* Progress comes every 250 ms. In a few steps, a bar still glides (#546), and the window isn't
      drawn 60 times a second for it. */
-  transition: transform var(--dur-progress) steps(4);
+  transition: transform var(--dur-progress) steps(var(--progress-steps));
 }
 
 /* Shimmer: a soft highlight travelling across the *filled* part only. It is
@@ -389,15 +389,13 @@ table { border-collapse: collapse; border-spacing: 0; }
    8. Drawing only what changes (#396)
    A download's window (progress, details, Prism Mini) stays on screen while
    the download runs, so it draws only when something changes: no shimmer or
-   pulse looping, and no tween between two progress updates. The page shows
-   them twice a second; tweened, they kept it drawing 60 frames a second.
+   pulse looping. The page shows its progress twice a second; tweened, that
+   kept it drawing 60 frames a second, and without a tween the bars jumped
+   (#546). So they move on ten times a second. Lightweight mode: not at all.
    -------------------------------------------------------------------------- */
 html:not([data-window="main"]) .progress[data-state="active"] .progress__fill::after { display: none; }
 html:not([data-window="main"]) .status-dot--live { animation: none; }
-html:not([data-window="main"]) .progress__fill,
-html:not([data-window="main"]) .lane__fill,
-html:not([data-window="main"]) .lane__head,
-html:not([data-window="main"]) .segbar__seg::before,
+html:not([data-window="main"]) { --dur-progress: 500ms; --progress-steps: 5; }
 html:not([data-window="main"]) .piecebar__run { transition: none; }
 
 /* A minimized or hidden window (`lib/asleep.ts`) stops every animation. */

@@ -233,6 +233,17 @@ export function extractUrls(text: string): string[] {
   return out;
 }
 
+/** The addresses behind the links of a piece of a page (a dragged selection). Read as text: nothing
+ *  in it is loaded or run. */
+export function linksInHtml(html: string): string[] {
+  const out: string[] = [];
+  for (const [, , quoted, bare] of html.matchAll(/<a\b[^>]*?\shref\s*=\s*(?:(["'])(.*?)\1|([^\s"'>]+))/gis)) {
+    const url = (quoted ?? bare ?? "").replace(/&(?:amp|#38|#x26);/gi, "&").trim();
+    if (looksLikeUrl(url) && !out.includes(url)) out.push(url);
+  }
+  return out;
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
   const chunk = 0x8000;

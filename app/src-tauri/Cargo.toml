@@ -63,3 +63,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 # Microsoft Store (MSIX) installs: the startup task and the activation kind (packaged.rs); the
 # folders open in Explorer, where a dragged file was moved to (dragged.rs, #355).
 windows = { version = "0.62", features = ["ApplicationModel", "ApplicationModel_Activation", "Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell"] }
+# The version Tauri uses: which web process ended (drawing.rs).
+webview2-com = "0.39"
