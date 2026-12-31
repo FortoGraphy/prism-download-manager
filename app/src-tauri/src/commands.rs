@@ -304,6 +304,13 @@ pub async fn set_torrent_files(
 }
 
 #[tauri::command]
+pub async fn recheck_torrent(core: State<'_, Core>, id: String) -> CmdResult<()> {
+    core.recheck_torrent(&id)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 pub async fn read_torrent_file(path: PathBuf) -> CmdResult<prism_torrent::TorrentSource> {
     let bytes = tokio::fs::read(&path).await.map_err(err)?;
     Ok(prism_torrent::TorrentSource::File(bytes))

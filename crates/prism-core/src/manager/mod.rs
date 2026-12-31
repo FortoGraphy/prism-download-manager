@@ -1205,6 +1205,26 @@ impl Core {
         self.start_item(id)
     }
 
+    /// Force a full piece-by-piece hash recheck of a torrent's existing files on disk,
+    /// keeping valid pieces and re-downloading only missing or corrupted ones.
+    pub async fn recheck_torrent(&self, id: &str) -> Result<()> {
+        let item = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
+        if item.kind != ItemKind::Torrent {
+            return Err(anyhow!("Only BitTorrent downloads can be rechecked"));
+        }
+        self.drop_job(id, false);
+        self.forget_torrent(&item, false).await;
+        self.with_item(id, |i| {
+            i.downloaded = 0;
+            i.status = Status::Idle;
+            i.error = None;
+            i.finished_at = None;
+            i.trashed = false;
+            extract::clear_note(i);
+        });
+        self.start_item(id)
+    }
+
     pub fn item_details(&self, id: &str) -> Option<ItemDetails> {
         let st = self.0.state.lock();
         let item = st.items.get(id)?.clone();

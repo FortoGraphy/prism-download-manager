@@ -229,6 +229,7 @@ export const api = {
   readTorrentFile: (path: string) => invoke<TorrentSource>("read_torrent_file", { path }),
   torrentFiles: (id: string) => invoke<{ meta: TorrentMeta; selected: number[] }>("torrent_files", { id }),
   setTorrentFiles: (id: string, files: number[]) => invoke<void>("set_torrent_files", { id, files }),
+  recheckTorrent: (id: string) => invoke<void>("recheck_torrent", { id }),
   hfContext: () => invoke<HfContext>("hf_context"),
   /** Rejects with a code: `hf:notFound`, `hf:needsToken`, `hf:badToken`, `hf:gated`, `hf:rateLimited`, `hf:server`, `hf:network`. */
   hfRepo: (input: string) => invoke<HfRepo>("hf_repo", { input }),

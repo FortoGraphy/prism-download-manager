@@ -304,6 +304,7 @@ fn main() {
             commands::inspect_torrent,
             commands::torrent_files,
             commands::set_torrent_files,
+            commands::recheck_torrent,
             commands::read_torrent_file,
             commands::add_torrent,
             commands::hf_context,
