@@ -102,7 +102,7 @@ export function itemMenu(ids: string[]): MenuEntry[] {
         },
         { label: t("Refresh download address…"), icon: "refresh-url", disabled: !one || done, onSelect: () => one && ui.openDialog({ kind: "refreshUrl", id: one.id }) },
         ...(one?.kind === "torrent" ? [{ label: t("Choose files…"), icon: "torrent" as const, onSelect: () => void attempt(api.openWindow("torrentfiles", one.id), t("Could not open the torrent")) }] : []),
-        ...(list.some((i) => i.kind === "torrent") ? [{ label: t("Force recheck"), icon: "retry" as const, onSelect: () => actions.recheckTorrent(list.filter((i) => i.kind === "torrent").map((i) => i.id)) }] : []),
+        ...(list.some((i) => i.kind === "torrent") ? [{ label: t("Verify & repair"), icon: "retry" as const, onSelect: () => actions.recheckTorrent(list.filter((i) => i.kind === "torrent").map((i) => i.id)) }] : []),
         { label: t("Speed limit…"), icon: "speed-limiter", onSelect: () => ui.openDialog({ kind: "speedLimit", ids }) },
       ];
   return [

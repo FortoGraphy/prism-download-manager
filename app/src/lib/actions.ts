@@ -81,9 +81,10 @@ export const actions = {
   redownload: (ids: string[]) => {
     for (const id of ids) void attempt(api.redownload(id), t("Could not restart the download"));
   },
-  /** "Force recheck": hash-check existing torrent files on disk and re-download only bad/missing pieces. */
+  /** "Verify & repair": hash-check existing torrent files on disk and re-download only bad/missing pieces. */
   recheckTorrent: (ids: string[]) => {
-    for (const id of ids) void attempt(api.recheckTorrent(id), t("Could not recheck the torrent"));
+    for (const id of ids) void attempt(api.recheckTorrent(id), t("Could not verify the torrent"));
+    if (ids.length) toast(t("Verifying files…"), { kind: "info", ms: 2500 });
   },
   copyLinks: async (ids: string[]) => {
     const urls = items(ids).map((i) => i.url);
