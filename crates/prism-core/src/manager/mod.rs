@@ -15,6 +15,7 @@ mod peek;
 mod queues;
 mod received;
 mod remux;
+mod subtitles;
 mod watch;
 
 pub(crate) use capture::wildcard;
@@ -162,6 +163,8 @@ pub(crate) struct Inner {
     pub ext_install_type: Mutex<Option<String>>,
     /// The Tools' jobs (convert, make smaller, ZIP).
     pub media: crate::media::MediaJobs,
+    /// Subtitles the browser found for downloads that aren't finished yet.
+    pub subtitles: Mutex<Vec<subtitles::Waiting>>,
 }
 
 /// Cheap, cloneable handle to the application core.
@@ -296,6 +299,7 @@ impl Core {
             ext_version: Mutex::new(ext_version),
             ext_install_type: Mutex::new(ext_install_type),
             media: Default::default(),
+            subtitles: Default::default(),
         }));
         core.apply_runtime_settings();
         core.spawn_background(outcome_rx);
@@ -1479,6 +1483,7 @@ impl Core {
                         if let Some(result) = &converted {
                             self.cleanup_remux(&id, result);
                         }
+                        self.save_subtitles(&item);
                         // Settings › Statistics.
                         if let Err(e) = self.0.db.add_stats(&[crate::stats::StatEntry::of(&item)]) {
                             tracing::warn!("statistics: {e}");

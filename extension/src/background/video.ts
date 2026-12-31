@@ -8,6 +8,7 @@ import { isExcluded, isVideoSite, locksAccount } from '../shared/rules';
 import { variantOptions } from '../shared/variants';
 import { bestTitle } from '../shared/titles';
 import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
+import { subtitlesFor } from './page-player';
 import { native } from './native';
 import { getTabMedia } from './sniffer';
 import { getState } from './state';
@@ -165,6 +166,19 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
       };
   const reply = await native.request(msg, { timeoutMs: actionTimeout() });
   if (reply.accepted === false) throw new Error(t('videoDeclined'));
+  if (option.stream && !option.formatId) void sendSubtitles(option.stream.url, tab);
+}
+
+/** The app keeps them until the video is there ("Save subtitles as files" in its settings). */
+async function sendSubtitles(url: string, tab: chrome.tabs.Tab | undefined): Promise<void> {
+  try {
+    const ask = { type: 'subtitles', url } as const;
+    if (!(await native.request({ ...ask, files: [] }, { timeoutMs: actionTimeout() })).wanted) return;
+    const files = await subtitlesFor(tab, url);
+    if (files.length) await native.request({ ...ask, files }, { timeoutMs: actionTimeout() });
+  } catch (e) {
+    console.debug('[prism] no subtitles:', e);
+  }
 }
 
 /** Popup "Download" on a sniffed media item. */

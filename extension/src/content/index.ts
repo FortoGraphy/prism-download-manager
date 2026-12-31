@@ -5,6 +5,7 @@ import { setLanguage } from '../shared/i18n';
 import { isExcluded } from '../shared/rules';
 import { STATE_KEY, normalizeState } from '../shared/settings';
 import { initBypass, setBypassKey } from './bypass';
+import { mainVideo } from './main-video';
 import { VideoButton } from './video-button';
 
 declare global {
@@ -62,6 +63,11 @@ if (!window.__prismContentLoaded) {
       else if (changes[POSITIONS_KEY]) applyMovable(true, changes[POSITIONS_KEY].newValue);
       else void api.storage.local.get(POSITIONS_KEY).then((r) => applyMovable(true, r[POSITIONS_KEY]));
     }
+  });
+  // The subtitles of the video that was just sent.
+  api.runtime.onMessage.addListener((msg: { kind?: string; src?: string } | undefined, _sender, sendResponse) => {
+    if (msg?.kind === 'mainVideo') sendResponse(mainVideo(msg.src ?? ''));
+    return false;
   });
   // Context menu "Download with Prism" on a video that has no downloadable URL (blob:).
   api.runtime.onMessage.addListener((msg: { kind?: string } | undefined, _sender, sendResponse) => {

@@ -1820,6 +1820,24 @@ impl Core {
         let fail = |code: &str, message: String| serde_json::json!({"ok": false, "error": {"code": code, "message": message}});
         let app = serde_json::json!({"name": "Prism", "version": crate::APP_VERSION});
         match ty {
+            // Subtitles the page's player offers for a video it sent.
+            "subtitles" => {
+                let files = msg
+                    .get("files")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                match s("url") {
+                    Some(url) => {
+                        let wanted = self.settings().video.write_subtitles;
+                        if wanted {
+                            self.keep_subtitles(url, files);
+                        }
+                        serde_json::json!({"ok": true, "wanted": wanted})
+                    }
+                    None => fail("bad_request", "missing url".into()),
+                }
+            }
             "hello" => {
                 if let Some(v) = s("version") {
                     let kind = s("installType");
@@ -3761,6 +3779,54 @@ mod file_name_tests {
             .await;
         let id = reply["downloadId"].as_str().expect("shown").to_string();
         assert_eq!(core.pending_capture(&id).unwrap().file_name, "photo.png");
+        core.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_page_players_subtitles_are_saved_next_to_the_video() {
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&json!({"downloads": {"autoStart": true}}))
+            .unwrap();
+        let url = server.url("/file/film.avi?size=1000&type=video/x-msvideo");
+        let ask = json!({"type":"subtitles","url":url,"files":[]});
+        assert_eq!(core.handle_message(ask.clone()).await["wanted"], false);
+        core.update_settings(&json!({"video": {"writeSubtitles": true}}))
+            .unwrap();
+        assert_eq!(core.handle_message(ask).await["wanted"], true);
+        core.handle_message(json!({"type":"subtitles","url":url,"files":[
+            {"lang":"en","ext":"vtt","text":"WEBVTT\n"},
+            {"lang":"../x","ext":"vtt","text":"no"},
+            {"lang":"de","ext":"sh","text":"no"}]}))
+            .await;
+        let reply = core
+            .handle_message(
+                json!({"type":"video","pageUrl":"https://example.org/w","title":"Sample film",
+                "streams":[{"kind":"direct","url":url,"mime":"video/x-msvideo"}]}),
+            )
+            .await;
+        let id = reply["downloadId"].as_str().unwrap().to_owned();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while core.item(&id).unwrap().status != Status::Completed {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            while !core
+                .item(&id)
+                .unwrap()
+                .path()
+                .with_extension("en.vtt")
+                .exists()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let dir = core.item(&id).unwrap().path();
+        assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 2);
         core.shutdown().await;
     }
 

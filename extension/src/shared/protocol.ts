@@ -266,6 +266,19 @@ export interface StatusReply extends OkReply {
   captureEnabled?: boolean;
 }
 
+export interface SubtitleFile {
+  lang: string;
+  ext: 'vtt' | 'srt';
+  text: string;
+}
+
+/** Subtitles the page's player offers for the video at `url`. Without files: does the app want them? */
+export interface SubtitlesRequest {
+  type: 'subtitles';
+  url: string;
+  files: SubtitleFile[];
+}
+
 export interface OpenRequest {
   type: 'open';
   page?: 'main' | 'browserIntegration' | 'settings';
@@ -284,6 +297,7 @@ export type AppRequest =
   | ProbeStreamRequest
   | StatusRequest
   | OpenRequest
+  | SubtitlesRequest
   | { type: 'hostPing' };
 
 export interface ReplyMap {
@@ -295,5 +309,6 @@ export interface ReplyMap {
   probeStream: ProbeStreamReply;
   status: StatusReply;
   open: OkReply;
+  subtitles: OkReply & { wanted?: boolean };
   hostPing: HostPingReply;
 }

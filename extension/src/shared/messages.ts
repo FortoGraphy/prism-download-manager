@@ -34,6 +34,13 @@ export interface VideoOptionsResult {
   notice?: string;
 }
 
+/** What a page's player says about the video it plays (content script → background). */
+export interface PlayingInfo {
+  /** It plays the very address asked for. */
+  exact: boolean;
+  tracks: Array<{ url: string; lang: string }>;
+}
+
 export type InternalMessage =
   | { kind: 'bypass'; url?: string; ts: number }
   | { kind: 'videoOptions'; pageUrl: string; title: string; sources?: ElementSource[]; postUrl?: string }
