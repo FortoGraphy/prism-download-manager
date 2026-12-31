@@ -283,6 +283,26 @@
   "downloadAllVideosWithPrism": {
     "message": "دانلود همه ویدیوها با Prism"
   },
+  "alreadySent": {
+    "message": "این ویدیو را در $value1$ به Prism فرستاده‌اید.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sentVideos": {
+    "message": "ویدیوهای فرستاده‌شده"
+  },
+  "sentVideosHint": {
+    "message": "Prism دکمهٔ ویدیو را روی ویدیوهایی که قبلاً فرستاده‌اید علامت می‌زند. فهرست فقط در همین مرورگر می‌ماند و نشانی‌ای در آن نیست."
+  },
+  "forget": {
+    "message": "فراموش کن"
+  },
+  "forgotten": {
+    "message": "فراموش شد"
+  },
   "downloadThisVideo": {
     "message": "دانلود این ویدیو با Prism"
   },

@@ -10,7 +10,7 @@ import { icons, prismMark } from '../shared/icons';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
 import { isVideoSite } from '../shared/rules';
 import { bestTitle } from '../shared/titles';
-import type { ActionResult, VideoOption, VideoOptionsResult } from '../shared/messages';
+import type { ActionResult, SentRef, VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { VideoButtonStyle } from '../shared/protocol';
 import { FullscreenState } from './fullscreen';
 import { VIDEO_BUTTON_CSS } from './styles';
@@ -192,6 +192,8 @@ export class VideoButton {
   private contextOnly = false;
   private enabled = false;
   private compact = false;
+  /** When the video under the button was last sent to Prism. */
+  private sentOn: number | undefined;
   private videoSites: string[] = [];
   private observer: MutationObserver | null = null;
   private cache = new Map<string, { at: number; res: Promise<VideoOptionsResult | undefined> }>();
@@ -597,6 +599,7 @@ export class VideoButton {
     // No reading of qualities until the menu is opened: a probe carries the user's cookies to
     // yt-dlp, and a session used outside the browser while merely hovering got accounts locked.
     this.resetPill();
+    void this.checkSent();
     this.position();
   }
 
@@ -751,6 +754,26 @@ export class VideoButton {
     return res;
   }
 
+  private sentRef(c = this.context()): SentRef {
+    return { page: c.postUrl ?? c.pageUrl, title: c.title, src: this.current?.currentSrc || this.current?.src || undefined };
+  }
+
+  /** Marks the button when this video was sent before, so it isn't downloaded twice by accident. */
+  private async checkSent(): Promise<void> {
+    const v = this.current;
+    this.markSent(undefined);
+    if (!v) return;
+    const at = await sendInternal<number>({ kind: 'videoSent', ref: this.sentRef() });
+    if (v === this.current && typeof at === 'number') this.markSent(at);
+  }
+
+  private markSent(at: number | undefined): void {
+    this.sentOn = at;
+    if (!this.host) return;
+    this.pill.classList.toggle('sent', at !== undefined);
+    this.pill.title = at === undefined ? t('downloadThisVideo') : t('alreadySent', new Date(at).toLocaleDateString());
+  }
+
   private closeMenu(): void {
     if (this.contextOnly) this.hide(true);
     else this.resetMenu();
@@ -812,6 +835,7 @@ export class VideoButton {
       ['stream', own ? t('otherStreams') : t('streamsOnPage')],
     ];
     let html = head;
+    if (this.sentOn !== undefined) html += `<div class="note">${esc(t('alreadySent', new Date(this.sentOn).toLocaleDateString()))}</div>`;
     if (res.notice) html += `<div class="note">${esc(res.notice)}</div>`;
     if (!res.options.length) {
       html += `<div class="empty">${t('noStreams')}</div>`;
@@ -853,10 +877,11 @@ export class VideoButton {
     const session = this.menuSession;
     const label = this.pill.querySelector('.label')!;
     if (this.current) label.textContent = t('sending');
-    const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, title, option });
+    const r = await sendInternal<ActionResult>({ kind: 'videoDownload', pageUrl: pageUrl ?? ctx.pageUrl, title, option, sent: this.sentRef(ctx) });
     if (!this.current || session !== this.menuSession || ctx.key !== this.context().key) return;
     if (r?.ok) {
       this.pill.classList.add('done');
+      this.sentOn = Date.now();
       label.textContent = t('sentToPrism');
       this.pill.querySelector('.chev')!.innerHTML = icons.check(14);
     } else {
@@ -872,7 +897,7 @@ export class VideoButton {
   private resetPill(): void {
     if (!this.host) return;
     this.pill.classList.remove('done', 'err');
-    this.pill.title = t('downloadThisVideo');
+    this.markSent(this.sentOn);
     this.pill.querySelector('.label')!.textContent = t('download');
     this.pill.querySelector('.chev')!.innerHTML = icons.chevronDown(14);
   }

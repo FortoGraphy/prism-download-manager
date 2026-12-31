@@ -283,6 +283,26 @@
   "downloadAllVideosWithPrism": {
     "message": "Download all videos with Prism"
   },
+  "alreadySent": {
+    "message": "You already sent this video to Prism on $value1$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sentVideos": {
+    "message": "Videos already sent"
+  },
+  "sentVideosHint": {
+    "message": "Prism marks the video button on videos you already sent. The list stays in this browser and holds no addresses."
+  },
+  "forget": {
+    "message": "Forget"
+  },
+  "forgotten": {
+    "message": "Forgotten"
+  },
   "downloadThisVideo": {
     "message": "Download this video with Prism"
   },

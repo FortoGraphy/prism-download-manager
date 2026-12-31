@@ -156,3 +156,10 @@ void initLanguage().then(() => {
   void loadMovable();
   return load();
 });
+
+// ---- video button: videos already sent ---------------------------------------------------
+
+$('forget').addEventListener('click', async () => {
+  const r = await sendInternal<{ ok: boolean }>({ kind: 'forgetSent' });
+  $('forget').textContent = r?.ok ? t('forgotten') : t('somethingWentWrong');
+});

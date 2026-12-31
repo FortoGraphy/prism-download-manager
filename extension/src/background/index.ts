@@ -15,6 +15,7 @@ import { collectAndSend } from './collect';
 import { EXTENSION_VERSION, actionTimeout, detectBrowser, tabInfo, userAgent } from './context';
 import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus';
 import { native } from './native';
+import { forgetSent, rememberSent, sentAt } from './sent';
 import { initRequestTracking } from './requests';
 import { clearTab, getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
@@ -100,6 +101,13 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       return videoOptions(msg, sender.tab);
     case 'videoDownload':
       await sendVideo(msg.pageUrl, msg.title, msg.option, sender.tab);
+      // Nothing is kept from private windows.
+      if (msg.sent && !sender.tab?.incognito) void rememberSent(msg.sent);
+      return { ok: true } satisfies ActionResult;
+    case 'videoSent':
+      return sender.tab?.incognito ? undefined : sentAt(msg.ref);
+    case 'forgetSent':
+      await forgetSent();
       return { ok: true } satisfies ActionResult;
     case 'popupState': {
       const [state, media, tab] = await Promise.all([getState(), getTabMedia(msg.tabId), tabInfo(msg.tabId)]);

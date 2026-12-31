@@ -55,6 +55,10 @@ export const VIDEO_BUTTON_CSS = `
 .pill[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .pill.done { border-color: rgba(79,224,163,.55); }
 .pill.err { border-color: rgba(255,107,139,.6); }
+.pill.sent::after {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: #4fe0a3;
+}
+.wrap.compact .pill.sent::after { position: absolute; right: 1px; top: 1px; }
 .prism-mark { display: block; }
 .menu {
   position: absolute; left: var(--menu-x); top: calc(100% + 6px);

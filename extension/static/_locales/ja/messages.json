@@ -283,6 +283,26 @@
   "downloadAllVideosWithPrism": {
     "message": "すべての動画を Prism でダウンロード"
   },
+  "alreadySent": {
+    "message": "この動画は$value1$にPrismへ送信済みです。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "sentVideos": {
+    "message": "送信済みの動画"
+  },
+  "sentVideosHint": {
+    "message": "送信済みの動画では動画ボタンに印を付けます。一覧はこのブラウザー内にのみ保存され、アドレスは含まれません。"
+  },
+  "forget": {
+    "message": "消去"
+  },
+  "forgotten": {
+    "message": "消去しました"
+  },
   "downloadThisVideo": {
     "message": "この動画を Prism でダウンロード"
   },

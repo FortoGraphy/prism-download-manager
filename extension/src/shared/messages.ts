@@ -25,6 +25,13 @@ export interface VideoOption {
   stream?: VideoStream;
 }
 
+/** One video on one page, for the "already sent" mark. `src`: what its element plays. */
+export interface SentRef {
+  page: string;
+  title: string;
+  src?: string;
+}
+
 export interface VideoOptionsResult {
   source: 'probe' | 'sniffed';
   /** The page the app read the formats from (the hovered post on a feed); downloads use it. */
@@ -37,7 +44,9 @@ export interface VideoOptionsResult {
 export type InternalMessage =
   | { kind: 'bypass'; url?: string; ts: number }
   | { kind: 'videoOptions'; pageUrl: string; title: string; sources?: ElementSource[]; postUrl?: string }
-  | { kind: 'videoDownload'; pageUrl: string; title: string; option: VideoOption }
+  | { kind: 'videoDownload'; pageUrl: string; title: string; option: VideoOption; sent?: SentRef }
+  | { kind: 'videoSent'; ref: SentRef }
+  | { kind: 'forgetSent' }
   | { kind: 'popupState'; tabId: number }
   | { kind: 'refreshStatus' }
   | { kind: 'downloadMedia'; tabId: number; key: string }
