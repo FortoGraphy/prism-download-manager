@@ -95,6 +95,9 @@ of them can win, so disable them while using Prism.
   quality first — then the tab's other sniffed streams (other posts, autoplaying ads).
 * **Popup** — connection state (with a fix hint), pause-capture toggle, media on the page with
   per-item Download, "All links / images / videos", Open Prism, Options. Follows the system theme.
+* **New links** — a download whose signed link expired gets a new one from its video's page (see
+  `linksWanted`). Sites check which page asks for a file, so a session rule
+  (`declarativeNetRequestWithHostAccess`) sets the `Referer` of these requests only.
 * **Context menus** — Download with Prism (link/image/video/audio; a `magnet:` link goes to the
   app's Add torrent (#197); a video that plays a `blob:` stream opens the Prism menu over it, or the
   app's video window without the in-page button), Download selection links, all links, all images,
@@ -247,6 +250,15 @@ Popup *Open Prism* / *Start Prism* (the host launches the app if needed):
 `{ "id": "…", "type": "open", "page": "main|browserIntegration|settings" }` → `{ "ok": true }`
 (bring the main window to front, optionally on that page).
 
+### `linksWanted` and `newLink`
+For downloads whose signed link expired (#324). Every 10 s while the port is open, and only when
+the `hello` reply has `"newLinks": true`: `{ "id": "…", "type": "linksWanted", "noLaunch": true }` →
+`{ "ok": true, "wanted": [{ "id": "<download>", "n": 7, "pageUrl": "https://host/watch/42",
+"url": "<old link>", "size": 152043520, "quality": "1080p" }] }`; each is told once. The extension
+looks in the page's open tab, then reads the page again without opening it, and answers with
+`{ "type": "newLink", "downloadId": "<download>", "n": 7, "pageUrl": "…", "url": "<new link>",
+"cookies": "…", "userAgent": "…" }`, or `why` instead of `url` when no file has the same size.
+
 ### Errors the extension understands
 App/host codes are shown to the user; these drive the connection indicator:
 `host_missing`/`host_forbidden` (native host not registered → "Repair" hint),
@@ -258,7 +270,7 @@ App/host codes are shown to the user; these drive the connection indicator:
 ```
 build.mjs                 esbuild bundling, per-browser manifests, zips
 src/background/           index (router), native (port + correlation), capture, requests (header map),
-                          sniffer, video, collect, menus, state, badge, context
+                          sniffer, video, renew, collect, menus, state, badge, context
 src/content/              index, bypass (modifier tracking), video-button (+ styles), fullscreen
 src/popup/, src/options/  vanilla TS + CSS (shared tokens in src/shared/ui.css)
 src/shared/               protocol types, settings, rules, media, cookies, correlator, bypass, icons, api shim,

@@ -1636,5 +1636,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism memakai yt-dlp di {path} dan tidak memperbaruinya",
   "All downloads with their state, or only their links": "Semua unduhan beserta statusnya, atau hanya tautannya",
   "Everything (JSON)": "Semuanya (JSON)",
-  "Only the links (TXT)": "Hanya tautan (TXT)"
+  "Only the links (TXT)": "Hanya tautan (TXT)",
+  "Getting a new link": "Mengambil tautan baru",
+  "Step 1 of 3: Asking your browser": "Langkah 1 dari 3: Meminta ke browser Anda",
+  "Step 2 of 3: Your browser reads the video's page": "Langkah 2 dari 3: Browser Anda membaca halaman video",
+  "Step 3 of 3: Going on with the new link": "Langkah 3 dari 3: Melanjutkan dengan tautan baru",
+  "What is already downloaded is kept.": "Yang sudah diunduh tetap disimpan."
 }

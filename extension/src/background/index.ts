@@ -15,6 +15,7 @@ import { collectAndSend } from './collect';
 import { EXTENSION_VERSION, actionTimeout, detectBrowser, tabInfo, userAgent } from './context';
 import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus';
 import { native } from './native';
+import { appRenewsLinks, initRenewing } from './renew';
 import { initRequestTracking } from './requests';
 import { clearTab, getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
@@ -49,6 +50,7 @@ onTabMediaChanged((tabId) => {
 if (IS_FIREFOX) initFirefoxCapture();
 else initChromiumCapture();
 initMenus();
+initRenewing();
 
 // ---- hello / watchdog -----------------------------------------------------------
 
@@ -67,6 +69,7 @@ async function hello(noLaunch = true, forceSettings = false): Promise<void> {
     { type: 'hello', protocol: PROTOCOL_VERSION, version: EXTENSION_VERSION, browser: detectBrowser(), userAgent: userAgent(), ...(kind ? { installType: kind } : {}) },
     { noLaunch, timeoutMs: noLaunch ? 4000 : 12000 },
   );
+  appRenewsLinks(reply.newLinks === true);
   await applyAppSettings(reply.settings, reply.app?.version, forceSettings, reply.language);
 }
 

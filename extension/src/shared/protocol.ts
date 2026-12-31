@@ -88,6 +88,8 @@ export interface HelloReply extends OkReply {
    * send none: the browser's language is used.
    */
   language?: string;
+  /** The app asks for new links with `linksWanted` (#324). */
+  newLinks?: boolean;
 }
 
 // ---- download ------------------------------------------------------------
@@ -275,6 +277,37 @@ export interface HostPingReply extends OkReply {
   host: { version: string; dataDir?: string };
 }
 
+// ---- new links for downloads whose link expired (#324) ---------------------
+
+export interface LinksWantedRequest {
+  type: 'linksWanted';
+}
+
+export interface LinkWanted {
+  /** The download. */
+  id: string;
+  /** Which question it is; the answer names it. */
+  n: number;
+  /** The page its video is on. */
+  pageUrl: string;
+  /** The old link. */
+  url: string;
+  size: number;
+  quality?: string | null;
+}
+
+/** The new link, or `why` there is none. */
+export interface NewLinkRequest {
+  type: 'newLink';
+  downloadId: string;
+  n: number;
+  pageUrl: string;
+  url?: string;
+  cookies?: string;
+  userAgent?: string;
+  why?: string;
+}
+
 export type AppRequest =
   | HelloRequest
   | DownloadRequest
@@ -284,6 +317,8 @@ export type AppRequest =
   | ProbeStreamRequest
   | StatusRequest
   | OpenRequest
+  | LinksWantedRequest
+  | NewLinkRequest
   | { type: 'hostPing' };
 
 export interface ReplyMap {
@@ -295,5 +330,7 @@ export interface ReplyMap {
   probeStream: ProbeStreamReply;
   status: StatusReply;
   open: OkReply;
+  linksWanted: OkReply & { wanted?: LinkWanted[] };
+  newLink: OkReply;
   hostPing: HostPingReply;
 }

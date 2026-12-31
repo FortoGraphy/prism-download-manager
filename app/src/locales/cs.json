@@ -1708,5 +1708,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism používá yt-dlp z {path} a neaktualizuje ho",
   "All downloads with their state, or only their links": "Všechna stahování i s jejich stavem, nebo jen odkazy",
   "Everything (JSON)": "Všechno (JSON)",
-  "Only the links (TXT)": "Jen odkazy (TXT)"
+  "Only the links (TXT)": "Jen odkazy (TXT)",
+  "Getting a new link": "Získává se nový odkaz",
+  "Step 1 of 3: Asking your browser": "Krok 1 ze 3: Dotaz na prohlížeč",
+  "Step 2 of 3: Your browser reads the video's page": "Krok 2 ze 3: Prohlížeč čte stránku videa",
+  "Step 3 of 3: Going on with the new link": "Krok 3 ze 3: Pokračuje se s novým odkazem",
+  "What is already downloaded is kept.": "Co je už stažené, zůstane."
 }

@@ -1660,5 +1660,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism nutzt yt-dlp unter {path} und aktualisiert es nicht",
   "All downloads with their state, or only their links": "Alle Downloads mit ihrem Status oder nur ihre Links",
   "Everything (JSON)": "Alles (JSON)",
-  "Only the links (TXT)": "Nur die Links (TXT)"
+  "Only the links (TXT)": "Nur die Links (TXT)",
+  "Getting a new link": "Neuer Link wird geholt",
+  "Step 1 of 3: Asking your browser": "Schritt 1 von 3: Ihr Browser wird gefragt",
+  "Step 2 of 3: Your browser reads the video's page": "Schritt 2 von 3: Ihr Browser liest die Seite des Videos",
+  "Step 3 of 3: Going on with the new link": "Schritt 3 von 3: Mit dem neuen Link geht es weiter",
+  "What is already downloaded is kept.": "Was schon heruntergeladen ist, bleibt erhalten."
 }

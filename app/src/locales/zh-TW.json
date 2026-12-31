@@ -1636,5 +1636,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism 使用位於 {path} 的 yt-dlp，不會更新它",
   "All downloads with their state, or only their links": "所有下載及其狀態，或僅連結",
   "Everything (JSON)": "全部 (JSON)",
-  "Only the links (TXT)": "僅連結 (TXT)"
+  "Only the links (TXT)": "僅連結 (TXT)",
+  "Getting a new link": "正在取得新連結",
+  "Step 1 of 3: Asking your browser": "第 1 步（共 3 步）：正在詢問瀏覽器",
+  "Step 2 of 3: Your browser reads the video's page": "第 2 步（共 3 步）：瀏覽器正在讀取影片頁面",
+  "Step 3 of 3: Going on with the new link": "第 3 步（共 3 步）：使用新連結繼續",
+  "What is already downloaded is kept.": "已下載的內容會保留。"
 }

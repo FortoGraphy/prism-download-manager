@@ -170,6 +170,10 @@ pub struct DownloadItem {
     /// Kept in the list: "Remove completed" leaves it (#217).
     #[serde(default)]
     pub pinned: bool,
+    /// How far getting a new link is, once the old one stopped working: 1 the browser is asked,
+    /// 2 it reads the video's page, 3 the download goes on with the new link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_step: Option<u8>,
 }
 
 impl DownloadItem {
@@ -192,6 +196,9 @@ pub struct MediaInfo {
     pub playlist_index: Option<u32>,
     /// Only this part of the video is downloaded.
     pub section: Option<prism_video::Section>,
+    /// Sent from a private window: its page is never asked again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// Live, non-persisted progress of a running item (sent ~4×/s to the UI).

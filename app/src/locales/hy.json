@@ -1660,5 +1660,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism-ն օգտագործում է {path}-ում գտնվող yt-dlp-ն և չի թարմացնում այն",
   "All downloads with their state, or only their links": "Բոլոր ներբեռնումներն իրենց վիճակով կամ միայն հղումները",
   "Everything (JSON)": "Ամեն ինչ (JSON)",
-  "Only the links (TXT)": "Միայն հղումները (TXT)"
+  "Only the links (TXT)": "Միայն հղումները (TXT)",
+  "Getting a new link": "Նոր հղման ստացում",
+  "Step 1 of 3: Asking your browser": "Քայլ 1՝ 3-ից. հարցում դիտարկիչին",
+  "Step 2 of 3: Your browser reads the video's page": "Քայլ 2՝ 3-ից. դիտարկիչը կարդում է տեսանյութի էջը",
+  "Step 3 of 3: Going on with the new link": "Քայլ 3՝ 3-ից. շարունակում է նոր հղումով",
+  "What is already downloaded is kept.": "Արդեն ներբեռնվածը պահպանվում է։"
 }

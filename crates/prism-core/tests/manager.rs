@@ -2582,3 +2582,113 @@ async fn the_limiter_starts_off_when_asked() {
         core.shutdown().await;
     }
 }
+
+/// A video sent from a page with the extension; its link is the server's.
+async fn sent_video(core: &Core, url: &str, size: u64, private: bool) -> String {
+    let r = core
+        .handle(serde_json::json!({
+            "type": "video", "pageUrl": "https://site.example/videos/7/film/", "title": "Film",
+            "streams": [{"url": url, "kind": "direct", "mime": "video/mp4", "quality": "1080p", "size": size}],
+            "incognito": private,
+        }))
+        .await;
+    r["downloadId"].as_str().expect("added").to_string()
+}
+
+async fn wanted_links(core: &Core) -> Vec<serde_json::Value> {
+    let r = core
+        .handle(serde_json::json!({"type": "linksWanted"}))
+        .await;
+    r["wanted"].as_array().unwrap().clone()
+}
+
+async fn failed_with(rx: &mut tokio::sync::broadcast::Receiver<CoreEvent>, id: &str) -> String {
+    wait_event(rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == id => Some(item.error.clone().unwrap()),
+        _ => None,
+    })
+    .await
+}
+
+// #324
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_that_expires_is_replaced_through_the_browser() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"general": {"showCaptureDialog": false}}))
+        .unwrap();
+    let size = 48u64 << 20;
+    // Refuses everything new after 1.2 s, as video sites do after an hour.
+    let link = |n: u32| {
+        server.url(&format!(
+            "/expiring/film{n}.mp4?size={size}&seed=70&throttle=2M&ttl_ms=1200&type=video/mp4"
+        ))
+    };
+    let mut rx = core.subscribe();
+
+    // No extension that can do it, or a private window: it fails as before.
+    let id = sent_video(&core, &link(90), size, false).await;
+    assert!(failed_with(&mut rx, &id).await.contains("expired"));
+    assert!(wanted_links(&core).await.is_empty());
+    let id = sent_video(&core, &link(91), size, true).await;
+    assert!(failed_with(&mut rx, &id).await.contains("expired"));
+
+    let id = sent_video(&core, &link(0), size, false).await;
+    let answer = |n: &serde_json::Value, url: Option<String>| serde_json::json!({"type": "newLink", "downloadId": id, "n": n, "url": url, "cookies": "a=1", "userAgent": "Browser"});
+    let (mut n, mut kept) = (0, 0);
+    loop {
+        let asked = tokio::select! {
+            _ = wait_completed(&mut rx, &id) => break,
+            l = async {
+                loop {
+                    let l = wanted_links(&core).await;
+                    if !l.is_empty() {
+                        return l;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            } => l,
+        };
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0]["id"], id.as_str());
+        assert_eq!(asked[0]["pageUrl"], "https://site.example/videos/7/film/");
+        assert_eq!(asked[0]["size"], size);
+        let item = core.item(&id).unwrap();
+        assert_eq!(item.status, Status::Queued, "it waits, it hasn't failed");
+        assert_eq!(item.link_step, Some(2));
+        assert!(item.downloaded > kept, "link {n} brought nothing");
+        kept = item.downloaded;
+        n += 1;
+        let q = &asked[0]["n"];
+        assert_eq!(core.handle(answer(q, Some(link(n)))).await["ok"], true);
+        // Told once.
+        assert_eq!(core.handle(answer(q, Some(link(n)))).await["ok"], false);
+    }
+    assert!(n >= 1);
+    let item = core.item(&id).unwrap();
+    assert_eq!(item.link_step, None);
+    assert_eq!(sha256_file(&item.path()), expected_sha256(70, size));
+
+    // The page has none: it failed, in the usual words. Pausing it takes the question back.
+    for pause in [false, true] {
+        let id = sent_video(&core, &link(92 + u32::from(pause)), size, false).await;
+        let asked = loop {
+            if let Some(a) = wanted_links(&core).await.pop() {
+                break a;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        if pause {
+            core.pause_items(std::slice::from_ref(&id));
+        }
+        let none = serde_json::json!({"type": "newLink", "downloadId": id, "n": asked["n"], "why": "no file"});
+        assert_eq!(core.handle(none).await["ok"], !pause);
+        if pause {
+            assert_eq!(core.item(&id).unwrap().status, Status::Paused);
+        } else {
+            assert!(failed_with(&mut rx, &id).await.contains("expired"));
+        }
+    }
+    core.shutdown().await;
+}

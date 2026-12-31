@@ -9,7 +9,7 @@ import { api, inTauri } from "../lib/api";
 import { useThrottledStore } from "../lib/asleep";
 import { formatBytes, formatDuration, formatSpeed } from "../lib/format";
 import { t, tr } from "../lib/i18n";
-import { canPause, connectionsUnknown, formatPct, progressOf, statusView, toggledSpeedLimit } from "../lib/present";
+import { canPause, connectionsUnknown, formatPct, progressOf, linkStepOf, linkStepText, statusView, toggledSpeedLimit } from "../lib/present";
 import { useApp } from "../lib/store";
 import { attempt } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
@@ -39,7 +39,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
     writeJson(PANEL_KEY, kind, on ? "speed" : "connections");
   };
   // The state and an error banner change how tall the content is: fit the window again.
-  const shape = `${useApp((s) => s.progress[id]?.status ?? s.items[id]?.status)}|${!!item?.error}`;
+  const shape = `${useApp((s) => s.progress[id]?.status ?? s.items[id]?.status)}|${!!item?.error}|${!!item?.linkStep}`;
   useFitDetails(kind, fewer, !!item, shape);
 
   if (!item)
@@ -55,6 +55,7 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
   const sv = statusView(item, progress);
   const p = progressOf(item, progress);
   const status = progress?.status ?? item.status;
+  const linkStep = linkStepOf(item, progress);
   const segments = details?.segments ?? [];
   const active = segments.filter((s) => s.state === "active" && s.pos < s.end).length;
   const unknown = connectionsUnknown(item.kind, status, details?.segments);
@@ -184,6 +185,18 @@ export default function DetailsWindow({ id, simple }: { id: string; simple?: boo
             <span>{t("File map")}</span>
             {isTorrent ? <PieceMap pieces={pieces} /> : <FileMap segments={segments} size={item.size ?? 0} unit={unit} />}
             <span className="tnum">{isTorrent ? (pieces ? t("Pieces {done} / {total}", { done: pieces.done, total: pieces.total }) : "—") : unknown ? "—" : t("{count} segments", { count: segments.length })}</span>
+          </div>
+        )}
+        {linkStep && (
+          <div className="linkstep" role="status">
+            <b>{t("Getting a new link")}</b>
+            <div className="linkstep__bar" role="progressbar" aria-label={t("Getting a new link")} aria-valuemin={0} aria-valuemax={3} aria-valuenow={linkStep}>
+              {[1, 2, 3].map((n) => (
+                <ProgressBar key={n} value={n < linkStep ? 1 : n === linkStep ? null : 0} state={n < linkStep ? "completed" : n === linkStep ? "active" : "queued"} />
+              ))}
+            </div>
+            <span>{linkStepText(linkStep)}</span>
+            <span className="muted">{t("What is already downloaded is kept.")}</span>
           </div>
         )}
         {status === "failed" && item.error && (

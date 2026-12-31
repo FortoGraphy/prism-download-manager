@@ -410,3 +410,7 @@ html[data-window="main"][data-maximized] { --win-radius: 0px; }
 [dir="rtl"] :is(.name__t, .name__m) { direction: ltr; text-align: right; }
 /* Charts and the file map run left to right (time, position in the file). */
 .chart, .segbar { direction: ltr; }
+
+/* A new link for a download whose old one stopped working: three steps. */
+.linkstep { display: grid; gap: 6px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; background: rgb(var(--info-rgb) / 0.1); box-shadow: inset 0 0 0 1px rgb(var(--info-rgb) / 0.25); }
+.linkstep__bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

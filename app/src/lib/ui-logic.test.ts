@@ -163,6 +163,9 @@ describe("present", () => {
   });
   it("status and progress", () => {
     expect(statusView(item({ status: "failed", error: "403 Forbidden" })).detail).toBe("403 Forbidden");
+    // A new link is on its way: not a failure, and gone once the download runs.
+    expect(statusView(item({ status: "queued", linkStep: 2 }))).toMatchObject({ label: "2/3 · Getting a new link", tone: "info" });
+    expect(statusView(item({ status: "downloading", linkStep: 3 })).label).toBe("Downloading");
     expect(statusView(item(), { id: "a", status: "paused", downloaded: 1, speed: 0, connections: 0 }).label).toBe("Paused");
     expect(progressOf(item()).fraction).toBe(0.25);
     expect(progressOf(item({ size: null })).fraction).toBeNull();

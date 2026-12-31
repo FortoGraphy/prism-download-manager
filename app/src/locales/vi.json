@@ -1636,5 +1636,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism dùng yt-dlp tại {path} và không cập nhật nó",
   "All downloads with their state, or only their links": "Tất cả lượt tải xuống kèm trạng thái, hoặc chỉ các liên kết",
   "Everything (JSON)": "Tất cả (JSON)",
-  "Only the links (TXT)": "Chỉ các liên kết (TXT)"
+  "Only the links (TXT)": "Chỉ các liên kết (TXT)",
+  "Getting a new link": "Đang lấy liên kết mới",
+  "Step 1 of 3: Asking your browser": "Bước 1/3: Đang hỏi trình duyệt của bạn",
+  "Step 2 of 3: Your browser reads the video's page": "Bước 2/3: Trình duyệt đang đọc trang của video",
+  "Step 3 of 3: Going on with the new link": "Bước 3/3: Tiếp tục với liên kết mới",
+  "What is already downloaded is kept.": "Phần đã tải được giữ lại."
 }
