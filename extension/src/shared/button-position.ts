@@ -16,6 +16,8 @@ export const EDGE_MARGIN = 8;
 
 /** Gap in px between the button and the video's top edge when it sits above the video. */
 export const ABOVE_GAP = 6;
+/** Snap threshold (px) when dropping the button near an edge, corner, or midpoint. */
+export const SNAP_PX = 12;
 
 /** Largest distance accepted from storage; anything beyond is damaged data, not a place. */
 const MAX_DISTANCE = 20_000;
@@ -31,6 +33,8 @@ export interface ButtonSpot {
   x: number;
   fromBottom: boolean;
   y: number;
+  /** True when the spot was explicitly snapped/dropped so reloads keep it exact. */
+  exact?: boolean;
 }
 
 export interface SavedSpot extends ButtonSpot {
@@ -84,6 +88,16 @@ export function placeAt(spot: ButtonSpot, area: Area): { x: number; y: number } 
 }
 
 /** Keeps a w×h box inside the viewport (the margin yields when the box can't fit). */
+/** Snap a dropped button spot within `SNAP_PX` of edges, corners, or the horizontal/vertical midpoint. */
+export function snapSpot(spot: ButtonSpot, area: Area, snapPx = SNAP_PX): ButtonSpot {
+  if (spot.exact) return spot;
+  const w = Math.max(0, area.maxX - area.minX);
+  const h = Math.max(0, area.maxY - area.minY);
+  const x = spot.x <= snapPx ? 0 : w > 0 && Math.abs(spot.x - w / 2) <= snapPx ? Math.round(w / 2) : spot.x;
+  const y = spot.y <= snapPx ? 0 : h > 0 && Math.abs(spot.y - h / 2) <= snapPx ? Math.round(h / 2) : spot.y;
+  return { fromRight: spot.fromRight, x, fromBottom: spot.fromBottom, y, exact: true };
+}
+
 export function clampToViewport(x: number, y: number, w: number, h: number, vw: number, vh: number, margin = EDGE_MARGIN): { x: number; y: number } {
   const maxX = Math.max(margin, vw - w - margin);
   const maxY = Math.max(margin, vh - h - margin);
@@ -102,10 +116,10 @@ const usable = (host: string): boolean => host.length <= 253 && HOST.test(host);
 
 function spotOf(raw: unknown): SavedSpot | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  const { fromRight, x, fromBottom, y, at } = raw as Record<string, unknown>;
+  const { fromRight, x, fromBottom, y, at, exact } = raw as Record<string, unknown>;
   const distance = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= MAX_DISTANCE;
   if (typeof fromRight !== 'boolean' || typeof fromBottom !== 'boolean' || !distance(x) || !distance(y)) return undefined;
-  return { fromRight, x: Math.round(x), fromBottom, y: Math.round(y), at: typeof at === 'number' && Number.isFinite(at) ? at : 0 };
+  return { fromRight, x: Math.round(x), fromBottom, y: Math.round(y), ...(exact === true ? { exact: true } : {}), at: typeof at === 'number' && Number.isFinite(at) ? at : 0 };
 }
 
 /** Keeps the `MAX_SITES` moved most recently. */

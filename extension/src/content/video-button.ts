@@ -5,12 +5,13 @@ import { getLanguage, isRtl, t } from '../shared/i18n';
  * video sites, sniffed streams elsewhere.
  */
 import { sendInternal } from '../shared/api';
-import { type ButtonSpot, areaOn, clampToViewport, placeAt, sameSpot, spotAt } from '../shared/button-position';
+import { type ButtonSpot, areaOn, clampToViewport, placeAt, sameSpot, snapSpot, spotAt } from '../shared/button-position';
 import { type DeclaredVideoCandidate, parseDeclaredVideos } from '../shared/declared';
 import type { SubtitleItem } from '../shared/subtitles';
 import { icons, prismMark } from '../shared/icons';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
 import { adVideoUrl } from '../shared/media-guards';
+import { isPageDark } from '../shared/page-theme';
 import { isVideoSite } from '../shared/rules';
 import { collectMediaDeep, mediaFromComposedPath } from '../shared/shadow-media';
 import { bestTitle } from '../shared/titles';
@@ -29,6 +30,44 @@ const HIDE_DELAY = 900;
 /** Pointer travel in px before a press on the button becomes a move instead of a click. */
 const DRAG_SLOP = 4;
 const IS_YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
+const IS_DRIVE = /(^|\.)(?:drive|docs)\.google\.com$/.test(location.hostname);
+const DRIVE_IFRAME_SEL = "iframe.drive-viewer-video-iframe, iframe.drive-viewer-iframe, iframe.h3t5Od, iframe[src*='/viewer/main'], iframe[src*='youtube.googleapis.com'], iframe[src*='driveid='], iframe[src*='docid=']";
+
+function isInMiniplayer(el: Element): boolean {
+  for (let n: Element | null = el, i = 0; n && i < 24; i++) {
+    if (n.localName === 'ytd-miniplayer' || n.classList?.contains('ytp-player-minimized')) return true;
+    const root = n.getRootNode?.();
+    n = n.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return false;
+}
+
+function detectPageDark(el: Element): boolean {
+  try {
+    const meta = document.querySelector('meta[name="color-scheme"]')?.getAttribute('content') ?? undefined;
+    const schemes = [
+      getComputedStyle(document.documentElement).colorScheme,
+      document.body ? getComputedStyle(document.body).colorScheme : undefined,
+      meta,
+    ];
+    const r = el.getBoundingClientRect();
+    const ancestors: Array<{ backgroundColor?: string; color?: string }> = [];
+    for (let n: Element | null = el.parentElement ?? (el.getRootNode?.() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null); n; ) {
+      const isPage = n === document.documentElement || n === document.body;
+      const q = n.getBoundingClientRect();
+      if (isPage || q.width > r.width + 24 || q.height > r.height + 24) {
+        const s = getComputedStyle(n);
+        ancestors.push({ backgroundColor: s.backgroundColor, color: s.color });
+      }
+      const root = n.getRootNode?.();
+      n = n.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+    const sysDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
+    return isPageDark(schemes, ancestors, sysDark);
+  } catch {
+    return true;
+  }
+}
 
 /** yt-dlp's title unless it is only "Facebook video #<id>" or the like (#321), else the page's. */
 function titleOf(res: VideoOptionsResult | undefined, pageTitle: string): string {
@@ -118,6 +157,10 @@ function collectDomSubtitles(v: HTMLMediaElement | null): SubtitleItem[] {
 }
 
 function eligible(v: HTMLVideoElement, r: DOMRect, target?: Element | null): boolean {
+  if (IS_DRIVE && v.tagName === 'IFRAME') {
+    return r.width >= MIN_W && r.height >= MIN_H;
+  }
+  if (isInMiniplayer(v)) return false;
   const mediaSrc = v.currentSrc || v.getAttribute('src') || undefined;
   if (adVideoUrl(mediaSrc, location.href)) return false;
   const isAudio = v.tagName === 'AUDIO';
@@ -446,6 +489,9 @@ export class VideoButton {
   private scan(root: Document | ShadowRoot): void {
     const { media, roots } = collectMediaDeep(root);
     for (const v of media) this.trackMedia(v);
+    if (IS_DRIVE && typeof root.querySelectorAll === 'function') {
+      root.querySelectorAll<HTMLVideoElement>(DRIVE_IFRAME_SEL).forEach((fr) => this.trackMedia(fr));
+    }
     // Also discover hidden custom-player <audio> elements (e.g. Freesound waveform boxes).
     for (const scope of [root, ...roots]) {
       if (typeof scope.querySelectorAll !== 'function') continue;
@@ -620,7 +666,15 @@ export class VideoButton {
     setTimeout(() => {
       this.suppressClick = false;
     }, 60);
-    if (this.spot) this.moved?.(this.spot);
+    if (this.spot && this.current) {
+      const t = targetOf(this.current);
+      if (t) {
+        const area = areaOn(t.getBoundingClientRect(), this.controls.offsetWidth, this.controls.offsetHeight);
+        this.spot = snapSpot(this.spot, area);
+        this.position();
+      }
+      this.moved?.(this.spot);
+    }
   };
 
   /** Ends a move without keeping it as finished (the browser releases the capture after pointerup). */
@@ -735,6 +789,9 @@ export class VideoButton {
     // No reading of qualities until the menu is opened: a probe carries the user's cookies to
     // yt-dlp, and a session used outside the browser while merely hovering got accounts locked.
     this.resetPill();
+    const dark = detectPageDark(targetOf(v) ?? v);
+    this.wrap.classList.toggle('theme-dark', dark);
+    this.wrap.classList.toggle('theme-light', !dark);
     this.position();
   }
 
@@ -987,7 +1044,19 @@ export class VideoButton {
       ['audio', t('audioOnly')],
       ['stream', own ? t('otherStreams') : t('streamsOnPage')],
     ];
+    const hasVideo = res.options.some((o) => o.group === 'video' || o.group === 'element');
+    const hasAudio = res.options.some((o) => o.group === 'audio');
+    const heights = [...new Set(res.options.map((o) => (/(\d{3,4}p)/i.exec(o.label)?.[1] ?? '').toLowerCase()).filter(Boolean))];
+    const showFilters = (hasVideo && hasAudio) || heights.length >= 2;
     let html = head;
+    if (showFilters) {
+      html += '<div class="filters" role="tablist">';
+      html += `<button class="fbtn on" data-fg="all">All</button>`;
+      if (hasVideo) html += `<button class="fbtn" data-fg="video">${t('video')}</button>`;
+      if (hasAudio) html += `<button class="fbtn" data-fg="audio">${t('audioOnly')}</button>`;
+      for (const h of heights.slice(0, 5)) html += `<button class="fbtn" data-fh="${esc(h)}">${esc(h)}</button>`;
+      html += '</div>';
+    }
     if (res.notice) html += `<div class="note">${esc(res.notice)}</div>`;
     if (!res.options.length) {
       html += `<div class="empty">${t('noStreams')}</div>`;
@@ -996,12 +1065,13 @@ export class VideoButton {
     for (const [g, label] of groups) {
       const items = res.options.filter((o) => o.group === g);
       if (!items.length) continue;
-      if (res.source === 'probe' || g === 'stream' || g === 'element') html += `<div class="group">${label}</div>`;
+      if (res.source === 'probe' || g === 'stream' || g === 'element') html += `<div class="group" data-group="${g}">${label}</div>`;
       for (const o of items) {
         const ic = g === 'audio' ? icons.audio(18) : g === 'stream' ? icons.stream(18) : icons.film(18);
+        const hTag = (/(\d{3,4}p)/i.exec(o.label)?.[1] ?? '').toLowerCase();
         rendered.push(o);
         const drmAttr = o.drm ? ' disabled aria-disabled="true"' : '';
-        html += `<button class="item" role="menuitem"${drmAttr}><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}${o.drm ? ' (DRM)' : ''}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
+        html += `<button class="item" role="menuitem" data-group="${g}" data-h="${esc(hTag)}"${drmAttr}><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}${o.drm ? ' (DRM)' : ''}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
       }
     }
     const subs = res.subtitles ?? [];
@@ -1013,6 +1083,38 @@ export class VideoButton {
       }
     }
     this.menu.innerHTML = html;
+    if (showFilters) {
+      let activeGroup = 'all';
+      let activeHeight = '';
+      const applyFilter = () => {
+        this.menu.querySelectorAll<HTMLButtonElement>('.item:not(.sub-item)').forEach((b) => {
+          const g = b.dataset.group ?? '';
+          const h = b.dataset.h ?? '';
+          const gOk = activeGroup === 'all' || (activeGroup === 'video' ? g === 'video' || g === 'element' || g === 'stream' : g === activeGroup);
+          const hOk = !activeHeight || h === activeHeight;
+          b.hidden = !(gOk && hOk);
+        });
+        this.menu.querySelectorAll<HTMLElement>('.group[data-group]').forEach((hdr) => {
+          const g = hdr.dataset.group;
+          hdr.hidden = ![...this.menu.querySelectorAll<HTMLButtonElement>(`.item[data-group="${g}"]`)].some((b) => !b.hidden);
+        });
+      };
+      this.menu.querySelectorAll<HTMLButtonElement>('.fbtn').forEach((fb) => {
+        fb.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (fb.dataset.fg) {
+            activeGroup = fb.dataset.fg;
+            activeHeight = '';
+          } else if (fb.dataset.fh) {
+            activeHeight = activeHeight === fb.dataset.fh ? '' : fb.dataset.fh;
+          }
+          this.menu.querySelectorAll<HTMLButtonElement>('.fbtn').forEach((x) => {
+            x.classList.toggle('on', (x.dataset.fg && x.dataset.fg === activeGroup) || (Boolean(x.dataset.fh) && x.dataset.fh === activeHeight));
+          });
+          applyFilter();
+        });
+      });
+    }
     this.menu.querySelectorAll<HTMLButtonElement>('.item:not(.sub-item)').forEach((btn, idx) => {
       const opt = rendered[idx];
       btn.addEventListener('click', (e) => {

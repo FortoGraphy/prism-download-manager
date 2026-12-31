@@ -192,6 +192,49 @@ export function decideCapture(c: CaptureCandidate, s: CaptureSettings, ctx: Capt
 }
 
 /** Filename from a Content-Disposition header (RFC 6266, incl. filename*=UTF-8''...). */
+function decodeWordBytes(charset: string, kind: string, payload: string): string | null {
+  try {
+    let bytes: Uint8Array;
+    if (kind.toUpperCase() === 'B') {
+      const bin = atob(payload);
+      bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+    } else {
+      const qp = payload.replace(/_/g, ' ');
+      const out: number[] = [];
+      for (let i = 0; i < qp.length; i++) {
+        if (qp[i] === '=' && /^[0-9a-f]{2}$/i.test(qp.slice(i + 1, i + 3))) {
+          out.push(parseInt(qp.slice(i + 1, i + 3), 16));
+          i += 2;
+        } else {
+          out.push(qp.charCodeAt(i) & 0xff);
+        }
+      }
+      bytes = Uint8Array.from(out);
+    }
+    return new TextDecoder(charset.trim()).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+/** Decode RFC 2047 encoded-words (`=?UTF-8?B?...?=` / `=?UTF-8?Q?...?=`). */
+export function decodeEncodedWords(value: string): string {
+  const re = /=\?([^?\s]+)\?([bq])\?([^?\s]*)\?=/gi;
+  let out = '';
+  let at = 0;
+  let matched = false;
+  for (let m: RegExpExecArray | null; (m = re.exec(value)); ) {
+    const decoded = decodeWordBytes(m[1]!, m[2]!, m[3]!);
+    if (decoded === null) return value;
+    const between = value.slice(at, m.index);
+    out += matched && /^\s*$/.test(between) ? '' : between;
+    out += decoded;
+    at = m.index + m[0].length;
+    matched = true;
+  }
+  return matched ? out + value.slice(at) : value;
+}
+
 export function filenameFromContentDisposition(header: string | undefined): string | undefined {
   if (!header) return undefined;
   const star = /filename\*\s*=\s*([^;]+)/i.exec(header);
@@ -205,7 +248,7 @@ export function filenameFromContentDisposition(header: string | undefined): stri
     }
   }
   const plain = /filename\s*=\s*("((?:[^"\\]|\\.)*)"|[^;]+)/i.exec(header);
-  if (plain) return (plain[2] ?? plain[1]!).replace(/\\(.)/g, '$1').trim();
+  if (plain) return decodeEncodedWords((plain[2] ?? plain[1]!).replace(/\\(.)/g, '$1').trim());
   return undefined;
 }
 

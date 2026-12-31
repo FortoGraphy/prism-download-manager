@@ -1,4 +1,5 @@
 import { pickBestDeclared } from '../shared/declared';
+import { dedupeResignedLoads } from '../shared/media-match';
 import { t } from '../shared/i18n';
 /** Floating video button + popup media actions. */
 import type { NativeError } from '../shared/correlator';
@@ -73,7 +74,7 @@ async function expandStream(
         // Opening the menu is not picking this stream: no SameSite=Strict cookie cross-site.
         cookies: await cookieHeaderFor(m.url, incognito, m.sentCookie, {
           initiator: m.frameUrl ?? m.headers?.Referer,
-        }),
+        }, pageUrl),
         pageUrl,
         userAgent: userAgent(),
       },
@@ -270,9 +271,9 @@ export async function videoOptions(
     }
   }
 
-  const rest = media
-    .filter((m) => !ownKeys.has(m.key))
-    .sort((a, b) => rank(a) - rank(b) || (b.size ?? 0) - (a.size ?? 0));
+  const rest = dedupeResignedLoads(media.filter((m) => !ownKeys.has(m.key))).sort(
+    (a, b) => rank(a) - rank(b) || (b.size ?? 0) - (a.size ?? 0),
+  );
 
   let budget = EXPAND_MAX;
   const entries = (m: MediaItem, group: VideoOption['group']) =>
@@ -318,7 +319,7 @@ export async function sendVideo(
         pageUrl,
         title,
         streams: option.stream ? [option.stream] : [],
-        cookies: option.stream ? await cookieHeaderFor(option.stream.url, incognito, sentCookie) : '',
+        cookies: option.stream ? await cookieHeaderFor(option.stream.url, incognito, sentCookie, undefined, pageUrl) : '',
         userAgent: userAgent(),
         incognito,
       };
@@ -360,7 +361,7 @@ export async function downloadSubtitle(
     filename: `${safeStem}${lang}.${ext}`,
     ...(sub.referer || pageUrl ? { referrer: sub.referer || pageUrl } : {}),
     ...(Object.keys(headers).length ? { headers } : {}),
-    cookies: await cookieHeaderFor(sub.url, incognito),
+    cookies: await cookieHeaderFor(sub.url, incognito, undefined, undefined, sub.referer || pageUrl),
     userAgent: userAgent(),
     incognito,
     source: 'popup',

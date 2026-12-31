@@ -4,6 +4,8 @@ export interface CookieLike {
   path?: string;
   /** As `cookies.getAll` reports it: "strict", "lax", "no_restriction" or "unspecified". */
   sameSite?: string;
+  /** CHIPS partition key when returned by `cookies.getAll({ partitionKey: {} })`. */
+  partitionKey?: { topLevelSite?: string };
 }
 
 /**
@@ -73,6 +75,26 @@ function sameSchemeAndHost(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+function sameTopLevelSite(pageUrl: string, topLevelSite: string): boolean {
+  try {
+    const ph = new URL(pageUrl).hostname.toLowerCase();
+    const sh = new URL(topLevelSite).hostname.toLowerCase();
+    return ph === sh || ph.endsWith(`.${sh}`) || sh.endsWith(`.${ph}`);
+  } catch {
+    return false;
+  }
+}
+
+/** Keep only partitioned (CHIPS) cookies belonging to any of `pageUrls`. */
+export function filterPartitionedCookies<T extends CookieLike>(cookies: T[], pageUrls: Array<string | undefined>): T[] {
+  const pages = pageUrls.filter((u): u is string => Boolean(u));
+  if (!pages.length) return [];
+  return cookies.filter((c) => {
+    const site = c.partitionKey?.topLevelSite;
+    return typeof site === 'string' && site.length > 0 && pages.some((p) => sameTopLevelSite(p, site));
+  });
 }
 
 export interface CookieStoreLike {

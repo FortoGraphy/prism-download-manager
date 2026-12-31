@@ -1,5 +1,5 @@
 import { IS_FIREFOX, api } from '../shared/api';
-import { buildCookieHeader, mergeCookieHeaders, pickCookieStoreId, storeCookiesToAdd } from '../shared/cookies';
+import { buildCookieHeader, filterPartitionedCookies, mergeCookieHeaders, pickCookieStoreId, storeCookiesToAdd } from '../shared/cookies';
 import type { BrowserName } from '../shared/protocol';
 import { locksAccount } from '../shared/rules';
 import { getConnection } from './state';
@@ -46,7 +46,7 @@ export function actionTimeout(): number {
  * menus, the video button and the popup act on the user's own click and keep the full store.
  * A site that locks accounts (`ACCOUNT_LOCK_SITES`) gets no cookies at all, not even the browser's own.
  */
-export async function cookieHeaderFor(url: string, incognito: boolean, sent?: string, capture?: { initiator: string | undefined }): Promise<string> {
+export async function cookieHeaderFor(url: string, incognito: boolean, sent?: string, capture?: { initiator: string | undefined }, pageUrl?: string): Promise<string> {
   if (locksAccount(url)) return '';
   let fromStore = '';
   try {
@@ -58,7 +58,19 @@ export async function cookieHeaderFor(url: string, incognito: boolean, sent?: st
     const details: chrome.cookies.GetAllDetails = { url };
     if (storeId) details.storeId = storeId;
     const stored = await api.cookies.getAll(details);
-    fromStore = buildCookieHeader(capture ? storeCookiesToAdd(stored, url, sent, capture.initiator) : stored);
+    const merged = [...stored];
+    // Also include CHIPS partitioned cookies scoped to the page's top-level site.
+    const topSites = [pageUrl, capture?.initiator, url].filter(Boolean);
+    if (topSites.length) {
+      try {
+        const partDetails = { ...details, partitionKey: {} } as chrome.cookies.GetAllDetails;
+        const partRaw = (await api.cookies.getAll(partDetails)) as Array<chrome.cookies.Cookie & { partitionKey?: { topLevelSite?: string } }>;
+        merged.push(...filterPartitionedCookies(partRaw, topSites));
+      } catch {
+        /* Browser doesn't support partitionKey queries */
+      }
+    }
+    fromStore = buildCookieHeader(capture ? storeCookiesToAdd(merged, url, sent, capture.initiator) : merged);
   } catch (e) {
     console.debug('[prism] cookies.getAll failed', e);
   }

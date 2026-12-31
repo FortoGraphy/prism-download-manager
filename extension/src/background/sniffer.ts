@@ -26,6 +26,7 @@ import {
   streamRowCount,
   totalSize,
 } from '../shared/media';
+import { dedupeResignedLoads, pickPlayedMedia } from '../shared/media-match';
 import { type PlayerHint, parseMp4Head, scoreMp4Match } from '../shared/mp4';
 import { isExcluded, locksAccount } from '../shared/rules';
 import { type SubtitleItem, inferSubtitleMeta, isSubtitleResponse } from '../shared/subtitles';
@@ -183,8 +184,9 @@ export async function matchRangedForPlayer(
   pageUrl?: string,
   frameId?: number,
 ): Promise<MediaItem | undefined> {
-  const entries = (rangedByTab.get(tabId) ?? [])
-    .filter((e) => (player.isAudio ? e.kind === 'audio' : e.kind === 'video'))
+  const entries = dedupeResignedLoads(
+    (rangedByTab.get(tabId) ?? []).filter((e) => (player.isAudio ? e.kind === 'audio' : e.kind === 'video')),
+  )
     .slice()
     .sort((a, b) => {
       if (frameId !== undefined) {
@@ -196,25 +198,23 @@ export async function matchRangedForPlayer(
     })
     .slice(0, 8);
   if (!entries.length) return undefined;
-
-  let best: { entry: RangedEntry; score: number; height: number; duration: number } | undefined;
-
+  const matched: Array<{ entry: RangedEntry; score: number; height: number; duration: number; url: string; kind: 'video' | 'audio'; ts: number; size: number; frameId: number }> = [];
   for (const entry of entries) {
     if (blockedFromActiveFetch(entry.url, entry.frameUrl ?? pageUrl)) continue;
-    // Non-MP4 audio fetched directly by JS (e.g. MP3/OGG blob player) matches audio elements directly.
     if (player.isAudio && !/mp4|m4a/i.test(entry.mime)) {
-      const score = 20;
-      if (!best || score > best.score) best = { entry, score, height: 0, duration: 0 };
+      matched.push({ entry, score: 20, height: 0, duration: 0, url: entry.url, kind: entry.kind, ts: entry.ts, size: entry.size, frameId: entry.frameId });
       continue;
     }
     const head = await parseMp4Head((start, len) => readRangeBytes(entry.url, start, len), entry.size);
     if (!head) continue;
     const score = scoreMp4Match(head, player);
-    if (score >= 0 && (!best || score > best.score)) {
-      best = { entry, score, height: head.height, duration: Math.round(head.duration) };
+    if (score >= 0) {
+      matched.push({ entry, score, height: head.height, duration: Math.round(head.duration), url: entry.url, kind: entry.kind, ts: entry.ts, size: entry.size, frameId: entry.frameId });
     }
   }
-
+  if (!matched.length) return undefined;
+  const chosen = pickPlayedMedia(matched, { ...player, frameId });
+  const best = chosen.pick ?? (chosen.several ? undefined : matched.sort((a, b) => b.score - a.score)[0]);
   if (!best) return undefined;
   const e = best.entry;
   return {
