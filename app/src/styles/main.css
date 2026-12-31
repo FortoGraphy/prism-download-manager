@@ -347,6 +347,22 @@
 .pane__map .segbar { flex: 1; height: 6px; border-radius: 3px; }
 .pane__speed { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
 .pane__speed .sstats { grid-template-columns: 1fr 1fr; }
+/* A torrent's files: folder tree with progress and priority. */
+.ctfiles { position: relative; margin: -4px 0; }
+.ctfile { position: absolute; inset-inline: 0; top: 0; height: 32px; display: grid; grid-template-columns: 16px 16px minmax(80px, 1fr) 72px minmax(60px, 180px) 38px 148px; gap: 10px; align-items: center; font-size: 12.5px; border-radius: 6px; }
+.ctfile:hover { background: var(--state-hover); }
+.ctfile[data-skip="true"] > :not(.ctfile__prio, .trow__twist) { opacity: 0.5; }
+.ctfile__size, .ctfile__pct { text-align: end; color: var(--text-tertiary); font-size: 12px; white-space: nowrap; }
+.ctfile__prio { height: 26px; font-size: 12px; }
+/* A torrent's pieces: data-level 0 (missing) to 4 (in). */
+.tpieces { display: grid; gap: 10px; }
+.tpieces__head { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 12px; color: var(--text-secondary); }
+.tgrid { direction: ltr; display: grid; grid-template-columns: repeat(auto-fill, 10px); gap: 3px; }
+.tgrid > i { height: 10px; border-radius: 2px; background: var(--track-bg); }
+.tgrid > i[data-level="1"] { background: rgb(var(--accent-rgb) / 0.3); }
+.tgrid > i[data-level="2"] { background: rgb(var(--accent-rgb) / 0.5); }
+.tgrid > i[data-level="3"] { background: rgb(var(--accent-rgb) / 0.7); }
+.tgrid > i[data-level="4"] { background: var(--accent); }
 .pane .kv { grid-template-columns: 1fr 1fr; column-gap: 28px; }
 
 /* ---- status bar (glass over the list) ------------------------------------------- */

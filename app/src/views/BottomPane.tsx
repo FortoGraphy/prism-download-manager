@@ -10,22 +10,26 @@ import { fullPath } from "../lib/paths";
 import { connectionsUnknown, displayName, progressOf, statusView } from "../lib/present";
 import { Ring } from "../lib/ring";
 import { useApp, useCategoriesShown } from "../lib/store";
+import { activeTab, type PaneTab, paneTabs } from "../lib/torrent";
 import type { ItemDetails } from "../lib/types";
 import { openUrl } from "../lib/links";
 import { attempt, useUi } from "../lib/ui";
 import { formatRange, ltr } from "../lib/videoPart";
 import { copyText } from "../lib/win";
+import { FilesTab, PiecesTab } from "./TorrentTabs";
 
-const TABS = [
-  { id: "connections", label: tk("Connections") },
-  { id: "speed", label: tk("Speed") },
-  { id: "info", label: tk("Info") },
-] as const;
+const TABS: Record<PaneTab, string> = {
+  files: tk("Files"),
+  pieces: tk("Pieces"),
+  connections: tk("Connections"),
+  speed: tk("Speed"),
+  info: tk("Info"),
+};
 
 /** Collapsible pane under the list showing the focused download (C-style engineering view). */
 export function BottomPane() {
   const open = useUi((s) => s.bottomOpen);
-  const tab = useUi((s) => s.bottomTab);
+  const picked = useUi((s) => s.bottomTab);
   const height = useUi((s) => s.bottomHeight);
   const focus = useApp((s) => s.selection[s.selection.length - 1] ?? null);
   const item = useApp((s) => (focus ? s.items[focus] : undefined));
@@ -49,13 +53,14 @@ export function BottomPane() {
 
   // The pane only appears for a selection; with nothing selected the list gets the room.
   if (!open || !item) return null;
+  const tab = activeTab(item.kind, picked);
   return (
     <section className="pane" aria-label={t("Selected download")}>
       <div className="pane__resize" onPointerDown={startResize} aria-hidden="true" />
       <div className="pane__tabs" role="tablist">
-        {TABS.map((x) => (
-          <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} className={`pane__tab${tab === x.id ? " on" : ""}`} onClick={() => useUi.getState().setBottom({ bottomTab: x.id })}>
-            {x.id === "connections" && item.kind === "torrent" ? t("Peers") : t(x.label)}
+        {paneTabs(item.kind).map((x) => (
+          <button key={x} type="button" role="tab" aria-selected={tab === x} className={`pane__tab${tab === x ? " on" : ""}`} onClick={() => useUi.getState().setBottom({ bottomTab: x })}>
+            {x === "connections" && item.kind === "torrent" ? t("Peers") : t(TABS[x])}
           </button>
         ))}
         <span className="spacer" />
@@ -74,7 +79,11 @@ export function BottomPane() {
         <IconButton icon="chevron-down" size={15} label={t("Hide pane")} onClick={() => useUi.getState().setBottom({ bottomOpen: false })} />
       </div>
       <div className="pane__body">
-        {tab === "connections" ? (
+        {tab === "files" ? (
+          <FilesTab key={item.id} item={item} />
+        ) : tab === "pieces" ? (
+          <PiecesTab key={item.id} item={item} />
+        ) : tab === "connections" ? (
           <ConnectionsTab details={details} done={item.status === "completed"} />
         ) : tab === "speed" ? (
           <SpeedTab details={details} id={item.id} />

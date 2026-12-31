@@ -20,6 +20,8 @@ import type {
   Statistics,
   SniffedStream,
   StartMode,
+  TorrentContents,
+  TorrentPriority,
   VideoCapture,
   ZipFile,
   VideoSection,
@@ -229,6 +231,9 @@ export const api = {
   readTorrentFile: (path: string) => invoke<TorrentSource>("read_torrent_file", { path }),
   torrentFiles: (id: string) => invoke<{ meta: TorrentMeta; selected: number[] }>("torrent_files", { id }),
   setTorrentFiles: (id: string, files: number[]) => invoke<void>("set_torrent_files", { id, files }),
+  torrentContents: (id: string) => invoke<TorrentContents>("torrent_contents", { id }),
+  /** `files`: indexes. "skip" is the same as not picking them. */
+  setTorrentPriority: (id: string, files: number[], priority: TorrentPriority) => invoke<void>("set_torrent_priority", { id, files, priority }),
   hfContext: () => invoke<HfContext>("hf_context"),
   /** Rejects with a code: `hf:notFound`, `hf:needsToken`, `hf:badToken`, `hf:gated`, `hf:rateLimited`, `hf:server`, `hf:network`. */
   hfRepo: (input: string) => invoke<HfRepo>("hf_repo", { input }),

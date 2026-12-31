@@ -11,7 +11,7 @@ members = [
   "app/src-tauri",
 ]
 # Patched third-party crates (see their Cargo.toml), built as dependencies only.
-exclude = ["vendor/drag", "vendor/unrar"]
+exclude = ["vendor/drag", "vendor/librqbit", "vendor/unrar"]
 
 [workspace.package]
 version = "1.4.6"
@@ -58,5 +58,7 @@ opt-level = 2
 [patch.crates-io]
 # Dragging files from network shares on Windows (#245): drag-rs pull request #101.
 drag = { path = "vendor/drag" }
+# The order of a torrent's files can be set: rqbit pull request #762.
+librqbit = { path = "vendor/librqbit" }
 # Split RAR archives: no read past the end of the next part's name (see its Cargo.toml).
 unrar = { path = "vendor/unrar" }

@@ -117,6 +117,7 @@ export function Select<T extends string | number>({
   label,
   className,
   width,
+  fallback,
 }: {
   value: T;
   options: SelectOption<T>[];
@@ -125,6 +126,8 @@ export function Select<T extends string | number>({
   label: string;
   className?: string;
   width?: number;
+  /** Shown for a value that is none of the options. */
+  fallback?: string;
 }) {
   const cur = options.find((o) => o.value === value);
   const open = (el: HTMLElement) =>
@@ -148,7 +151,7 @@ export function Select<T extends string | number>({
       }}
     >
       {(cur?.icon ?? icon) && <Icon name={(cur?.icon ?? icon)!} size={15} />}
-      <span className="input__value">{cur?.label ?? String(value)}</span>
+      <span className="input__value">{cur?.label ?? fallback ?? String(value)}</span>
       <Icon name="chevrons-up-down" size={14} />
     </button>
   );

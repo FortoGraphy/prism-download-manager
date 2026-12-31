@@ -13,6 +13,15 @@
   "Peers": "用户",
   "No peers connected yet.": "尚未连接任何用户。",
   "Pieces {done} / {total}": "分块 {done} / {total}",
+  "Pieces": "分块",
+  "High priority": "高优先级",
+  "Normal priority": "普通优先级",
+  "Low priority": "低优先级",
+  "Mixed": "混合",
+  "Priority of {name}": "{name} 的优先级",
+  "Piece size": "分块大小",
+  "Pieces per square": "每格分块数",
+  "Download complete — all pieces are in.": "下载完成 — 所有分块均已获取。",
   "Segment {number}": "分段 {number}",
   "+ {count} more connections": {
     "other": "+ 另外 {count} 个连接"

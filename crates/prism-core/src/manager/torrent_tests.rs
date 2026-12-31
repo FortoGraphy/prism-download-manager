@@ -2,6 +2,7 @@
 //! test needs is on disk already (or isn't, and the torrent waits).
 
 use super::*;
+use jobs::TorrentPriority;
 use prism_torrent::{TorrentEngine, TorrentSource};
 use sha1::{Digest, Sha1};
 use std::time::Duration;
@@ -427,5 +428,104 @@ async fn a_torrent_whose_names_are_taken_gets_its_own_folder() {
     let single = s.add(&single, "single.bin", None);
     s.until("single", placed(&single)).await;
     assert!(!jobs::torrent_flat(&s.core.item(&single).unwrap()));
+    s.core.shutdown().await;
+}
+
+fn priorities(core: &Core, id: &str) -> Vec<TorrentPriority> {
+    let files = core.torrent_contents(id).unwrap().files;
+    files.iter().map(|f| f.priority).collect()
+}
+
+/// The priorities of a torrent's files are kept with the download, reach the session and are
+/// handed over again when it resumes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_files_of_a_torrent_have_priorities() {
+    use TorrentPriority::*;
+    let s = Setup::new().await;
+    let (a, b) = (contents(41, 2 * PIECE), contents(42, PIECE));
+    let source = torrent(
+        "series",
+        &[
+            ("a.bin", a.clone()),
+            ("b.bin", b),
+            ("c.bin", contents(43, PIECE)),
+            ("d.bin", contents(44, PIECE)),
+        ],
+    );
+    let hash = source.info_hash().unwrap();
+    s.write("series/a.bin", &a);
+    let id = s.add(&source, "series", None);
+    s.until("not running", |c| received(c, &id) == a.len() as u64)
+        .await;
+    let now = s.core.torrent_contents(&id).unwrap();
+    let got: Vec<_> = now.files.iter().map(|f| f.downloaded).collect();
+    assert_eq!(got, [Some(a.len() as u64), Some(0), Some(0), Some(0)]);
+    assert_eq!((now.pieces.unwrap().total, now.files[0].size), (5, 32768));
+
+    let set = |files: Vec<usize>, p| s.core.set_torrent_priority(&id, files, p);
+    set(vec![3], High).await.unwrap();
+    set(vec![0], Low).await.unwrap();
+    assert_eq!(priorities(&s.core, &id), [Low, Normal, Normal, High]);
+    let order = || s.core.0.torrent.get().unwrap().file_order(&hash);
+    assert_eq!(order(), Some(vec![3, 1, 2, 0]));
+
+    // Two at the same moment: neither is lost.
+    let (x, y) = tokio::join!(set(vec![1], Skip), set(vec![2], Skip));
+    x.and(y).unwrap();
+    assert_eq!(priorities(&s.core, &id), [Low, Skip, Skip, High]);
+    assert_eq!(s.core.torrent_files(&id).await.unwrap().1, [0, 3]);
+
+    // At least one file stays, and only the torrent's own can be set.
+    assert!(set(vec![0, 1, 2, 3], Skip).await.is_err());
+    assert!(set(vec![4], High).await.is_err());
+    assert!(set(vec![], High).await.is_err());
+    assert_eq!(priorities(&s.core, &id), [Low, Skip, Skip, High]);
+
+    // The session forgets the order; a resumed download brings it back.
+    let ids = std::slice::from_ref(&id);
+    s.core.pause_items(ids);
+    s.until("not paused", |c| {
+        c.item(&id).unwrap().status == Status::Paused && !c.0.state.lock().jobs.contains_key(&id)
+    })
+    .await;
+    assert_eq!(
+        s.core.torrent_contents(&id).unwrap().files[0].downloaded,
+        Some(a.len() as u64),
+        "a paused torrent shows its files too"
+    );
+    let engine = s.core.0.torrent.get().unwrap();
+    engine.set_priorities(&hash, &[], &[]).unwrap();
+    assert_eq!(order(), None);
+    s.core.start_items(ids);
+    s.until("priorities not handed over", |_| {
+        order() == Some(vec![3, 1, 2, 0])
+    })
+    .await;
+    s.core.shutdown().await;
+}
+
+/// A finished torrent has left the session: its files are whole, the skipped ones aren't there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_finished_torrent_still_lists_its_files() {
+    let s = Setup::new().await;
+    let a = contents(51, PIECE);
+    let source = torrent("done", &[("a.bin", a.clone()), ("b.bin", contents(52, 9))]);
+    s.write("done/a.bin", &a);
+    let id = s.add(&source, "done", Some(vec![0]));
+    s.completed(&id).await;
+    let now = s.core.torrent_contents(&id).unwrap();
+    let got: Vec<_> = now
+        .files
+        .iter()
+        .map(|f| (f.downloaded, f.priority))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (Some(PIECE as u64), TorrentPriority::Normal),
+            (Some(0), TorrentPriority::Skip)
+        ]
+    );
+    assert!(now.pieces.is_none());
     s.core.shutdown().await;
 }

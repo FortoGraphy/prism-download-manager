@@ -5,7 +5,7 @@ use prism_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
 use prism_core::grabber::GrabberConfig;
 use prism_core::manager::{
     BatchDecision, Bootstrap, CaptureDecision, Core, ItemDetails, ItemPatch, NewItem, StartMode,
-    VideoDecision,
+    TorrentContents, TorrentPriority, VideoDecision,
 };
 use prism_core::model::*;
 use prism_core::settings::Settings;
@@ -299,6 +299,23 @@ pub async fn set_torrent_files(
     files: Vec<usize>,
 ) -> CmdResult<()> {
     core.set_torrent_files(&id, files)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn torrent_contents(core: State<'_, Core>, id: String) -> CmdResult<TorrentContents> {
+    core.torrent_contents(&id).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_torrent_priority(
+    core: State<'_, Core>,
+    id: String,
+    files: Vec<usize>,
+    priority: TorrentPriority,
+) -> CmdResult<()> {
+    core.set_torrent_priority(&id, files, priority)
         .await
         .map_err(|e| format!("{e:#}"))
 }

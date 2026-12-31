@@ -49,6 +49,38 @@ pub struct TorrentDetails {
     pub known: u32,
 }
 
+/// How soon a torrent's file is downloaded, next to its other files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TorrentPriority {
+    High,
+    Normal,
+    Low,
+    /// Not downloaded: the same as not picked in "Choose files".
+    Skip,
+}
+
+/// A torrent's files and pieces, for the tabs of the details pane.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentContents {
+    /// Empty until the torrent's metadata is in.
+    pub files: Vec<TorrentContentFile>,
+    /// None while the session doesn't have the torrent (finished) or still checks its data.
+    pub pieces: Option<prism_torrent::TorrentPieces>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentContentFile {
+    pub index: usize,
+    pub path: String,
+    pub size: u64,
+    /// None while it isn't known (the data on disk is being checked).
+    pub downloaded: Option<u64>,
+    pub priority: TorrentPriority,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerInfo {
@@ -61,6 +93,8 @@ pub struct PeerInfo {
 
 /// Runs of pieces in a torrent's file map.
 const PIECE_RUNS: usize = 160;
+/// Most squares in the piece grid of a torrent's contents.
+const PIECE_SQUARES: usize = 1200;
 
 pub(crate) struct JobOutcome {
     pub id: String,
@@ -594,6 +628,102 @@ fn only_files(spec: &serde_json::Value) -> Option<Vec<usize>> {
     spec.get("onlyFiles")
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
+}
+
+/// The files (indexes) of a torrent item to download first and last, as kept in its request.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct FilePriorities {
+    pub high: std::collections::BTreeSet<usize>,
+    pub low: std::collections::BTreeSet<usize>,
+}
+
+impl FilePriorities {
+    pub(crate) fn of(item: &DownloadItem) -> Self {
+        item.request
+            .as_ref()
+            .and_then(|r| r.get("priorities"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set(&mut self, files: &[usize], priority: TorrentPriority) {
+        for f in files {
+            self.high.remove(f);
+            self.low.remove(f);
+        }
+        match priority {
+            TorrentPriority::High => self.high.extend(files),
+            TorrentPriority::Low => self.low.extend(files),
+            TorrentPriority::Normal | TorrentPriority::Skip => {}
+        }
+    }
+}
+
+/// Hands the priorities kept with a torrent item to the session, which forgets them at its end.
+pub(crate) fn apply_priorities(core: &Core, id: &str, hash: &str) {
+    let (Some(engine), Some(item)) = (core.0.torrent.get(), core.item(id)) else {
+        return;
+    };
+    let p = FilePriorities::of(&item);
+    let (high, low): (Vec<_>, Vec<_>) = (p.high.into_iter().collect(), p.low.into_iter().collect());
+    if let Err(e) = engine.set_priorities(hash, &high, &low) {
+        tracing::warn!(id, "torrent file priorities: {e:#}");
+    }
+}
+
+/// A torrent item's files and pieces, from the session or, when that doesn't have the torrent,
+/// from what is known of it.
+pub(crate) fn torrent_contents(core: &Core, item: &DownloadItem) -> TorrentContents {
+    let hash = torrent_hash(item);
+    let running = core.0.torrent.get().zip(hash.as_deref());
+    let Some(meta) = running
+        .and_then(|(e, h)| e.meta(h))
+        .or_else(|| torrent_layout(item))
+    else {
+        return TorrentContents::default();
+    };
+    let picked = item.request.as_ref().and_then(only_files);
+    let picked: Option<std::collections::HashSet<usize>> = picked.map(|p| p.into_iter().collect());
+    let priorities = FilePriorities::of(item);
+    let done = running.and_then(|(e, h)| e.file_progress(h));
+    let files = meta
+        .files
+        .into_iter()
+        .map(|f| {
+            let priority = if picked.as_ref().is_some_and(|p| !p.contains(&f.index)) {
+                TorrentPriority::Skip
+            } else if priorities.high.contains(&f.index) {
+                TorrentPriority::High
+            } else if priorities.low.contains(&f.index) {
+                TorrentPriority::Low
+            } else {
+                TorrentPriority::Normal
+            };
+            let downloaded = if item.status == Status::Completed {
+                Some(if priority == TorrentPriority::Skip {
+                    0
+                } else {
+                    f.size
+                })
+            } else {
+                done.as_ref()
+                    .and_then(|d| d.get(f.index))
+                    .map(|d| (*d).min(f.size))
+            };
+            TorrentContentFile {
+                index: f.index,
+                path: f.path,
+                size: f.size,
+                downloaded,
+                priority,
+            }
+        })
+        .collect();
+    TorrentContents {
+        files,
+        pieces: running.and_then(|(e, h)| e.pieces(h, PIECE_SQUARES)),
+    }
 }
 
 pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
@@ -1961,6 +2091,7 @@ impl TorrentJob {
         let mut applied: Option<Option<Vec<usize>>> = None;
         let hash = match existing.filter(|h| engine.is_managed(h)) {
             Some(h) => {
+                apply_priorities(core, &item.id, &h);
                 engine.resume(&h).await?;
                 h
             }
@@ -2011,6 +2142,7 @@ impl TorrentJob {
                         obj.insert("infoHash".into(), serde_json::json!(h));
                     }
                 });
+                apply_priorities(core, &item.id, &h);
                 h
             }
         };

@@ -26,7 +26,7 @@ pub use extract::{
     ArchiveNote, ArchiveState, ExtractOutcome, archive_note, is_extractable, open_choice,
     opens_when_finished,
 };
-pub use jobs::ItemDetails;
+pub use jobs::{ItemDetails, TorrentContents, TorrentPriority};
 pub(crate) use jobs::{engine_config, http_preference, proxy_for};
 pub use peek::{PeekProblem, ZipFile};
 
@@ -155,6 +155,8 @@ pub(crate) struct Inner {
     pub ytdlp_checked: Mutex<Option<std::time::Instant>>,
     /// One `probe_video` per page at a time: a second request waits for the first's result.
     pub probe_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// One change of a torrent's file priorities at a time: each starts from the one before.
+    pub torrent_priorities: tokio::sync::Mutex<()>,
     /// Version the browser extension reported in its last hello, and how the browser installed
     /// it (`management.getSelf().installType`, sent since 1.0.7); kept across restarts in
     /// `extension-version` (version, then install type on a second line).
@@ -293,6 +295,7 @@ impl Core {
             ffmpeg_path: Mutex::new(None),
             ytdlp_checked: Mutex::new(None),
             probe_locks: Mutex::new(HashMap::new()),
+            torrent_priorities: tokio::sync::Mutex::new(()),
             ext_version: Mutex::new(ext_version),
             ext_install_type: Mutex::new(ext_install_type),
             media: Default::default(),

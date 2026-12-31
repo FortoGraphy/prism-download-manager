@@ -13,6 +13,15 @@
   "Peers": "ピア",
   "No peers connected yet.": "まだピアに接続していません。",
   "Pieces {done} / {total}": "ピース {done} / {total}",
+  "Pieces": "ピース",
+  "High priority": "優先度：高",
+  "Normal priority": "優先度：標準",
+  "Low priority": "優先度：低",
+  "Mixed": "混在",
+  "Priority of {name}": "{name} の優先度",
+  "Piece size": "ピースサイズ",
+  "Pieces per square": "1 マスあたりのピース数",
+  "Download complete — all pieces are in.": "ダウンロード完了 — すべてのピースが揃っています。",
   "Segment {number}": "セグメント {number}",
   "+ {count} more connections": {
     "other": "ほか {count} 接続"

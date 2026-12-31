@@ -13,6 +13,15 @@
   "Peers": "對等節點",
   "No peers connected yet.": "尚無已連線的節點。",
   "Pieces {done} / {total}": "區塊 {done} / {total}",
+  "Pieces": "區塊",
+  "High priority": "高優先順序",
+  "Normal priority": "一般優先順序",
+  "Low priority": "低優先順序",
+  "Mixed": "混合",
+  "Priority of {name}": "{name} 的優先順序",
+  "Piece size": "區塊大小",
+  "Pieces per square": "每格區塊數",
+  "Download complete — all pieces are in.": "下載完成 — 所有區塊都已取得。",
   "Segment {number}": "分段 {number}",
   "+ {count} more connections": {
     "other": "+ 其他 {count} 個連線"

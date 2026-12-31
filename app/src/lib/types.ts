@@ -122,6 +122,8 @@ export interface ItemDetails {
 export interface TorrentPieces {
   total: number;
   done: number;
+  /** Bytes per piece. */
+  pieceSize?: number;
   /** The pieces in equal runs, in order: the share (0..1) of each run downloaded. */
   map: number[];
 }
@@ -131,6 +133,25 @@ export interface PeerInfo {
   client?: string | null;
   downloaded: number;
   speed: number;
+}
+
+export type TorrentPriority = "high" | "normal" | "low" | "skip";
+
+export interface TorrentContentFile {
+  index: number;
+  path: string;
+  size: number;
+  /** Null while it isn't known (the data on disk is being checked). */
+  downloaded: number | null;
+  priority: TorrentPriority;
+}
+
+/** A torrent's files and pieces, for the tabs of the details pane. */
+export interface TorrentContents {
+  /** Empty until the torrent's metadata is in. */
+  files: TorrentContentFile[];
+  /** Null when the torrent is finished, or its data still being checked. */
+  pieces: TorrentPieces | null;
 }
 
 export interface TorrentDetails {
