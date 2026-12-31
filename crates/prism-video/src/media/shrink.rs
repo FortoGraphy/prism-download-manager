@@ -540,7 +540,7 @@ pub(crate) async fn shrink(
     };
     match res {
         Ok(size) => {
-            let path = finish_output(&tmp, out)?;
+            let path = finish_output(&tmp, out).await?;
             Ok(ShrinkOutcome { path, size })
         }
         Err(e) => {

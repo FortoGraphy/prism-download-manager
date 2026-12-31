@@ -799,7 +799,6 @@
   "Settings imported": "Nastavení importováno",
   "Backup": "Záloha",
   "Download list": "Seznam stahování",
-  "All downloads with their state, as JSON": "Všechna stahování s jejich stavem, ve formátu JSON",
   "Export…": "Exportovat…",
   "Import…": "Importovat…",
   "Settings": "Nastavení",
@@ -1698,5 +1697,16 @@
   "A proxy just for some sites": "Proxy jen pro některé weby",
   "List them in Settings › Proxy; everything else connects directly.": "Vypište je v Nastavení › Proxy. Všechno ostatní se připojí přímo.",
   "A tidier list": "Uklizenější seznam",
-  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné."
+  "Finished downloads can leave the list right away, in Settings › General.": "Dokončená stahování mohou ze seznamu hned zmizet. Najdete to v Nastavení › Obecné.",
+  "Draw without the graphics card": "Kreslit bez grafické karty",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Pro okna, která zůstávají prázdná nebo blikají, nebo když ovladač grafiky zabírá hodně paměti. Projeví se po restartu.",
+  "Restart Prism": "Restartovat Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism tohle okno nedokázal zobrazit. Stahování běží dál.",
+  "Prism is still starting…": "Prism se pořád spouští…",
+  "This takes longer than usual.": "Trvá to déle než obvykle.",
+  "Load it again": "Načíst znovu",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism používá yt-dlp z {path} a neaktualizuje ho",
+  "All downloads with their state, or only their links": "Všechna stahování i s jejich stavem, nebo jen odkazy",
+  "Everything (JSON)": "Všechno (JSON)",
+  "Only the links (TXT)": "Jen odkazy (TXT)"
 }

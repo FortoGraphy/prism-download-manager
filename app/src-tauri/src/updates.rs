@@ -153,7 +153,7 @@ async fn install_and_restart(
         if let Err(e) = update.install(bytes) {
             tracing::error!("installing the update failed: {e}");
         }
-        restart_with_window(app);
+        restart_with_window(app, |_| true);
     }
     #[cfg(not(windows))]
     {
@@ -164,7 +164,7 @@ async fn install_and_restart(
         #[cfg(target_os = "macos")]
         clear_quarantine().await;
         shutdown_for_restart(app).await;
-        restart_with_window(app);
+        restart_with_window(app, |_| true);
     }
 }
 
@@ -196,11 +196,12 @@ async fn clear_quarantine() {
 /// Starts the new version with its window open. The update was installed from the window, but a
 /// restart passes on this run's arguments, and a Prism that started at login has `--background`:
 /// on a Mac the new version then came up with only its Dock icon. Done on the main thread, as
-/// Tauri's own restart does (its tray icons must be dropped there).
-fn restart_with_window(app: &AppHandle) -> ! {
+/// Tauri's own restart does (its tray icons must be dropped there). `keep`: which of the other
+/// arguments are passed on.
+pub(crate) fn restart_with_window(app: &AppHandle, keep: fn(&std::ffi::OsStr) -> bool) -> ! {
     let mut env = app.env();
     env.args_os
-        .retain(|a| a != "--background" && a != "--minimized");
+        .retain(|a| a != "--background" && a != "--minimized" && keep(a));
     let handle = app.clone();
     let on_main = app.run_on_main_thread(move || {
         handle.cleanup_before_exit();
@@ -216,7 +217,7 @@ fn restart_with_window(app: &AppHandle) -> ! {
 }
 
 /// Checkpoint every download and remember what was running, so it continues after the restart.
-async fn shutdown_for_restart(app: &AppHandle) {
+pub(crate) async fn shutdown_for_restart(app: &AppHandle) {
     crate::QUITTING.store(true, Ordering::SeqCst);
     if let Some(core) = app.try_state::<Core>() {
         core.shutdown_for_restart().await;

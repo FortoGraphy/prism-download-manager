@@ -146,6 +146,11 @@ pub(crate) struct SegCtx {
     pub few_requests: AtomicBool,
     /// Lost connections written to the log so far (the first few say why, #550).
     pub noted_failures: AtomicU32,
+    /// Workers that had a working connection, lost it and are asking again. The server took them
+    /// before, so they count when a refusal says how many it takes at once (#550).
+    pub recovering: AtomicUsize,
+    /// Connections that went silent in the middle of a response.
+    pub stalled: AtomicU32,
 }
 
 impl SegCtx {

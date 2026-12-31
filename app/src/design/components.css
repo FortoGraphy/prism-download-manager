@@ -272,7 +272,7 @@
   content: ""; position: absolute; inset: 0;
   background: var(--c);
   transform-origin: left; transform: scaleX(var(--p));
-  transition: transform var(--dur-progress) linear;
+  transition: transform var(--dur-progress) steps(var(--progress-steps));
 }
 .piecebar__run { /* a torrent's run of pieces: --a/--b as above, --o = share downloaded */
   position: absolute; top: 0; bottom: 0;
@@ -287,6 +287,7 @@
   left: calc(var(--p) * 100% - 1px);
   background: #fff; opacity: 0.9;
   box-shadow: 0 0 6px 1px var(--c);
+  transition: left var(--dur-progress) steps(var(--progress-steps));
 }
 
 /* ---- Menus / popovers / tooltips --------------------------------------------- */

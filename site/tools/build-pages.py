@@ -66,6 +66,8 @@ ARTICLES = [
     ("guides/magnet-links", "Open magnet links", "What a magnet link is and how to download one."),
     ("guides/torrents-faster", "Make torrents download faster", "Seeds, ports and VPNs, and the tips that are myths."),
 ]
+# Built and in the sitemap, but left out of the link cards on the other pages.
+UNLISTED = ["best-open-source-download-managers"]
 HUB = ("guides", "Guides", "Every guide in one place.")
 PARENTS = {"guides": "Guides"}
 # Built too, but not linked from the "related" section: (source name, output path under site/)
@@ -384,7 +386,8 @@ def main():
         print("updated site/index.html (FAQ JSON-LD)")
     urls = [(BASE + "/", stamp(BASE + "/", new_index))]
 
-    builds = [(slug, f"{slug}/index.html") for slug, _, _ in PAGES + [HUB] + ARTICLES] + OTHER
+    builds = [(slug, f"{slug}/index.html") for slug, _, _ in PAGES + [HUB] + ARTICLES] \
+        + [(slug, f"{slug}/index.html") for slug in UNLISTED] + OTHER
     for name, out_rel in builds:
         meta, body = parse_source(read(os.path.join(SRC, *name.split("/")) + ".html"))
         meta["_src"] = name + ".html"

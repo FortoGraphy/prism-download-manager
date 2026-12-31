@@ -3,7 +3,7 @@
 import { actions } from "./actions";
 import { api } from "./api";
 import { t } from "./i18n";
-import { bytesToBase64, categoryForFiles, extractUrls } from "./present";
+import { bytesToBase64, categoryForFiles, extractUrls, linksInHtml } from "./present";
 import { useApp } from "./store";
 import { attempt, toast } from "./ui";
 
@@ -19,7 +19,9 @@ export async function handleDrop(dt: DataTransfer) {
     }
   }
   const text = dt.getData("text/uri-list") || dt.getData("text/plain");
-  const urls = extractUrls(text);
+  // A selection dragged from a page: its text is only what the links say (#576).
+  const linked = dt.getData("text/uri-list") ? [] : linksInHtml(dt.getData("text/html"));
+  const urls = [...new Set([...linked, ...extractUrls(text)])];
   if (urls.length === 1) await actions.addUrl(urls[0]);
   // The core opens the Download Links window for the batch itself (#37).
   else if (urls.length > 1) await attempt(api.batchFromText(urls.join("\n")), t("Could not add the links"));

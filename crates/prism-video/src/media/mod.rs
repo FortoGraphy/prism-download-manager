@@ -329,11 +329,18 @@ pub(crate) fn temp_output(out: &Path) -> PathBuf {
 }
 
 /// Give the finished temp file its name. A file that appeared under that name meanwhile is
-/// never overwritten: the result then gets the next free name.
-pub(crate) fn finish_output(tmp: &Path, out: &Path) -> Result<PathBuf> {
-    let dest = unique_path(out.to_path_buf(), |p| p.exists());
-    std::fs::rename(tmp, &dest)?;
-    Ok(dest)
+/// never overwritten: the result then gets the next free name. Blocks while another program holds
+/// the file; on an async thread use [`finish_output`].
+pub(crate) fn finish_output_now(tmp: &Path, out: &Path) -> Result<PathBuf> {
+    let name = || Some(unique_path(out.to_path_buf(), |p| p.exists()));
+    Ok(prism_engine::name_when_free(tmp, name)?)
+}
+
+pub(crate) async fn finish_output(tmp: &Path, out: &Path) -> Result<PathBuf> {
+    let (tmp, out) = (tmp.to_path_buf(), out.to_path_buf());
+    tokio::task::spawn_blocking(move || finish_output_now(&tmp, &out))
+        .await
+        .unwrap_or_else(|e| Err(std::io::Error::other(e).into()))
 }
 
 /// Progress of one tool run: a fraction when known.
