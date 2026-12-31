@@ -336,6 +336,23 @@ async fn expired_signed_redirect_target_falls_back_to_original_url() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_expired_link_teaches_no_connection_limit() {
+    // Its refusals come one connection after the other, as those of a server with a limit do.
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = request(
+        &srv.url("/expiring/a.mp4?size=32M&seed=3&throttle=1M&ttl_ms=900&ttl_status=403"),
+        dir.path(),
+        8,
+    );
+    req.max_request_size = Some(512 * 1024);
+    let e = engine();
+    let err = wait(&e.start(req, None, vec![]), 60).await.unwrap_err();
+    assert_eq!(err, EngineError::LinkExpired);
+    assert!(e.host_limits().is_empty(), "{:?}", e.host_limits());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_link_that_expires_in_minutes_is_read_in_one_request() {
     // #199: itch.io's signed links expire a minute after the click. The extra connections (and
     // the next requests of the first one) were refused, and the download stopped at 15%. Here

@@ -87,6 +87,8 @@ pub struct FileOptions {
     pub auth: AuthMode,
     /// For `/expiring/...` routes: lifetime of the URL after its first request (`ttl_ms=2000`).
     pub ttl: Option<Duration>,
+    /// The status it answers after that (`ttl_status=403`; 410 unless given).
+    pub ttl_status: u16,
     /// Serve the same bytes as this many uploads with their own ETags, chosen by connection
     /// (`copies=2`), like a CDN in front of two copies of a file.
     pub copies: u64,
@@ -118,6 +120,7 @@ impl Default for FileOptions {
             chunked: false,
             auth: AuthMode::None,
             ttl: None,
+            ttl_status: 410,
             copies: 1,
             content_md5: false,
             content_encoding: None,
@@ -169,6 +172,9 @@ impl FileOptions {
                         .max(1)
                 }
                 "md5" => self.content_md5 = parse_bool(v)?,
+                "ttl_status" => {
+                    self.ttl_status = v.parse().map_err(|_| format!("bad ttl_status {v:?}"))?
+                }
                 "ttl_ms" => {
                     self.ttl = Some(Duration::from_millis(
                         v.parse().map_err(|_| format!("bad ttl_ms {v:?}"))?,
