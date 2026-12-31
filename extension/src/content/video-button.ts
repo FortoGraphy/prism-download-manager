@@ -4,11 +4,12 @@ import { getLanguage, isRtl, t } from '../shared/i18n';
  * Clicking it lists qualities: app-resolved formats (probeVideo) on known
  * video sites, sniffed streams elsewhere.
  */
-import { sendInternal } from '../shared/api';
+import { api, sendInternal } from '../shared/api';
 import { type ButtonSpot, areaOn, clampToViewport, placeAt, sameSpot, spotAt } from '../shared/button-position';
 import { icons, prismMark } from '../shared/icons';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
 import { isVideoSite } from '../shared/rules';
+import { QUALITY_KEY, normalizeQuality, preferredOption } from '../shared/quality';
 import { bestTitle } from '../shared/titles';
 import type { ActionResult, VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { VideoButtonStyle } from '../shared/protocol';
@@ -25,6 +26,11 @@ const IS_YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
 /** yt-dlp's title unless it is only "Facebook video #<id>" or the like (#321), else the page's. */
 function titleOf(res: VideoOptionsResult | undefined, pageTitle: string): string {
   return bestTitle(res?.title, pageTitle) || res?.title || pageTitle;
+}
+
+async function preferredQuality(): Promise<number> {
+  const r = await api.storage.local.get(QUALITY_KEY).catch(() => ({}) as Record<string, unknown>);
+  return normalizeQuality(r[QUALITY_KEY]);
 }
 
 function esc(s: string): string {
@@ -400,7 +406,9 @@ export class VideoButton {
       e.preventDefault();
       e.stopPropagation();
       if (!e.isTrusted) return;
-      void this.toggleMenu();
+      // The arrow and Shift always show the choices.
+      const choose = e.shiftKey || (e.target instanceof Element && !!e.target.closest('.chev'));
+      void this.toggleMenu(!choose);
     });
     this.wrap.querySelector('.dismiss')!.addEventListener('click', (e) => {
       e.preventDefault();
@@ -764,7 +772,8 @@ export class VideoButton {
     this.pill.setAttribute('aria-expanded', 'false');
   }
 
-  private async toggleMenu(): Promise<void> {
+  /** `quick`: takes the user's preferred quality right away, when there is one and the video has it. */
+  private async toggleMenu(quick = false): Promise<void> {
     if (this.menuOpen) {
       this.closeMenu();
       return;
@@ -795,6 +804,9 @@ export class VideoButton {
     const res = await this.options();
     if (session !== this.menuSession) return;
     if (ctx.key !== this.context().key) return this.closeMenu();
+    const pick = quick && res ? preferredOption(res.options, await preferredQuality()) : undefined;
+    if (session !== this.menuSession) return;
+    if (res && pick) return this.choose(pick, titleOf(res, ctx.title), ctx.key, pick.formatId ? res.pageUrl : undefined);
     this.renderMenu(ctx.title, ctx.key, res);
   }
 

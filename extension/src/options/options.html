@@ -81,6 +81,19 @@
       </form>
 
       <section id="button-card" class="glass card">
+        <section class="field">
+          <label for="preferredQuality" data-i18n="preferredQuality">Quality for one click</label>
+          <p class="muted small" data-i18n="preferredQualityHint">One click on the video button takes this quality, or the next lower one, when the video offers a choice. The arrow on the button always shows the choices.</p>
+          <select id="preferredQuality">
+            <option value="0" data-i18n="qualityAsk">Show the choices</option>
+            <option value="2160">2160p</option>
+            <option value="1440">1440p</option>
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+            <option value="360">360p</option>
+          </select>
+        </section>
         <section class="field toggle">
           <div><label for="movableButton" data-i18n="movableButton">Let me move the video button</label><p class="muted small" data-i18n="movableButtonHint">Drag the button to where it doesn't cover the player's own controls. Prism remembers the place for each site.</p></div>
           <label class="switch"><input type="checkbox" id="movableButton" /><span></span></label>

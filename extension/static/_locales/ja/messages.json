@@ -135,6 +135,15 @@
   "smallButtonHint": {
     "message": "小さな丸い Prism アイコンを表示し、動画を隠す範囲を抑えます。"
   },
+  "preferredQuality": {
+    "message": "ワンクリック時の画質"
+  },
+  "preferredQualityHint": {
+    "message": "動画に選択肢がある場合、動画ボタンのワンクリックでこの画質、なければその次に低い画質を使います。ボタンの矢印を押すと常に選択肢を表示します。"
+  },
+  "qualityAsk": {
+    "message": "選択肢を表示"
+  },
   "movableButton": {
     "message": "動画ボタンを移動できるようにする"
   },

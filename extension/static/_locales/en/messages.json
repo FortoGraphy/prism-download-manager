@@ -135,6 +135,15 @@
   "smallButtonHint": {
     "message": "Just a round Prism icon, to cover less of the video."
   },
+  "preferredQuality": {
+    "message": "Quality for one click"
+  },
+  "preferredQualityHint": {
+    "message": "One click on the video button takes this quality, or the next lower one, when the video offers a choice. The arrow on the button always shows the choices."
+  },
+  "qualityAsk": {
+    "message": "Show the choices"
+  },
   "movableButton": {
     "message": "Let me move the video button"
   },
