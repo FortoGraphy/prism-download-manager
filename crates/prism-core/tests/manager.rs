@@ -1130,6 +1130,68 @@ async fn browser_downloads_only_a_browser_can_get_are_left_to_it() {
     core.shutdown().await;
 }
 
+/// A site that answers the browser but not Prism: the browser has the file running, so it keeps
+/// it. "Download with Prism" has no download of the browser's to keep and goes on as before.
+#[tokio::test]
+async fn a_browser_download_prism_gets_no_answer_for_is_left_to_the_browser() {
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/film.mkv", silent.local_addr().unwrap());
+    let site = tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((connection, _)) = silent.accept().await {
+            open.push(connection);
+        }
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let msg = |source: &str, wait: i64| {
+        serde_json::json!({
+            "id": "1", "type": "download", "url": url, "filename": "film.mkv", "fileSize": 3000000,
+            "method": "GET", "source": source, "deadline": prism_core::model::now_ms() + wait,
+        })
+    };
+    // Until the extension stops waiting, or the read timeout of the settings (5 s at least).
+    for (read_timeout, wait) in [(30, 3000), (1, 18_000)] {
+        core.update_settings(&serde_json::json!({"connection": {"readTimeoutSecs": read_timeout}}))
+            .unwrap();
+        let reply = core.handle(msg("capture", wait)).await;
+        assert_eq!(
+            (&reply["accepted"], &reply["reason"]),
+            (&false.into(), &"noAnswer".into()),
+            "{reply}"
+        );
+    }
+    assert!(core.bootstrap().items.is_empty(), "nothing added");
+
+    let reply = core.handle(msg("contextMenu", 18_000)).await;
+    assert_eq!(reply["accepted"], true, "{reply}");
+    site.abort();
+    core.shutdown().await;
+}
+
+/// A site that takes a few seconds to answer isn't left to the browser: Prism waits for it.
+#[tokio::test]
+async fn a_browser_download_from_a_slow_site_is_taken_over() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"general": {"showCaptureDialog": true}}))
+        .unwrap();
+    let reply = core
+        .handle(serde_json::json!({
+            "id": "1", "type": "download", "filename": "slow.zip", "method": "GET",
+            "url": server.url("/file/slow.zip?size=200000&seed=5&ttfb_ms=4000"),
+            "source": "capture", "deadline": prism_core::model::now_ms() + 18_000,
+        }))
+        .await;
+    assert_eq!(reply["accepted"], true, "{reply}");
+    let info = core
+        .pending_capture(reply["downloadId"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(info.size, Some(200_000));
+    core.shutdown().await;
+}
+
 /// #426: Firefox doesn't always tell the extension a download's size, so the app checks "Minimum
 /// size" too, once it has tried the link.
 #[tokio::test]
