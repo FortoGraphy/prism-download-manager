@@ -310,8 +310,40 @@ pub(crate) fn direct_stream_name(title: &str, url: &str, mime: Option<&str>) -> 
     name_stem(title).map(|stem| format!("{stem}.{}", media_ext(url, mime)))
 }
 
-/// Whether the server named the file (Content-Disposition), not Prism from its address.
+/// `9136_1440p.mp4`, `video-48213.mp4`, a hash: a site's number for a video, whose page has a
+/// title that says more.
+fn opaque_video_name(name: &str) -> bool {
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let stem = stem.trim().to_ascii_lowercase();
+    let sep = ['-', '_', ' ', '.'];
+    if ["remote_control", "videoplayback", "get_file"].contains(&stem.as_str()) {
+        return true;
+    }
+    let hex = stem.trim_matches('-');
+    if hex.len() >= 16 && hex.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return true;
+    }
+    let mut parts: Vec<&str> = stem.split(sep).filter(|p| !p.is_empty()).collect();
+    if parts.len() > 1 && ["video", "clip", "file"].contains(&parts[0]) {
+        parts.remove(0);
+    }
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    let quality = |p: &str| {
+        ["hd", "sd", "fhd", "uhd", "4k", "2k"].contains(&p)
+            || p.strip_suffix('p').is_some_and(digits)
+    };
+    if parts.len() > 1 && parts.last().is_some_and(|p| quality(p)) {
+        parts.pop();
+    }
+    !parts.is_empty() && parts.iter().all(|p| digits(p))
+}
+
+/// Whether the server named the file (Content-Disposition), not Prism from its address. A bare
+/// number or ID doesn't count as a name.
 fn server_named(probe: &jobs::ProbeResult, url: &str) -> bool {
+    if opaque_video_name(&probe.file_name) {
+        return false;
+    }
     let from_address = |u: &str| {
         prism_engine::Url::parse(u)
             .ok()
@@ -3039,6 +3071,31 @@ mod file_name_tests {
             &probe("Trailer (2026).mp4", url, Some("video/mp4")),
             url
         ));
+        // A number or an ID is no name when the page has a title.
+        for name in [
+            "9136.mp4",
+            "9136_1440p.mp4",
+            "video-48213_hd.mp4",
+            "remote_control.php",
+            "12a34bcdef1234567890abcdefabcdef1234.mp4",
+            "12345678-abcd-1234-9876-123456abcdef.mp4",
+        ] {
+            assert!(
+                !server_named(&probe(name, url, Some("video/mp4")), url),
+                "{name}"
+            );
+        }
+        for name in [
+            "Apollo 13.mp4",
+            "Trailer_1080p.mp4",
+            "2 Fast 2 Furious.mp4",
+            "e01.mp4",
+        ] {
+            assert!(
+                server_named(&probe(name, url, Some("video/mp4")), url),
+                "{name}"
+            );
+        }
         // Redirected: the name of the address it ended at isn't the server's either.
         let edge = "https://edge.example.com/abc.mp4";
         assert!(!server_named(&probe("abc.mp4", edge, None), url));
@@ -3783,8 +3840,10 @@ mod file_name_tests {
         let mp4 = server.url("/file/1080p.mp4?size=1000&type=video/mp4");
         let webm = server.url("/file/1080p.webm?size=1000&type=video/webm");
         let named = format!("{mp4}{cd}");
+        let numbered = format!("{mp4}&cd=attachment%3B%20filename%3D%229136_1440p.mp4%22");
         let cases = [
             (&mp4, "Big Buck Bunny.mp4"),
+            (&numbered, "Big Buck Bunny.mp4"),
             (&webm, "Big Buck Bunny.webm"),
             (&named, "Bunny (2008).mp4"),
         ];
