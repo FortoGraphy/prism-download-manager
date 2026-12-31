@@ -48,13 +48,14 @@ fn lookup(lang: &str, key: &str) -> Option<&'static str> {
         "hy" => 17,
         "pl" => 18,
         "zh-TW" => 19,
+        "uk" => 20,
         _ => return None,
     };
     Some(row[column])
 }
 
-/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali, Armenian, Polish, Traditional Chinese.
-const TEXTS: &[[&str; 20]] = &[
+/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali, Armenian, Polish, Traditional Chinese, Ukrainian.
+const TEXTS: &[[&str; 21]] = &[
     [
         "MP4 skipped. Original kept",
         "MP4 se nevytvořilo. Původní soubor zůstal",
@@ -76,6 +77,7 @@ const TEXTS: &[[&str; 20]] = &[
         "MP4-ը չստեղծվեց։ Բնօրինակը պահպանվել է",
         "Nie utworzono MP4. Oryginał zachowano",
         "未產生 MP4，已保留原始檔案",
+        "MP4 не створено. Оригінал збережено",
     ],
     [
         "MP4 saved. Could not remove original",
@@ -98,6 +100,7 @@ const TEXTS: &[[&str; 20]] = &[
         "MP4-ը պահվեց։ Չհաջողվեց հեռացնել բնօրինակը",
         "Zapisano MP4. Nie udało się usunąć oryginału",
         "MP4 已儲存，但無法移除原始檔案",
+        "MP4 збережено. Не вдалося видалити оригінал",
     ],
     [
         "Open Prism to cancel it.",
@@ -120,6 +123,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Բացեք Prism-ը՝ չեղարկելու համար։",
         "Otwórz Prism, aby anulować.",
         "開啟 Prism 即可取消。",
+        "Відкрийте Prism, щоб скасувати.",
     ],
     [
         "The computer will sleep in {secs} s",
@@ -142,6 +146,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Համակարգիչը կանցնի քնի կերպի {secs} վրկ հետո",
         "Komputer przejdzie w stan uśpienia za {secs} s",
         "電腦將在 {secs} 秒後進入睡眠",
+        "Комп’ютер перейде в режим сну через {secs} с",
     ],
     [
         "The computer will hibernate in {secs} s",
@@ -164,6 +169,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Համակարգիչը կանցնի ձմեռման կերպի {secs} վրկ հետո",
         "Komputer przejdzie w stan hibernacji za {secs} s",
         "電腦將在 {secs} 秒後休眠",
+        "Комп’ютер перейде в режим глибокого сну через {secs} с",
     ],
     [
         "The computer will shut down in {secs} s",
@@ -186,6 +192,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Համակարգիչը կանջատվի {secs} վրկ հետո",
         "Komputer wyłączy się za {secs} s",
         "電腦將在 {secs} 秒後關機",
+        "Комп’ютер вимкнеться через {secs} с",
     ],
     [
         "Open Prism",
@@ -208,6 +215,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Բացել Prism-ը",
         "Otwórz Prism",
         "開啟 Prism",
+        "Відкрити Prism",
     ],
     [
         "Add URL…",
@@ -230,6 +238,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ավելացնել URL…",
         "Dodaj adres URL…",
         "新增 URL…",
+        "Додати URL-адресу…",
     ],
     [
         "Pause all",
@@ -252,6 +261,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Դադարեցնել բոլորը",
         "Wstrzymaj wszystkie",
         "全部暫停",
+        "Призупинити все",
     ],
     [
         "Resume all",
@@ -274,6 +284,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Շարունակել բոլորը",
         "Wznów wszystkie",
         "全部繼續",
+        "Відновити все",
     ],
     [
         "Speed limiter",
@@ -296,6 +307,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Արագության սահմանափակիչ",
         "Ogranicznik prędkości",
         "限速",
+        "Обмеження швидкості",
     ],
     [
         "Mini window",
@@ -318,6 +330,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոքր պատուհան",
         "Miniokno",
         "迷你視窗",
+        "Міні-вікно",
     ],
     [
         "Drop zone",
@@ -340,6 +353,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Քաշելու գոտի",
         "Strefa upuszczania",
         "拖放區",
+        "Зона перетягування",
     ],
     [
         "Hide tray icon",
@@ -362,6 +376,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Թաքցնել ծանուցումների տարածքի պատկերակը",
         "Ukryj ikonę w zasobniku",
         "隱藏托盤圖示",
+        "Приховати значок",
     ],
     [
         "Hide menu bar icon",
@@ -384,6 +399,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Թաքցնել ընտրացանկի տողի պատկերակը",
         "Ukryj ikonę na pasku menu",
         "隱藏選單欄圖示",
+        "Приховати значок у рядку меню",
     ],
     [
         "Quit Prism",
@@ -406,6 +422,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փակել Prism-ը",
         "Zakończ Prism",
         "退出 Prism",
+        "Завершити роботу Prism",
     ],
     [
         "Prism — idle",
@@ -428,6 +445,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Prism — սպասման մեջ",
         "Prism — bezczynny",
         "Prism — 空閒",
+        "Prism — немає завантажень",
     ],
     [
         "Prism — {count} downloading · {speed}",
@@ -450,6 +468,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Prism — ներբեռնվում է՝ {count} · {speed}",
         "Prism — w trakcie: {count} · {speed}",
         "Prism — {count} 個正在下載 · {speed}",
+        "Prism — завантажується: {count} · {speed}",
     ],
     [
         "Download added",
@@ -472,6 +491,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնումն ավելացվեց",
         "Dodano pobieranie",
         "已新增下載",
+        "Додано завантаження",
     ],
     [
         "Download complete",
@@ -494,6 +514,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնումն ավարտվեց",
         "Pobieranie ukończone",
         "下載完成",
+        "Завантаження завершено",
     ],
     [
         "Download failed",
@@ -516,6 +537,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնումը ձախողվեց",
         "Pobieranie nie powiodło się",
         "下載失敗",
+        "Завантаження не вдалося",
     ],
     [
         "Queue finished",
@@ -538,6 +560,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Հերթն ավարտվեց",
         "Kolejka zakończona",
         "佇列已完成",
+        "Черга завершена",
     ],
     [
         "{name} has no more downloads.",
@@ -560,6 +583,7 @@ const TEXTS: &[[&str; 20]] = &[
         "«{name}» հերթում այլևս ներբեռնումներ չկան։",
         "{name}: nie ma już nic do pobrania.",
         "佇列“{name}”中已沒有待下載的專案。",
+        "У черзі «{name}» більше немає завантажень.",
     ],
     [
         "Added to the list",
@@ -582,6 +606,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ավելացվեց ցանկին",
         "Dodano do listy",
         "已新增到列表",
+        "Додано до списку",
     ],
     [
         "Downloading in the browser",
@@ -604,6 +629,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնվում է դիտարկիչում",
         "Pobiera przeglądarka",
         "正在瀏覽器中下載",
+        "Завантажується у браузері",
     ],
     [
         "{host} lets only a web browser download this file, so the browser is downloading it.",
@@ -626,6 +652,7 @@ const TEXTS: &[[&str; 20]] = &[
         "{host} կայքը թույլ է տալիս այս ֆայլը ներբեռնել միայն վեբ դիտարկիչով, ուստի այն ներբեռնում է դիտարկիչը։",
         "{host} pozwala pobrać ten plik tylko przeglądarce, więc pobiera go przeglądarka.",
         "{host} 只允許網頁瀏覽器下載此檔案，因此改由瀏覽器下載。",
+        "{host} дозволяє завантажувати цей файл лише браузеру, тому його завантажує браузер.",
     ],
     [
         "Conversion finished",
@@ -648,6 +675,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոխարկումն ավարտվեց",
         "Konwersja zakończona",
         "轉換完成",
+        "Конвертацію завершено",
     ],
     [
         "Smaller file ready",
@@ -670,6 +698,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոքրացված ֆայլը պատրաստ է",
         "Mniejszy plik jest gotowy",
         "縮小後的檔案已就緒",
+        "Менший файл готовий",
     ],
     [
         "ZIP file ready",
@@ -692,6 +721,7 @@ const TEXTS: &[[&str; 20]] = &[
         "ZIP ֆայլը պատրաստ է",
         "Plik ZIP jest gotowy",
         "ZIP 檔案已就緒",
+        "ZIP-файл готовий",
     ],
     [
         "Conversion failed",
@@ -714,6 +744,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոխարկումը ձախողվեց",
         "Konwersja nie powiodła się",
         "轉換失敗",
+        "Не вдалося конвертувати",
     ],
 ];
 
@@ -809,6 +840,8 @@ mod tests {
         );
         set_language("zh-TW");
         assert_eq!(tr("Pause all", &[]), "全部暫停");
+        set_language("uk");
+        assert_eq!(tr("Pause all", &[]), "Призупинити все");
         set_language("en");
         assert_eq!(tr("Pause all", &[]), "Pause all");
         set_language("ja");

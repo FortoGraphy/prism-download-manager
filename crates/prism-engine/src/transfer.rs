@@ -129,11 +129,11 @@ fn place_file(
     };
     match conflict {
         ConflictPolicy::Overwrite => {
-            storage::rename_replace(part, final_path).map_err(io)?;
+            storage::when_free(|| storage::rename_replace(part, final_path)).map_err(io)?;
             Ok(final_path.to_path_buf())
         }
         ConflictPolicy::Fail => {
-            if storage::rename_no_replace(part, final_path).map_err(io)? {
+            if storage::when_free(|| storage::rename_no_replace(part, final_path)).map_err(io)? {
                 Ok(final_path.to_path_buf())
             } else {
                 Err(EngineError::FileExists {
@@ -153,7 +153,9 @@ fn place_file(
                 } else {
                     dir.join(numbered_name(&name, n))
                 };
-                if storage::rename_no_replace(part, &candidate).map_err(io)? {
+                if storage::when_free(|| storage::rename_no_replace(part, &candidate))
+                    .map_err(io)?
+                {
                     return Ok(candidate);
                 }
             }
@@ -291,8 +293,15 @@ pub(crate) async fn finalize(
     }
     // Moving the file into place is the commit point: a cancel before it keeps the
     // destination as it was.
-    let placed =
-        check_cancelled(job, part_path).and_then(|()| place_file(source, final_path, conflict));
+    let placed = match check_cancelled(job, part_path) {
+        Ok(()) => {
+            let (from, to) = (source.to_path_buf(), final_path.to_path_buf());
+            tokio::task::spawn_blocking(move || place_file(&from, &to, conflict))
+                .await
+                .unwrap_or_else(|e| Err(EngineError::internal(e)))
+        }
+        Err(e) => Err(e),
+    };
     let path = match placed {
         Ok(path) => path,
         Err(e) => {

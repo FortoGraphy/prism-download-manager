@@ -927,7 +927,15 @@ pub async fn download_grabbed(
 
 #[tauri::command]
 pub async fn export_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<()> {
-    std::fs::write(path, core.export_list().map_err(err)?).map_err(err)
+    let links_only = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("txt"));
+    let list = if links_only {
+        core.export_links()
+    } else {
+        core.export_list().map_err(err)?
+    };
+    std::fs::write(path, list).map_err(err)
 }
 
 #[tauri::command]
@@ -972,7 +980,7 @@ pub async fn ensure_tools(core: State<'_, Core>) -> CmdResult<serde_json::Value>
 
 #[tauri::command]
 pub async fn update_ytdlp(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
-    core.update_ytdlp().await.map_err(|e| format!("{e:#}"))
+    core.update_ytdlp_now().await.map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -1109,15 +1117,8 @@ pub async fn toggle_dropzone(app: AppHandle) -> CmdResult<bool> {
 }
 
 #[tauri::command]
-pub async fn main_window_starts_visible(core: State<'_, Core>) -> CmdResult<bool> {
-    // The main window is created hidden and the UI shows it after its first paint, unless
-    // Prism started in the background (autostart) or "Start minimized" is on: then it stays
-    // in the tray until the user opens it. A main window created again (after it was closed in
-    // the tray, see windows::release_main_later) is one the user asked for.
-    use std::sync::atomic::Ordering;
-    let background = crate::STARTED_IN_BACKGROUND.load(Ordering::Relaxed);
-    Ok(crate::windows::MAIN_WANTED.load(Ordering::SeqCst)
-        || core.settings().general.starts_with_main_window(background))
+pub async fn main_window_starts_visible(app: AppHandle) -> CmdResult<bool> {
+    Ok(windows::main_starts_visible(&app))
 }
 
 /// Identifies this run of Prism, so a main window created again after a while in the tray can

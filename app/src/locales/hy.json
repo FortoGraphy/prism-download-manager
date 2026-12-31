@@ -769,7 +769,6 @@
   "Settings imported": "Կայանքները ներմուծվեցին",
   "Backup": "Պահուստային պատճեն",
   "Download list": "Ներբեռնումների ցանկ",
-  "All downloads with their state, as JSON": "Բոլոր ներբեռնումները՝ իրենց վիճակով, JSON ձեւաչափով",
   "Export…": "Արտահանել…",
   "Import…": "Ներմուծել…",
   "Settings": "Կայանքներ",
@@ -1650,5 +1649,16 @@
   "A proxy just for some sites": "Պրոքսի միայն որոշ կայքերի համար",
   "List them in Settings › Proxy; everything else connects directly.": "Նշեք դրանք Կայանքներ › Պրոքսի բաժնում․ մնացածը միանում է ուղիղ։",
   "A tidier list": "Ավելի կոկիկ ցանկ",
-  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։"
+  "Finished downloads can leave the list right away, in Settings › General.": "Ավարտված ներբեռնումները կարող են անմիջապես հեռանալ ցանկից՝ Կայանքներ › Ընդհանուր բաժնում։",
+  "Draw without the graphics card": "Նկարել առանց տեսաքարտի",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Պատուհանների համար, որոնք դատարկ են մնում կամ թարթում են, կամ երբ գրաֆիկայի դրայվերը շատ հիշողություն է զբաղեցնում։ Գործում է վերագործարկումից հետո։",
+  "Restart Prism": "Վերագործարկել Prism-ը",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism-ը չկարողացավ ցույց տալ այս պատուհանը։ Ձեր ներբեռնումները շարունակվում են։",
+  "Prism is still starting…": "Prism-ը դեռ գործարկվում է…",
+  "This takes longer than usual.": "Սա սովորականից երկար է տևում։",
+  "Load it again": "Բեռնել նորից",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism-ն օգտագործում է {path}-ում գտնվող yt-dlp-ն և չի թարմացնում այն",
+  "All downloads with their state, or only their links": "Բոլոր ներբեռնումներն իրենց վիճակով կամ միայն հղումները",
+  "Everything (JSON)": "Ամեն ինչ (JSON)",
+  "Only the links (TXT)": "Միայն հղումները (TXT)"
 }

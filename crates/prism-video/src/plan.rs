@@ -292,7 +292,8 @@ fn metadata_for(info: &VideoInfo) -> Metadata {
         title: Some(info.title.clone()),
         artist: info.uploader.clone().or_else(|| info.channel.clone()),
         date: info.upload_date.clone(),
-        comment: (!info.webpage_url.is_empty()).then(|| info.webpage_url.clone()),
+        comment: (!info.webpage_url.is_empty())
+            .then(|| crate::clips::split_clip(&info.webpage_url).0.to_string()),
         description: description.filter(|d| !d.is_empty()),
     }
 }
@@ -739,11 +740,13 @@ pub fn plan_ytdlp(
     if !info.webpage_url.is_empty() {
         context.cookies = crate::probe::page_cookies_for(ctx, &info.webpage_url, &info.webpage_url);
     }
+    let (page, clip) = crate::clips::split_clip(&info.webpage_url);
+    a.extend(crate::probe::clip_args(clip));
     YtDlpJob {
-        url: if info.webpage_url.is_empty() {
+        url: if page.is_empty() {
             info.id.clone()
         } else {
-            info.webpage_url.clone()
+            page.to_string()
         },
         args: a,
         output_dir: opts.output_dir.clone(),

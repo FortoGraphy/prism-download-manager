@@ -799,7 +799,6 @@
   "Settings imported": "Настройки импортированы",
   "Backup": "Резервная копия",
   "Download list": "Список скачиваний",
-  "All downloads with their state, as JSON": "Все скачивания с их состоянием, в формате JSON",
   "Export…": "Экспорт…",
   "Import…": "Импорт…",
   "Settings": "Настройки",
@@ -1698,5 +1697,16 @@
   "A proxy just for some sites": "Прокси только для некоторых сайтов",
   "List them in Settings › Proxy; everything else connects directly.": "Укажите их здесь: Настройки › Прокси. Всё остальное подключается напрямую.",
   "A tidier list": "Более аккуратный список",
-  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные."
+  "Finished downloads can leave the list right away, in Settings › General.": "Завершённые загрузки могут сразу исчезать из списка: Настройки › Основные.",
+  "Draw without the graphics card": "Рисовать без видеокарты",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Для окон, которые остаются пустыми или мерцают, или если драйвер видеокарты занимает много памяти. Действует после перезапуска.",
+  "Restart Prism": "Перезапустить Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism не удалось показать это окно. Загрузки продолжаются.",
+  "Prism is still starting…": "Prism всё ещё запускается…",
+  "This takes longer than usual.": "Это занимает больше времени, чем обычно.",
+  "Load it again": "Загрузить снова",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism использует yt-dlp из {path} и не обновляет его",
+  "All downloads with their state, or only their links": "Все загрузки с их состоянием или только ссылки",
+  "Everything (JSON)": "Всё (JSON)",
+  "Only the links (TXT)": "Только ссылки (TXT)"
 }

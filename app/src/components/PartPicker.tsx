@@ -168,7 +168,11 @@ function TimeField({ text, label, value, onCommit }: { text: string; label: stri
           }}
           onBlur={commit}
           onKeyDown={(e) => {
-            if (e.key === "Enter") commit();
+            if (e.key === "Enter") {
+              // The time first: Enter doesn't also start the download (WindowFrame).
+              e.preventDefault();
+              commit();
+            }
             if (e.key === "Escape" && draft != null) {
               e.preventDefault();
               setDraft(null);

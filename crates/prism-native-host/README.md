@@ -136,7 +136,9 @@ Firefox `prism@prismdl.site`. The host also checks the caller the browser names 
   Microsoft Edge, BraveSoftware/Brave-Browser, Vivaldi}/NativeMessagingHosts/` — each existing
   Chrome channel gets the manifest, because Chrome reads it only from the channel being run
   (registering only `Google/Chrome` makes Chrome Dev fail with "Specified native messaging
-  host not found"). Opera → Chrome's dir + `Opera/` (unverified), Firefox and Zen →
+  host not found"). Brave uses `Google/Chrome/NativeMessagingHosts/` even without Chrome
+  installed. Prism also keeps a copy in each detected Brave or Brave Origin profile.
+  Opera → Chrome's dir + `Opera/` (unverified), Firefox and Zen →
   `~/Library/Application Support/Mozilla/NativeMessagingHosts/`, Waterfox → `Waterfox/` and
   Firefox's.
 

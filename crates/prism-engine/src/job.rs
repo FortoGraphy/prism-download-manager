@@ -1,6 +1,7 @@
 //! State shared between a running job and its [`DownloadHandle`]s.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -72,6 +73,8 @@ pub(crate) struct JobShared {
     first_rx: Mutex<Option<broadcast::Receiver<DownloadEvent>>>,
     pub cmd_tx: mpsc::UnboundedSender<Command>,
     pub limiter: Arc<RateLimiter>,
+    /// Bytes that came but don't count yet (the start of an answer): only the speed knows them.
+    pub held: AtomicU64,
     pub stop: CancellationToken,
     stop_reason: Mutex<Option<StopReason>>,
     pub meta: Mutex<JobMeta>,
@@ -96,6 +99,7 @@ impl JobShared {
             first_rx: Mutex::new(Some(first_rx)),
             cmd_tx,
             limiter: Arc::new(RateLimiter::new(speed_limit)),
+            held: AtomicU64::new(0),
             stop: CancellationToken::new(),
             stop_reason: Mutex::new(None),
             meta: Mutex::new(JobMeta {
@@ -182,7 +186,8 @@ impl JobShared {
         target: u32,
     ) {
         let mut m = self.meta();
-        let speed = m.meter.update(downloaded, Instant::now());
+        let received = downloaded + self.held.load(Ordering::Relaxed);
+        let speed = m.meter.update(received, Instant::now());
         m.speed = speed;
         m.total = total.or(m.total);
         m.active = active;

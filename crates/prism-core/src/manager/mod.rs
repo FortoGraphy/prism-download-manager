@@ -1701,6 +1701,24 @@ impl Core {
         )?)
     }
 
+    /// Only the addresses, one on a line, as [`Self::import_list`] and other programs read them
+    /// (#510). A download without one (a torrent from a file) isn't in it.
+    pub fn export_links(&self) -> String {
+        let st = self.0.state.lock();
+        let mut items: Vec<&DownloadItem> = st.items.values().filter(|i| !i.trashed).collect();
+        items.sort_by_key(|i| i.added_at);
+        let mut seen = HashSet::new();
+        let mut out = String::new();
+        for i in items {
+            let link = i.url.trim();
+            if (link.contains("://") || link.starts_with("magnet:")) && seen.insert(link) {
+                out.push_str(link);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
     /// Import a list exported by [`export_list`] or a plain text file with one URL per line.
     /// An exported list goes into the list as it is. Any other text is read for its links, one on
     /// a line, and those open in "Download links", where they are picked and get their folder

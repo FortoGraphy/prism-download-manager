@@ -840,7 +840,6 @@
   "Settings imported": "تم استيراد الإعدادات",
   "Backup": "النسخ الاحتياطي",
   "Download list": "قائمة التنزيلات",
-  "All downloads with their state, as JSON": "كل التنزيلات مع حالتها، بصيغة JSON",
   "Export…": "تصدير…",
   "Import…": "استيراد…",
   "Settings": "الإعدادات",
@@ -1746,5 +1745,16 @@
   "A proxy just for some sites": "وكيل لبعض المواقع فقط",
   "List them in Settings › Proxy; everything else connects directly.": "أدرجها في الإعدادات › الوكيل، وكل ما عداها يتصل مباشرةً.",
   "A tidier list": "قائمة أكثر ترتيبًا",
-  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام."
+  "Finished downloads can leave the list right away, in Settings › General.": "يمكن أن تغادر التنزيلات المكتملة القائمة فورًا، من الإعدادات › عام.",
+  "Draw without the graphics card": "الرسم بدون بطاقة الرسومات",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "للنوافذ التي تبقى فارغة أو تومض، أو عندما يستهلك برنامج تشغيل الرسومات ذاكرة كبيرة. يسري بعد إعادة التشغيل.",
+  "Restart Prism": "إعادة تشغيل Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "تعذّر على Prism عرض هذه النافذة. تنزيلاتك مستمرة.",
+  "Prism is still starting…": "ما زال Prism قيد التشغيل…",
+  "This takes longer than usual.": "يستغرق هذا وقتًا أطول من المعتاد.",
+  "Load it again": "إعادة التحميل",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "يستخدم Prism ‏yt-dlp الموجود في {path} ولا يحدّثه",
+  "All downloads with their state, or only their links": "كل التنزيلات مع حالتها، أو روابطها فقط",
+  "Everything (JSON)": "كل شيء (JSON)",
+  "Only the links (TXT)": "الروابط فقط (TXT)"
 }
