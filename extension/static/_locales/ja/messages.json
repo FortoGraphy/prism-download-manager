@@ -395,5 +395,8 @@
   },
   "quality": {
     "message": "画質"
+  },
+  "commandDownloadVideo": {
+    "message": "再生中の動画をダウンロード"
   }
 }

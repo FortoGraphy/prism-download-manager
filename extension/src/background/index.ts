@@ -19,6 +19,7 @@ import { initRequestTracking } from './requests';
 import { clearTab, getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
+import { initShortcut } from './shortcut';
 import { downloadMedia, sendVideo, videoOptions } from './video';
 
 export { isAllowedSender };
@@ -49,6 +50,7 @@ onTabMediaChanged((tabId) => {
 if (IS_FIREFOX) initFirefoxCapture();
 else initChromiumCapture();
 initMenus();
+initShortcut();
 
 // ---- hello / watchdog -----------------------------------------------------------
 

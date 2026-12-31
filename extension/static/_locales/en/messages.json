@@ -395,5 +395,8 @@
   },
   "quality": {
     "message": "Quality"
+  },
+  "commandDownloadVideo": {
+    "message": "Download the video that is playing"
   }
 }

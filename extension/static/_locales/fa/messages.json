@@ -395,5 +395,8 @@
   },
   "quality": {
     "message": "کیفیت"
+  },
+  "commandDownloadVideo": {
+    "message": "دانلود ویدیوی در حال پخش"
   }
 }

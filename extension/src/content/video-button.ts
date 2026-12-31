@@ -700,6 +700,35 @@ export class VideoButton {
     return true;
   }
 
+  /** The video a shortcut means: the biggest one playing here, else the biggest one started. */
+  private playing(): { v: HTMLVideoElement; score: number } | undefined {
+    let best: { v: HTMLVideoElement; score: number } | undefined;
+    for (const v of document.querySelectorAll('video')) {
+      const r = v.getBoundingClientRect();
+      if (!targetOf(v) || r.width < 1 || r.height < 1 || (v.paused && !v.currentTime)) continue;
+      const score = r.width * r.height * (v.paused || v.ended ? 1 : 1e6);
+      if (!best || score > best.score) best = { v, score };
+    }
+    return best;
+  }
+
+  playingScore(): number {
+    return this.enabled && !this.fullscreen.active ? (this.playing()?.score ?? 0) : 0;
+  }
+
+  /** The keyboard shortcut: the same as a click on that video's button. */
+  openForPlaying(): boolean {
+    const v = this.enabled && !this.fullscreen.active ? this.playing()?.v : undefined;
+    if (!v) return false;
+    this.hide(true);
+    const identity = videoIdentity(v);
+    this.contextOnly = this.isDismissed(v, identity);
+    this.show(v, identity);
+    if (!this.current) return false;
+    void this.toggleMenu();
+    return true;
+  }
+
   private onDocDown = (e: Event): void => {
     if (!this.menuOpen || !this.host) return;
     if (e.composedPath().includes(this.host)) return;

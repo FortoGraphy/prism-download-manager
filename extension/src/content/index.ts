@@ -65,6 +65,14 @@ if (!window.__prismContentLoaded) {
   });
   // Context menu "Download with Prism" on a video that has no downloadable URL (blob:).
   api.runtime.onMessage.addListener((msg: { kind?: string } | undefined, _sender, sendResponse) => {
+    if (msg?.kind === 'playingVideo') {
+      sendResponse(button.playingScore());
+      return false;
+    }
+    if (msg?.kind === 'downloadPlaying') {
+      sendResponse({ ok: button.openForPlaying() });
+      return false;
+    }
     if (msg?.kind !== 'showVideoMenu') return false;
     sendResponse({ ok: button.openForContextMenu() });
     return false;
