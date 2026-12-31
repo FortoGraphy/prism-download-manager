@@ -32,6 +32,14 @@
           <div><label for="compactVideoButton" data-i18n="smallButton">Small button</label><p class="muted small" data-i18n="smallButtonHint">Just a round Prism icon, to cover less of the video.</p></div>
           <label class="switch"><input type="checkbox" id="compactVideoButton" /><span></span></label>
         </section>
+        <section class="field toggle">
+          <div><label for="probeAllSites" data-i18n="probeAllSites">Resolve videos on all sites</label><p class="muted small" data-i18n="probeAllSitesHint">Ask Prism (yt-dlp) to inspect videos on any site, not only the priority list below, falling back to detected streams.</p></div>
+          <label class="switch"><input type="checkbox" id="probeAllSites" /><span></span></label>
+        </section>
+        <section class="field toggle">
+          <div><label for="captureInlineMedia" data-i18n="captureInlineMedia">Capture inline media (PDF, MP3…)</label><p class="muted small" data-i18n="captureInlineMediaHint">Chromium 128+: send matching files the browser would open in a tab straight to Prism.</p></div>
+          <label class="switch"><input type="checkbox" id="captureInlineMedia" /><span></span></label>
+        </section>
         <section class="field">
           <label for="bypassKey" data-i18n="bypassKey">Bypass key</label>
           <p class="muted small" data-i18n="bypassKeyHint">Hold this key while clicking a link to let the browser download it.</p>

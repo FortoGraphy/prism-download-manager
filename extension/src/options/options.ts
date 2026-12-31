@@ -30,6 +30,8 @@ function fill(s: CaptureSettings, st?: StoredState): void {
   $<HTMLTextAreaElement>('excludedSites').value = s.excludedSites.join('\n');
   $<HTMLTextAreaElement>('videoSites').value = s.videoSites.join('\n');
   if (st) {
+    $<HTMLInputElement>('probeAllSites').checked = st.probeAllSites !== false;
+    $<HTMLInputElement>('captureInlineMedia').checked = st.captureInlineMedia === true;
     $('source-line').textContent =
       st.settingsSource === 'app'
         ? t('localOverridesApp', st.appVersion ? ` (v${st.appVersion})` : '')
@@ -62,8 +64,14 @@ async function load(): Promise<void> {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const r = await sendInternal<{ ok: boolean; state?: StoredState; error?: string }>({ kind: 'saveSettings', settings: read() });
-  if (r?.ok && r.state) {
-    fill(r.state.settings, r.state);
+  const prefs = await sendInternal<{ ok: boolean; state?: StoredState }>({
+    kind: 'setExtPrefs',
+    probeAllSites: $<HTMLInputElement>('probeAllSites').checked,
+    captureInlineMedia: $<HTMLInputElement>('captureInlineMedia').checked,
+  });
+  const finalState = prefs?.state ?? r?.state;
+  if (r?.ok && finalState) {
+    fill(finalState.settings, finalState);
     setStatus(t('saved'), 'ok');
   } else setStatus(r?.error ?? t('couldNotSave'), 'bad');
 });

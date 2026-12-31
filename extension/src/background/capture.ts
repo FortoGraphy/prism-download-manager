@@ -1,4 +1,5 @@
 import { t } from '../shared/i18n';
+import { isBrowserOnlyTransfer } from '../shared/media-guards';
 /**
  * Download capture.
  *
@@ -23,7 +24,7 @@ import { BypassTracker } from '../shared/bypass';
 import { api } from '../shared/api';
 import type { NativeError } from '../shared/correlator';
 import type { DownloadRequest } from '../shared/protocol';
-import { type CaptureCandidate, decideCapture, filenameFromContentDisposition, filenameFromUrl, holdsToCapture, savedByFirefox } from '../shared/rules';
+import { isExcluded, type CaptureCandidate, decideCapture, filenameFromContentDisposition, filenameFromUrl, holdsToCapture, savedByFirefox } from '../shared/rules';
 import { showUnreachable } from './badge';
 import { CAPTURE_DEADLINE_MARGIN_MS, CAPTURE_TIMEOUT_MS, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
@@ -65,7 +66,15 @@ export async function maybeHandOff({ candidate, req, incognito, onAsk }: HandOff
   const t0 = performance.now();
   const st = await getState();
   const isBypass = bypass.isActive([candidate.url, candidate.finalUrl, req?.originalUrl]);
-  const decision = decideCapture(candidate, st.settings, { paused: st.paused, bypass: isBypass });
+  if (isBrowserOnlyTransfer(candidate.url, candidate.finalUrl, req?.originalUrl, candidate.pageUrl)) {
+    lastCapture.url = candidate.url;
+    lastCapture.decidedMs = performance.now() - t0;
+    delete lastCapture.deliveredMs;
+    lastCapture.result = 'skipped: browser-only transfer';
+    return false;
+  }
+  const sitePaused = isExcluded([candidate.pageUrl, candidate.referrer, candidate.url, candidate.finalUrl], st.pausedSites ?? []);
+  const decision = decideCapture(candidate, st.settings, { paused: st.paused || sitePaused, bypass: isBypass });
   lastCapture.url = candidate.url;
   lastCapture.decidedMs = performance.now() - t0;
   delete lastCapture.deliveredMs;

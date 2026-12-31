@@ -119,6 +119,12 @@ export interface StoredState {
   settings: CaptureSettings;
   /** Popup toggle: temporarily pause capture (local only). */
   paused: boolean;
+  /** Hosts where capture and video probing are paused from the popup (local only). */
+  pausedSites: string[];
+  /** Probe video pages with yt-dlp on all non-excluded sites, not just `videoSites` (local only). */
+  probeAllSites: boolean;
+  /** Chromium >= 128 only: rewrite Content-Disposition on inline PDFs/media so Prism captures them (local only). */
+  captureInlineMedia: boolean;
   /** `app`: settings follow the app (refreshed on every hello); `local`: user edited them in Options. */
   settingsSource: 'app' | 'local';
   appVersion?: string;
@@ -131,17 +137,42 @@ export interface StoredState {
 
 export const STATE_KEY = 'prism.state';
 
+/** Extract a normalized lowercase host (no port, no leading `*.`) from a URL or host string. */
+export function normalizeHost(raw: string | undefined): string {
+  if (!raw) return '';
+  const trimmed = raw.trim().replace(/^[a-z]+:\/\//i, '').split('/')[0]!.replace(/^\*\./, '');
+  if (!trimmed) return '';
+  try {
+    return new URL(`http://${trimmed}`).hostname.replace(/\.+$/, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 export function defaultState(): StoredState {
-  return { settings: { ...DEFAULT_SETTINGS }, paused: false, settingsSource: 'app' };
+  return {
+    settings: { ...DEFAULT_SETTINGS },
+    paused: false,
+    pausedSites: [],
+    probeAllSites: true,
+    captureInlineMedia: false,
+    settingsSource: 'app',
+  };
 }
 
 export function normalizeState(raw: unknown): StoredState {
   const d = defaultState();
   if (!raw || typeof raw !== 'object') return d;
   const r = raw as Record<string, unknown>;
+  const pausedSites = Array.isArray(r.pausedSites)
+    ? [...new Set(r.pausedSites.map((s) => (typeof s === 'string' ? normalizeHost(s) : '')).filter(Boolean))]
+    : d.pausedSites;
   return {
     settings: normalizeSettings(r.settings),
     paused: typeof r.paused === 'boolean' ? r.paused : d.paused,
+    pausedSites,
+    probeAllSites: typeof r.probeAllSites === 'boolean' ? r.probeAllSites : d.probeAllSites,
+    captureInlineMedia: typeof r.captureInlineMedia === 'boolean' ? r.captureInlineMedia : d.captureInlineMedia,
     settingsSource: r.settingsSource === 'local' ? 'local' : 'app',
     ...(typeof r.appVersion === 'string' ? { appVersion: r.appVersion } : {}),
     ...(typeof r.language === 'string' ? { language: r.language } : {}),

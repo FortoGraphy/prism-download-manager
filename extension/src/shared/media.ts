@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { stripQuery } from './manifest';
 import type { StreamKind } from './protocol';
 import { fileExtension, filenameFromUrl } from './rules';
 
@@ -100,6 +101,7 @@ const POST_PATHS: RegExp[] = [
   /^\/video\/[\w-]+/, // dailymotion.com, bilibili.com, ok.ru
   /^\/[^/]+\/clips?\/[\w-]+/, // twitch.tv clips, kick.com/<channel>/clips/<id> (its /videos/<id> match the pattern above)
   /^\/\d{5,}(?:\/[0-9a-f]{6,})?\/?$/, // vimeo.com
+  /^\/(?:channels\/[^/]+|groups\/[^/]+\/videos|showcase\/\d+\/video)\/\d+\/?$/, // vimeo.com collections
   /^\/watch\/[a-z]{2}\d+/, // nicovideo.jp
   /^\/v[a-z0-9]+-[\w-]+\.html/, // rumble.com
   /^\/(?:video|clip)-?\d+_\d+/, // vk.com
@@ -110,7 +112,7 @@ const POST_PATHS: RegExp[] = [
 ];
 
 const siteKey = (host: string): string => {
-  const h = host.toLowerCase().replace(/^(?:www|m|mobile|old|new|web)\./, '');
+  const h = host.toLowerCase().replace(/^(?:www|m|mobile|old|new|web|sh)\./, '');
   return ({ 'twitter.com': 'x.com', 'fb.watch': 'facebook.com', 'youtu.be': 'youtube.com' } as Record<string, string>)[h] ?? h;
 };
 
@@ -131,6 +133,13 @@ export function postUrl(href: string | null | undefined, pageUrl: string): strin
   }
   if (!/^https?:$/.test(u.protocol) || siteKey(u.hostname) !== siteKey(page.hostname)) return undefined;
   if (/^\/watch\/?$/.test(u.pathname) && u.searchParams.get('v')) return `${u.origin}${u.pathname}?v=${encodeURIComponent(u.searchParams.get('v')!)}`;
+  if (siteKey(u.hostname) === 'facebook.com' && /^\/permalink\.php$/.test(u.pathname) && /^\d+$/.test(u.searchParams.get('story_fbid') ?? '')) {
+    const id = u.searchParams.get('id');
+    return `${u.origin}/permalink.php?story_fbid=${u.searchParams.get('story_fbid')}${/^\d+$/.test(id ?? '') ? `&id=${id}` : ''}`;
+  }
+  if (siteKey(u.hostname) === 'douyin.com' && /^\d{15,22}$/.test(u.searchParams.get('modal_id') ?? '')) {
+    return `https://www.douyin.com/video/${u.searchParams.get('modal_id')}`;
+  }
   for (const re of POST_PATHS) {
     const m = re.exec(u.pathname);
     if (m) return `${u.origin}${m[0].replace(/\/$/, '')}`;
@@ -280,6 +289,8 @@ export function mediaLabel(m: MediaItem): string {
   const container = fileExtension(m.url) || MIME_CONTAINERS[m.mime?.toLowerCase() ?? ''];
   const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : container || (m.kind === 'audio' ? t('audio') : t('video'));
   const parts = [m.quality ?? (m.kind === 'audio' ? t('audio') : m.kind === 'hls' || m.kind === 'dash' ? t('stream') : t('video')), kind];
+  if (m.live) parts.push('LIVE');
+  if (m.drm) parts.push('DRM');
   const size = humanSize(m.size);
   if (size) parts.push(size);
   return parts.join(' · ');
@@ -332,6 +343,16 @@ export interface MediaItem {
   /** Referer / Origin used by the player. */
   headers?: Record<string, string>;
   frameUrl?: string;
+  frameId?: number;
+  /** Actual Cookie header the browser sent with this media request (for CHIPS/session merging). */
+  sentCookie?: string;
+  /** Manifest metadata populated when the manifest body is inspected. */
+  drm?: boolean;
+  live?: boolean;
+  duration?: number;
+  heights?: number[];
+  /** Normalized child variant URLs (without query) declared by a master playlist. */
+  children?: string[];
   ts: number;
 }
 
@@ -362,9 +383,19 @@ export function addMedia(list: MediaItem[], item: MediaItem, maxItems = 100): { 
   return { list: next, changed: true };
 }
 
-/** Number of user-meaningful items (segments excluded). */
+/** Number of user-meaningful items (segments and child variant playlists excluded). */
 export function visibleMedia(list: MediaItem[]): MediaItem[] {
-  return list.filter((m) => m.kind !== 'segment');
+  const childPaths = new Set<string>();
+  for (const m of list) {
+    if ((m.kind === 'hls' || m.kind === 'dash') && m.children?.length) {
+      for (const c of m.children) childPaths.add(c);
+    }
+  }
+  return list.filter((m) => {
+    if (m.kind === 'segment') return false;
+    if ((m.kind === 'hls' || m.kind === 'dash') && childPaths.has(stripQuery(m.url))) return false;
+    return true;
+  });
 }
 
 /**

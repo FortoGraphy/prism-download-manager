@@ -5,6 +5,8 @@
  * words (the post's text, a tab title without the site's name and counters) are used instead.
  */
 
+import { looksHashedStem, stripSiteNameSuffix } from './media-guards';
+
 /** "Facebook video #1234…", "douyin video #73…", "Video #…": yt-dlp's names when it found none. */
 const YTDLP_PLACEHOLDER = /^(?:[\p{L}\d.-]+\s+)?(?:video|reel|clip|post)\s*#\s*[\w-]+$/iu;
 /** An ID and nothing else: 1234567890123456, 7301234567890123456_n.mp4… (8 digits or more, no space). */
@@ -33,6 +35,8 @@ export function isPlaceholderTitle(title: string | undefined): boolean {
   if (!s) return true;
   if (YTDLP_PLACEHOLDER.test(s)) return true;
   if (BARE_ID.test(s) && (s.match(/\d/g)?.length ?? 0) >= 8) return true;
+  const stem = s.replace(/\.[a-z0-9]{2,5}$/i, '');
+  if (looksHashedStem(stem)) return true;
   return SITE_TITLES.has(s.toLowerCase());
 }
 
@@ -50,6 +54,11 @@ export function cleanTitle(title: string | undefined): string {
 }
 
 /** The first of `candidates` that names the video, cleaned; '' when none does. */
+export function cleanTitleForPage(title: string | undefined, pageUrl: string | undefined): string {
+  const base = cleanTitle(title);
+  return base ? stripSiteNameSuffix(base, pageUrl) : '';
+}
+
 export function bestTitle(...candidates: Array<string | undefined>): string {
   for (const c of candidates) {
     const s = cleanTitle(c);

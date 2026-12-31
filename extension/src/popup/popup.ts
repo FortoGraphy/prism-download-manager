@@ -65,7 +65,7 @@ function kindIcon(m: MediaItem): string {
 function mediaMeta(m: MediaItem, picker = false): string {
   const kind = m.kind === 'hls' ? 'HLS' : m.kind === 'dash' ? 'DASH' : m.mime || (m.kind === 'audio' ? t('audio') : t('video'));
   // With a quality picker next to it, the picker says the quality and size.
-  return picker ? kind : [kind, m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
+  return picker ? kind : [kind, m.live ? 'LIVE' : '', m.drm ? 'DRM' : '', m.quality, humanSize(m.size)].filter(Boolean).join(' · ');
 }
 
 function chosenOf(g: StreamFamily): MediaItem {
@@ -88,6 +88,17 @@ function mediaRow(g: StreamFamily): string {
   </div>`;
 }
 
+function subtitleRows(): string {
+  const subs = state?.subtitles ?? [];
+  if (!subs.length) return '';
+  return `<h2>${t('subtitles')} <span class="count">${subs.length}</span></h2><div class="list">${subs
+    .map((s, i) => {
+      const label = [s.label || s.lang || s.ext.toUpperCase(), s.ext.toUpperCase()].filter(Boolean).join(' · ');
+      return `<div class="media"><span class="kind">${icons.link(16)}</span><span class="tx"><span class="name" title="${esc(s.url)}">${esc(label)}</span></span><button class="btn" data-act="sub" data-idx="${i}">${icons.download(14)}${t('download')}</button></div>`;
+    })
+    .join('')}</div>`;
+}
+
 function mediaSection(media: MediaItem[]): string {
   const groups = groupStreams(media);
   return `<h2>${t('mediaOnPage')} <span class="count" id="media-count">${groups.length}</span>${
@@ -95,7 +106,7 @@ function mediaSection(media: MediaItem[]): string {
   }</h2>
       <div class="list" id="media">${
         groups.length ? groups.map(mediaRow).join('') : `<div class="empty"><b>${t('noMedia')}</b>${t('playMediaHint')}</div>`
-      }</div>`;
+      }</div>${subtitleRows()}`;
 }
 
 function render(): void {
@@ -116,7 +127,15 @@ function render(): void {
       <label class="switch" title="${t('pauseCapture')}"><input type="checkbox" id="capture" ${capturing ? 'checked' : ''} ${
         st.settings.captureEnabled ? '' : 'disabled'
       } aria-label="${t('captureDownloads')}"><span></span></label>
-    </section>
+    </section>${(() => {
+      const host = state.tabHost;
+      if (!host) return '';
+      const sitePaused = (st.pausedSites ?? []).includes(host);
+      return `<section class="row glass">
+        <div class="tx"><b>${esc(host)}</b><span>${esc(sitePaused ? t('sitePausedNotice') : t('pauseOnSiteHint'))}</span></div>
+        <button class="btn small${sitePaused ? ' primary' : ''}" data-act="pause-site" data-host="${esc(host)}" data-paused="${sitePaused ? '0' : '1'}">${esc(sitePaused ? t('resumeOnSite') : t('pauseOnSite'))}</button>
+      </section>`;
+    })()}
     <section class="section glass" id="media-section">${mediaSection(media)}</section>
     <section class="grab">
       <button class="btn" data-act="collect" data-mode="links">${icons.link(18)}${t('allLinks')}</button>
@@ -155,6 +174,7 @@ function follow(): void {
     const s = await sendInternal<PopupState>({ kind: 'popupState', tabId });
     if (!s || !state) return;
     state.media = s.media;
+    state.subtitles = s.subtitles;
     renderMedia();
   }, 700);
 }
@@ -183,6 +203,14 @@ async function act(el: HTMLElement): Promise<void> {
         r = await sendInternal<ActionResult>({ kind: 'downloadMedia', tabId, key: el.dataset.key! });
         if (r?.ok) toast(t('sentToPrism'));
         break;
+      case 'sub': {
+        const sub = state?.subtitles?.[Number(el.dataset.idx)];
+        if (sub) {
+          r = await sendInternal<ActionResult>({ kind: 'downloadSubtitle', pageUrl: state?.tabUrl ?? '', title: state?.tabHost ?? 'subtitle', subtitle: sub });
+          if (r?.ok) toast(t('sentToPrism'));
+        }
+        break;
+      }
       case 'clear':
         r = await sendInternal<ActionResult>({ kind: 'clearMedia', tabId });
         if (r?.ok && state) {
@@ -203,6 +231,13 @@ async function act(el: HTMLElement): Promise<void> {
           else await refreshStatus();
         }
         break;
+      case 'pause-site': {
+        const host = el.dataset.host!;
+        const nextPaused = el.dataset.paused === '1';
+        r = await sendInternal<ActionResult>({ kind: 'pauseSite', host, paused: nextPaused });
+        if (r?.ok) await load();
+        break;
+      }
       case 'retry':
         await refreshStatus();
         r = { ok: true };

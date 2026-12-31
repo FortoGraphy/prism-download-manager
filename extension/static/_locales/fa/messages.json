@@ -395,5 +395,32 @@
   },
   "quality": {
     "message": "کیفیت"
+  },
+  "pauseOnSite": {
+    "message": "توقف در این سایت"
+  },
+  "resumeOnSite": {
+    "message": "ادامه در این سایت"
+  },
+  "pauseOnSiteHint": {
+    "message": "دریافت و تشخیص ویدیو در این سایت فعال است."
+  },
+  "sitePausedNotice": {
+    "message": "Prism در این سایت متوقف است."
+  },
+  "probeAllSites": {
+    "message": "بررسی ویدیوها در همه سایت‌ها"
+  },
+  "probeAllSitesHint": {
+    "message": "درخواست از Prism (yt-dlp) برای بررسی ویدیو در هر سایتی، نه فقط فهرست اولویت زیر."
+  },
+  "captureInlineMedia": {
+    "message": "دریافت رسانه‌های داخلی (PDF، MP3…)"
+  },
+  "captureInlineMediaHint": {
+    "message": "کرومیوم 128+: ارسال فایل‌های هم‌خوانی که مرورگر در تب باز می‌کند به Prism."
+  },
+  "subtitles": {
+    "message": "زیرنویس‌ها"
   }
 }

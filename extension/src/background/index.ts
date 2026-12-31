@@ -8,7 +8,7 @@ import type { ActionResult, InternalMessage, PopupState } from '../shared/messag
 import { streamRowCount, visibleMedia } from '../shared/media';
 import { initLanguage, onLanguageChange } from '../shared/i18n';
 import { PROTOCOL_VERSION } from '../shared/protocol';
-import { normalizeSettings } from '../shared/settings';
+import { normalizeHost, normalizeSettings } from '../shared/settings';
 import { reflectConnection, setTabCount } from './badge';
 import { bypass, initChromiumCapture, initFirefoxCapture, lastCapture } from './capture';
 import { collectAndSend } from './collect';
@@ -16,10 +16,11 @@ import { EXTENSION_VERSION, actionTimeout, detectBrowser, tabInfo, userAgent } f
 import { createMenus, handleMenuClick, initMenus, sendSingleLink } from './menus';
 import { native } from './native';
 import { initRequestTracking } from './requests';
-import { clearTab, getTabMedia, initSniffer, onTabMediaChanged } from './sniffer';
+import { syncInlineMediaRule } from './inline-rule';
+import { clearTab, getTabMedia, getTabSubtitles, initSniffer, onTabMediaChanged } from './sniffer';
 import { applyAppSettings, getConnection, getState, markConnected, markFailure, onConnectionChange, updateState } from './state';
 import { isAllowedSender } from './sender';
-import { downloadMedia, sendVideo, videoOptions } from './video';
+import { downloadMedia, downloadSubtitle, sendVideo, videoOptions } from './video';
 
 export { isAllowedSender };
 
@@ -48,6 +49,7 @@ onTabMediaChanged((tabId) => {
 });
 if (IS_FIREFOX) initFirefoxCapture();
 else initChromiumCapture();
+void getState().then((st) => syncInlineMediaRule(st));
 initMenus();
 
 // ---- hello / watchdog -----------------------------------------------------------
@@ -97,15 +99,27 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       bypass.record(msg.url, Date.now());
       return { ok: true };
     case 'videoOptions':
-      return videoOptions(msg, sender.tab);
+      return videoOptions(msg, sender.tab, sender.frameId);
     case 'videoDownload':
       await sendVideo(msg.pageUrl, msg.title, msg.option, sender.tab);
+      return { ok: true } satisfies ActionResult;
+    case 'downloadSubtitle':
+      await downloadSubtitle(msg.pageUrl, msg.title, msg.subtitle, sender.tab);
       return { ok: true } satisfies ActionResult;
     case 'popupState': {
       const [state, media, tab] = await Promise.all([getState(), getTabMedia(msg.tabId), tabInfo(msg.tabId)]);
       const visible = visibleMedia(media);
+      const subtitles = getTabSubtitles(msg.tabId);
+      const tabHost = tab?.url && /^https?:/i.test(tab.url) ? normalizeHost(tab.url) : '';
       setTabCount(msg.tabId, streamRowCount(media));
-      return { connection: getConnection(), media: visible, state, ...(tab?.url ? { tabUrl: tab.url } : {}) } satisfies PopupState;
+      return {
+        connection: getConnection(),
+        media: visible,
+        ...(subtitles.length ? { subtitles } : {}),
+        state,
+        ...(tab?.url ? { tabUrl: tab.url } : {}),
+        ...(tabHost ? { tabHost } : {}),
+      } satisfies PopupState;
     }
     case 'refreshStatus':
       try {
@@ -127,18 +141,41 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       const count = await collectAndSend(msg.tabId, msg.mode, msg.frameId);
       return { ok: true, count } satisfies ActionResult;
     }
-    case 'setPaused':
-      await updateState({ paused: msg.paused });
+    case 'setPaused': {
+      const next = await updateState({ paused: msg.paused });
+      await syncInlineMediaRule(next);
       return { ok: true };
+    }
+    case 'pauseSite': {
+      const host = normalizeHost(msg.host);
+      if (!host) return { ok: false, error: 'invalid host' };
+      const cur = await getState();
+      const set = new Set(cur.pausedSites ?? []);
+      if (msg.paused) set.add(host);
+      else set.delete(host);
+      const next = await updateState({ pausedSites: [...set] });
+      await syncInlineMediaRule(next);
+      return { ok: true, state: next };
+    }
+    case 'setExtPrefs': {
+      const patch: Partial<import('../shared/settings').StoredState> = {};
+      if (typeof msg.probeAllSites === 'boolean') patch.probeAllSites = msg.probeAllSites;
+      if (typeof msg.captureInlineMedia === 'boolean') patch.captureInlineMedia = msg.captureInlineMedia;
+      const next = await updateState(patch);
+      await syncInlineMediaRule(next);
+      return { ok: true, state: next };
+    }
     case 'openApp':
       await native.request({ type: 'open', page: msg.page ?? 'main' }, { timeoutMs: 12000 });
       return { ok: true };
     case 'syncSettings':
       await hello(false, true);
       return { ok: true, state: await getState() };
-    case 'saveSettings':
-      await updateState({ settings: normalizeSettings(msg.settings), settingsSource: 'local' });
-      return { ok: true, state: await getState() };
+    case 'saveSettings': {
+      const next = await updateState({ settings: normalizeSettings(msg.settings), settingsSource: 'local' });
+      await syncInlineMediaRule(next);
+      return { ok: true, state: next };
+    }
     default:
       return { ok: false, error: 'unknown message' };
   }

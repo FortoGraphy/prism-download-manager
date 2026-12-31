@@ -27,7 +27,7 @@ const common = {
   action: { default_popup: 'popup.html', default_title: 'Prism', default_icon: { 16: icons[16], 32: icons[32] } },
   options_ui: { page: 'options.html', open_in_tab: true },
   host_permissions: ['<all_urls>'],
-  content_scripts: [{ matches: ['<all_urls>'], js: ['content.js'], run_at: 'document_start', all_frames: true }],
+  content_scripts: [{ matches: ['<all_urls>'], js: ['content.js'], run_at: 'document_start', all_frames: true, match_about_blank: true }],
 };
 const basePermissions = ['downloads', 'nativeMessaging', 'cookies', 'storage', 'contextMenus', 'scripting', 'webRequest', 'webNavigation', 'alarms'];
 
@@ -37,7 +37,7 @@ const manifests = {
     key: PUBLIC_KEY,
     minimum_chrome_version: '116',
     background: { service_worker: 'background.js' },
-    permissions: basePermissions,
+    permissions: [...basePermissions, 'declarativeNetRequestWithHostAccess'],
   },
   firefox: {
     ...common,

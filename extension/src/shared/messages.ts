@@ -1,7 +1,9 @@
 /** Messages between content scripts / popup / options and the background (field `kind`). */
+import type { DeclaredVideoCandidate } from './declared';
 import type { ElementSource, MediaItem } from './media';
 import type { BatchKind, VideoStream } from './protocol';
 import type { StoredState } from './settings';
+import type { SubtitleItem } from './subtitles';
 
 export type ConnectionState = 'unknown' | 'connected' | 'app_down' | 'host_missing' | 'error';
 
@@ -23,6 +25,8 @@ export interface VideoOption {
   formatId?: string;
   /** For sniffed streams. */
   stream?: VideoStream;
+  /** True when a sniffed manifest declares DRM protection. */
+  drm?: boolean;
 }
 
 export interface VideoOptionsResult {
@@ -31,13 +35,26 @@ export interface VideoOptionsResult {
   pageUrl?: string;
   title?: string;
   options: VideoOption[];
+  subtitles?: SubtitleItem[];
   notice?: string;
 }
 
 export type InternalMessage =
   | { kind: 'bypass'; url?: string; ts: number }
-  | { kind: 'videoOptions'; pageUrl: string; title: string; sources?: ElementSource[]; postUrl?: string }
+  | {
+      kind: 'videoOptions';
+      pageUrl: string;
+      title: string;
+      sources?: ElementSource[];
+      postUrl?: string;
+      declared?: DeclaredVideoCandidate[];
+      subs?: SubtitleItem[];
+      duration?: number;
+      height?: number;
+      isAudio?: boolean;
+    }
   | { kind: 'videoDownload'; pageUrl: string; title: string; option: VideoOption }
+  | { kind: 'downloadSubtitle'; pageUrl: string; title: string; subtitle: SubtitleItem }
   | { kind: 'popupState'; tabId: number }
   | { kind: 'refreshStatus' }
   | { kind: 'downloadMedia'; tabId: number; key: string }
@@ -45,6 +62,8 @@ export type InternalMessage =
   | { kind: 'clearMedia'; tabId: number }
   | { kind: 'collect'; tabId: number; mode: BatchKind; frameId?: number }
   | { kind: 'setPaused'; paused: boolean }
+  | { kind: 'pauseSite'; host: string; paused: boolean }
+  | { kind: 'setExtPrefs'; probeAllSites?: boolean; captureInlineMedia?: boolean }
   | { kind: 'openApp'; page?: 'main' | 'browserIntegration' | 'settings' }
   | { kind: 'syncSettings' }
   | { kind: 'saveSettings'; settings: unknown };
@@ -52,8 +71,10 @@ export type InternalMessage =
 export interface PopupState {
   connection: ConnectionInfo;
   media: MediaItem[];
+  subtitles?: SubtitleItem[];
   state: StoredState;
   tabUrl?: string;
+  tabHost?: string;
 }
 
 export interface ActionResult {

@@ -16,7 +16,11 @@ let media: MediaItem[] = [];
 const settings = { videoSites: ['youtube.com', 'instagram.com', 'facebook.com'], excludedSites: ['bank.example'] };
 vi.mock('../src/background/native', () => ({ native: { request: (msg: { type: string }) => request(msg) } }));
 vi.mock('../src/background/state', () => ({ getState: async () => ({ settings }) }));
-vi.mock('../src/background/sniffer', () => ({ getTabMedia: async () => media }));
+vi.mock('../src/background/sniffer', () => ({
+  getTabMedia: async () => media,
+  getTabSubtitles: () => [],
+  matchRangedForPlayer: async () => undefined,
+}));
 
 const { videoOptions } = await import('../src/background/video');
 const { cookieHeaderFor } = await import('../src/background/context');

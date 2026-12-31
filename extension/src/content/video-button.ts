@@ -6,9 +6,13 @@ import { getLanguage, isRtl, t } from '../shared/i18n';
  */
 import { sendInternal } from '../shared/api';
 import { type ButtonSpot, areaOn, clampToViewport, placeAt, sameSpot, spotAt } from '../shared/button-position';
+import { type DeclaredVideoCandidate, parseDeclaredVideos } from '../shared/declared';
+import type { SubtitleItem } from '../shared/subtitles';
 import { icons, prismMark } from '../shared/icons';
 import { type ElementSource, elementSources, linkedinCommentaryPath, linkedinPostPath, postUrl } from '../shared/media';
+import { adVideoUrl } from '../shared/media-guards';
 import { isVideoSite } from '../shared/rules';
+import { collectMediaDeep, mediaFromComposedPath } from '../shared/shadow-media';
 import { bestTitle } from '../shared/titles';
 import type { ActionResult, VideoOption, VideoOptionsResult } from '../shared/messages';
 import type { VideoButtonStyle } from '../shared/protocol';
@@ -17,6 +21,10 @@ import { VIDEO_BUTTON_CSS } from './styles';
 
 const MIN_W = 200;
 const MIN_H = 120;
+const MIN_AUDIO_H = 24;
+const SOUND_UP = 4;
+const MAX_SOUND_H = 480;
+const soundTargets = new WeakMap<Element, HTMLVideoElement>();
 const HIDE_DELAY = 900;
 /** Pointer travel in px before a press on the button becomes a move instead of a click. */
 const DRAG_SLOP = 4;
@@ -32,22 +40,107 @@ function esc(s: string): string {
 }
 
 /** The element whose box the pill attaches to (YouTube: the player, not the raw <video>). */
+function soundBoxFor(a: HTMLMediaElement): Element | null {
+  if (a.tagName !== 'AUDIO' || !a.isConnected || !/^(?:https?|blob):/i.test(a.currentSrc || '')) return null;
+  if (!a.controls && a.paused && !(a.played && a.played.length)) return null;
+  const own = a.getBoundingClientRect();
+  if (own.width >= MIN_W && own.height >= MIN_AUDIO_H) return null;
+  for (let n = a.parentElement, i = 0; n && i < SOUND_UP; n = n.parentElement, i++) {
+    if (n === document.body || n === document.documentElement) return null;
+    const r = n.getBoundingClientRect();
+    if (r.width < MIN_W || r.height < MIN_AUDIO_H) continue;
+    return r.height <= MAX_SOUND_H && n.querySelectorAll('audio, video').length === 1 ? n : null;
+  }
+  return null;
+}
+
 function targetOf(v: HTMLVideoElement): Element | null {
   if (IS_YOUTUBE) {
     // Only the main/Shorts players — not the muted hover previews on feeds.
     return v.closest('#movie_player, #shorts-player, ytd-reel-video-renderer .html5-video-player') ?? null;
   }
+  if (v.tagName === 'AUDIO') {
+    const box = soundBoxFor(v);
+    if (box) {
+      soundTargets.set(box, v);
+      return box;
+    }
+  }
   return v;
 }
 
-function eligible(v: HTMLVideoElement, r: DOMRect): boolean {
-  if (r.width < MIN_W || r.height < MIN_H) return false;
-  // Small muted autoplay loops without controls are decorative/ads.
-  if (v.muted && v.autoplay && v.loop && !v.controls && (r.width < 400 || r.height < 225)) return false;
-  // A video the page hides (display, visibility or opacity) but keeps in its layout, like the
-  // players Telegram Web keeps behind its chat (#66). Browsers without checkVisibility skip this.
-  const visible = (v as { checkVisibility?: (o: object) => boolean }).checkVisibility;
-  if (visible && !visible.call(v, { opacityProperty: true, visibilityProperty: true })) return false;
+function paintedOver(v: Element, r: DOMRect): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) <= 4;
+  const box = v.parentElement;
+  if (!box) return false;
+  for (const c of box.querySelectorAll('canvas')) {
+    const q = c.getBoundingClientRect();
+    if (!near(q.left, r.left) || !near(q.top, r.top) || !near(q.width, r.width) || !near(q.height, r.height)) continue;
+    const s = getComputedStyle(c);
+    if (s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05) return true;
+  }
+  return false;
+}
+
+function collectDeclared(): DeclaredVideoCandidate[] {
+  const metaTags: Array<{ key: string; content: string }> = [];
+  document.querySelectorAll('meta[property], meta[name]').forEach((el) => {
+    const key = el.getAttribute('property') || el.getAttribute('name') || '';
+    const content = el.getAttribute('content') || '';
+    if (key && content) metaTags.push({ key, content });
+  });
+  const jsonLd: string[] = [];
+  document.querySelectorAll('script[type="application/ld+json"]').forEach((el) => {
+    if (el.textContent && el.textContent.length < 200_000) jsonLd.push(el.textContent);
+  });
+  return parseDeclaredVideos({ metaTags, jsonLd }, location.href);
+}
+
+function collectDomSubtitles(v: HTMLMediaElement | null): SubtitleItem[] {
+  if (!v) return [];
+  const out: SubtitleItem[] = [];
+  v.querySelectorAll('track').forEach((tr) => {
+    const kind = (tr.getAttribute('kind') || 'subtitles').toLowerCase();
+    if (kind !== 'subtitles' && kind !== 'captions') return;
+    const raw = tr.getAttribute('src');
+    if (!raw) return;
+    try {
+      const url = new URL(raw, document.baseURI).href;
+      if (!/^https?:/i.test(url)) return;
+      const lang = tr.getAttribute('srclang') || undefined;
+      const label = tr.getAttribute('label') || undefined;
+      out.push({ url, ext: 'vtt', ...(lang ? { lang } : {}), ...(label ? { label } : {}) });
+    } catch {
+      // Ignore malformed track URLs.
+    }
+  });
+  return out;
+}
+
+function eligible(v: HTMLVideoElement, r: DOMRect, target?: Element | null): boolean {
+  const mediaSrc = v.currentSrc || v.getAttribute('src') || undefined;
+  if (adVideoUrl(mediaSrc, location.href)) return false;
+  const isAudio = v.tagName === 'AUDIO';
+  const customSound = isAudio && !!target && target !== v;
+  const box = customSound ? target.getBoundingClientRect() : r;
+  if (isAudio) {
+    if ((!v.controls && !customSound) || box.width < 120 || box.height < MIN_AUDIO_H) return false;
+  } else if (r.width < MIN_W || r.height < MIN_H) {
+    return false;
+  }
+  // Small muted autoplay loops without controls are decorative, unless the page/post names this video.
+  if (!isAudio && v.muted && v.autoplay && v.loop && !v.controls && (r.width < 400 || r.height < 225)) {
+    const named = Boolean(postUrlOf(v, location.href) ?? postUrl(location.href, location.href));
+    if (!named) return false;
+  }
+  if (customSound) {
+    const s = getComputedStyle(target);
+    return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05;
+  }
+  // Hidden/transparent videos stay hidden unless a visible sibling <canvas> paints the frame (TikTok).
+  const s = getComputedStyle(v);
+  if (s.visibility === 'hidden' || s.display === 'none') return false;
+  if (Number(s.opacity) <= 0.05 && !paintedOver(v, r)) return false;
   return true;
 }
 
@@ -194,6 +287,8 @@ export class VideoButton {
   private compact = false;
   private videoSites: string[] = [];
   private observer: MutationObserver | null = null;
+  private observedRoots = new WeakSet<ShadowRoot>();
+  private shadowTimer: ReturnType<typeof setInterval> | undefined;
   private cache = new Map<string, { at: number; res: Promise<VideoOptionsResult | undefined> }>();
   private scanQueued = false;
   /** The video under the last right-click (for the context menu's "Download with Prism"). */
@@ -277,14 +372,19 @@ export class VideoButton {
     this.observer = new MutationObserver((records) => {
       for (const r of records) {
         for (const n of r.addedNodes) {
-          if (n.nodeType === 1 && ((n as Element).tagName === 'VIDEO' || (n as Element).firstElementChild)) {
-            this.queueScan();
-            return;
+          if (n.nodeType === 1) {
+            const el = n as Element;
+            if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO' || el.localName.includes('-') || el.firstElementChild) {
+              this.queueScan();
+              return;
+            }
           }
         }
       }
     });
     this.observer.observe(document.documentElement, { childList: true, subtree: true });
+    // Shadow roots created after element upgrade do not emit light-DOM mutations.
+    this.shadowTimer = setInterval(() => { if (this.enabled) this.scan(document); }, 1500);
     window.addEventListener('pointermove', this.onMove, { capture: true, passive: true });
     window.addEventListener('scroll', this.onScroll, { capture: true, passive: true });
     window.addEventListener('resize', this.onScroll, { passive: true });
@@ -300,8 +400,11 @@ export class VideoButton {
   }
 
   private stop(): void {
+    clearInterval(this.shadowTimer);
+    this.shadowTimer = undefined;
     this.observer?.disconnect();
     this.observer = null;
+    this.observedRoots = new WeakSet<ShadowRoot>();
     this.io?.disconnect();
     this.io = null;
     this.visible.clear();
@@ -334,12 +437,29 @@ export class VideoButton {
     });
   }
 
-  private scan(root: ParentNode): void {
-    root.querySelectorAll('video').forEach((v) => {
-      if (this.videos.has(v)) return;
-      this.videos.add(v);
-      this.io?.observe(v);
-    });
+  private trackMedia(v: HTMLVideoElement): void {
+    if (this.videos.has(v)) return;
+    this.videos.add(v);
+    this.io?.observe(v);
+  }
+
+  private scan(root: Document | ShadowRoot): void {
+    const { media, roots } = collectMediaDeep(root);
+    for (const v of media) this.trackMedia(v);
+    // Also discover hidden custom-player <audio> elements (e.g. Freesound waveform boxes).
+    for (const scope of [root, ...roots]) {
+      if (typeof scope.querySelectorAll !== 'function') continue;
+      scope.querySelectorAll<HTMLVideoElement>('audio').forEach((a) => {
+        if (soundBoxFor(a)) this.trackMedia(a);
+      });
+    }
+    if (this.observer) {
+      for (const sr of roots) {
+        if (this.observedRoots.has(sr)) continue;
+        this.observedRoots.add(sr);
+        this.observer.observe(sr, { childList: true, subtree: true });
+      }
+    }
     for (const v of this.videos) {
       if (v.isConnected) continue;
       this.videos.delete(v);
@@ -540,6 +660,11 @@ export class VideoButton {
 
   private onMove = (e: PointerEvent): void => {
     if (!e.isTrusted || e.pointerType === 'touch') return;
+    const hit = mediaFromComposedPath(e.composedPath?.());
+    if (hit) {
+      this.trackMedia(hit);
+      this.visible.add(hit);
+    }
     this.lastX = e.clientX;
     this.lastY = e.clientY;
     if (this.rafPending) return;
@@ -560,20 +685,33 @@ export class VideoButton {
     const y = this.lastY;
     let found: HTMLVideoElement | null = null;
     let identity: string | undefined;
-    // Prefer the current video while the pointer is still on it.
-    const ordered = this.current ? [this.current, ...this.visible] : this.visible;
+    // Prefer the current video while the pointer is still on it; fall back to all tracked
+    // media in case IntersectionObserver has not yet fired for a newly mounted Shadow DOM player.
+    const pool = this.visible.size ? new Set([...this.visible, ...this.videos]) : this.videos;
+    const ordered = this.current ? [this.current, ...pool] : pool;
     for (const v of ordered) {
       if (!v.isConnected) continue;
       const t = targetOf(v);
       if (!t) continue;
       const r = t.getBoundingClientRect();
       if (!inside(r, x, y)) continue;
-      if (!eligible(v, v.getBoundingClientRect())) continue;
+      if (!eligible(v, v.getBoundingClientRect(), t)) continue;
       const key = videoIdentity(v);
       if (this.isDismissed(v, key)) continue;
       found = v;
       identity = key;
       break;
+    }
+    if (!found && IS_YOUTUBE && location.pathname.startsWith('/embed/')) {
+      const player = document.querySelector('#movie_player');
+      const vid = player?.querySelector('video') as HTMLVideoElement | null;
+      if (player && vid && vid.isConnected && inside(player.getBoundingClientRect(), x, y)) {
+        const key = videoIdentity(vid);
+        if (!this.isDismissed(vid, key)) {
+          found = vid;
+          identity = key;
+        }
+      }
     }
     if (found) {
       clearTimeout(this.hideTimer);
@@ -716,7 +854,18 @@ export class VideoButton {
 
   // ---- menu ----------------------------------------------------------------------
 
-  private context(): { pageUrl: string; title: string; sources: ElementSource[]; postUrl?: string; key: string } {
+  private context(): {
+    pageUrl: string;
+    title: string;
+    sources: ElementSource[];
+    postUrl?: string;
+    declared?: DeclaredVideoCandidate[];
+    subs?: SubtitleItem[];
+    duration?: number;
+    height?: number;
+    isAudio?: boolean;
+    key: string;
+  } {
     const v = this.current;
     const src = v?.currentSrc || v?.src || '';
     // The post's text or the tab's title without the site's name; as before when neither says more.
@@ -735,14 +884,41 @@ export class VideoButton {
         )
       : [];
     const post = v ? postUrlOf(v, pageUrl) : undefined;
-    return { pageUrl, title, sources, ...(post ? { postUrl: post } : {}), key: `${pageUrl}|${post ?? ''}|${src}` };
+    const declared = collectDeclared();
+    const subs = collectDomSubtitles(v);
+    const duration = v && Number.isFinite(v.duration) && v.duration > 0 ? v.duration : undefined;
+    const height = v && v.tagName !== 'AUDIO' && v.videoHeight > 0 ? v.videoHeight : undefined;
+    const isAudio = v?.tagName === 'AUDIO' || undefined;
+    return {
+      pageUrl,
+      title,
+      sources,
+      ...(post ? { postUrl: post } : {}),
+      ...(declared.length ? { declared } : {}),
+      ...(subs.length ? { subs } : {}),
+      ...(duration ? { duration } : {}),
+      ...(height ? { height } : {}),
+      ...(isAudio ? { isAudio } : {}),
+      key: `${pageUrl}|${post ?? ''}|${src}`,
+    };
   }
 
   private options(): Promise<VideoOptionsResult | undefined> {
     const c = this.context();
     const hit = this.cache.get(c.key);
     if (hit && Date.now() - hit.at < 600_000) return hit.res;
-    const res = sendInternal<VideoOptionsResult>({ kind: 'videoOptions', pageUrl: c.pageUrl, title: c.title, sources: c.sources, ...(c.postUrl ? { postUrl: c.postUrl } : {}) });
+    const res = sendInternal<VideoOptionsResult>({
+      kind: 'videoOptions',
+      pageUrl: c.pageUrl,
+      title: c.title,
+      sources: c.sources,
+      ...(c.postUrl ? { postUrl: c.postUrl } : {}),
+      ...(c.declared ? { declared: c.declared } : {}),
+      ...(c.subs ? { subs: c.subs } : {}),
+      ...(c.duration ? { duration: c.duration } : {}),
+      ...(c.height ? { height: c.height } : {}),
+      ...(c.isAudio ? { isAudio: c.isAudio } : {}),
+    });
     this.cache.set(c.key, { at: Date.now(), res });
     // Don't cache failures/empties for long.
     void res.then((r) => {
@@ -824,16 +1000,40 @@ export class VideoButton {
       for (const o of items) {
         const ic = g === 'audio' ? icons.audio(18) : g === 'stream' ? icons.stream(18) : icons.film(18);
         rendered.push(o);
-        html += `<button class="item" role="menuitem"><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
+        const drmAttr = o.drm ? ' disabled aria-disabled="true"' : '';
+        html += `<button class="item" role="menuitem"${drmAttr}><span class="ic">${ic}</span><span class="tx"><span class="l">${esc(o.label)}${o.drm ? ' (DRM)' : ''}</span>${o.detail ? `<span class="d">${esc(o.detail)}</span>` : ''}</span><span class="go">${icons.download(16)}</span></button>`;
+      }
+    }
+    const subs = res.subtitles ?? [];
+    if (subs.length) {
+      html += `<div class="group">${t('subtitles')}</div>`;
+      for (const s of subs) {
+        const label = [s.label || s.lang || s.ext.toUpperCase(), s.ext.toUpperCase()].filter(Boolean).join(' · ');
+        html += `<button class="item sub-item" role="menuitem"><span class="ic">${icons.link(16)}</span><span class="tx"><span class="l">${esc(label)}</span></span><span class="go">${icons.download(16)}</span></button>`;
       }
     }
     this.menu.innerHTML = html;
-    this.menu.querySelectorAll<HTMLButtonElement>('.item').forEach((btn, idx) => {
+    this.menu.querySelectorAll<HTMLButtonElement>('.item:not(.sub-item)').forEach((btn, idx) => {
       const opt = rendered[idx];
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!e.isTrusted || !opt) return;
         void this.choose(opt, titleOf(res, title), key, opt.formatId ? res.pageUrl : undefined);
+      });
+    });
+    this.menu.querySelectorAll<HTMLButtonElement>('.sub-item').forEach((btn, idx) => {
+      const sub = subs[idx];
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!e.isTrusted || !sub) return;
+        this.closeMenu();
+        void sendInternal<ActionResult>({ kind: 'downloadSubtitle', pageUrl: res.pageUrl ?? this.context().pageUrl, title: titleOf(res, title), subtitle: sub }).then((r) => {
+          if (r?.ok) {
+            const lbl = this.pill.querySelector('.label');
+            if (lbl) lbl.textContent = t('sentToPrism');
+            setTimeout(() => this.resetPill(), 1800);
+          }
+        });
       });
     });
   }

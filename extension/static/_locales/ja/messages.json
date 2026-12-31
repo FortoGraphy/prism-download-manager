@@ -395,5 +395,32 @@
   },
   "quality": {
     "message": "画質"
+  },
+  "pauseOnSite": {
+    "message": "このサイトで停止"
+  },
+  "resumeOnSite": {
+    "message": "このサイトで再開"
+  },
+  "pauseOnSiteHint": {
+    "message": "このサイトでのキャプチャと動画検出は有効です。"
+  },
+  "sitePausedNotice": {
+    "message": "このサイトでは Prism は一時停止中です。"
+  },
+  "probeAllSites": {
+    "message": "すべてのサイトで動画を解析"
+  },
+  "probeAllSitesHint": {
+    "message": "下の優先リストだけでなく、あらゆるサイトで Prism (yt-dlp) に動画解析を依頼します。"
+  },
+  "captureInlineMedia": {
+    "message": "インラインメディアを取得 (PDF, MP3…)"
+  },
+  "captureInlineMediaHint": {
+    "message": "Chromium 128+: ブラウザがタブ内で開く一致ファイルを Prism に送ります。"
+  },
+  "subtitles": {
+    "message": "字幕"
   }
 }

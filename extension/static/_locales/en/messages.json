@@ -395,5 +395,32 @@
   },
   "quality": {
     "message": "Quality"
+  },
+  "pauseOnSite": {
+    "message": "Pause here"
+  },
+  "resumeOnSite": {
+    "message": "Resume here"
+  },
+  "pauseOnSiteHint": {
+    "message": "Capture and video probing active on this site."
+  },
+  "sitePausedNotice": {
+    "message": "Prism is paused on this site."
+  },
+  "probeAllSites": {
+    "message": "Resolve videos on all sites"
+  },
+  "probeAllSitesHint": {
+    "message": "Ask Prism (yt-dlp) to inspect videos on any site, not only the priority list below, falling back to detected streams."
+  },
+  "captureInlineMedia": {
+    "message": "Capture inline media (PDF, MP3…)"
+  },
+  "captureInlineMediaHint": {
+    "message": "Chromium 128+: send matching files the browser would open in a tab straight to Prism."
+  },
+  "subtitles": {
+    "message": "Subtitles"
   }
 }
