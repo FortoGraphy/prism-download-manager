@@ -487,7 +487,8 @@ function RefreshUrlDialog({ id, onClose }: { id: string | null; onClose: () => v
   const [url, setUrl] = useState("");
   useEffect(() => setUrl(""), [id]);
   // The page the download came from has the fresh link (discussion 438).
-  const page = item?.referer && /^https?:/i.test(item.referer) && item.referer !== item.url ? item.referer : null;
+  // A video's own page first: the referer can be only the site's address.
+  const page = [item?.media?.pageUrl, item?.referer].find((p) => p && /^https?:/i.test(p) && p !== item?.url) ?? null;
   const save = async () => {
     if (!item || !url.trim()) return;
     const r = await attempt(api.updateItem(item.id, { url: url.trim() }), t("The new address was rejected"));
