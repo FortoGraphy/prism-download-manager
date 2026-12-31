@@ -778,7 +778,6 @@
   "Settings imported": "تنظیمات وارد شد",
   "Backup": "پشتیبان‌گیری",
   "Download list": "فهرست دانلودها",
-  "All downloads with their state, as JSON": "تمام دانلودها به همراه وضعیتشان در قالب JSON",
   "Export…": "خروجی گرفتن…",
   "Import…": "وارد کردن…",
   "Settings": "تنظیمات",
@@ -1652,5 +1651,16 @@
   "A proxy just for some sites": "پروکسی فقط برای بعضی سایت‌ها",
   "List them in Settings › Proxy; everything else connects directly.": "آن‌ها را در تنظیمات › پروکسی فهرست کنید؛ بقیه مستقیم متصل می‌شوند.",
   "A tidier list": "فهرستی مرتب‌تر",
-  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی."
+  "Finished downloads can leave the list right away, in Settings › General.": "دانلودهای تمام‌شده می‌توانند بلافاصله از فهرست خارج شوند، در تنظیمات › عمومی.",
+  "Draw without the graphics card": "ترسیم بدون کارت گرافیک",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "برای پنجره‌هایی که خالی می‌مانند یا سوسو می‌زنند، یا درایور گرافیکی که حافظهٔ زیادی می‌گیرد. پس از راه‌اندازی دوباره اعمال می‌شود.",
+  "Restart Prism": "راه‌اندازی دوبارهٔ Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism نتوانست این پنجره را نشان دهد. دانلودهای شما ادامه دارند.",
+  "Prism is still starting…": "Prism هنوز در حال راه‌اندازی است…",
+  "This takes longer than usual.": "این بیش از معمول طول می‌کشد.",
+  "Load it again": "بارگیری دوباره",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism از yt-dlp در {path} استفاده می‌کند و آن را به‌روز نمی‌کند",
+  "All downloads with their state, or only their links": "همهٔ دانلودها با وضعیتشان، یا فقط پیوندهای آن‌ها",
+  "Everything (JSON)": "همه چیز (JSON)",
+  "Only the links (TXT)": "فقط پیوندها (TXT)"
 }

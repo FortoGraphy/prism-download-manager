@@ -373,7 +373,7 @@ pub(crate) async fn convert(
     };
     let res = run_mapped(ffmpeg, &args, duration, (0.0, 1.0), false, progress, cancel).await;
     match res {
-        Ok(()) if tmp.is_file() => finish_output(&tmp, out),
+        Ok(()) if tmp.is_file() => finish_output(&tmp, out).await,
         Ok(()) => Err(super::ffmpeg_failed("ffmpeg wrote no file")),
         Err(e) => {
             discard(&tmp).await;

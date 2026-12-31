@@ -773,7 +773,6 @@
   "Settings imported": "Οι ρυθμίσεις εισήχθησαν",
   "Backup": "Αντίγραφο ασφαλείας",
   "Download list": "Λίστα λήψεων",
-  "All downloads with their state, as JSON": "Όλες οι λήψεις με την κατάστασή τους σε μορφή JSON",
   "Export…": "Εξαγωγή…",
   "Import…": "Εισαγωγή…",
   "Settings": "Ρυθμίσεις",
@@ -1652,5 +1651,16 @@
   "A proxy just for some sites": "Διακομιστής μεσολάβησης μόνο για ορισμένους ιστότοπους",
   "List them in Settings › Proxy; everything else connects directly.": "Ορίστε τους στις Ρυθμίσεις › Διακομιστής μεσολάβησης. Όλα τα άλλα συνδέονται απευθείας.",
   "A tidier list": "Πιο τακτοποιημένη λίστα",
-  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά."
+  "Finished downloads can leave the list right away, in Settings › General.": "Οι ολοκληρωμένες λήψεις μπορούν να φεύγουν αμέσως από τη λίστα, στις Ρυθμίσεις › Γενικά.",
+  "Draw without the graphics card": "Σχεδίαση χωρίς την κάρτα γραφικών",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Για παράθυρα που μένουν κενά ή τρεμοπαίζουν, ή πρόγραμμα οδήγησης γραφικών που πιάνει πολλή μνήμη. Ισχύει μετά από επανεκκίνηση.",
+  "Restart Prism": "Επανεκκίνηση του Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Το Prism δεν μπόρεσε να εμφανίσει αυτό το παράθυρο. Οι λήψεις σας συνεχίζονται.",
+  "Prism is still starting…": "Το Prism ακόμα ξεκινά…",
+  "This takes longer than usual.": "Αυτό παίρνει περισσότερο από το συνηθισμένο.",
+  "Load it again": "Φόρτωση ξανά",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Το Prism χρησιμοποιεί το yt-dlp στο {path} και δεν το ενημερώνει",
+  "All downloads with their state, or only their links": "Όλες οι λήψεις με την κατάστασή τους ή μόνο οι σύνδεσμοί τους",
+  "Everything (JSON)": "Όλα (JSON)",
+  "Only the links (TXT)": "Μόνο οι σύνδεσμοι (TXT)"
 }

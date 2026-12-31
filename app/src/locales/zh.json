@@ -756,7 +756,6 @@
   "Settings imported": "设置已导入",
   "Backup": "备份",
   "Download list": "下载列表",
-  "All downloads with their state, as JSON": "所有下载及其状态，JSON 格式",
   "Export…": "导出…",
   "Import…": "导入…",
   "Settings": "设置",
@@ -1628,5 +1627,16 @@
   "A proxy just for some sites": "仅对部分网站使用代理",
   "List them in Settings › Proxy; everything else connects directly.": "在“设置 › 代理”中列出这些网站；其他内容直接连接。",
   "A tidier list": "更整洁的列表",
-  "Finished downloads can leave the list right away, in Settings › General.": "完成的下载可以立即从列表中移除，在“设置 › 常规”中设置。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完成的下载可以立即从列表中移除，在“设置 › 常规”中设置。",
+  "Draw without the graphics card": "不使用显卡绘制",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "适用于窗口一直空白或闪烁，或显卡驱动占用大量内存的情况。重启后生效。",
+  "Restart Prism": "重启 Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism 无法显示此窗口。您的下载仍在继续。",
+  "Prism is still starting…": "Prism 仍在启动…",
+  "This takes longer than usual.": "所需时间比平时长。",
+  "Load it again": "重新加载",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism 使用位于 {path} 的 yt-dlp，不会更新它",
+  "All downloads with their state, or only their links": "所有下载及其状态，或仅链接",
+  "Everything (JSON)": "全部 (JSON)",
+  "Only the links (TXT)": "仅链接 (TXT)"
 }

@@ -6,9 +6,10 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, use
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
 import { ColorPicker } from "../../components/ColorPicker";
 import { BrandTile, LogoMark } from "../../components/LogoMark";
+import { openMenuAt } from "../../components/MenuHost";
 import { Icon, type IconName } from "../../design/icons";
 import { type DeepPartial, patchSettings } from "../../lib/actions";
-import { api, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
+import { api, inTauri, type HfContext, type IntegrationStatus, type ToolStatus } from "../../lib/api";
 import { inkOn, parseHex, setCustomAccent } from "../../lib/color";
 import { formatAgo, formatDate, formatScheduleDateTime } from "../../lib/format";
 import { getLanguage, getLocale, LANGUAGES, t, tk } from "../../lib/i18n";
@@ -986,6 +987,11 @@ function Appearance({ s }: { s: Settings }) {
   // Lightweight mode overrides glass, material and motion: their switches show it, and keep
   // their own values for when it's off again.
   const lightweight = !!s.appearance.lightweight;
+  const software = !!s.appearance.softwareRendering;
+  const [drawnInSoftware, setDrawnInSoftware] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (inTauri) api.drawingInSoftware().then(setDrawnInSoftware, () => {});
+  }, []);
   const themes = [
     ["light", t("Light"), "pv-light"],
     ["dark", t("Dark"), "pv-dark"],
@@ -997,6 +1003,22 @@ function Appearance({ s }: { s: Settings }) {
       {/* #396: for older graphics cards and slow PCs, one switch near the top rather than four further down. */}
       <Group>
         <Toggle title={t("Lightweight mode")} hint={t("For older graphics cards and slow PCs: no glass, shadows or animations")} value={lightweight} onChange={(v) => save({ appearance: { lightweight: v } })} />
+        {/* #566, #568: `prism --software-rendering` turns it on too, for when no window can be used. */}
+        {!IS_MAC && (
+          <Toggle
+            title={t("Draw without the graphics card")}
+            hint={t("For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.")}
+            value={software}
+            onChange={(v) => save({ appearance: { softwareRendering: v } })}
+          />
+        )}
+        {drawnInSoftware !== null && drawnInSoftware !== software && (
+          <Row title={t("Prism restarts by itself and your downloads continue.")}>
+            <button type="button" className="btn btn--sm btn--primary" onClick={() => void attempt(api.restartDrawing())}>
+              {t("Restart Prism")}
+            </button>
+          </Row>
+        )}
       </Group>
       <Group title={t("Theme")}>
         <div className="themes">
@@ -1422,7 +1444,8 @@ function Video({ s }: { s: Settings }) {
     const r = kind === "ensure" ? await attempt(api.ensureTools(), t("Could not install the tools")) : await attempt(api.updateYtdlp(), t("Could not update yt-dlp"));
     setBusy("");
     if (r) {
-      toast(kind === "ensure" ? t("Video tools ready") : t("yt-dlp is up to date"), { kind: "success" });
+      if ("status" in r && r.status === "notManaged") toast(t("Prism uses the yt-dlp at {path} and doesn't update it", { path: r.path ?? "" }), { kind: "info" });
+      else toast(kind === "ensure" ? t("Video tools ready") : t("yt-dlp is up to date"), { kind: "success" });
       void api.toolStatus().then(setTools);
     }
   };
@@ -1569,11 +1592,11 @@ function Advanced({ s }: { s: Settings }) {
   const dataDir = useApp((st) => st.dataDir);
   const date = new Date().toISOString().slice(0, 10);
   const json = [{ name: "JSON", extensions: ["json"] }];
-  const exp = async (kind: "list" | "settings" | "diagnostics") => {
-    const name = kind === "list" ? `prism-downloads-${date}.json` : kind === "settings" ? `prism-settings-${date}.json` : `prism-diagnostics-${date}.zip`;
-    const path = await pickSavePath(name, kind === "diagnostics" ? [{ name: "Zip", extensions: ["zip"] }] : json);
+  const exp = async (kind: "list" | "links" | "settings" | "diagnostics") => {
+    const name = kind === "list" ? `prism-downloads-${date}.json` : kind === "links" ? `prism-links-${date}.txt` : kind === "settings" ? `prism-settings-${date}.json` : `prism-diagnostics-${date}.zip`;
+    const path = await pickSavePath(name, kind === "diagnostics" ? [{ name: "Zip", extensions: ["zip"] }] : kind === "links" ? [{ name: "TXT", extensions: ["txt"] }] : json);
     if (!path) return;
-    const job = kind === "list" ? api.exportList(path) : kind === "settings" ? api.exportSettings(path) : api.exportDiagnostics(path);
+    const job = kind === "list" || kind === "links" ? api.exportList(path) : kind === "settings" ? api.exportSettings(path) : api.exportDiagnostics(path);
     if (await attempt(job.then(() => true), t("Export failed"))) toast(t("Exported"), { kind: "success", body: path });
   };
   const imp = async (kind: "list" | "settings") => {
@@ -1593,9 +1616,19 @@ function Advanced({ s }: { s: Settings }) {
   return (
     <>
       <Group title={t("Backup")}>
-        <Row title={t("Download list")} hint={t("All downloads with their state, as JSON")}>
+        <Row title={t("Download list")} hint={t("All downloads with their state, or only their links")}>
           <div className="inline">
-            <button type="button" className="btn btn--sm" onClick={() => exp("list")}>
+            <button
+              type="button"
+              className="btn btn--sm"
+              aria-haspopup="menu"
+              onClick={(e) =>
+                openMenuAt(e.currentTarget, [
+                  { label: t("Everything (JSON)"), icon: "export", onSelect: () => void exp("list") },
+                  { label: t("Only the links (TXT)"), icon: "link", onSelect: () => void exp("links") },
+                ])
+              }
+            >
               <Icon name="export" size={14} /> {t("Export…")}
             </button>
             <button type="button" className="btn btn--sm" onClick={() => imp("list")}>

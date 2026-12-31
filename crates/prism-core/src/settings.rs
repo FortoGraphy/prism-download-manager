@@ -173,7 +173,7 @@ pub struct General {
     /// Finished downloads leave the list a few seconds after they finish (#492), whatever the
     /// number of days above says. The same downloads stay.
     pub remove_finished_at_once: bool,
-    /// UI language code ("en", "cs", "de", "el", "es", "fa", "fr", "it", "id", "ja", "pl", "pt", "ru", "tr", "vi", "zh", "zh-TW", "ar"); empty =
+    /// UI language code ("en", "cs", "de", "el", "es", "fa", "fr", "it", "id", "ja", "pl", "pt", "ru", "tr", "uk", "vi", "zh", "zh-TW", "ar"); empty =
     /// the system's language.
     pub language: String,
     /// Calendar used for dates and date pickers when the UI language is Persian.
@@ -276,6 +276,9 @@ pub struct Appearance {
     /// Lightweight mode (#396), for older graphics cards and slow PCs: no glass, window material,
     /// shadows or animations, whatever the settings above say. Off by default.
     pub lightweight: bool,
+    /// The windows are drawn without the graphics card (#566, #568): for a driver that leaves them
+    /// empty or takes hundreds of MB. Read before the web view starts, so a change needs a restart.
+    pub software_rendering: bool,
     pub visible_columns: Vec<String>,
     /// Just the download list: no sidebar, details pane or tips (like a classic download manager).
     pub compact_view: bool,
@@ -322,6 +325,7 @@ impl Default for Appearance {
             window_material: true,
             system_title_bar: false,
             lightweight: false,
+            software_rendering: false,
             visible_columns: [
                 "name", "size", "status", "progress", "speed", "eta", "added",
             ]
@@ -1200,6 +1204,7 @@ mod tests {
             serde_json::from_str(r#"{"appearance":{"theme":"dark","windowMaterial":true}}"#)
                 .unwrap();
         assert!(!old.appearance.lightweight);
+        assert!(!old.appearance.software_rendering);
         assert!(old.appearance.window_material);
         let mut s = Settings::default();
         assert!(!s.appearance.lightweight);

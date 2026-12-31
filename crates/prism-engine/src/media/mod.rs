@@ -932,6 +932,7 @@ async fn run_inner(
             _ = job.stop.cancelled() => return Err(Box::new((stopped(job), state))),
         }
         place(&tmp, &final_path, req.destination.conflict)
+            .await
             .map_err(|e| Box::new((e, state.clone())))?
     } else {
         warning = Some(if req.remux {
@@ -940,6 +941,7 @@ async fn run_inner(
             "remuxing disabled; the stream was saved as downloaded".to_string()
         });
         let main = place(&tracks[0], &final_path, req.destination.conflict)
+            .await
             .map_err(|e| Box::new((e, state.clone())))?;
         for (t, path) in tracks.iter().enumerate().skip(1) {
             let stem = main
@@ -953,6 +955,7 @@ async fn run_inner(
             ));
             extra_files.push(
                 place(path, &target, ConflictPolicy::Rename)
+                    .await
                     .map_err(|e| Box::new((e, state.clone())))?,
             );
         }
@@ -1016,16 +1019,23 @@ fn claim_work_dir(
 }
 
 /// Moves a finished output into place according to the conflict policy.
-fn place(from: &Path, to: &Path, conflict: ConflictPolicy) -> Result<PathBuf, EngineError> {
+async fn place(from: &Path, to: &Path, conflict: ConflictPolicy) -> Result<PathBuf, EngineError> {
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    tokio::task::spawn_blocking(move || place_now(&from, &to, conflict))
+        .await
+        .unwrap_or_else(|e| Err(EngineError::internal(e)))
+}
+
+fn place_now(from: &Path, to: &Path, conflict: ConflictPolicy) -> Result<PathBuf, EngineError> {
     let io = |e: std::io::Error| EngineError::Io {
         message: format!("cannot move {}: {e}", from.display()),
     };
     match conflict {
-        ConflictPolicy::Overwrite => storage::rename_replace(from, to)
+        ConflictPolicy::Overwrite => storage::when_free(|| storage::rename_replace(from, to))
             .map(|_| to.to_path_buf())
             .map_err(io),
         ConflictPolicy::Fail => {
-            if storage::rename_no_replace(from, to).map_err(io)? {
+            if storage::when_free(|| storage::rename_no_replace(from, to)).map_err(io)? {
                 Ok(to.to_path_buf())
             } else {
                 Err(EngineError::FileExists {
@@ -1044,7 +1054,9 @@ fn place(from: &Path, to: &Path, conflict: ConflictPolicy) -> Result<PathBuf, En
                 } else {
                     to.with_file_name(filename::numbered_name(&name, n))
                 };
-                if storage::rename_no_replace(from, &candidate).map_err(io)? {
+                if storage::when_free(|| storage::rename_no_replace(from, &candidate))
+                    .map_err(io)?
+                {
                     return Ok(candidate);
                 }
             }

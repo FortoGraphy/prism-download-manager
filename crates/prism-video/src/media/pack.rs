@@ -106,7 +106,7 @@ pub fn pack_zip(
     let tmp = temp_output(out);
     match write_zip(inputs, &tmp, progress, cancel) {
         Ok(()) => {
-            let path = super::finish_output(&tmp, out)?;
+            let path = super::finish_output_now(&tmp, out)?;
             let size = std::fs::metadata(&path)?.len();
             Ok((path, size))
         }

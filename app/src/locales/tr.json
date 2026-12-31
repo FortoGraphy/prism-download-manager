@@ -771,7 +771,6 @@
   "Settings imported": "Ayarlar içe aktarıldı",
   "Backup": "Yedekleme",
   "Download list": "İndirme listesi",
-  "All downloads with their state, as JSON": "Tüm indirmeler durumlarıyla birlikte, JSON olarak",
   "Export…": "Dışa aktar…",
   "Import…": "İçe aktar…",
   "Settings": "Ayarlar",
@@ -1652,5 +1651,16 @@
   "A proxy just for some sites": "Yalnızca bazı siteler için proxy",
   "List them in Settings › Proxy; everything else connects directly.": "Bunları Ayarlar › Proxy bölümünde listeleyin; geri kalan her şey doğrudan bağlanır.",
   "A tidier list": "Daha düzenli bir liste",
-  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel."
+  "Finished downloads can leave the list right away, in Settings › General.": "Tamamlanan indirmeler listeden hemen çıkabilir: Ayarlar › Genel.",
+  "Draw without the graphics card": "Ekran kartı olmadan çiz",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Boş kalan veya titreyen pencereler ya da çok bellek kullanan bir ekran kartı sürücüsü için. Yeniden başlatınca geçerli olur.",
+  "Restart Prism": "Prism'i yeniden başlat",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism bu pencereyi gösteremedi. İndirmeleriniz devam ediyor.",
+  "Prism is still starting…": "Prism hâlâ başlatılıyor…",
+  "This takes longer than usual.": "Bu, her zamankinden uzun sürüyor.",
+  "Load it again": "Yeniden yükle",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path} konumundaki yt-dlp'yi kullanıyor ve onu güncellemiyor",
+  "All downloads with their state, or only their links": "Tüm indirmeler durumlarıyla ya da yalnızca bağlantıları",
+  "Everything (JSON)": "Her şey (JSON)",
+  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)"
 }

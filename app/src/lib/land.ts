@@ -183,6 +183,7 @@ export const LANGUAGE_PLACES: Record<string, readonly [number, number]> = {
   en: [-0.1, 51.5],
   bn: [90.4, 23.8],
   cs: [14.4, 50.1],
+  uk: [30.5, 50.45],
   de: [13.4, 52.5],
   el: [23.7, 38],
   es: [-3.7, 40.4],

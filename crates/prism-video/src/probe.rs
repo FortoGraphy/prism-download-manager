@@ -9,6 +9,7 @@ use tokio::io::AsyncBufReadExt;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio_util::sync::CancellationToken;
 
+use crate::clips::split_clip;
 use crate::error::{Result, VideoError};
 use crate::model::{RequestContext, VideoOptions};
 use crate::process::{self, Spawned};
@@ -86,7 +87,7 @@ pub fn context_args(
     }
     if let Some(r) = &ctx.referer {
         a.push("--add-headers".into());
-        a.push(format!("Referer:{r}"));
+        a.push(format!("Referer:{}", split_clip(r).0));
     }
     if !is_youtube(url)
         && let Some(ua) = ctx.user_agent.as_ref().or(opts.user_agent.as_ref())
@@ -122,7 +123,9 @@ pub fn extractor_url(url: &str) -> String {
 
 /// Probe-specific arguments (`-J`, flat playlists).
 pub fn probe_args(url: &str, ctx: &RequestContext) -> Vec<String> {
-    vec![
+    let (url, clip) = split_clip(url);
+    let mut a = clip_args(clip);
+    a.extend([
         "-J".into(),
         "--no-warnings".into(),
         "--flat-playlist".into(),
@@ -133,7 +136,13 @@ pub fn probe_args(url: &str, ctx: &RequestContext) -> Vec<String> {
         },
         "--".into(),
         url.into(),
-    ]
+    ]);
+    a
+}
+
+/// Only this video of a post (see [`crate::clips`]).
+pub(crate) fn clip_args(clip: Option<u32>) -> Vec<String> {
+    clip.map_or_else(Vec::new, |n| vec!["--playlist-items".into(), n.to_string()])
 }
 
 /// Build a Netscape cookies.txt for the page's site from a `Cookie` header value.

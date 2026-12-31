@@ -786,7 +786,6 @@
   "Settings imported": "Ajustes importados",
   "Backup": "Copia de seguridad",
   "Download list": "Lista de descargas",
-  "All downloads with their state, as JSON": "Todas las descargas con su estado, en JSON",
   "Export…": "Exportar…",
   "Import…": "Importar…",
   "Settings": "Ajustes",
@@ -1676,5 +1675,16 @@
   "A proxy just for some sites": "Un proxy solo para algunos sitios",
   "List them in Settings › Proxy; everything else connects directly.": "Indícalos en Ajustes › Proxy; todo lo demás se conecta directamente.",
   "A tidier list": "Una lista más ordenada",
-  "Finished downloads can leave the list right away, in Settings › General.": "Las descargas terminadas pueden salir de la lista al instante, en Ajustes › General."
+  "Finished downloads can leave the list right away, in Settings › General.": "Las descargas terminadas pueden salir de la lista al instante, en Ajustes › General.",
+  "Draw without the graphics card": "Dibujar sin la tarjeta gráfica",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Para ventanas que se quedan vacías o parpadean, o un controlador gráfico que ocupa mucha memoria. Se aplica tras reiniciar.",
+  "Restart Prism": "Reiniciar Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism no pudo mostrar esta ventana. Tus descargas siguen en marcha.",
+  "Prism is still starting…": "Prism todavía se está iniciando…",
+  "This takes longer than usual.": "Está tardando más de lo habitual.",
+  "Load it again": "Volver a cargar",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism usa el yt-dlp de {path} y no lo actualiza",
+  "All downloads with their state, or only their links": "Todas las descargas con su estado, o solo sus enlaces",
+  "Everything (JSON)": "Todo (JSON)",
+  "Only the links (TXT)": "Solo los enlaces (TXT)"
 }

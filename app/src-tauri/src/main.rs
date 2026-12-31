@@ -10,6 +10,7 @@ mod commands;
 mod cpu_env;
 #[cfg(windows)]
 mod dragged;
+mod drawing;
 mod i18n;
 mod integration;
 mod packaged;
@@ -66,6 +67,8 @@ fn main() {
         .any(|a| a == "--background" || a == "--minimized")
         || (args.len() == 1 && packaged::started_by_startup_task());
     STARTED_IN_BACKGROUND.store(background, std::sync::atomic::Ordering::Relaxed);
+    let context = main_window_title_bar(tauri::generate_context!());
+    drawing::prepare(&args, &context.config().identifier);
     let mut log_guard = init_logging();
     #[cfg(unix)]
     raise_open_file_limit();
@@ -78,6 +81,7 @@ fn main() {
         Some(session) => tracing::info!(%session, "Prism {} starting", prism_core::APP_VERSION),
         None => tracing::info!("Prism {} starting", prism_core::APP_VERSION),
     }
+    tracing::info!("{}", drawing::describe());
     // Release builds have no console: make sure a panic always reaches the log file.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -93,11 +97,13 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let background = argv.iter().any(|a| a == "--background");
             handle_args(app, &argv);
+            drawing::follow_args(app, &argv, true);
             if !background && open_targets(&argv).is_empty() {
                 windows::show_main(app);
             }
         }))
         .plugin(end_closed_web_processes())
+        .plugin(drawing::watch_web_processes())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -131,6 +137,7 @@ fn main() {
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
                 .map_err(|e| format!("Prism failed to start: {e:#}"))?;
             app.manage(core.clone());
+            drawing::follow_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
             send::init(&handle);
             announcements::init(&handle);
             tray::create(&handle)?;
@@ -262,6 +269,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::update_settings,
+            drawing::ui_problem,
+            drawing::ui_ready,
+            drawing::restart_drawing,
+            drawing::drawing_in_software,
             commands::toggle_speed_limiter,
             commands::add_url,
             commands::get_capture,
@@ -396,7 +407,7 @@ fn main() {
             send::send_inspect,
             send::open_send,
         ])
-        .build(main_window_title_bar(tauri::generate_context!()))
+        .build(context)
         .expect("error while building Prism");
 
     app.run(move |app, event| {

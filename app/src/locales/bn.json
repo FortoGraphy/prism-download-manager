@@ -771,7 +771,6 @@
   "Settings imported": "সেটিংস আমদানি করা হয়েছে",
   "Backup": "ব্যাকআপ",
   "Download list": "ডাউনলোডের তালিকা",
-  "All downloads with their state, as JSON": "অবস্থাসহ সব ডাউনলোড JSON আকারে",
   "Export…": "রপ্তানি…",
   "Import…": "আমদানি…",
   "Settings": "সেটিংস",
@@ -1652,5 +1651,16 @@
   "A proxy just for some sites": "শুধু কিছু সাইটের জন্য প্রক্সি",
   "List them in Settings › Proxy; everything else connects directly.": "সেটিংস › প্রক্সি-তে সেগুলোর তালিকা দিন; বাকি সব সরাসরি সংযোগ করে।",
   "A tidier list": "আরও গোছানো তালিকা",
-  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।"
+  "Finished downloads can leave the list right away, in Settings › General.": "শেষ হওয়া ডাউনলোড সঙ্গে সঙ্গে তালিকা থেকে সরে যেতে পারে, সেটিংস › সাধারণ-এ।",
+  "Draw without the graphics card": "গ্রাফিক্স কার্ড ছাড়া আঁকুন",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "যেসব উইন্ডো খালি থাকে বা কাঁপে, অথবা গ্রাফিক্স ড্রাইভার অনেক মেমরি নিলে। আবার চালু করার পর কার্যকর হয়।",
+  "Restart Prism": "Prism আবার চালু করুন",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism এই উইন্ডোটি দেখাতে পারেনি। আপনার ডাউনলোড চলছে।",
+  "Prism is still starting…": "Prism এখনও চালু হচ্ছে…",
+  "This takes longer than usual.": "এতে স্বাভাবিকের চেয়ে বেশি সময় লাগছে।",
+  "Load it again": "আবার লোড করুন",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path}-এর yt-dlp ব্যবহার করে এবং এটি আপডেট করে না",
+  "All downloads with their state, or only their links": "অবস্থাসহ সব ডাউনলোড, অথবা শুধু লিংকগুলো",
+  "Everything (JSON)": "সবকিছু (JSON)",
+  "Only the links (TXT)": "শুধু লিংকগুলো (TXT)"
 }

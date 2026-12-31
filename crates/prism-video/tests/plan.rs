@@ -219,6 +219,27 @@ fn ytdlp_args_video() {
     assert_eq!(job.url, "https://www.youtube.com/watch?v=HDRtest0001");
 }
 
+/// One video of a post with several: the post's own address, and which one.
+#[test]
+fn ytdlp_gets_the_picked_video_of_a_post() {
+    let mut v = video("synthetic_hdr.json");
+    v.webpage_url = prism_video::clips::clip_address("https://x.com/a/status/1", 3);
+    let job = plan_ytdlp(
+        &v,
+        &v.choices[0],
+        &opts(),
+        &RequestContext::default(),
+        8,
+        "test".into(),
+    );
+    assert_eq!(job.url, "https://x.com/a/status/1");
+    assert!(job.args.join(" ").ends_with("--playlist-items 3"));
+
+    let args = prism_video::probe::probe_args(&v.webpage_url, &RequestContext::default());
+    assert_eq!(args[..2], ["--playlist-items", "3"]);
+    assert_eq!(args.last().unwrap(), "https://x.com/a/status/1");
+}
+
 #[test]
 fn ytdlp_args_audio() {
     let v = video("youtube_bbb.json");

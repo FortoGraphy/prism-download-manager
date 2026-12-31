@@ -203,6 +203,8 @@ export function TextField({
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             onCommit?.(local);
+            // Handled here: Enter doesn't also start the window's download (WindowFrame).
+            if (onEnter) e.preventDefault();
             onEnter?.();
           }
         }}
@@ -245,7 +247,10 @@ export function NumberField({
         onChange={(e) => setLocal(e.target.value.replace(/[^\d]/g, ""))}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             const n = Math.min(max, Math.max(min, (Number(local) || 0) + (e.key === "ArrowUp" ? 1 : -1)));
@@ -286,7 +291,11 @@ export function RateField({ value, onCommit, label, width = 130 }: { value: numb
   return (
     <label className="input" style={{ width }}>
       <Icon name="speed-limiter" size={14} />
-      <input aria-label={label} value={local} placeholder={t("Unlimited")} onChange={(e) => setLocal(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+      <input aria-label={label} value={local} placeholder={t("Unlimited")} onChange={(e) => setLocal(e.target.value)} onBlur={commit} onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        commit();
+      }} />
     </label>
   );
 }

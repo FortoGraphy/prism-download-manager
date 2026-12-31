@@ -762,7 +762,6 @@
   "Settings imported": "Pengaturan diimpor",
   "Backup": "Cadangan",
   "Download list": "Daftar unduhan",
-  "All downloads with their state, as JSON": "Semua unduhan beserta statusnya, dalam format JSON",
   "Export…": "Ekspor…",
   "Import…": "Impor…",
   "Settings": "Pengaturan",
@@ -1628,5 +1627,16 @@
   "A proxy just for some sites": "Proxy hanya untuk beberapa situs",
   "List them in Settings › Proxy; everything else connects directly.": "Cantumkan di Pengaturan › Proxy; yang lainnya terhubung langsung.",
   "A tidier list": "Daftar yang lebih rapi",
-  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum."
+  "Finished downloads can leave the list right away, in Settings › General.": "Unduhan yang selesai bisa langsung keluar dari daftar, di Pengaturan › Umum.",
+  "Draw without the graphics card": "Gambar tanpa kartu grafis",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Untuk jendela yang tetap kosong atau berkedip, atau driver grafis yang memakai banyak memori. Berlaku setelah dimulai ulang.",
+  "Restart Prism": "Mulai ulang Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism tidak dapat menampilkan jendela ini. Unduhan Anda tetap berjalan.",
+  "Prism is still starting…": "Prism masih memulai…",
+  "This takes longer than usual.": "Ini lebih lama dari biasanya.",
+  "Load it again": "Muat ulang",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism memakai yt-dlp di {path} dan tidak memperbaruinya",
+  "All downloads with their state, or only their links": "Semua unduhan beserta statusnya, atau hanya tautannya",
+  "Everything (JSON)": "Semuanya (JSON)",
+  "Only the links (TXT)": "Hanya tautan (TXT)"
 }
