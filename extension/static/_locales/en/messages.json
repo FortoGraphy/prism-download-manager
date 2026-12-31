@@ -422,5 +422,11 @@
   },
   "subtitles": {
     "message": "Subtitles"
+  },
+  "sendCookiesOnClick": {
+    "message": "Send cookies on clicked downloads (Instagram/Facebook…)"
+  },
+  "sendCookiesOnClickHint": {
+    "message": "Forward logged-in cookies only when you click Download. Background probes stay cookieless. May trigger security checks on strict accounts."
   }
 }

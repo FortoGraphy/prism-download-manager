@@ -161,6 +161,7 @@ async function handle(msg: InternalMessage, sender: chrome.runtime.MessageSender
       const patch: Partial<import('../shared/settings').StoredState> = {};
       if (typeof msg.probeAllSites === 'boolean') patch.probeAllSites = msg.probeAllSites;
       if (typeof msg.captureInlineMedia === 'boolean') patch.captureInlineMedia = msg.captureInlineMedia;
+      if (typeof msg.sendCookiesOnClick === 'boolean') patch.sendCookiesOnClick = msg.sendCookiesOnClick;
       const next = await updateState(patch);
       await syncInlineMediaRule(next);
       return { ok: true, state: next };

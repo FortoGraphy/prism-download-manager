@@ -24,6 +24,7 @@ import {
   mediaName,
   qualityFromUrl,
   streamRowCount,
+  stripByteRangeParams,
   totalSize,
 } from '../shared/media';
 import { dedupeResignedLoads, pickPlayedMedia } from '../shared/media-match';
@@ -31,7 +32,7 @@ import { type PlayerHint, parseMp4Head, scoreMp4Match } from '../shared/mp4';
 import { isExcluded, locksAccount } from '../shared/rules';
 import { type SubtitleItem, inferSubtitleMeta, isSubtitleResponse } from '../shared/subtitles';
 import { setTabCount } from './badge';
-import { requestById } from './requests';
+import { requestById, requestByUrl } from './requests';
 import { peekState } from './state';
 
 const SNIFF_TYPES = ['media', 'xmlhttprequest', 'other', 'object', 'main_frame', 'sub_frame'] as chrome.webRequest.ResourceType[];
@@ -329,7 +330,39 @@ async function inspectManifest(
   let text = '';
   if (resp?.ok) {
     const len = Number(resp.headers.get('content-length') ?? 0);
-    if (!len || len <= MAX_CANDIDATE_MANIFEST_BYTES) {
+    if (len > MAX_CANDIDATE_MANIFEST_BYTES) {
+      resp.body?.cancel().catch(() => {});
+    } else if (resp.body?.getReader) {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let total = 0;
+      let checkedPrefix = false;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > MAX_CANDIDATE_MANIFEST_BYTES) {
+            text = '';
+            break;
+          }
+          text += decoder.decode(value, { stream: true });
+          if (!checkedPrefix && text.length >= 64) {
+            checkedPrefix = true;
+            const head = text.replace(/^\uFEFF/, '').trimStart();
+            if (!head.startsWith('#EXTM3U') && !head.startsWith('<')) {
+              text = '';
+              break;
+            }
+          }
+        }
+        if (text) text += decoder.decode();
+      } catch {
+        text = '';
+      } finally {
+        reader.cancel().catch(() => {});
+      }
+    } else {
       try {
         text = await resp.text();
       } catch {
@@ -368,7 +401,7 @@ export function initSniffer(): void {
       const contentType = header(d.responseHeaders, 'content-type');
       const contentLength = header(d.responseHeaders, 'content-length');
       const contentRange = header(d.responseHeaders, 'content-range');
-      const req = requestById(d.requestId);
+      const req = requestById(d.requestId) ?? requestByUrl(d.url);
       const headers: Record<string, string> = {};
       if (req?.referer) headers.Referer = req.referer;
       if (req?.origin) headers.Origin = req.origin;
@@ -398,6 +431,8 @@ export function initSniffer(): void {
           contentType,
           ...(contentLength ? { contentLength: Number(contentLength) } : {}),
           resourceType: d.type,
+          statusCode: d.statusCode,
+          ...(contentRange ? { contentRange } : {}),
         })
       ) {
         let seen = maybeSeenByTab.get(d.tabId);
@@ -408,10 +443,21 @@ export function initSniffer(): void {
         if (seen.size < MAX_MAYBE_PER_TAB && !seen.has(d.url)) {
           seen.add(d.url);
           const cleanMime = contentType?.split(';')[0]?.trim();
+          // Preserve explicit .m3u8/.mpd served with generic binary/text MIME on blocked sites
+          // (skip JSON/HTML switcher wrappers so they aren't blindly passed to yt-dlp).
+          const isGenericMime = !cleanMime || /^(?:application|binary)\/octet-stream$|^text\/plain$|^application\/binary$/i.test(cleanMime);
+          const explicitKind: 'hls' | 'dash' | undefined = isGenericMime
+            ? /\.m3u8(?:[?#]|$)/i.test(d.url)
+              ? 'hls'
+              : /\.mpd(?:[?#]|$)/i.test(d.url)
+                ? 'dash'
+                : undefined
+            : undefined;
           void inspectManifest(d.tabId, d.url, {
             key: mediaKey(d.url),
             url: d.url,
             ts: Date.now(),
+            ...(explicitKind ? { kind: explicitKind } : {}),
             ...(cleanMime ? { mime: cleanMime } : {}),
             ...(Object.keys(headers).length ? { headers } : {}),
             ...(frameUrl ? { frameUrl } : {}),
@@ -477,11 +523,14 @@ export function initSniffer(): void {
         });
       }
 
+      const recordUrl =
+        d.type !== 'media' && (cls.kind === 'video' || cls.kind === 'audio') ? stripByteRangeParams(d.url) : d.url;
       const item: MediaItem = {
         ...baseMeta,
+        url: recordUrl,
         kind: cls.kind,
         streamKind: cls.streamKind,
-        name: mediaName(d.url, cls.kind),
+        name: mediaName(recordUrl, cls.kind),
         ...(size !== undefined ? { size } : {}),
       };
       void record(d.tabId, item);

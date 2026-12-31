@@ -32,6 +32,10 @@ export const AMBIGUOUS_MANIFEST_MIMES = new Set([
 /** Max response size we are willing to fetch & inspect as a candidate manifest (2 MiB). */
 export const MAX_CANDIDATE_MANIFEST_BYTES = 2 * 1024 * 1024;
 
+/** Static/binary extensions that are never HLS/DASH manifests. */
+const NON_MANIFEST_EXT_RE =
+  /\.(?:js|mjs|cjs|css|json|html?|png|jpe?g|webp|gif|svg|woff2?|ttf|otf|wasm|ico|map|pdf|zip|gz|mp4|m4v|m4s|m4f|cmfv|cmfa|cmft|ts|webm|mkv|mov|mp3|m4a|aac|ogg|flac|wav)$/;
+
 /** Strip query string and fragment for child-playlist deduplication. */
 export function stripQuery(url: string): string {
   const hashIdx = url.indexOf('#');
@@ -46,7 +50,12 @@ export function isAmbiguousManifestCandidate(input: {
   contentType?: string;
   contentLength?: number;
   resourceType?: string;
+  statusCode?: number;
+  contentRange?: string;
 }): boolean {
+  if (input.statusCode === 206 || Boolean(input.contentRange)) {
+    return false;
+  }
   if (input.contentLength !== undefined && input.contentLength > MAX_CANDIDATE_MANIFEST_BYTES) {
     return false;
   }
@@ -63,9 +72,12 @@ export function isAmbiguousManifestCandidate(input: {
     return false;
   }
   if (!AMBIGUOUS_MANIFEST_MIMES.has(mime)) return false;
+  if (NON_MANIFEST_EXT_RE.test(path)) return false;
 
-  // Avoid fetching random JSON/API/image/font/script files: require manifest-like URL hints.
-  return /(?:manifest|playlist|master|index|stream|hls|dash|m3u8|mpd)(?:[/._?&=-]|$)/i.test(input.url);
+  // Avoid fetching random API/text responses: require manifest- or playback-like URL hints.
+  return /(?:manifest|playlist|master|index|stream|hls|dash|m3u8|mpd|video|playback|play|media|chunk|clip|vod|live)(?:[/._?&=-]|$)/i.test(
+    input.url,
+  );
 }
 
 /** Parse comma-separated HLS attribute list (`KEY=value,KEY="value"`). */

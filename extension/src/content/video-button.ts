@@ -874,8 +874,9 @@ export class VideoButton {
   // controls on top) the visible video under the pointer.
   private onContextMenu = (e: MouseEvent): void => {
     if (!e.isTrusted) return;
-    const own = e.composedPath().find((n): n is HTMLVideoElement => n instanceof HTMLVideoElement);
-    const under = [...this.visible].find((v) => v.isConnected && targetOf(v) && inside(targetOf(v)!.getBoundingClientRect(), e.clientX, e.clientY));
+    const own = e.composedPath().find((n): n is HTMLVideoElement => n instanceof HTMLVideoElement || n instanceof HTMLAudioElement);
+    const pool = this.visible.size ? new Set([...this.visible, ...this.videos]) : this.videos;
+    const under = [...pool].find((v) => v.isConnected && targetOf(v) && inside(targetOf(v)!.getBoundingClientRect(), e.clientX, e.clientY));
     const v = own ?? under;
     this.contextVideo = v ? { v, at: Date.now() } : null;
   };

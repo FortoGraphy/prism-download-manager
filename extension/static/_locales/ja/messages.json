@@ -422,5 +422,11 @@
   },
   "subtitles": {
     "message": "字幕"
+  },
+  "sendCookiesOnClick": {
+    "message": "クリックダウンロード時にCookieを送信（Instagram/Facebook…）"
+  },
+  "sendCookiesOnClickHint": {
+    "message": "ダウンロードをクリックした時のみログインCookieを送信します。自動検出はCookieなしのままです。"
   }
 }

@@ -41,4 +41,13 @@ describe('media-guards', () => {
       'https://vimeo.com/channels/staffpicks/123456789',
     );
   });
+
+  it('canonicalizes Instagram reels/tv/stories and ignores /reels/audio/ pages', () => {
+    expect(postUrl('https://www.instagram.com/reels/audio/123456789/', 'https://www.instagram.com/')).toBeUndefined();
+    expect(postUrl('https://www.instagram.com/reels/C8AbCdEf/', 'https://www.instagram.com/')).toBe('https://www.instagram.com/reel/C8AbCdEf');
+    expect(postUrl('https://www.instagram.com/user/tv/C8AbCdEf/', 'https://www.instagram.com/')).toBe('https://www.instagram.com/p/C8AbCdEf');
+    expect(postUrl('https://www.instagram.com/stories/nasa/1234567890/', 'https://www.instagram.com/')).toBe(
+      'https://www.instagram.com/stories/nasa/1234567890',
+    );
+  });
 });

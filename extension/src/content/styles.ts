@@ -21,14 +21,42 @@ export const VIDEO_BUTTON_CSS = `
 .wrap.show { opacity: 1; }
 .wrap.show .pill, .wrap.show .dismiss, .wrap.show .menu, .wrap.show .grip { pointer-events: auto; }
 .controls { display: flex; align-items: center; gap: 4px; }
-/* "Let me move the video button" (#366): a grip before the button; the whole button can be dragged. */
+/* "Let me move the video button" (#366): integrated into the Download pill as one cohesive control. */
 .grip { display: none; }
-.wrap.movable .grip {
-  display: block; flex: none; width: 14px; height: 32px; border-radius: 7px; cursor: grab;
-  background-image: radial-gradient(circle, rgba(243,245,251,.6) 1px, transparent 1.5px);
-  background-size: 4px 4px; background-position: center; background-repeat: space;
-}
 .wrap.movable .controls { touch-action: none; user-select: none; -webkit-user-select: none; }
+.wrap.movable:not(.compact) .controls { gap: 0; }
+.wrap.movable:not(.compact) .dismiss { margin-inline-start: 4px; }
+.wrap.movable:not(.compact) .grip {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 22px; height: 32px; padding: 0; padding-inline-start: 4px;
+  border-start-start-radius: 999px; border-end-start-radius: 999px;
+  border-start-end-radius: 0; border-end-end-radius: 0;
+  border-inline-end: 0;
+  color: inherit; cursor: grab;
+  transition: background .15s ease, border-color .15s ease;
+}
+.wrap.movable:not(.compact) .grip::before {
+  content: ""; width: 8px; height: 12px; flex: none;
+  background-image: radial-gradient(circle, currentColor 1.15px, transparent 1.4px);
+  background-size: 4px 4px; background-repeat: repeat;
+  opacity: .52; transition: opacity .15s ease;
+}
+.wrap.movable:not(.compact) .pill {
+  border-start-start-radius: 0; border-end-start-radius: 0;
+  border-inline-start: 1px solid rgba(255,255,255,.10);
+  padding-inline-start: 8px;
+}
+.wrap.movable:not(.compact) .grip:hover,
+.wrap.movable:not(.compact):has(.pill:hover, .pill[aria-expanded="true"]) .grip,
+.wrap.movable:not(.compact):has(.grip:hover) .pill {
+  border-color: rgba(184,195,255,.6);
+  background: #282c3a;
+}
+.wrap.movable:not(.compact) .grip:hover::before,
+.wrap.movable:not(.compact):has(.pill:hover, .pill[aria-expanded="true"]) .grip::before {
+  opacity: .92;
+}
+.wrap.movable.compact .pill { cursor: grab; }
 .wrap.dragging, .wrap.dragging * { cursor: grabbing !important; transition: none !important; }
 .glass { background: #1c1f29; border: 1px solid rgba(255,255,255,.18); }
 .pill {
@@ -101,10 +129,25 @@ export const VIDEO_BUTTON_CSS = `
 .wrap.compact .pill.done { outline: 2px solid rgba(79,224,163,.6); outline-offset: 1px; }
 .wrap.compact .pill.err { outline: 2px solid rgba(255,107,139,.65); outline-offset: 1px; }
 .wrap.theme-light .pill, .wrap.theme-light .dismiss, .wrap.theme-light .grip, .wrap.theme-light .menu {
-  background: rgba(250,251,255,.92); color: #161822; border-color: rgba(22,24,34,.14);
+  background: #f7f8fc; color: #161822; border-color: rgba(22,24,34,.14);
 }
+.wrap.theme-light .menu { scrollbar-color: rgba(22,24,34,.24) transparent; }
+.wrap.theme-light .pill:hover, .wrap.theme-light .pill[aria-expanded="true"], .wrap.theme-light .dismiss:hover {
+  background: #ebedf5; border-color: rgba(68,86,239,.45);
+}
+.wrap.theme-light.movable:not(.compact) .pill { border-inline-start-color: rgba(22,24,34,.10); }
+.wrap.theme-light.movable:not(.compact) .grip:hover,
+.wrap.theme-light.movable:not(.compact):has(.pill:hover, .pill[aria-expanded="true"]) .grip,
+.wrap.theme-light.movable:not(.compact):has(.grip:hover) .pill {
+  background: #ebedf5; border-color: rgba(68,86,239,.45);
+}
+.wrap.theme-light .head { border-bottom-color: rgba(22,24,34,.1); }
+.wrap.theme-light .item .ic { color: #3f51e8; }
+.wrap.theme-light .item .go { color: #2b38a8; }
 .wrap.theme-light .item:hover, .wrap.theme-light .item:focus-visible { background: rgba(22,24,34,.08); }
-.wrap.theme-light .item .d, .wrap.theme-light .group, .wrap.theme-light .head .src { color: rgba(22,24,34,.6); }
+.wrap.theme-light .item .d, .wrap.theme-light .group, .wrap.theme-light .head .src, .wrap.theme-light .empty, .wrap.theme-light .loading { color: rgba(22,24,34,.62); }
+.wrap.theme-light .note { color: #7a4200; background: #fff3e0; border-color: rgba(180,100,0,.22); }
+.wrap.theme-light .spin { border-color: rgba(22,24,34,.16); border-top-color: #4456ef; }
 .filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 6px 6px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .fbtn { border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: inherit; border-radius: 999px; font-size: 10.5px; font-weight: 600; padding: 2px 8px; cursor: pointer; }
 .fbtn.on { background: #5b6cff; border-color: #5b6cff; color: #fff; }

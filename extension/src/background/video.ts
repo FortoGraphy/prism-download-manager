@@ -8,6 +8,7 @@ import {
   type MediaItem,
   elementMedia,
   mediaDetail,
+  mediaKey,
   mediaLabel,
   visibleMedia,
 } from '../shared/media';
@@ -19,6 +20,7 @@ import { bestTitle } from '../shared/titles';
 import { variantOptions } from '../shared/variants';
 import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
+import { requestByUrl } from './requests';
 import { getTabMedia, getTabSubtitles, matchRangedForPlayer } from './sniffer';
 import { getState } from './state';
 
@@ -60,6 +62,7 @@ async function expandStream(
   group: VideoOption['group'],
   pageUrl: string,
   incognito: boolean,
+  allowAccountLock = false,
 ): Promise<VideoOption[]> {
   const base = option(m, group);
   if (m.drm) return [base];
@@ -74,7 +77,7 @@ async function expandStream(
         // Opening the menu is not picking this stream: no SameSite=Strict cookie cross-site.
         cookies: await cookieHeaderFor(m.url, incognito, m.sentCookie, {
           initiator: m.frameUrl ?? m.headers?.Referer,
-        }, pageUrl),
+        }, pageUrl, allowAccountLock),
         pageUrl,
         userAgent: userAgent(),
       },
@@ -116,13 +119,15 @@ async function probePageFormats(
   incognito: boolean,
   timeoutMs: number,
   sentCookie?: string,
+  allowAccountLock = false,
 ): Promise<{ result?: VideoOptionsResult; error?: NativeError }> {
   try {
+    const sent = sentCookie ?? requestByUrl(pageUrl)?.cookie;
     const reply = await native.request(
       {
         type: 'probeVideo',
         pageUrl,
-        cookies: await cookieHeaderFor(pageUrl, incognito, sentCookie),
+        cookies: await cookieHeaderFor(pageUrl, incognito, sent, undefined, pageUrl, allowAccountLock),
         userAgent: userAgent(),
       },
       { timeoutMs },
@@ -175,6 +180,7 @@ export async function videoOptions(
   }
 
   const incognito = !!tab?.incognito;
+  const allowAccountLock = st.sendCookiesOnClick === true;
   const tabId = tab?.id;
   const subtitles =
     tabId !== undefined
@@ -194,7 +200,7 @@ export async function videoOptions(
         : isVideoSite(msg.pageUrl, st.settings.videoSites)
           ? msg.pageUrl
           : tab!.url!;
-    const probed = await probePageFormats(pageUrl, incognito, PRIORITY_PROBE_TIMEOUT_MS);
+    const probed = await probePageFormats(pageUrl, incognito, PRIORITY_PROBE_TIMEOUT_MS, undefined, allowAccountLock);
     if (probed.result) return { ...probed.result, ...subsField };
     if (probed.error) notice = noticeFor(probed.error);
     else notice = t('videoNoFormats');
@@ -202,7 +208,7 @@ export async function videoOptions(
     // 2. All other non-excluded sites: try yt-dlp too (no longer restricted to 28 domains!),
     // with a shorter timeout so unrecognized pages fall back briskly to sniffed/declared media.
     const targetUrl = msg.postUrl && /^https?:/i.test(msg.postUrl) ? msg.postUrl : msg.pageUrl;
-    const probed = await probePageFormats(targetUrl, incognito, GENERIC_PROBE_TIMEOUT_MS);
+    const probed = await probePageFormats(targetUrl, incognito, GENERIC_PROBE_TIMEOUT_MS, undefined, allowAccountLock);
     if (probed.result) return { ...probed.result, ...subsField };
     // Avoid failing hard on transport errors or unsupported sites: fall through to declared + sniffed.
     if (
@@ -224,7 +230,7 @@ export async function videoOptions(
     !isExcluded([bestDeclared.url], st.settings.excludedSites)
   ) {
     if (!bestDeclared.isDirect) {
-      const declaredProbe = await probePageFormats(bestDeclared.url, incognito, GENERIC_PROBE_TIMEOUT_MS);
+      const declaredProbe = await probePageFormats(bestDeclared.url, incognito, GENERIC_PROBE_TIMEOUT_MS, undefined, allowAccountLock);
       if (declaredProbe.result) {
         return {
           ...declaredProbe.result,
@@ -279,9 +285,9 @@ export async function videoOptions(
   const entries = (m: MediaItem, group: VideoOption['group']) =>
     (m.kind === 'hls' || m.kind === 'dash') &&
     !m.drm &&
-    !locksAccount(m.url, m.frameUrl, msg.pageUrl, tab?.url) &&
+    (!locksAccount(m.url, m.frameUrl, msg.pageUrl, tab?.url) || allowAccountLock) &&
     budget-- > 0
-      ? expandStream(m, group, msg.pageUrl, incognito)
+      ? expandStream(m, group, msg.pageUrl, incognito, allowAccountLock)
       : Promise.resolve([option(m, group)]);
 
   const primary = rangedMatch ? [...own, rangedMatch] : own;
@@ -302,6 +308,19 @@ export async function sendVideo(
   sentCookie?: string,
 ): Promise<void> {
   const incognito = !!tab?.incognito;
+  const allowAccountLock = (await getState()).sendCookiesOnClick === true;
+  let stream = option.stream;
+  let cookieSent = sentCookie;
+  if (stream && tab?.id !== undefined && (!cookieSent || !stream.headers)) {
+    const key = mediaKey(stream.url);
+    const match = (await getTabMedia(tab.id)).find((m) => m.url === stream!.url || m.key === key);
+    if (match) {
+      if (!cookieSent && match.sentCookie) cookieSent = match.sentCookie;
+      if (!stream.headers && match.headers) stream = { ...stream, headers: match.headers };
+    }
+  }
+  if (!cookieSent && stream) cookieSent = requestByUrl(stream.url)?.cookie;
+  const pageSent = requestByUrl(pageUrl)?.cookie;
   const msg: VideoRequest = option.formatId
     ? {
         type: 'video',
@@ -310,7 +329,7 @@ export async function sendVideo(
         formatId: option.formatId,
         formatLabel: option.label,
         streams: [],
-        cookies: await cookieHeaderFor(pageUrl, incognito),
+        cookies: await cookieHeaderFor(pageUrl, incognito, pageSent, undefined, pageUrl, allowAccountLock),
         userAgent: userAgent(),
         incognito,
       }
@@ -318,8 +337,8 @@ export async function sendVideo(
         type: 'video',
         pageUrl,
         title,
-        streams: option.stream ? [option.stream] : [],
-        cookies: option.stream ? await cookieHeaderFor(option.stream.url, incognito, sentCookie, undefined, pageUrl) : '',
+        streams: stream ? [stream] : [],
+        cookies: stream ? await cookieHeaderFor(stream.url, incognito, cookieSent, undefined, pageUrl, allowAccountLock) : '',
         userAgent: userAgent(),
         incognito,
       };
@@ -361,7 +380,7 @@ export async function downloadSubtitle(
     filename: `${safeStem}${lang}.${ext}`,
     ...(sub.referer || pageUrl ? { referrer: sub.referer || pageUrl } : {}),
     ...(Object.keys(headers).length ? { headers } : {}),
-    cookies: await cookieHeaderFor(sub.url, incognito, undefined, undefined, sub.referer || pageUrl),
+    cookies: await cookieHeaderFor(sub.url, incognito, requestByUrl(sub.url)?.cookie, undefined, sub.referer || pageUrl, (await getState()).sendCookiesOnClick === true),
     userAgent: userAgent(),
     incognito,
     source: 'popup',

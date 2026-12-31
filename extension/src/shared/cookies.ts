@@ -79,8 +79,11 @@ function sameSchemeAndHost(a: string, b: string): boolean {
 
 function sameTopLevelSite(pageUrl: string, topLevelSite: string): boolean {
   try {
-    const ph = new URL(pageUrl).hostname.toLowerCase();
-    const sh = new URL(topLevelSite).hostname.toLowerCase();
+    const pu = new URL(pageUrl);
+    const su = new URL(topLevelSite);
+    if (pu.protocol !== su.protocol) return false;
+    const ph = pu.hostname.toLowerCase();
+    const sh = su.hostname.toLowerCase();
     return ph === sh || ph.endsWith(`.${sh}`) || sh.endsWith(`.${ph}`);
   } catch {
     return false;

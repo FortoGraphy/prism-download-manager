@@ -91,9 +91,9 @@ export async function maybeHandOff({ candidate, req, incognito, onAsk }: HandOff
   // started must not gain the SameSite=Strict cookies the browser withheld from it.
   const capture = { initiator: req?.referer || candidate.referrer || undefined };
   const [cookies, finalCookies] = await Promise.all([
-    cookieHeaderFor(url, incognito, req && req.url === url ? req.cookie : undefined, capture),
+    cookieHeaderFor(url, incognito, req && req.url === url ? req.cookie : undefined, capture, candidate.pageUrl),
     finalUrl && !sameOrigin(url, finalUrl)
-      ? cookieHeaderFor(finalUrl, incognito, req && req.url === finalUrl ? req.cookie : undefined, capture)
+      ? cookieHeaderFor(finalUrl, incognito, req && req.url === finalUrl ? req.cookie : undefined, capture, candidate.pageUrl)
       : Promise.resolve(undefined),
   ]);
   const headers: Record<string, string> = {};

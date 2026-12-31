@@ -125,6 +125,8 @@ export interface StoredState {
   probeAllSites: boolean;
   /** Chromium >= 128 only: rewrite Content-Disposition on inline PDFs/media so Prism captures them (local only). */
   captureInlineMedia: boolean;
+  /** Allow sending cookies on explicit clicked downloads for ACCOUNT_LOCK_SITES (local only, default off). */
+  sendCookiesOnClick: boolean;
   /** `app`: settings follow the app (refreshed on every hello); `local`: user edited them in Options. */
   settingsSource: 'app' | 'local';
   appVersion?: string;
@@ -156,6 +158,7 @@ export function defaultState(): StoredState {
     pausedSites: [],
     probeAllSites: true,
     captureInlineMedia: false,
+    sendCookiesOnClick: false,
     settingsSource: 'app',
   };
 }
@@ -173,6 +176,7 @@ export function normalizeState(raw: unknown): StoredState {
     pausedSites,
     probeAllSites: typeof r.probeAllSites === 'boolean' ? r.probeAllSites : d.probeAllSites,
     captureInlineMedia: typeof r.captureInlineMedia === 'boolean' ? r.captureInlineMedia : d.captureInlineMedia,
+    sendCookiesOnClick: typeof r.sendCookiesOnClick === 'boolean' ? r.sendCookiesOnClick : d.sendCookiesOnClick,
     settingsSource: r.settingsSource === 'local' ? 'local' : 'app',
     ...(typeof r.appVersion === 'string' ? { appVersion: r.appVersion } : {}),
     ...(typeof r.language === 'string' ? { language: r.language } : {}),

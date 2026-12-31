@@ -46,8 +46,8 @@ export function actionTimeout(): number {
  * menus, the video button and the popup act on the user's own click and keep the full store.
  * A site that locks accounts (`ACCOUNT_LOCK_SITES`) gets no cookies at all, not even the browser's own.
  */
-export async function cookieHeaderFor(url: string, incognito: boolean, sent?: string, capture?: { initiator: string | undefined }, pageUrl?: string): Promise<string> {
-  if (locksAccount(url)) return '';
+export async function cookieHeaderFor(url: string, incognito: boolean, sent?: string, capture?: { initiator: string | undefined }, pageUrl?: string, allowAccountLock = false): Promise<string> {
+  if (locksAccount(url) && !allowAccountLock) return '';
   let fromStore = '';
   try {
     let storeId: string | undefined;
@@ -70,7 +70,14 @@ export async function cookieHeaderFor(url: string, incognito: boolean, sent?: st
         /* Browser doesn't support partitionKey queries */
       }
     }
-    fromStore = buildCookieHeader(capture ? storeCookiesToAdd(merged, url, sent, capture.initiator) : merged);
+    const seenCookie = new Set<string>();
+    const unique = merged.filter((c) => {
+      const k = `${c.name}\0${c.path ?? ''}\0${c.value}`;
+      if (seenCookie.has(k)) return false;
+      seenCookie.add(k);
+      return true;
+    });
+    fromStore = buildCookieHeader(capture ? storeCookiesToAdd(unique, url, sent, capture.initiator) : unique);
   } catch (e) {
     console.debug('[prism] cookies.getAll failed', e);
   }

@@ -17,7 +17,7 @@ const GENERIC_MIMES = ['', 'application/octet-stream', 'binary/octet-stream', 't
 
 const VIDEO_EXTS = ['MP4', 'M4V', 'WEBM', 'MKV', 'MOV', 'FLV', 'AVI', 'OGV', '3GP', 'WMV'];
 const AUDIO_EXTS = ['MP3', 'M4A', 'AAC', 'OGG', 'OGA', 'OPUS', 'FLAC', 'WAV', 'WMA'];
-const SEGMENT_EXTS = ['TS', 'M4S', 'M4F', 'CMFV', 'CMFA'];
+const SEGMENT_EXTS = ['TS', 'M4S', 'M4F', 'CMFV', 'CMFA', 'CMFT'];
 
 /** Media we don't list because the page is resolved by the app instead (YouTube's chunked streams). */
 export function isIgnoredMediaUrl(url: string): boolean {
@@ -36,7 +36,7 @@ export function classifyMedia(input: { url: string; contentType?: string; resour
   if (HLS_MIMES.includes(mime) || (ext === 'M3U8' && (GENERIC_MIMES.includes(mime) || mime.includes('mpegurl')))) {
     return { kind: 'hls', streamKind: 'hls' };
   }
-  if (DASH_MIMES.includes(mime) || (ext === 'MPD' && (GENERIC_MIMES.includes(mime) || mime.endsWith('xml')))) {
+  if (DASH_MIMES.includes(mime) || mime.includes('dash.mpd') || (ext === 'MPD' && (GENERIC_MIMES.includes(mime) || mime.endsWith('xml')))) {
     return { kind: 'dash', streamKind: 'dash' };
   }
   if (SEGMENT_MIMES.includes(mime) || SEGMENT_EXTS.includes(ext)) {
@@ -45,6 +45,7 @@ export function classifyMedia(input: { url: string; contentType?: string; resour
   }
   if (mime.startsWith('video/')) return { kind: 'video', streamKind: 'direct' };
   if (mime.startsWith('audio/')) return { kind: 'audio', streamKind: 'direct' };
+  if (mime === 'application/ogg') return { kind: AUDIO_EXTS.includes(ext) ? 'audio' : 'video', streamKind: 'direct' };
   if (GENERIC_MIMES.includes(mime) || (input.resourceType === 'media' && !mime.startsWith('text/'))) {
     if (VIDEO_EXTS.includes(ext)) return { kind: 'video', streamKind: 'direct' };
     if (AUDIO_EXTS.includes(ext)) return { kind: 'audio', streamKind: 'direct' };
@@ -59,6 +60,23 @@ export function mediaKey(url: string): string {
     u.hash = '';
     for (const p of ['range', 'bytes', 'rn', 'rbuf', 'bytestart', 'byteend', '_']) u.searchParams.delete(p);
     return u.toString();
+  } catch {
+    return url;
+  }
+}
+
+/** Removes chunk byte-range query params (`bytestart`, `byteend`, `byterange`) so downloads fetch the full file. */
+export function stripByteRangeParams(url: string): string {
+  try {
+    const u = new URL(url);
+    let changed = false;
+    for (const p of ['bytestart', 'byteend', 'byterange']) {
+      if (u.searchParams.has(p)) {
+        u.searchParams.delete(p);
+        changed = true;
+      }
+    }
+    return changed ? u.toString() : url;
   } catch {
     return url;
   }
@@ -93,7 +111,8 @@ export function qualityFromUrl(url: string): string | undefined {
 const POST_PATHS: RegExp[] = [
   /^\/(?:[^/]+|i(?:\/web)?)\/status(?:es)?\/\d+/, // x.com, twitter.com
   /^\/(?:r|u|user)\/[^/]+\/comments\/[a-z0-9]+/i, // reddit.com
-  /^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/[\w-]+/, // instagram.com
+  /^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/(?!audio\/)[\w-]+/, // instagram.com
+  /^\/stories\/[^/]+\/\d+/, // instagram.com stories
   /^\/@[^/]+\/video\/\d+/, // tiktok.com
   /^\/(?:[^/]+\/)?(?:videos|reel|posts)\/[\w.:-]+/, // facebook.com, twitch.tv/videos/<id>
   /^\/share\/[rv]\/[\w-]+/, // facebook.com share links
@@ -139,6 +158,10 @@ export function postUrl(href: string | null | undefined, pageUrl: string): strin
   }
   if (siteKey(u.hostname) === 'douyin.com' && /^\d{15,22}$/.test(u.searchParams.get('modal_id') ?? '')) {
     return `https://www.douyin.com/video/${u.searchParams.get('modal_id')}`;
+  }
+  if (siteKey(u.hostname) === 'instagram.com') {
+    const ig = /^(?:\/[\w.]+)?\/(p|tv|reels?)\/(?!audio\/)([\w-]{5,})/.exec(u.pathname);
+    if (ig) return `https://www.instagram.com/${ig[1] === 'tv' ? 'p' : ig[1]!.replace(/s$/, '')}/${ig[2]}`;
   }
   for (const re of POST_PATHS) {
     const m = re.exec(u.pathname);
@@ -370,9 +393,21 @@ export function addMedia(list: MediaItem[], item: MediaItem, maxItems = 100): { 
   const idx = list.findIndex((m) => m.key === item.key);
   if (idx >= 0) {
     const prev = list[idx]!;
-    if ((item.size ?? 0) > (prev.size ?? 0)) {
+    const prevSliced = /[?&](?:bytestart|byteend|byterange|range)=/i.test(prev.url);
+    const nextSliced = /[?&](?:bytestart|byteend|byterange|range)=/i.test(item.url);
+    const betterUrl = prevSliced && !nextSliced;
+    const bigger = (item.size ?? 0) > (prev.size ?? 0);
+    const gainedCookie = !prev.sentCookie && Boolean(item.sentCookie);
+    const gainedHeaders = !prev.headers && Boolean(item.headers);
+    if (betterUrl || bigger || gainedCookie || gainedHeaders) {
       const next = list.slice();
-      next[idx] = { ...prev, size: item.size };
+      next[idx] = {
+        ...prev,
+        ...(betterUrl ? { url: item.url } : {}),
+        ...(bigger ? { size: item.size } : {}),
+        ...(gainedCookie ? { sentCookie: item.sentCookie } : {}),
+        ...(gainedHeaders ? { headers: item.headers } : {}),
+      };
       return { list: next, changed: true };
     }
     return { list, changed: false };

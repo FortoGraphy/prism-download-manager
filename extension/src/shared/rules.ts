@@ -211,7 +211,8 @@ function decodeWordBytes(charset: string, kind: string, payload: string): string
       }
       bytes = Uint8Array.from(out);
     }
-    return new TextDecoder(charset.trim()).decode(bytes);
+    // Strip RFC 2231 language suffix (e.g. `UTF-8*en` → `UTF-8`).
+    return new TextDecoder(charset.split('*')[0]!.trim()).decode(bytes);
   } catch {
     return null;
   }

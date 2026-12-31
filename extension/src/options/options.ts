@@ -32,6 +32,7 @@ function fill(s: CaptureSettings, st?: StoredState): void {
   if (st) {
     $<HTMLInputElement>('probeAllSites').checked = st.probeAllSites !== false;
     $<HTMLInputElement>('captureInlineMedia').checked = st.captureInlineMedia === true;
+    $<HTMLInputElement>('sendCookiesOnClick').checked = st.sendCookiesOnClick === true;
     $('source-line').textContent =
       st.settingsSource === 'app'
         ? t('localOverridesApp', st.appVersion ? ` (v${st.appVersion})` : '')
@@ -68,6 +69,7 @@ form.addEventListener('submit', async (e) => {
     kind: 'setExtPrefs',
     probeAllSites: $<HTMLInputElement>('probeAllSites').checked,
     captureInlineMedia: $<HTMLInputElement>('captureInlineMedia').checked,
+    sendCookiesOnClick: $<HTMLInputElement>('sendCookiesOnClick').checked,
   });
   const finalState = prefs?.state ?? r?.state;
   if (r?.ok && finalState) {

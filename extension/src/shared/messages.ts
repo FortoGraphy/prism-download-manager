@@ -63,7 +63,7 @@ export type InternalMessage =
   | { kind: 'collect'; tabId: number; mode: BatchKind; frameId?: number }
   | { kind: 'setPaused'; paused: boolean }
   | { kind: 'pauseSite'; host: string; paused: boolean }
-  | { kind: 'setExtPrefs'; probeAllSites?: boolean; captureInlineMedia?: boolean }
+  | { kind: 'setExtPrefs'; probeAllSites?: boolean; captureInlineMedia?: boolean; sendCookiesOnClick?: boolean }
   | { kind: 'openApp'; page?: 'main' | 'browserIntegration' | 'settings' }
   | { kind: 'syncSettings' }
   | { kind: 'saveSettings'; settings: unknown };
