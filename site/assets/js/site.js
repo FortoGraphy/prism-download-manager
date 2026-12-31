@@ -172,14 +172,14 @@
     linux: { key: "appimage", name: "Linux", what: ".AppImage (any distro)" }
   };
   // Direct links used until (or if) the GitHub API answers — clicking always downloads.
-  var FALLBACK_DL = "https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.5/";
+  var FALLBACK_DL = "https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.6/";
   var FALLBACK_FILES = {
-    "win-setup": "Prism_1.4.5_x64-setup.exe",
-    "mac-arm": "Prism_1.4.5_aarch64.dmg",
-    "mac-x64": "Prism_1.4.5_x64.dmg",
-    "deb": "Prism_1.4.5_amd64.deb",
-    "rpm": "Prism-1.4.5-1.x86_64.rpm",
-    "appimage": "Prism_1.4.5_amd64.AppImage"
+    "win-setup": "Prism_1.4.6_x64-setup.exe",
+    "mac-arm": "Prism_1.4.6_aarch64.dmg",
+    "mac-x64": "Prism_1.4.6_x64.dmg",
+    "deb": "Prism_1.4.6_amd64.deb",
+    "rpm": "Prism-1.4.6-1.x86_64.rpm",
+    "appimage": "Prism_1.4.6_amd64.AppImage"
   };
 
   var ASSETS = {
