@@ -30,11 +30,25 @@ const STATUS: Record<Status, Omit<StatusView, "detail">> = {
   failed: { label: tk("Failed"), tone: "danger", icon: "status-error", bar: "error" },
 };
 
+/** How far getting a new link is (1 to 3), for a download whose link stopped working (#324). */
+export function linkStepOf(item: DownloadItem, progress?: Progress | null): number | null {
+  const status = progress?.status ?? item.status;
+  return item.linkStep && (status === "queued" || status === "connecting") ? item.linkStep : null;
+}
+
+export function linkStepText(step: number): string {
+  if (step === 1) return t("Step 1 of 3: Asking your browser");
+  if (step === 2) return t("Step 2 of 3: Your browser reads the video's page");
+  return t("Step 3 of 3: Going on with the new link");
+}
+
 export function statusView(item: DownloadItem, progress?: Progress | null): StatusView {
   const status = progress?.status ?? item.status;
   const base = STATUS[status] ?? STATUS.idle;
   const label = t(base.label);
   let detail = label;
+  const step = linkStepOf(item, progress);
+  if (step) return { label: `${step}/3 · ${t("Getting a new link")}`, detail: linkStepText(step), tone: "info", icon: "status-waiting", bar: "paused" };
   if (status === "failed" && item.error) detail = item.error;
   else if (status === "processing" && progress?.detail) detail = progress.detail;
   else if (status === "retrying" && progress?.detail) detail = progress.detail;

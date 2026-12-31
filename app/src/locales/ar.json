@@ -1756,5 +1756,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "يستخدم Prism ‏yt-dlp الموجود في {path} ولا يحدّثه",
   "All downloads with their state, or only their links": "كل التنزيلات مع حالتها، أو روابطها فقط",
   "Everything (JSON)": "كل شيء (JSON)",
-  "Only the links (TXT)": "الروابط فقط (TXT)"
+  "Only the links (TXT)": "الروابط فقط (TXT)",
+  "Getting a new link": "جارٍ الحصول على رابط جديد",
+  "Step 1 of 3: Asking your browser": "الخطوة 1 من 3: طلب الرابط من متصفحك",
+  "Step 2 of 3: Your browser reads the video's page": "الخطوة 2 من 3: متصفحك يقرأ صفحة الفيديو",
+  "Step 3 of 3: Going on with the new link": "الخطوة 3 من 3: المتابعة بالرابط الجديد",
+  "What is already downloaded is kept.": "يُحتفظ بما تم تنزيله بالفعل."
 }

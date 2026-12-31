@@ -1660,5 +1660,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Το Prism χρησιμοποιεί το yt-dlp στο {path} και δεν το ενημερώνει",
   "All downloads with their state, or only their links": "Όλες οι λήψεις με την κατάστασή τους ή μόνο οι σύνδεσμοί τους",
   "Everything (JSON)": "Όλα (JSON)",
-  "Only the links (TXT)": "Μόνο οι σύνδεσμοι (TXT)"
+  "Only the links (TXT)": "Μόνο οι σύνδεσμοι (TXT)",
+  "Getting a new link": "Λήψη νέου συνδέσμου",
+  "Step 1 of 3: Asking your browser": "Βήμα 1 από 3: Ερώτηση στο πρόγραμμα περιήγησης",
+  "Step 2 of 3: Your browser reads the video's page": "Βήμα 2 από 3: Το πρόγραμμα περιήγησης διαβάζει τη σελίδα του βίντεο",
+  "Step 3 of 3: Going on with the new link": "Βήμα 3 από 3: Συνέχεια με τον νέο σύνδεσμο",
+  "What is already downloaded is kept.": "Ό,τι έχει ήδη ληφθεί διατηρείται."
 }

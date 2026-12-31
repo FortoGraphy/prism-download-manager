@@ -55,6 +55,8 @@ export interface DownloadItem {
   speedLimit: number;
   checksum?: string | null;
   trashed: boolean;
+  /** Getting a new link: 1 the browser is asked, 2 it reads the page, 3 going on with the link. */
+  linkStep?: number | null;
   /** Kept in the list: Remove completed leaves it (#217). */
   pinned?: boolean;
   position: number;

@@ -414,6 +414,7 @@ impl Core {
             resume: None,
             media: n.media.clone(),
             pinned: false,
+            link_step: None,
         }
     }
 
@@ -1174,6 +1175,7 @@ impl Core {
             page_url: Some(url.clone()),
             playlist_index: playlist.and_then(|p| p.index),
             section: None,
+            private: false,
         };
         let title = media.title.clone().unwrap_or_else(|| "Video".into());
         let ext = jobs::video_ext(choice, options, settings);
@@ -1785,7 +1787,7 @@ impl Core {
         }
     }
 
-    fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
+    pub(super) fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
         let patterns = self.settings().capture.excluded_sites;
         urls.iter()
             .flatten()
@@ -1838,11 +1840,15 @@ impl Core {
                     "protocol": 1,
                     "language": self.settings().general.language,
                     "settings": self.capture_rules(),
+                    "newLinks": true,
                 })
             }
             "status" | "ping" => {
                 serde_json::json!({"ok": true, "app": app, "captureEnabled": self.settings().capture.enabled})
             }
+            // Downloads whose link expired (#324).
+            "linksWanted" => self.links_wanted(),
+            "newLink" => self.new_link(&msg),
             "open" | "show" => {
                 self.emit(CoreEvent::ShowMain);
                 serde_json::json!({"ok": true})
@@ -2254,6 +2260,7 @@ impl Core {
                                 .get("quality")
                                 .and_then(|v| v.as_str())
                                 .map(String::from),
+                            private: msg.get("incognito").and_then(|v| v.as_bool()) == Some(true),
                             ..Default::default()
                         }),
                         conflict: Some(ConflictAction::Rename),

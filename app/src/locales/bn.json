@@ -1660,5 +1660,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path}-এর yt-dlp ব্যবহার করে এবং এটি আপডেট করে না",
   "All downloads with their state, or only their links": "অবস্থাসহ সব ডাউনলোড, অথবা শুধু লিংকগুলো",
   "Everything (JSON)": "সবকিছু (JSON)",
-  "Only the links (TXT)": "শুধু লিংকগুলো (TXT)"
+  "Only the links (TXT)": "শুধু লিংকগুলো (TXT)",
+  "Getting a new link": "নতুন লিংক আনা হচ্ছে",
+  "Step 1 of 3: Asking your browser": "ধাপ 1/3: আপনার ব্রাউজারকে বলা হচ্ছে",
+  "Step 2 of 3: Your browser reads the video's page": "ধাপ 2/3: আপনার ব্রাউজার ভিডিওর পৃষ্ঠা পড়ছে",
+  "Step 3 of 3: Going on with the new link": "ধাপ 3/3: নতুন লিংক দিয়ে চালিয়ে যাওয়া হচ্ছে",
+  "What is already downloaded is kept.": "যা ডাউনলোড হয়ে গেছে তা রাখা হয়।"
 }

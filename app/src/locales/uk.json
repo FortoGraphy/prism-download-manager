@@ -1708,5 +1708,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism використовує yt-dlp з {path} і не оновлює його",
   "All downloads with their state, or only their links": "Усі завантаження з їхнім станом або лише посилання",
   "Everything (JSON)": "Усе (JSON)",
-  "Only the links (TXT)": "Лише посилання (TXT)"
+  "Only the links (TXT)": "Лише посилання (TXT)",
+  "Getting a new link": "Отримання нового посилання",
+  "Step 1 of 3: Asking your browser": "Крок 1 з 3: запит до браузера",
+  "Step 2 of 3: Your browser reads the video's page": "Крок 2 з 3: браузер читає сторінку відео",
+  "Step 3 of 3: Going on with the new link": "Крок 3 з 3: продовження з новим посиланням",
+  "What is already downloaded is kept.": "Уже завантажене зберігається."
 }

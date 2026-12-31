@@ -9,6 +9,7 @@
 mod capture;
 mod control;
 mod extract;
+mod fresh_links;
 mod grab;
 mod jobs;
 mod peek;
@@ -162,6 +163,8 @@ pub(crate) struct Inner {
     pub ext_install_type: Mutex<Option<String>>,
     /// The Tools' jobs (convert, make smaller, ZIP).
     pub media: crate::media::MediaJobs,
+    /// Downloads whose link stopped working (#324).
+    pub fresh_links: Mutex<fresh_links::FreshLinks>,
 }
 
 /// Cheap, cloneable handle to the application core.
@@ -296,6 +299,7 @@ impl Core {
             ext_version: Mutex::new(ext_version),
             ext_install_type: Mutex::new(ext_install_type),
             media: Default::default(),
+            fresh_links: Default::default(),
         }));
         core.apply_runtime_settings();
         core.spawn_background(outcome_rx);
@@ -743,9 +747,11 @@ impl Core {
             st.starting.insert(id.to_string());
             item
         };
+        self.forget_question(id);
         self.with_item(id, |i| {
             i.status = Status::Connecting;
             i.error = None;
+            i.link_step = i.link_step.filter(|s| *s == 3);
             i.last_try_at = Some(now_ms());
         });
         let job = jobs::spawn(self, &item);
@@ -776,8 +782,10 @@ impl Core {
             };
             if !job_exists {
                 // Queued/idle items simply leave the queue's waiting list.
+                self.forget_question(id);
                 self.with_item(id, |i| {
                     if i.status == Status::Queued {
+                        i.link_step = None;
                         i.status = Status::Paused;
                     }
                 });
@@ -1502,16 +1510,10 @@ impl Core {
                 self.with_item(&id, |_| ());
             }
             jobs::JobResult::Cancelled => self.note_ended(false),
+            jobs::JobResult::Failed { .. } if self.asks_for_link(&id) => self.note_ended(false),
             jobs::JobResult::Failed { .. } => {
-                let item = self.with_item(&id, |i| i.clone());
-                if let Some(item) = item {
-                    let s = self.settings();
-                    if s.sounds.enabled && s.sounds.on_failed {
-                        self.emit(CoreEvent::PlaySound {
-                            kind: "failed".into(),
-                        });
-                    }
-                    self.emit(CoreEvent::Failed(item));
+                if let Some(item) = self.with_item(&id, |i| i.clone()) {
+                    self.tell_failed(item);
                 }
                 self.note_ended(true);
             }
@@ -1853,6 +1855,7 @@ fn has_newer_job(st: &State, id: &str, serial: u64) -> bool {
 
 /// What a job that ended leaves in its item.
 fn note_end(i: &mut DownloadItem, result: &jobs::JobResult) {
+    i.link_step = None;
     match result {
         jobs::JobResult::Completed { path, size } => {
             i.status = Status::Processing;

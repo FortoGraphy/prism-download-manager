@@ -1660,5 +1660,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path} konumundaki yt-dlp'yi kullanıyor ve onu güncellemiyor",
   "All downloads with their state, or only their links": "Tüm indirmeler durumlarıyla ya da yalnızca bağlantıları",
   "Everything (JSON)": "Her şey (JSON)",
-  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)"
+  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)",
+  "Getting a new link": "Yeni bağlantı alınıyor",
+  "Step 1 of 3: Asking your browser": "Adım 1/3: Tarayıcınıza soruluyor",
+  "Step 2 of 3: Your browser reads the video's page": "Adım 2/3: Tarayıcınız videonun sayfasını okuyor",
+  "Step 3 of 3: Going on with the new link": "Adım 3/3: Yeni bağlantıyla devam ediliyor",
+  "What is already downloaded is kept.": "İndirilmiş olan kısım korunur."
 }

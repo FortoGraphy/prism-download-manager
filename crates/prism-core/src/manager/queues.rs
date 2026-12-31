@@ -325,6 +325,7 @@ impl Core {
         // Counting free slots and starting the items is one step: `start_queue` and the 1 s
         // tick can admit at the same moment and would otherwise both fill the same slots.
         let _admission = self.0.admission.lock();
+        let asking = self.waiting_for_links();
         let to_start: Vec<String> = {
             let st = self.0.state.lock();
             let mut out = Vec::new();
@@ -348,6 +349,7 @@ impl Core {
                         i.queue_id.as_deref() == Some(&q.id)
                             && i.status == Status::Queued
                             && !i.trashed
+                            && !asking.contains(&i.id)
                     })
                     .collect();
                 waiting.sort_by_key(|i| i.position);
@@ -362,6 +364,7 @@ impl Core {
                     i.status == Status::Queued
                         && !i.trashed
                         && !st.jobs.contains_key(&i.id)
+                        && !asking.contains(&i.id)
                         && !i
                             .queue_id
                             .as_deref()
