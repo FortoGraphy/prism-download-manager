@@ -754,7 +754,6 @@
   "Settings imported": "Đã nhập cài đặt",
   "Backup": "Sao lưu",
   "Download list": "Danh sách tải xuống",
-  "All downloads with their state, as JSON": "Toàn bộ danh sách tải cùng trạng thái dưới dạng JSON",
   "Export…": "Xuất…",
   "Import…": "Nhập…",
   "Settings": "Cài đặt",
@@ -1626,5 +1625,16 @@
   "A proxy just for some sites": "Proxy chỉ cho một số trang",
   "List them in Settings › Proxy; everything else connects directly.": "Liệt kê chúng trong Cài đặt › Proxy; mọi thứ khác kết nối trực tiếp.",
   "A tidier list": "Danh sách gọn gàng hơn",
-  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung."
+  "Finished downloads can leave the list right away, in Settings › General.": "Mục tải xong có thể rời danh sách ngay, trong Cài đặt › Chung.",
+  "Draw without the graphics card": "Vẽ không dùng card đồ họa",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "Dành cho cửa sổ bị trống hoặc nhấp nháy, hoặc trình điều khiển đồ họa chiếm nhiều bộ nhớ. Có hiệu lực sau khi khởi động lại.",
+  "Restart Prism": "Khởi động lại Prism",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism không thể hiển thị cửa sổ này. Các lượt tải xuống vẫn tiếp tục.",
+  "Prism is still starting…": "Prism vẫn đang khởi động…",
+  "This takes longer than usual.": "Việc này lâu hơn bình thường.",
+  "Load it again": "Tải lại",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism dùng yt-dlp tại {path} và không cập nhật nó",
+  "All downloads with their state, or only their links": "Tất cả lượt tải xuống kèm trạng thái, hoặc chỉ các liên kết",
+  "Everything (JSON)": "Tất cả (JSON)",
+  "Only the links (TXT)": "Chỉ các liên kết (TXT)"
 }

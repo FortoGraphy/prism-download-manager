@@ -136,7 +136,7 @@ export default function TorrentWindow({ source, itemId }: { source?: string; ite
   };
 
   return (
-    <WindowFrame kind="torrent" title={itemId ? t("Choose files") : t("Add torrent")} icon={<Icon name="magnet" size={17} className="text-accent" />} className="torrent">
+    <WindowFrame kind="torrent" title={itemId ? t("Choose files") : t("Add torrent")} icon={<Icon name="magnet" size={17} className="text-accent" />} enterConfirms className="torrent">
       <div className="wbody">
         <div className="filecard">
           <span className="file-tile" style={{ ["--tint" as string]: "var(--type-archive)", width: 44, height: 44 }}>

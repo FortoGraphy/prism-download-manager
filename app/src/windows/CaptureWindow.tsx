@@ -139,7 +139,7 @@ export default function CaptureWindow({ id }: { id: string }) {
   const lowSpace = cap?.size != null && free != null && free < cap.size;
 
   return (
-    <WindowFrame kind="capture" title={t("Download file")} icon={<LogoMark size={18} glass="indigo" />} onClose={cancel} className="capture">
+    <WindowFrame kind="capture" title={t("Download file")} icon={<LogoMark size={18} glass="indigo" />} onClose={cancel} enterConfirms className="capture">
       <div className="wbody">
         <div className="field">
           <span className="field__label">{t("Address")}</span>
@@ -202,7 +202,7 @@ export default function CaptureWindow({ id }: { id: string }) {
         {cap?.needsAuth && (
           <div className="authbox">
             <Icon name="lock-closed" size={16} className="text-warning" />
-            <TextField value={user} onChange={setUser} label={t("User name")} placeholder={t("User name")} icon="user" />
+            <TextField value={user} onChange={setUser} label={t("User name")} placeholder={t("User name")} icon="user" onEnter={() => void api.reprobeCapture(id, user, pass)} />
             <TextField value={pass} onChange={setPass} label={t("Password")} placeholder={t("Password")} type="password" icon="key" onEnter={() => void api.reprobeCapture(id, user, pass)} />
             <button type="button" className="btn" onClick={() => void attempt(api.reprobeCapture(id, user, pass), t("Could not retry"))}>
               {t("Retry")}

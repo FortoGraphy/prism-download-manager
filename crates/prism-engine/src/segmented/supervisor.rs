@@ -30,6 +30,10 @@ const PROBE_UP_FIRST: Duration = Duration::from_secs(20);
 const RATE_LIMITED_PROBE: Duration = Duration::from_secs(300);
 /// Maximum delay between limit probes.
 const PROBE_UP_MAX: Duration = Duration::from_secs(300);
+/// Refusals this close together are one event: they make the next probe wait longer only once.
+const REFUSAL_BURST: Duration = Duration::from_secs(10);
+/// Most connections one probe adds; it starts with one and doubles while the server takes them.
+const PROBE_STEP_MAX: usize = 8;
 
 /// How the transfer phase ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +96,8 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
     let mut hold_until: Option<Instant> = None;
     let mut probe_backoff = PROBE_UP_FIRST;
     let mut probe_up_at = learned.map(|_| Instant::now() + probe_backoff);
+    let mut probe_step = 1;
+    let mut last_refused: Option<Instant> = None;
     let mut last_error: Option<EngineError> = None;
     let mut fatal: Option<EngineError> = None;
     let mut done = false;
@@ -153,7 +159,11 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
                 match exit {
                     WorkerExit::Idle | WorkerExit::Retired | WorkerExit::Stopped => {}
                     WorkerExit::Refused { retry_after } => {
-                        let working = ctx.connected.load(Ordering::Acquire).max(1);
+                        // Connections that worked and are just being asked for again count too:
+                        // one hiccup of the network used to leave 12 of 32 for good (#550).
+                        let working = (ctx.connected.load(Ordering::Acquire)
+                            + ctx.recovering.load(Ordering::Acquire))
+                        .max(1);
                         if working < cap {
                             learned = Some(working);
                             ctx.host_limits.record(&ctx.host, working);
@@ -164,9 +174,15 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
                         if retry_after.is_some() {
                             probe_backoff = probe_backoff.max(RATE_LIMITED_PROBE);
                         }
+                        let now = Instant::now();
+                        let same_event = last_refused.is_some_and(|t| now - t < REFUSAL_BURST);
+                        last_refused = Some(now);
+                        probe_step = 1;
                         let wait = retry_after.unwrap_or(Duration::ZERO).max(probe_backoff);
-                        probe_up_at = Some(Instant::now() + wait);
-                        probe_backoff = (probe_backoff * 2).min(PROBE_UP_MAX);
+                        probe_up_at = Some(now + wait);
+                        if !same_event {
+                            probe_backoff = (probe_backoff * 2).min(PROBE_UP_MAX);
+                        }
                     }
                     WorkerExit::GaveUp(e) => {
                         tracing::warn!(error = %e, "connection gave up");
@@ -195,13 +211,16 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
                     }
                     ctx.stop.cancel();
                 }
-                // Periodically try one more connection than the detected limit.
+                // Periodically try more connections than the detected limit: one, then two, four…
+                // as long as the server takes them (a refusal starts again with one).
                 if let (Some(l), Some(at)) = (learned, probe_up_at)
                     && now >= at
                     && l < requested
                 {
-                    learned = Some(l + 1);
-                    ctx.host_limits.record(&ctx.host, l + 1);
+                    let more = (l + probe_step).min(requested);
+                    probe_step = (probe_step * 2).min(PROBE_STEP_MAX);
+                    learned = Some(more);
+                    ctx.host_limits.record(&ctx.host, more);
                     probe_up_at = Some(now + probe_backoff);
                 }
             }

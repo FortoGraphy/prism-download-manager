@@ -754,7 +754,6 @@
   "Settings imported": "設定をインポートしました",
   "Backup": "バックアップ",
   "Download list": "ダウンロード一覧",
-  "All downloads with their state, as JSON": "すべてのダウンロードとその状態を JSON 形式で保存",
   "Export…": "エクスポート…",
   "Import…": "インポート…",
   "Settings": "設定",
@@ -1626,5 +1625,16 @@
   "A proxy just for some sites": "一部のサイトだけプロキシを使用",
   "List them in Settings › Proxy; everything else connects directly.": "「設定 › プロキシ」で指定します。それ以外は直接接続します。",
   "A tidier list": "すっきりしたリスト",
-  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。"
+  "Finished downloads can leave the list right away, in Settings › General.": "完了したダウンロードをすぐにリストから外せます。「設定 › 一般」で設定できます。",
+  "Draw without the graphics card": "グラフィックカードを使わずに描画",
+  "For windows that stay empty or flicker, or a graphics driver that takes a lot of memory. Takes effect after a restart.": "ウィンドウが空白のまま、またはちらつく場合や、グラフィックドライバーがメモリを多く使う場合に。再起動後に有効になります。",
+  "Restart Prism": "Prism を再起動",
+  "Prism couldn't show this window. Your downloads keep running.": "Prism はこのウィンドウを表示できませんでした。ダウンロードは続いています。",
+  "Prism is still starting…": "Prism はまだ起動中です…",
+  "This takes longer than usual.": "いつもより時間がかかっています。",
+  "Load it again": "もう一度読み込む",
+  "Prism uses the yt-dlp at {path} and doesn't update it": "Prism は {path} の yt-dlp を使用しており、更新は行いません",
+  "All downloads with their state, or only their links": "すべてのダウンロードと状態、またはリンクのみ",
+  "Everything (JSON)": "すべて (JSON)",
+  "Only the links (TXT)": "リンクのみ (TXT)"
 }
