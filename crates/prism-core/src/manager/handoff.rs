@@ -758,6 +758,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_server, core, ids) = several(tmp.path(), 2).await;
         let id = &ids[0];
+        // On a quick computer it was finished before it was told to stop.
+        let patch = ItemPatch {
+            speed_limit: Some(64 * 1024),
+            ..Default::default()
+        };
+        core.update_item(id, patch).unwrap();
         let own = slow(&core, id, &ids[1]);
         let giving = {
             let (core, id) = (core.clone(), id.clone());
