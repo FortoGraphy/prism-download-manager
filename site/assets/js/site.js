@@ -213,6 +213,8 @@
     return c;
   }
 
+  var PHONES = { ios: "iPhone", android: "Android" };
+
   function renderPrimary(release) {
     var c = choice();
     var meta = $("[data-dl-meta]");
@@ -220,14 +222,22 @@
     $$("[data-dl-primary]").forEach(function (a) {
       var label = a.querySelector("[data-dl-label]");
       if (!c) {
-        label.textContent = (plat.os === "ios" || plat.os === "android") ? "Get Prism for desktop" : "Download Prism";
-        a.setAttribute("href", "#download");
+        var phone = PHONES[plat.os];
+        label.textContent = phone ? "Get Prism for " + phone : "Download Prism";
+        a.setAttribute("href", phone ? "/mobile/" : "#download");
         return;
       }
       label.textContent = "Download for " + c.name;
       var asset = release && findAsset(release, c.key);
       a.setAttribute("href", asset ? asset.browser_download_url : FALLBACK_DL + FALLBACK_FILES[c.key]);
     });
+    // On a phone the big button leads to the beta already; the one beside it to all the others.
+    var beside = $("[data-dl-phone]");
+    if (beside && PHONES[plat.os]) {
+      beside.textContent = "All downloads";
+      beside.setAttribute("href", "#download");
+      beside.removeAttribute("title");
+    }
     if (!meta) return;
     meta.textContent = "";
     var parts = [];
@@ -237,7 +247,7 @@
       parts.push(c.what);
       if (asset) parts.push(fmtSize(asset.size));
     } else if (plat.os === "ios" || plat.os === "android") {
-      parts.push("Prism is a desktop app for Windows, macOS and Linux");
+      parts.push("Beta for phones and tablets");
     } else {
       parts.push("Windows · macOS · Linux — 64-bit");
     }
@@ -326,6 +336,7 @@
       if (panel) {
         panel.hidden = !on;
         if (on) panel.classList.add("is-in");
+        else $$("video", panel).forEach(function (v) { v.pause(); });
       }
     });
     if (focus) tab.focus();
@@ -344,6 +355,23 @@
       });
     });
   });
+
+  // Two films never play over each other.
+  document.addEventListener("play", function (e) {
+    $$("video[controls]").forEach(function (v) { if (v !== e.target) v.pause(); });
+  }, true);
+
+  // A link can lead straight to a tab: /mobile/#sideloadly
+  function tabFromHash() {
+    var panel = document.getElementById(location.hash.slice(1));
+    if (!panel || panel.getAttribute("role") !== "tabpanel") return;
+    var tab = document.getElementById(panel.getAttribute("aria-labelledby"));
+    if (!tab) return;
+    selectTab(tab, false);
+    tab.closest("[role=tablist]").scrollIntoView();
+  }
+  window.addEventListener("hashchange", tabFromHash);
+  tabFromHash();
 
   /* ------------------------------------------------------------ copy buttons */
   var live = document.createElement("div");

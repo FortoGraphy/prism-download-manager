@@ -1,5 +1,5 @@
-name: Bug report
-description: Something doesn't work as expected
+name: Bug on the computer
+description: Something doesn't work in Prism on Windows, macOS or Linux, or in the browser extension
 labels: [bug]
 body:
   - type: markdown
@@ -24,6 +24,13 @@ body:
     attributes:
       label: Operating system
       options: [Windows 11, Windows 10, macOS (Apple Silicon), macOS (Intel), Ubuntu / Debian, Fedora / RHEL, Arch / other Linux]
+    validations:
+      required: true
+  - type: dropdown
+    id: about
+    attributes:
+      label: What is it about?
+      options: [Downloading files, Videos and music, Torrents, Speed and connection, Browser extension, The window and how it looks, Installing and updating, Prism Send, Something else]
     validations:
       required: true
   - type: dropdown

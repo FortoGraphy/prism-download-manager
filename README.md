@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>One beam. Many rays.</b><br>
-  The fast, beautiful, open-source download manager for Windows, macOS and Linux.
+  The fast, beautiful, open-source download manager for Windows, macOS and Linux.<br>
+  <b>New:</b> the first beta for <a href="https://prismdl.site/mobile/">Android, iPhone and iPad</a>.
 </p>
 
 <p align="center">
@@ -16,7 +17,7 @@
   <a href="https://chromewebstore.google.com/detail/prism-download-manager/mmcdeiglkbfbicdjboocmhehodogilfl"><img alt="Chrome Web Store" src="https://img.shields.io/chrome-web-store/v/mmcdeiglkbfbicdjboocmhehodogilfl?style=flat-square&label=Chrome%20Web%20Store&color=4285f4"></a>
   <a href="https://discord.gg/ftQqvC27PB"><img alt="Join the Prism Discord" src="https://img.shields.io/badge/Discord-Join%20us-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2ecc71?style=flat-square"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-555?style=flat-square">
+  <img alt="Platforms" src="https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux%20·%20Android%20·%20iOS%20(beta)-555?style=flat-square">
 </p>
 
 <p align="center">
@@ -35,6 +36,12 @@
   <a href="docs/guide/agents-and-command-line.md">AI&nbsp;agents&nbsp;&amp;&nbsp;CLI</a> ·
   <a href="https://discord.gg/ftQqvC27PB"><b>💬&nbsp;Discord</b></a> ·
   <a href="https://ko-fi.com/prismdownloadmanager"><b>☕&nbsp;Buy&nbsp;me&nbsp;a&nbsp;beam</b></a>
+</p>
+
+<p align="center">
+  <a href="https://prismdl.site/mobile/">
+    <img src="docs/media/mobile.jpg" width="860" alt="Prism for phones, beta: now in your pocket. For Android, iPhone and iPad, free and open source. The code in the picture leads to prismdl.site/mobile.">
+  </a>
 </p>
 
 <p align="center">
@@ -70,7 +77,7 @@ others, get help with downloads, videos and torrents, and hear about new version
 | 🌐 **Lives in your browser** | Chrome, Edge, Brave, Opera, Vivaldi and Firefox. Downloads jump into Prism in about a quarter of a second. |
 | 🎬 **Video & music** | YouTube and [1,800+ sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md): MP4 up to 8K/HDR or MP3 only, with subtitles, chapters and SponsorBlock. |
 | 🧲 **Every protocol** | HTTP(S), FTP/FTPS, HLS and DASH streams, BitTorrent and magnet links. |
-| 📲 **Prism Send** (beta) | Send files, folders and text to phones and computers on the same Wi‑Fi, and receive them. Straight between the devices, no cloud and no account; phones use the free [LocalSend](https://localsend.org/) app ([how it works](https://prismdl.site/prism-send/)). |
+| 📲 **Prism Send** (beta) | Send files, folders and text to phones and computers on the same Wi‑Fi, and receive them. Straight between the devices, no cloud and no account; phones use [Prism for phones](https://prismdl.site/mobile/) or the free [LocalSend](https://localsend.org/) app ([how it works](https://prismdl.site/prism-send/)). |
 | 🦾 **For AI agents** | An MCP server and a command line: Claude, Cursor, VS Code and other agents (or your scripts) can download files, videos and magnet links with Prism, follow them and wait until they finish. Off until you turn it on ([guide](docs/guide/agents-and-command-line.md)). |
 | 🤖 **AI models** | Download models from [Hugging Face](https://huggingface.co) by name, link or search. Prism picks the files you need (one GGUF version, the weights in one format), downloads them over many connections and checks each against its SHA-256. Gated models, mirrors like hf-mirror.com and LM Studio's folder work too. |
 | 🗂 **Organised** | Categories, queues with schedules and speed limits, "shut down when done", site grabber, batch downloads, clipboard monitor. |
@@ -93,6 +100,7 @@ Grab the file for your system from the **[latest release](https://github.com/For
 | **Ubuntu / Debian / Mint** | `Prism_<version>_amd64.deb` · ARM64: `…_arm64.deb` |
 | **Fedora / openSUSE** | `Prism-<version>-1.x86_64.rpm` · ARM64: `….aarch64.rpm` |
 | **Any Linux** | `Prism_<version>_amd64.AppImage` · ARM64: `…_aarch64.AppImage` |
+| **Android, iPhone, iPad** (beta) | [prismdl.site/mobile](https://prismdl.site/mobile/): APK, F-Droid repository, IPA, AltStore and SideStore |
 
 > **First start:** the installers are not code-signed (certificates cost money).
 > Windows: *More info → Run anyway*. macOS: run `xattr -dr com.apple.quarantine /Applications/Prism.app`

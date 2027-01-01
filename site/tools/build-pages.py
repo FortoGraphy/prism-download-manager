@@ -23,6 +23,10 @@ Placeholders in the content:
   {{version}}                              the release the download links point to (x.y.z)
   {{dl:windows}} {{dl:mac}} {{dl:linux}}   one download card copied from site/index.html
   {{dl:all}}                               all three cards
+  {{mobile:arm64}} {{mobile:ipa}}...       the files named in mobile/release.json
+  {{mobile:fdroid}}                        adds Prism's repository to F-Droid
+  {{shot:name|alt text}}                   a step of a guide, site/assets/img/guide/<name>
+  {{film:name|label}}                      a guide as a film, site/assets/video/<name>.mp4 (loads on play)
   {{related}}                              links to the other pages and the guides
   {{guides}}                               links to the guides (without the page itself)
   {{byline}}                               author and "updated" date (articles)
@@ -54,6 +58,7 @@ PAGES = [
     ("hugging-face", "Hugging Face models", "GGUF and safetensors, only the files you need."),
     ("mcp", "AI agents (MCP)", "Let Claude, Cursor or VS Code download for you."),
     ("prism-send", "Prism Send", "Files to your phone and back, over Wi‑Fi."),
+    ("mobile", "Prism for phones", "The beta for Android, iPhone and iPad."),
 ]
 # Guides and comparisons: (path, title, description). "guides/x" -> site/guides/x/index.html,
 # written from site/tools/pages/guides/x.html. HUB is the page that lists them all.
@@ -77,6 +82,9 @@ OTHER = [("404", "404.html")]
 def read(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+MOBILE = json.loads(read(os.path.join(ROOT, "mobile", "release.json")))
 
 
 def write_if_changed(path, text):
@@ -226,6 +234,26 @@ CTA = """<section class="section cta-final" aria-labelledby="cta-title" style="p
 </section>"""
 
 
+def film(name, label):
+    """A guide as a film with sound: it loads only when somebody plays it."""
+    src = f"/assets/video/{name}"
+    for ext in (".mp4", ".webp"):
+        if not os.path.isfile(SITE + src + ext):
+            sys.exit(f"build-pages: missing site{src}{ext}")
+    return (f'<div class="way-film"><video controls playsinline preload="none" width="1280" height="720" poster="{src}.webp" aria-label="{html.escape(label)}">'
+            f'<source src="{src}.mp4" type="video/mp4"></video></div>')
+
+
+def shot(name, alt):
+    """A picture of one step of a guide: site/assets/img/guide/<name>.avif, .webp and -640."""
+    src = f"/assets/img/guide/{name}"
+    sizes = "(min-width: 1000px) 540px, 92vw"
+    srcset = lambda kind: f"{src}-640.{kind} 640w, {src}.{kind} 1120w"
+    return (f'<picture class="pic"><source type="image/avif" srcset="{srcset("avif")}" sizes="{sizes}">'
+            f'<img src="{src}.webp" srcset="{srcset("webp")}" sizes="{sizes}" width="1120" height="840" '
+            f'alt="{html.escape(alt)}" loading="lazy" decoding="async"></picture>')
+
+
 def build_page(path, meta, body):
     noindex = meta.get("noindex") == "yes"
     url = f"{BASE}/{path}" if path else BASE + "/"
@@ -233,6 +261,11 @@ def build_page(path, meta, body):
     for key in ("windows", "mac", "linux"):
         body = body.replace("{{dl:%s}}" % key, CARDS[key])
     body = body.replace("{{dl:all}}", '<div class="dl-grid">\n' + "\n".join(CARDS[k] for k in ("windows", "mac", "linux")) + "\n</div>")
+    for key in ("arm64", "universal", "ipa"):
+        body = body.replace("{{mobile:%s}}" % key, f"{MOBILE['repository']}/releases/download/{MOBILE['tag']}/{MOBILE[key]}")
+    body = body.replace("{{mobile:fdroid}}", f"fdroidrepos://prismdl.site/fdroid/repo?fingerprint={MOBILE['fdroid']}")
+    body = re.sub(r"\{\{shot:([a-z0-9-]+)\|([^}]+)\}\}", lambda m: shot(m[1], m[2]), body)
+    body = re.sub(r"\{\{film:([a-z0-9-]+)\|([^}]+)\}\}", lambda m: film(m[1], m[2]), body)
     slug = path.strip("/")
     article = bool(meta.get("published"))
     byline = ""

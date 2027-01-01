@@ -1,0 +1,67 @@
+name: Phone test report
+description: How Prism works on your phone or tablet, good or bad
+title: "[Mobile] "
+labels: [mobile]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for testing Prism on your phone! Please send this even if everything worked, it tells us which devices are fine.
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go?
+      options: [Everything I tried works, Something doesn't work, Prism crashed or froze, I couldn't install it]
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone or tablet
+      placeholder: "Samsung Galaxy S24, iPhone 15 Pro, iPad Air 5"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System version
+      placeholder: "Android 16 (One UI 8), iOS 27.1"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Prism version
+      placeholder: "0.1.0 (Settings > About Prism)"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options: [APK file, F-Droid repository, Obtainium, AltStore, SideStore, Sideloadly, iloader, Other]
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What did you try?
+      options:
+        - label: Sharing a link or a video to Prism
+        - label: Downloading a file
+        - label: Downloading with the phone locked or in another app
+        - label: Losing the connection during a download
+        - label: Closing Prism during a download
+        - label: Prism Tube
+        - label: Prism Browser
+        - label: A torrent
+        - label: Prism Send
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What you did step by step, what you expected and what happened. A screenshot or a video helps a lot. Leave it empty if everything worked.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Settings > About Prism > Diagnostics, then share the report and attach it here. It has no passwords, cookies or full private links.

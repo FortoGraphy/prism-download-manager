@@ -9,6 +9,13 @@ body:
       description: Describe the problem or workflow first, then your idea.
     validations:
       required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where would it help?
+      options: [On the computer, On a phone or tablet, In the browser extension, Everywhere]
+    validations:
+      required: true
   - type: textarea
     id: alternatives
     attributes:

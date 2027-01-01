@@ -10,6 +10,7 @@ Prism is a clean-room project and is not affiliated with Internet Download Manag
 - [Prism for Windows](https://prismdl.site/windows/): installer, MSI and portable version for Windows 10 and 11
 - [Prism for Mac](https://prismdl.site/mac/): Apple Silicon and Intel builds, first-run steps
 - [Prism for Linux](https://prismdl.site/linux/): deb, rpm and AppImage, browser integration on Linux
+- [Prism for Android and iPhone](https://prismdl.site/mobile/): the beta for phones and tablets, with APK, F-Droid repository, IPA, AltStore and SideStore source
 - [Browser extension](https://prismdl.site/browser-extension/): what the extension does, supported browsers, privacy
 - [An alternative to IDM](https://prismdl.site/idm-alternative/): IDM workflows in Prism and how to switch
 - [Hugging Face models](https://prismdl.site/hugging-face/): downloading GGUF and safetensors models

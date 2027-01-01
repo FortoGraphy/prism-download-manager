@@ -1,0 +1,16 @@
+{
+  "repo": {
+    "timestamp": 1798714252000
+  },
+  "packages": {
+    "app.prism.mobile": {
+      "versions": {
+        "254e7b6e49fd67e331dd827080e3fe940c77140e7859d57c45d8039ed0548098": {
+          "whatsNew": {
+            "en-US": "The first public beta of Prism for phones.\n\nShare a link to Prism from any app, download files, videos and torrents, browse with Prism Browser and Prism Tube, and send files between your devices with Prism Send.\n\nPlease tell us how it works on your device, good or bad: Settings, About Prism, Report a problem.\n"
+          }
+        }
+      }
+    }
+  }
+}

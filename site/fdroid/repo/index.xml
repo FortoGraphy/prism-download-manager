@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<fdroid>
+	<repo icon="icon.png" name="Prism" pubkey="308204ec308202d4a003020102020900cf3cdc76ef185f7b300d06092a864886f70d01010c050030233121301f06035504031318507269736d20462d44726f6964207265706f7369746f72793020170d3236313232373039303534345a180f32303534303531343039303534345a30233121301f06035504031318507269736d20462d44726f6964207265706f7369746f727930820222300d06092a864886f70d01010105000382020f003082020a0282020100932c15641080ec62dc28b0aed9c5c585cb16386bc21a5e0e5efd85b29fb0c68135ed94282c0fba33c4ad6943a73f01f4ef03e68276f8775b339c15b51e477f3c0ee8ffc5ce86ca5eea710909b5cd8c1997d4839904ead8aa1450084be5a16d2e03c6784949019a79016833ec5cf84049b9c3111853eb020184fd6baf8eeea179b9baa49787b26aa1acfd6698892cce887d6cd8c7f72b2d7781003a5db97c5d399618c4eeae67180e08741cc70f71cef51ac29cc707d15118f0e3cdb2f28e7dfbb705e99aefd8ea6efc0c862fddae6ed383fc4d48ce109e9dc88d5bd8893f313ea98b68c1d3250c5058c3f1c2619e6c48dfb0dfd5dab5e7f288d5596513d9784550ed1f0ed1e8cec18b9ad2514515ea0e12cf28124013c8abfb33f7e3a5c184db421c0d3e897708306e30ad540c91bbf01e37153c2c1c66d38283f784af8008104cc13176a0e32e3f6efbdd23616070d61a09b6e3731bb365e46b218cd82c47b799a0a03894b7c4fbbbb820ff5316dad396d476a18fd7034e95789ede88ce9cab5b2123721f4bfee368ec843dfe980ec0690381d68ef50235aeb66e3344ca92c3672835af7216856f933cc621bf11abc16f765793ab16cfb93191d83c65396f3b7345f1268b34ef91f174c84951f6f88976edbc57c6869afa24d1fc11265c24bc1179ea07d4ec4c300b486cc2433e1249f38958e0efe53d2ad4b8b14dad205f030203010001a321301f301d0603551d0e041604147770ead171def529ad3d028e1fddec2c8c10b0f0300d06092a864886f70d01010c05000382020100166c4a0aaeaa767e17ce246a45245d6eebc3702a072117edd2ef8762f4523fa61a91009b647bc637eb47b086babbfb5ff5dd96439c2e598d9b10503906c39fc8e76a5888f9504bd2daf09087cfb63b96ecf1181bb80e59fc1ea375404dcc1a6d686057322d1a2de8d1edf933f664a25bb5ae47c26d2306b9e140bc7541c6832f99ba30c7dee28f477adeaad96920d6be503bce8266f403828c2a8bbeea03a590d2fd0083a3b3ae2c3d71b797b139b2f13b0546c1251c5b66a5ed7a2ccc88e23802e87688d9dd7276f1fd7c6338d95c19deec236ecc100a3342e2fc6f9765cc465ee6c6de32c1b8c0b2f2793c361d8f961da6996a87b3885016ef934132ca7139a920240ee42a58a7d5097c7b911b5d55d829a3823d77adf7a22c1d26432bb1b844e6049efd1adf3c95f0c24d6d80aba3dacd0cb07eecea21a95189ab4bbcec3e76fa83665c44c951863b0207774fd416dd88951d23470c3a9de20a9a146119a873d80b12d73bb4c7512acade9d683abe6b06860f10637bca4a6329c85cddab26c8b8c87234f5d817f75270990438ee87f31000387e1a40fb997f81fc48d074baa02296babaf657920141bd5f32b4d69e10232dbc59098bcfc8f576276b0e8ad45a8f50bc0b80ae92c20bbc0fbcfb777ee3cd44cdb308f22e218c67d60b06ab562ea85a94ce237a0783ed32ba95fd59f3d11e8445079b26c1f73c52587cf03404" timestamp="1798714252" url="https://prismdl.site/fdroid/repo" version="20002">
+		<description>Prism Download Manager for Android, straight from its author.</description>
+	</repo>
+	<application id="app.prism.mobile">
+		<id>app.prism.mobile</id>
+		<added>2026-12-31</added>
+		<lastupdated>2026-12-31</lastupdated>
+		<name>Prism</name>
+		<summary>Fast downloads of files, videos and torrents</summary>
+		<desc>Prism downloads files, videos, music and torrents and keeps going when the connection drops.
+
+* Share a link to Prism from any app and the download starts
+* Several connections per file, pause, resume and a queue
+* Prism Browser finds the files and videos on a page
+* Prism Tube plays and downloads videos
+* Prism Send moves files between your phone, tablet and computer
+* Torrents and magnet links, with the files you pick
+
+No ads, no account and no collecting of data.
+
+This is a beta. Please tell us what doesn't work on your device.
+</desc>
+		<license>MIT</license>
+		<categories>Internet</categories>
+		<category>Internet</category>
+		<web>https://prismdl.site</web>
+		<source>https://github.com/FortoGraphy/prism-download-manager</source>
+		<tracker>https://github.com/FortoGraphy/prism-download-manager/issues</tracker>
+		<author>FortoGraphy</author>
+		<marketversion></marketversion>
+		<marketvercode>10</marketvercode>
+		<antifeatures>NonFreeNet</antifeatures>
+		<package>
+			<version>0.1.0 beta</version>
+			<versioncode>10</versioncode>
+			<apkname>Prism-0.1.0-beta.1-arm64.apk</apkname>
+			<hash type="sha256">254e7b6e49fd67e331dd827080e3fe940c77140e7859d57c45d8039ed0548098</hash>
+			<size>47456020</size>
+			<sdkver>29</sdkver>
+			<targetSdkVersion>36</targetSdkVersion>
+			<added>2026-12-31</added>
+			<sig>616bc2697d8a561124fd6e76e7dce5b7</sig>
+			<permissions>ACCESS_NETWORK_STATE,CAMERA,CHANGE_WIFI_MULTICAST_STATE,FOREGROUND_SERVICE,FOREGROUND_SERVICE_MEDIA_PLAYBACK,FOREGROUND_SERVICE_SPECIAL_USE,INTERNET,MANAGE_EXTERNAL_STORAGE,POST_NOTIFICATIONS,POST_PROMOTED_NOTIFICATIONS,READ_EXTERNAL_STORAGE,RECEIVE_BOOT_COMPLETED,REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,REQUEST_INSTALL_PACKAGES,WAKE_LOCK,WRITE_EXTERNAL_STORAGE,app.prism.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</permissions>
+			<uses-permission maxSdkVersion="29" name="android.permission.READ_EXTERNAL_STORAGE"/>
+			<uses-permission maxSdkVersion="29" name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+			<nativecode>arm64-v8a</nativecode>
+		</package>
+	</application>
+</fdroid>

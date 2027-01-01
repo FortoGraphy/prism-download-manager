@@ -1,0 +1,184 @@
+{
+  "repo": {
+    "name": {
+      "en-US": "Prism"
+    },
+    "description": {
+      "en-US": "Prism Download Manager for Android, straight from its author."
+    },
+    "icon": {
+      "en-US": {
+        "name": "/icons/icon.png",
+        "sha256": "cc4d88cc5cedd2fc57b3eacc59bd23d34e70b4289c024e7143295134d87e5c6c",
+        "size": 106146
+      }
+    },
+    "address": "https://prismdl.site/fdroid/repo",
+    "timestamp": 1798714252000,
+    "categories": {
+      "Internet": {
+        "name": {
+          "en-US": "Internet"
+        }
+      }
+    }
+  },
+  "packages": {
+    "app.prism.mobile": {
+      "metadata": {
+        "added": 1798714242000,
+        "categories": [
+          "Internet"
+        ],
+        "issueTracker": "https://github.com/FortoGraphy/prism-download-manager/issues",
+        "lastUpdated": 1798714242000,
+        "license": "MIT",
+        "sourceCode": "https://github.com/FortoGraphy/prism-download-manager",
+        "webSite": "https://prismdl.site",
+        "screenshots": {
+          "phone": {
+            "en-US": [
+              {
+                "name": "/app.prism.mobile/en-US/phoneScreenshots/1-downloads.png",
+                "sha256": "6dc18a8c4470f8fae72e633e82c0fc42253627ca59a28aa25d4d25b812abd290",
+                "size": 646377
+              },
+              {
+                "name": "/app.prism.mobile/en-US/phoneScreenshots/2-add.png",
+                "sha256": "c088eb408712dbb7496fac1587ac9405df59752756fc1e6568823f24012560cf",
+                "size": 353232
+              },
+              {
+                "name": "/app.prism.mobile/en-US/phoneScreenshots/3-browser.png",
+                "sha256": "8a68ed2a52417136436223ea8202f46879bba1d3593b6e04ca09b508c49303a2",
+                "size": 918756
+              },
+              {
+                "name": "/app.prism.mobile/en-US/phoneScreenshots/4-files.png",
+                "sha256": "db95f05408b0158198d71834c508fc60748abc6ce73f639a6c87ca26601c32e7",
+                "size": 875261
+              },
+              {
+                "name": "/app.prism.mobile/en-US/phoneScreenshots/5-send.png",
+                "sha256": "79d077815e9dbd44a17abf6c8e0bea77eddd126d02e87a85de8422d38a76c174",
+                "size": 791881
+              },
+              {
+                "name": "/app.prism.mobile/en-US/phoneScreenshots/6-light.png",
+                "sha256": "09b586c4a2c7d5a269eac1c9d7c32b6096c38d0dd1f88c3cd81b12f8b05eee6d",
+                "size": 606620
+              }
+            ]
+          }
+        },
+        "authorName": "FortoGraphy",
+        "name": {
+          "en-US": "Prism"
+        },
+        "summary": {
+          "en-US": "Fast downloads of files, videos and torrents"
+        },
+        "description": {
+          "en-US": "Prism downloads files, videos, music and torrents and keeps going when the connection drops.\n\n* Share a link to Prism from any app and the download starts\n* Several connections per file, pause, resume and a queue\n* Prism Browser finds the files and videos on a page\n* Prism Tube plays and downloads videos\n* Prism Send moves files between your phone, tablet and computer\n* Torrents and magnet links, with the files you pick\n\nNo ads, no account and no collecting of data.\n\nThis is a beta. Please tell us what doesn't work on your device.\n"
+        },
+        "icon": {
+          "en-US": {
+            "name": "/app.prism.mobile/en-US/icon_zagqTc9JXSEZU0QggV1EodYkGYALq4rYtkQRH-TN35E=.png",
+            "sha256": "cda82a4dcf495d2119534420815d44a1d62419800bab8ad8b644111fe4cddf91",
+            "size": 108285
+          }
+        },
+        "preferredSigner": "95054c4852a513fb4d53b9d3625ae30dac4c579c1beecfc09fa4cc8930d3f1dd"
+      },
+      "versions": {
+        "254e7b6e49fd67e331dd827080e3fe940c77140e7859d57c45d8039ed0548098": {
+          "added": 1798714242000,
+          "file": {
+            "name": "/Prism-0.1.0-beta.1-arm64.apk",
+            "sha256": "254e7b6e49fd67e331dd827080e3fe940c77140e7859d57c45d8039ed0548098",
+            "size": 47456020
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a"
+            ],
+            "versionName": "0.1.0 beta",
+            "versionCode": 10,
+            "usesSdk": {
+              "minSdkVersion": 29,
+              "targetSdkVersion": 36
+            },
+            "signer": {
+              "sha256": [
+                "95054c4852a513fb4d53b9d3625ae30dac4c579c1beecfc09fa4cc8930d3f1dd"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.POST_PROMOTED_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.RECEIVE_BOOT_COMPLETED"
+              },
+              {
+                "name": "android.permission.WRITE_EXTERNAL_STORAGE",
+                "maxSdkVersion": 29
+              },
+              {
+                "name": "android.permission.MANAGE_EXTERNAL_STORAGE"
+              },
+              {
+                "name": "android.permission.REQUEST_INSTALL_PACKAGES"
+              },
+              {
+                "name": "android.permission.CAMERA"
+              },
+              {
+                "name": "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+              },
+              {
+                "name": "app.prism.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              },
+              {
+                "name": "android.permission.READ_EXTERNAL_STORAGE",
+                "maxSdkVersion": 29
+              }
+            ]
+          },
+          "antiFeatures": {
+            "NonFreeNet": {
+              "en-US": "Prism Tube shows and downloads videos from YouTube."
+            }
+          },
+          "whatsNew": {
+            "en-US": "The first public beta of Prism for phones.\n\nShare a link to Prism from any app, download files, videos and torrents, browse with Prism Browser and Prism Tube, and send files between your devices with Prism Send.\n\nPlease tell us how it works on your device, good or bad: Settings, About Prism, Report a problem.\n"
+          }
+        }
+      }
+    }
+  }
+}

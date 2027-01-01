@@ -223,6 +223,10 @@ kbd {
 .btn-xl .i { width: 1.35rem; height: 1.35rem; }
 .btn-sm { --h: 2.25rem; padding: 0 0.85rem; font-size: 0.875rem; border-radius: 0.65rem; }
 .btn-block { width: 100%; }
+.phone-btn .tag {
+  display: inline-flex; align-items: center; height: 1.4rem; padding: 0 0.5rem; border-radius: 99px;
+  background: rgb(var(--glow) / 0.16); color: rgb(var(--glow)); font-size: 0.72em; font-weight: 650;
+}
 .btn .count {
   font-variant-numeric: tabular-nums; font-size: 0.82em; font-weight: 600;
   padding: 0.12rem 0.45rem; border-radius: 99px; background: var(--control-bg-hover); color: var(--text-secondary);
@@ -499,7 +503,9 @@ section { position: relative; }
 /* Six hero buttons are wider than the copy column: let them run on one line when there's room. */
 @media (min-width: 1000px) { .hero .cta-row { width: max-content; max-width: calc(100vw - 2 * var(--gutter)); } }
 /* Narrower: two rows of three, or three pairs, instead of one button left alone. */
-@media (min-width: 1000px) and (max-width: 1399px) { .hero .cta-row { display: grid; grid-template-columns: repeat(3, max-content); } }
+@media (min-width: 1000px) and (max-width: 1439px) { .hero .cta-row { display: grid; grid-template-columns: repeat(3, max-content); } }
+/* One line of six, a little closer together until there's room for all of it. */
+@media (min-width: 1440px) and (max-width: 1599px) { .hero .cta-row { gap: 0.6rem; } .hero .cta-row .btn { padding: 0 1.15rem; } }
 @media (min-width: 761px) and (max-width: 999px) { .hero .cta-row { display: grid; grid-template-columns: repeat(2, max-content); } }
 /* 761–899 px: no Try it live, so five buttons — Download on its own row, then two pairs */
 @media (min-width: 761px) and (max-width: 899px) { .hero .cta-row > :first-child { grid-column: 1 / -1; justify-self: start; } }
@@ -1029,6 +1035,41 @@ td.num { text-align: right; }
 .steps p { margin-top: 0.3rem; font-size: 0.92rem; color: var(--text-secondary); }
 .steps .code { margin-top: 0.6rem; }
 .panel-note { margin-top: 1.6rem; }
+/* Guides made of pictures (site/mobile/): one tab for each way to install */
+.way-tabs { margin-bottom: 1.2rem; }
+.way-tabs .tablist { scroll-margin-top: 2rem; }
+.way { scroll-margin-top: 6.5rem; } /* a link to a tab leaves the tabs in view */
+.way:target:focus { outline: none; }
+.way-small { margin-top: 1.8rem; font-size: 0.82rem; color: var(--text-secondary); }
+.way-lead { color: var(--text-secondary); max-width: 44rem; }
+.way-lead strong { color: var(--text-primary); font-weight: 620; }
+.way .cta-row { margin-top: 1.3rem; }
+.way-film { margin-top: 1.8rem; aspect-ratio: 16 / 9; border-radius: var(--r-lg, 1rem); overflow: hidden; background: #07080b; box-shadow: 0 0 0 1px var(--card-border); }
+.way-film video { display: block; width: 100%; height: 100%; }
+.pics { list-style: none; padding: 0; margin-top: 2.2rem; counter-reset: pic; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.2rem 1.8rem; }
+.pics.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .pics.six { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .pics, .pics.six { grid-template-columns: minmax(0, 1fr); } }
+.pics > li { counter-increment: pic; }
+.pics .pic { display: block; }
+.pics .pic img { display: block; width: 100%; height: auto; border-radius: var(--r-lg, 1rem); box-shadow: 0 0 0 1px var(--card-border); }
+.pics > li > div { position: relative; margin-top: 1rem; padding-left: 2.9rem; }
+.pics > li > div::before {
+  content: counter(pic); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%;
+  font-size: 0.85rem; font-weight: 700; color: var(--accent-contrast); background: var(--accent-solid);
+  box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+.pics h4 { font-size: 1.05rem; font-weight: 620; letter-spacing: -0.015em; line-height: 1.35; padding-top: 0.2rem; }
+.pics p { margin-top: 0.3rem; font-size: 0.94rem; color: var(--text-secondary); }
+.way-get { margin-top: 1.2rem; }
+.way-get .way-lead { margin-top: 0.4rem; }
+.get { list-style: none; padding: 0; margin-top: 1.4rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem 1.8rem; }
+.get > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1rem; padding: 0.9rem 0; border-top: 1px solid var(--card-border); }
+.get h4 { font-size: 1rem; font-weight: 620; letter-spacing: -0.015em; }
+.get p { font-size: 0.88rem; color: var(--text-secondary); }
+.get-links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+@media (max-width: 900px) { .get { grid-template-columns: minmax(0, 1fr); } }
+.way-notes { display: grid; gap: 1rem; margin-top: 1.2rem; }
 .panel-aside { position: sticky; top: 6rem; }
 
 /* Illustrations (drawn in HTML) */
@@ -1355,21 +1396,23 @@ html.overlay-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
 [data-gh-star] { --glow: 206 200 255; }                 /* GitHub: starlight */
 :is(.demo-btn, .demo-link.btn) { --glow: 47 203 230; }  /* the cursor: prism cyan */
 .cta-row .btn-glass[href="#download"] { --glow: 142 140 255; }  /* all downloads: the accent */
+.phone-btn { --glow: 84 222 170; }                      /* phones: the green ray */
 [data-theme="dark"] .theme-toggle { --glow: 255 184 107; }      /* the sun */
 [data-theme="light"] .theme-toggle { --glow: 98 92 232; }       /* the moon */
 [data-theme="light"] [data-gh-star] { --glow: 72 80 112; }
 [data-theme="light"] :is(.demo-btn, .demo-link.btn) { --glow: 8 140 170; }
 [data-theme="light"] .cta-row .btn-glass[href="#download"] { --glow: 86 83 234; }
-[data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle, .cta-row .btn-glass[href="#download"] {
+[data-theme="light"] .phone-btn { --glow: 14 150 104; }
+[data-gh-star], .demo-btn, .demo-link.btn, .phone-btn, .theme-toggle, .cta-row .btn-glass[href="#download"] {
   position: relative; transition: transform 0.18s var(--ease-out), box-shadow 0.25s, background-color 0.2s, color 0.2s;
 }
-:is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle) :is(.i, .gh) { transition: color 0.25s, filter 0.25s, transform 0.3s var(--ease-out); }
-:is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle, .cta-row .btn-glass[href="#download"]):is(:hover, :focus-visible) {
+:is([data-gh-star], .demo-btn, .demo-link.btn, .phone-btn, .theme-toggle) :is(.i, .gh) { transition: color 0.25s, filter 0.25s, transform 0.3s var(--ease-out); }
+:is([data-gh-star], .demo-btn, .demo-link.btn, .phone-btn, .theme-toggle, .cta-row .btn-glass[href="#download"]):is(:hover, :focus-visible) {
   transform: translateY(-1px);
   background-image: radial-gradient(120% 140% at 50% 130%, rgb(var(--glow) / 0.28), transparent 66%);
   box-shadow: inset 0 0 0 1px rgb(var(--glow) / 0.6), var(--card-hl), 0 0 0 1px rgb(var(--glow) / 0.12), 0 0 20px rgb(var(--glow) / 0.3), 0 12px 30px -12px rgb(var(--glow) / 0.6);
 }
-:is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle):is(:hover, :focus-visible) :is(.i, .gh) {
+:is([data-gh-star], .demo-btn, .demo-link.btn, .phone-btn, .theme-toggle):is(:hover, :focus-visible) :is(.i, .gh) {
   color: rgb(var(--glow)); filter: drop-shadow(0 0 4px rgb(var(--glow) / 0.7));
 }
 [data-gh-star]:is(:hover, :focus-visible) .i { transform: rotate(-12deg) scale(1.08); }
@@ -1433,7 +1476,7 @@ p a:not(.btn):hover, .acc-body a:not(.btn):hover, .link:hover {
 .chip:hover .dot { background: rgb(var(--c)); box-shadow: 0 0 8px rgb(var(--c) / 0.9); }
 
 @media (prefers-reduced-motion: reduce) {
-  :is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle, .chip, .cta-row .btn):hover, :is([data-gh-star], .demo-btn, .demo-link.btn, .theme-toggle):focus-visible { transform: none; }
+  :is([data-gh-star], .demo-btn, .demo-link.btn, .phone-btn, .theme-toggle, .chip, .cta-row .btn):hover, :is([data-gh-star], .demo-btn, .demo-link.btn, .phone-btn, .theme-toggle):focus-visible { transform: none; }
   :is([data-gh-star], .theme-toggle, .demo-btn, .demo-link.btn):is(:hover, :focus-visible) .i { transform: none; }
 }
 /* Quieter links (under the download buttons, bylines, the film's links) without an underline:

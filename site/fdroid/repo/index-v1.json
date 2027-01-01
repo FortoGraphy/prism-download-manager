@@ -1,0 +1,141 @@
+{
+  "repo": {
+    "timestamp": 1798714252000,
+    "version": 20002,
+    "name": "Prism",
+    "icon": "icon.png",
+    "address": "https://prismdl.site/fdroid/repo",
+    "description": "Prism Download Manager for Android, straight from its author."
+  },
+  "requests": {
+    "install": [],
+    "uninstall": []
+  },
+  "apps": [
+    {
+      "antiFeatures": [
+        "NonFreeNet"
+      ],
+      "authorName": "FortoGraphy",
+      "categories": [
+        "Internet"
+      ],
+      "suggestedVersionCode": "10",
+      "issueTracker": "https://github.com/FortoGraphy/prism-download-manager/issues",
+      "license": "MIT",
+      "name": "Prism",
+      "sourceCode": "https://github.com/FortoGraphy/prism-download-manager",
+      "webSite": "https://prismdl.site",
+      "added": 1798714242000,
+      "packageName": "app.prism.mobile",
+      "lastUpdated": 1798714242000,
+      "localized": {
+        "en-US": {
+          "description": "Prism downloads files, videos, music and torrents and keeps going when the connection drops.\n\n* Share a link to Prism from any app and the download starts\n* Several connections per file, pause, resume and a queue\n* Prism Browser finds the files and videos on a page\n* Prism Tube plays and downloads videos\n* Prism Send moves files between your phone, tablet and computer\n* Torrents and magnet links, with the files you pick\n\nNo ads, no account and no collecting of data.\n\nThis is a beta. Please tell us what doesn't work on your device.\n",
+          "icon": "icon_zagqTc9JXSEZU0QggV1EodYkGYALq4rYtkQRH-TN35E=.png",
+          "phoneScreenshots": [
+            "1-downloads.png",
+            "2-add.png",
+            "3-browser.png",
+            "4-files.png",
+            "5-send.png",
+            "6-light.png"
+          ],
+          "summary": "Fast downloads of files, videos and torrents",
+          "whatsNew": "The first public beta of Prism for phones.\n\nShare a link to Prism from any app, download files, videos and torrents, browse with Prism Browser and Prism Tube, and send files between your devices with Prism Send.\n\nPlease tell us how it works on your device, good or bad: Settings, About Prism, Report a problem.\n"
+        }
+      }
+    }
+  ],
+  "packages": {
+    "app.prism.mobile": [
+      {
+        "added": 1798714242000,
+        "apkName": "Prism-0.1.0-beta.1-arm64.apk",
+        "hash": "254e7b6e49fd67e331dd827080e3fe940c77140e7859d57c45d8039ed0548098",
+        "hashType": "sha256",
+        "minSdkVersion": 29,
+        "nativecode": [
+          "arm64-v8a"
+        ],
+        "packageName": "app.prism.mobile",
+        "sig": "616bc2697d8a561124fd6e76e7dce5b7",
+        "signer": "95054c4852a513fb4d53b9d3625ae30dac4c579c1beecfc09fa4cc8930d3f1dd",
+        "size": 47456020,
+        "targetSdkVersion": 36,
+        "uses-permission": [
+          [
+            "android.permission.INTERNET",
+            null
+          ],
+          [
+            "android.permission.ACCESS_NETWORK_STATE",
+            null
+          ],
+          [
+            "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+            null
+          ],
+          [
+            "android.permission.WAKE_LOCK",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+            null
+          ],
+          [
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+            null
+          ],
+          [
+            "android.permission.POST_NOTIFICATIONS",
+            null
+          ],
+          [
+            "android.permission.POST_PROMOTED_NOTIFICATIONS",
+            null
+          ],
+          [
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+            null
+          ],
+          [
+            "android.permission.WRITE_EXTERNAL_STORAGE",
+            29
+          ],
+          [
+            "android.permission.MANAGE_EXTERNAL_STORAGE",
+            null
+          ],
+          [
+            "android.permission.REQUEST_INSTALL_PACKAGES",
+            null
+          ],
+          [
+            "android.permission.CAMERA",
+            null
+          ],
+          [
+            "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+            null
+          ],
+          [
+            "app.prism.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            null
+          ],
+          [
+            "android.permission.READ_EXTERNAL_STORAGE",
+            29
+          ]
+        ],
+        "versionCode": 10,
+        "versionName": "0.1.0 beta"
+      }
+    ]
+  }
+}

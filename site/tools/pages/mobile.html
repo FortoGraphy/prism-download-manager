@@ -1,0 +1,221 @@
+<!--
+title: Prism for Android and iPhone (Beta) — Free Download Manager
+description: Try the beta of Prism for phones and tablets: a free, open-source download manager for Android and iPhone. Files, videos and torrents, downloads that survive a lost connection, sharing from any app. No ads, no account.
+og_title: Prism for Android and iPhone: the beta
+crumb: Android and iPhone
+-->
+<section class="lp-hero" aria-labelledby="lp-title">
+  <div class="hero-bg" aria-hidden="true"></div>
+  <div class="container">
+    <div class="hero-copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Prism</a></li><li aria-current="page">Android and iPhone</li></ol></nav>
+      <p class="eyebrow">Prism for phones and tablets · beta</p>
+      <h1 class="lp-title" id="lp-title">Prism on your Android phone and iPhone</h1>
+      <p class="lede">Share a link to Prism from any app and the download starts. Files, videos, music and torrents, with downloads that carry on after the connection drops. Free and open source, without ads and without an account.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="#android"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Get it for Android</a>
+        <a class="btn btn-glass btn-xl" href="#iphone">Get it for iPhone</a>
+      </div>
+      <p class="cta-meta">Android 10 or newer, 64-bit · iPhone and iPad with iOS 17 or newer</p>
+    </div>
+    <div class="shot shot-main lp-shot">
+      <picture>
+        <source type="image/avif" srcset="/assets/img/mobile-1600.avif 1600w, /assets/img/mobile-960.avif 960w, /assets/img/mobile-640.avif 640w" sizes="(min-width: 1300px) 1216px, 94vw">
+        <img src="/assets/img/mobile-1600.webp" srcset="/assets/img/mobile-1600.webp 1600w, /assets/img/mobile-960.webp 960w, /assets/img/mobile-640.webp 640w" sizes="(min-width: 1300px) 1216px, 94vw" width="1600" height="900" alt="Prism on an Android phone and an iPhone: three downloads run at once, drawn as rays coming out of a prism." fetchpriority="high" decoding="async">
+      </picture>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="beta" aria-labelledby="beta-title" style="padding-top:0">
+  <div class="container">
+    <p class="note reveal"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span><strong id="beta-title">This is a test version.</strong> We want to find out how Prism works on real phones, so expect a few bugs. Tell us how it went, even if everything worked: <a href="https://github.com/FortoGraphy/prism-download-manager/issues/new?template=mobile_report.yml">send a phone test report</a>.</span></p>
+  </div>
+</section>
+
+<section class="section" id="android" aria-labelledby="android-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">Android</p>
+      <h2 class="h2" id="android-title">Install it on Android.</h2>
+      <p class="lede">For phones, tablets and foldables with Android 10 or newer. Prism doesn’t need Google services.</p>
+    </div>
+    <div class="way-tabs reveal"><div class="tablist" role="tablist" aria-label="Ways to install Prism on Android">
+      <button class="tab" role="tab" type="button" id="tab-apk" aria-controls="apk" aria-selected="true">APK file</button>
+      <button class="tab" role="tab" type="button" id="tab-fdroid" aria-controls="fdroid" aria-selected="false" tabindex="-1">F-Droid</button>
+    </div></div>
+    <div class="panel way reveal" role="tabpanel" id="apk" aria-labelledby="tab-apk" tabindex="0">
+      <p class="way-lead"><strong>The quickest way.</strong> When a new version comes out, you download it here and install it over the old one.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="{{mobile:arm64}}"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Download the APK</a>
+        <a class="btn btn-glass btn-xl" href="{{mobile:universal}}">Universal APK</a>
+      </div>
+      {{film:install-apk|Film: install Prism on Android with the APK}}
+      <ol class="pics">
+        <li>{{shot:apk-1|This page on a phone with a ring around the button Download the APK}}<div><h4>Download the APK</h4><p>Open this page on your phone and tap the button. If the browser warns you about the file, keep it.</p></div></li>
+        <li>{{shot:apk-2|Android Settings, Install unknown apps, with the switch Allow from this source turned on}}<div><h4>Allow it once</h4><p>Open the file. Android asks about unknown apps: tap <strong>Settings</strong> and turn on <strong>Allow from this source</strong>.</p></div></li>
+        <li>{{shot:apk-3|Android asks: Do you want to install this app? with the button Install}}<div><h4>Install</h4><p>Tap <strong>Install</strong>, then <strong>Open</strong>. If Android says the app isn’t compatible, take the universal APK.</p></div></li>
+        <li>{{shot:apk-4|The Android share sheet with Prism among the apps}}<div><h4>Share something to Prism</h4><p>In any app, tap <strong>Share</strong> and pick Prism. The download starts right away.</p></div></li>
+      </ol>
+    </div>
+    <div class="panel way reveal" role="tabpanel" id="fdroid" aria-labelledby="tab-fdroid" tabindex="0" hidden>
+      <p class="way-lead"><strong>For automatic updates.</strong> F-Droid tells you about new versions and installs them.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="{{mobile:fdroid}}">Add Prism to F-Droid</a>
+        <a class="btn btn-glass btn-xl" href="https://f-droid.org" rel="noopener">Get F-Droid</a>
+      </div>
+      {{film:install-fdroid|Film: install Prism on Android with F-Droid}}
+      <ol class="pics">
+        <li>{{shot:fdroid-1|The website f-droid.org on a phone with a ring around the button Download F-Droid}}<div><h4>Get F-Droid</h4><p>Open <a href="https://f-droid.org" rel="noopener">f-droid.org</a> on your phone, download the F-Droid app and install it. Android asks for the same permission as with any APK.</p></div></li>
+        <li>{{shot:fdroid-2|A QR code with the address of Prism’s repository next to F-Droid’s button Scan QR code}}<div><h4>Add Prism’s repository</h4><p>On your phone, tap <strong>Add Prism to F-Droid</strong> above. Or tap the <strong>Repositories</strong> icon in F-Droid, then <strong>+</strong>, and scan this code.</p></div></li>
+        <li>{{shot:fdroid-3|F-Droid shows the repository Prism, prismdl.site/fdroid/repo, with the button Add repository}}<div><h4>Confirm it</h4><p>Check that the address is <code>prismdl.site/fdroid/repo</code> and tap <strong>Add repository</strong>.</p></div></li>
+        <li>{{shot:fdroid-4|Prism’s page in F-Droid with a ring around the button Install}}<div><h4>Install Prism</h4><p>Open Prism in the list and tap <strong>Install</strong>.</p></div></li>
+      </ol>
+      <p class="note panel-note"><svg class="i" aria-hidden="true"><use href="#i-retry"/></svg><span><strong>You use Obtainium?</strong> Add <code>github.com/FortoGraphy/prism-download-manager</code> and turn on <strong>Include prereleases</strong>.</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="iphone" aria-labelledby="iphone-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">iPhone and iPad</p>
+      <h2 class="h2" id="iphone-title">Install it on an iPhone or iPad.</h2>
+      <p class="lede">For iOS and iPadOS 17 or newer. Prism isn’t in the App Store, so you install it with your own Apple ID and, the first time, with a computer. A free Apple ID is enough.</p>
+    </div>
+    <div class="way-tabs reveal"><div class="tablist" role="tablist" aria-label="Ways to install Prism on an iPhone or iPad">
+      <button class="tab" role="tab" type="button" id="tab-altstore" aria-controls="altstore" aria-selected="true">AltStore</button>
+      <button class="tab" role="tab" type="button" id="tab-sideloadly" aria-controls="sideloadly" aria-selected="false" tabindex="-1">Sideloadly</button>
+      <button class="tab" role="tab" type="button" id="tab-iloader" aria-controls="iloader" aria-selected="false" tabindex="-1">iloader</button>
+    </div></div>
+    <div class="panel way reveal" role="tabpanel" id="altstore" aria-labelledby="tab-altstore" tabindex="0">
+      <p class="way-lead"><strong>Best for every day.</strong> AltStore renews Prism over Wi-Fi while AltServer runs on your computer, and offers new versions.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="altstore://source?url=https://prismdl.site/altstore.json">Add to AltStore</a>
+        <a class="btn btn-glass btn-xl" href="https://altstore.io" rel="noopener">Get AltServer</a>
+      </div>
+      {{film:install-altstore|Film: install Prism on the iPhone with AltStore}}
+      <ol class="pics six">
+        <li>{{shot:altstore-1|A computer with the AltServer installer}}<div><h4>Get AltServer</h4><p>On your computer, install AltServer from <a href="https://altstore.io" rel="noopener">altstore.io</a>. Windows also needs iTunes and iCloud from Apple’s website, not from the Microsoft Store.</p></div></li>
+        <li>{{shot:altstore-2|The Windows taskbar: the AltServer icon by the clock with the menu Install AltStore}}<div><h4>Install AltStore</h4><p>Connect the iPhone with a cable. Click the AltServer icon (by the clock on Windows, in the menu bar on a Mac), then <strong>Install AltStore</strong> and your iPhone.</p></div></li>
+        <li>{{shot:altstore-3|iPhone Settings: VPN and Device Management with the button Trust}}<div><h4>Trust your Apple ID</h4><p>On the iPhone, open <strong>Settings › General › VPN &amp; Device Management</strong>, pick your Apple ID and tap <strong>Trust</strong>.</p></div></li>
+        <li>{{shot:altstore-4|iPhone Settings: Privacy and Security with the Developer Mode switch turned on}}<div><h4>Turn on Developer Mode</h4><p>It’s at the bottom of <strong>Settings › Privacy &amp; Security</strong>. The iPhone restarts.</p></div></li>
+        <li>{{shot:altstore-5|This page on an iPhone with a ring around the button Add to AltStore}}<div><h4>Add Prism</h4><p>Open this page on the iPhone and tap <strong>Add to AltStore</strong>. By hand, the source is <code>prismdl.site/altstore.json</code>.</p></div></li>
+        <li>{{shot:altstore-6|Prism in AltStore with the button Free}}<div><h4>Install Prism</h4><p>Tap <strong>Free</strong>. If AltStore asks about app extensions, keep them, sharing to Prism needs them.</p></div></li>
+      </ol>
+      <p class="note panel-note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span><strong>You use SideStore?</strong> If you’re already signed in there, <a href="sidestore://source?url=https://prismdl.site/altstore.json">add Prism to SideStore</a>. New sign-ins don’t work in it right now, so don’t sign out.</span></p>
+    </div>
+    <div class="panel way reveal" role="tabpanel" id="sideloadly" aria-labelledby="tab-sideloadly" tabindex="0" hidden>
+      <p class="way-lead"><strong>Quick, with a cable.</strong> For Windows and Mac. With a free Apple ID you repeat it every 7 days.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="{{mobile:ipa}}"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Download the IPA</a>
+        <a class="btn btn-glass btn-xl" href="https://sideloadly.io" rel="noopener">Get Sideloadly</a>
+      </div>
+      {{film:install-sideloadly|Film: install Prism on the iPhone with Sideloadly}}
+      <ol class="pics">
+        <li>{{shot:sideloadly-1|The Prism IPA file and the Sideloadly program on a computer}}<div><h4>Get both</h4><p>Download the Prism IPA above and install Sideloadly from <a href="https://sideloadly.io" rel="noopener">sideloadly.io</a>. Windows also needs iTunes and iCloud from Apple’s website, not from the Microsoft Store.</p></div></li>
+        <li>{{shot:sideloadly-2|An iPhone connected to a computer with a cable, asking Trust This Computer?}}<div><h4>Connect the iPhone</h4><p>Use a cable, unlock the iPhone and tap <strong>Trust</strong>.</p></div></li>
+        <li>{{shot:sideloadly-3|Sideloadly with the Prism IPA dragged in, an Apple ID and the button Start}}<div><h4>Drag it in and start</h4><p>Drag the IPA into Sideloadly, enter your Apple ID and press <strong>Start</strong>. If it asks about app extensions, keep them.</p></div></li>
+        <li>{{shot:sideloadly-4|iPhone Settings: the page VPN and Device Management with the button Trust, and the Developer Mode switch}}<div><h4>Allow it on the iPhone</h4><p>Trust your Apple ID in <strong>Settings › General › VPN &amp; Device Management</strong>, then turn on <strong>Developer Mode</strong> in <strong>Privacy &amp; Security</strong>. The iPhone restarts.</p></div></li>
+      </ol>
+    </div>
+    <div class="panel way reveal" role="tabpanel" id="iloader" aria-labelledby="tab-iloader" tabindex="0" hidden>
+      <p class="way-lead"><strong>Quick, with a cable.</strong> For Windows, Mac and Linux, open source. With a free Apple ID you repeat it every 7 days.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-xl" href="{{mobile:ipa}}"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Download the IPA</a>
+        <a class="btn btn-glass btn-xl" href="https://iloader.app" rel="noopener">Get iloader</a>
+      </div>
+      {{film:install-iloader|Film: install Prism on the iPhone with iloader}}
+      <ol class="pics">
+        <li>{{shot:iloader-1|The Prism IPA file and the iloader program on a computer}}<div><h4>Get both</h4><p>Download the Prism IPA above and install iloader 2.4.9 or newer from <a href="https://iloader.app" rel="noopener">iloader.app</a>. Windows also needs iTunes.</p></div></li>
+        <li>{{shot:iloader-2|An iPhone connected to a computer with a cable, asking Trust This Computer?}}<div><h4>Connect the iPhone</h4><p>Use a cable, unlock the iPhone and tap <strong>Trust</strong>.</p></div></li>
+        <li>{{shot:iloader-3|iloader with the iPhone selected and the button Import IPA}}<div><h4>Import the IPA</h4><p>Sign in with your Apple ID in iloader, select the iPhone, choose <strong>Import IPA</strong> and pick the Prism file.</p></div></li>
+        <li>{{shot:iloader-4|iPhone Settings: the page VPN and Device Management with the button Trust, and the Developer Mode switch}}<div><h4>Allow it on the iPhone</h4><p>Trust your Apple ID in <strong>Settings › General › VPN &amp; Device Management</strong>, then turn on <strong>Developer Mode</strong> in <strong>Privacy &amp; Security</strong>. The iPhone restarts.</p></div></li>
+      </ol>
+    </div>
+    <div class="panel way-get reveal" id="iphone-downloads">
+      <h3 class="h3">Everything to download</h3>
+      <p class="way-lead">Straight from their makers. Pick one way above, you don’t need all of it.</p>
+      <ul class="get">
+        <li><div><h4>Prism for iPhone and iPad</h4><p>The IPA file, for Sideloadly and iloader</p></div><div class="get-links"><a class="btn btn-glass" href="{{mobile:ipa}}" rel="noopener" aria-label="Prism for iPhone and iPad: IPA"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> IPA</a></div></li>
+        <li><div><h4>AltServer</h4><p>Puts AltStore on your iPhone</p></div><div class="get-links"><a class="btn btn-glass" href="https://cdn.altstore.io/file/altstore/altinstaller.zip" rel="noopener" aria-label="AltServer: Windows"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Windows</a><a class="btn btn-glass" href="https://cdn.altstore.io/file/altstore/altserver.zip" rel="noopener" aria-label="AltServer: Mac"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Mac</a></div></li>
+        <li><div><h4>Sideloadly</h4><p>Installs the IPA over a cable</p></div><div class="get-links"><a class="btn btn-glass" href="https://sideloadly.io/SideloadlySetup64.exe" rel="noopener" aria-label="Sideloadly: Windows"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Windows</a><a class="btn btn-glass" href="https://sideloadly.io/SideloadlySetup.dmg" rel="noopener" aria-label="Sideloadly: Mac"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Mac</a></div></li>
+        <li><div><h4>iloader</h4><p>Installs the IPA over a cable, open source</p></div><div class="get-links"><a class="btn btn-glass" href="https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi" rel="noopener" aria-label="iloader: Windows"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Windows</a><a class="btn btn-glass" href="https://github.com/nab138/iloader/releases/latest" rel="noopener" aria-label="iloader: Mac and Linux"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Mac and Linux</a></div></li>
+        <li><div><h4>iTunes from Apple</h4><p>Only on Windows, for all three</p></div><div class="get-links"><a class="btn btn-glass" href="https://www.apple.com/itunes/download/win64" rel="noopener" aria-label="iTunes from Apple: Windows"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Windows</a></div></li>
+        <li><div><h4>iCloud from Apple</h4><p>Only on Windows, for AltServer and Sideloadly</p></div><div class="get-links"><a class="btn btn-glass" href="https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe" rel="noopener" aria-label="iCloud from Apple: Windows"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Windows</a></div></li>
+      </ul>
+      <p class="way-small">The pictures of the iPhone settings, AltServer, AltStore, Sideloadly and iloader are illustrations. The real screens can look a little different.</p>
+    </div>
+    <div class="way-notes reveal">
+      <p class="note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span><strong>Your password is refused?</strong> Apple changed its sign-in at the end of December 2026. For AltStore, get AltServer 1.8.8 and AltStore 2.3.5 or newer. SideStore can’t sign anyone in until its developers release a fix, so if you’re signed in there, don’t sign out. Don’t keep trying the password, Apple could lock your account.</span></p>
+      <p class="note"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span><strong>With a free Apple ID</strong> the app has to be refreshed every 7 days, and you can have three such apps at most. That’s Apple’s rule. Your downloads stay as long as you don’t delete Prism.</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="features" aria-labelledby="features-title" style="padding-top:0">
+  <div class="container">
+    <div class="section-head reveal">
+      <p class="eyebrow">What it does</p>
+      <h2 class="h2" id="features-title">The Prism you know, made for touch.</h2>
+    </div>
+    <div class="bento">
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-send"/></svg></div>
+        <h3 class="h3">Share to download</h3>
+        <p>Send a link, a video or a magnet to Prism from any app. Without a connection it waits and starts when you are back online.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-retry"/></svg></div>
+        <h3 class="h3">Carries on where it stopped</h3>
+        <p>Several connections per file, pause and resume, and downloads that survive a lost signal or a restarted phone.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-video"/></svg></div>
+        <h3 class="h3">Videos and music</h3>
+        <p>Choose the quality, take only the sound, add subtitles or save just a part of the video, even as a GIF.</p>
+      </article>
+      <article class="tile span-2 reveal">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-globe"/></svg></div>
+        <h3 class="h3">Prism Browser and Prism Tube</h3>
+        <p>A browser that finds the files and videos on a page, and a place to search, play and download videos.</p>
+      </article>
+      <article class="tile span-2 reveal d1">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-magnet"/></svg></div>
+        <h3 class="h3">Torrents</h3>
+        <p>Magnet links and torrent files. Pick only the files you want and decide how long to share them.</p>
+      </article>
+      <article class="tile span-2 reveal d2">
+        <div class="tile-icon" aria-hidden="true"><svg class="i"><use href="#i-phone"/></svg></div>
+        <h3 class="h3">Prism Send</h3>
+        <p>Send files between your phone, tablet and Prism on your computer over Wi-Fi, without a cloud.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="faq" aria-labelledby="faq-title" style="padding-top:0">
+  <div class="container faq-wrap">
+    <div class="section-head reveal">
+      <p class="eyebrow">FAQ</p>
+      <h2 class="h2" id="faq-title">The beta, answered.</h2>
+      <p class="lede">Something else? <a href="https://discord.gg/ftQqvC27PB">Ask on Discord</a>.</p>
+    </div>
+    <div class="accordion reveal d1" data-faq>
+      <details class="acc" open><summary>Which phones does Prism work on?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Android phones, tablets and foldables with Android 10 or newer and a 64-bit system, and iPhones and iPads with iOS or iPadOS 17 or newer. An iPhone XS, XR, SE (2nd generation) or anything later will do.</p></div></details>
+      <details class="acc"><summary>Does it download with the screen off?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Yes, but some phones stop apps to save the battery. If they stop on Android, allow Prism <strong>Unrestricted battery use</strong> in Settings, Mobile data &amp; battery. On iPhone, the system finishes plain files, but it decides how long an app may work on videos and torrents. To keep those going, turn on <strong>Keep going with the screen off</strong> in the same place. It uses more battery. When you swipe Prism away on an iPhone, its downloads stop until you open it again. Whatever stops continues where it left off.</p></div></details>
+      <details class="acc"><summary>Android doesn’t let me install the APK. What now?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>Allow your browser or file manager to install apps when Android asks. In Brazil, Indonesia, Singapore and Thailand, newer phones want extra steps for apps from outside Google Play. Follow what the phone says. If it still doesn’t work, <a href="https://github.com/FortoGraphy/prism-download-manager/issues/new?template=mobile_report.yml">tell us which phone you have</a>.</p></div></details>
+      <details class="acc"><summary>Will it be in Google Play and the App Store?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>We plan a separate version for the stores later. It will do less, because the stores don’t allow downloading videos from sites like YouTube.</p></div></details>
+      <details class="acc"><summary>Does Prism collect any data?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>No. You don’t need an account, and there is no tracking and no advertising. A problem report contains only what you send yourself.</p></div></details>
+      <details class="acc"><summary>Which languages does it speak?<svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></summary>
+        <div class="acc-body"><p>English, Spanish, Simplified Chinese, Indonesian and Czech. More will come from the desktop version.</p></div></details>
+    </div>
+  </div>
+</section>
+
+{{related}}

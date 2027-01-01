@@ -1,0 +1,31 @@
+name: Issue labels
+
+# Sorts a new issue by what its form says: computer or phone, which system, which part of Prism.
+# The text of the issue is only read by scripts/issue-labels.py, never run or put into a command.
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  label:
+    name: Label a new issue
+    if: github.repository == 'FortoGraphy/prism-download-manager'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Add the labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          labels=$(python3 scripts/issue-labels.py)
+          echo "labels: $labels"
+          if [ -n "$labels" ]; then gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "$labels"; fi

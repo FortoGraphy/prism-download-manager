@@ -1,0 +1,55 @@
+{
+  "name": "Prism",
+  "subtitle": "Prism for iPhone and iPad",
+  "description": "The beta of Prism Download Manager for phones and tablets.",
+  "iconURL": "https://prismdl.site/assets/icons/icon-512.png",
+  "website": "https://prismdl.site",
+  "tintColor": "#635BFF",
+  "featuredApps": [
+    "app.prism.mobile"
+  ],
+  "apps": [
+    {
+      "bundleIdentifier": "app.prism.mobile",
+      "name": "Prism",
+      "developerName": "FortoGraphy",
+      "subtitle": "Fast downloads of files, videos and torrents",
+      "localizedDescription": "Prism downloads files, videos, music and torrents and keeps going when the connection drops.\n\n• Share a link to Prism from any app and the download starts\n• Prism Browser finds the files and videos on a page\n• Prism Tube plays and downloads videos\n• Prism Send moves files between your phone, tablet and computer\n\nFree and open source, without ads and without collecting data.\n\nThis is a beta: please tell us what doesn't work on your device.\n\nKeep the app extensions when AltStore or SideStore asks, sharing to Prism needs them.",
+      "tintColor": "#635BFF",
+      "category": "utilities",
+      "iconURL": "https://prismdl.site/assets/icons/icon-512.png",
+      "screenshots": [
+        "https://prismdl.site/assets/img/iphone/1-downloads.png",
+        "https://prismdl.site/assets/img/iphone/2-add.png",
+        "https://prismdl.site/assets/img/iphone/3-browser.png",
+        "https://prismdl.site/assets/img/iphone/4-files.png",
+        "https://prismdl.site/assets/img/iphone/5-send.png",
+        "https://prismdl.site/assets/img/iphone/6-light.png"
+      ],
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "20261231.1130",
+          "date": "2027-01-01",
+          "localizedDescription": "The first public beta of Prism for phones.\n\nShare a link to Prism from any app, download files, videos and torrents, browse with Prism Browser and Prism Tube, and send files between your devices with Prism Send.\n\nPlease tell us how it works on your device, good or bad: Settings, About Prism, Report a problem.",
+          "downloadURL": "https://github.com/FortoGraphy/prism-download-manager/releases/download/mobile-v0.1.0-beta.1/Prism-0.1.0-beta.1.ipa",
+          "size": 44364018,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSCameraUsageDescription": "To scan a device's QR code in Prism Send, or when a website asks for the camera.",
+          "NSLocalNetworkUsageDescription": "Prism Send finds devices on your Wi-Fi and sends files straight to them.",
+          "NSLocationWhenInUseUsageDescription": "Only when a website in Prism Browser asks for it and you agree.",
+          "NSMicrophoneUsageDescription": "Only when a website in Prism Browser asks for it and you agree.",
+          "NSPhotoLibraryAddUsageDescription": "To save downloaded videos and pictures to Photos."
+        }
+      }
+    }
+  ],
+  "news": []
+}

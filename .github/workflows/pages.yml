@@ -72,6 +72,16 @@ jobs:
           esac
 
           cat site/release.json site/downloads.json site/tests.json || true
+      # Prism's F-Droid repository: the signed list is in git, the packages are in the releases.
+      # They are kept between runs, so that each one is downloaded from the release only once.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fdroid-packages
+          key: fdroid-${{ hashFiles('site/fdroid/packages.json') }}
+      - name: Packages of the F-Droid repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/fdroid-packages.py
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
