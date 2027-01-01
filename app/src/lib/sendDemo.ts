@@ -156,6 +156,11 @@ export const demo = {
         devices = devices.map((d) => (d.fingerprint === args.fingerprint ? { ...d, favourite: !!args.on } : d));
         emit({ type: "devices", payload: devices });
         return snapshot() as T;
+      case "send_check_route": {
+        const ip = devices.find((d) => d.id === args.id)?.ip ?? null;
+        const direct = ip?.startsWith("169.254.");
+        return { ethernet: direct ? ip : null, network: direct ? null : ip, incoming: !!direct, incomingNetwork: direct ? null : ip } as T;
+      }
       case "send_refresh":
         emit({ type: "status", payload: { ...status, scanning: true } });
         window.setTimeout(() => emit({ type: "status", payload: { ...status, scanning: false } }), 2200);
@@ -180,6 +185,7 @@ export const demo = {
           const tr: Transfer = {
             id: `t${Date.now()}${id}`,
             direction: "out",
+            peerIp: (args.endpoints as string[] | undefined)?.[ids.length] || d.ip,
             device: { id: d.id, alias: d.alias, deviceType: d.deviceType, prism: d.prism },
             state: "waiting",
             files,

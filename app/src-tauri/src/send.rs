@@ -267,6 +267,14 @@ fn set_favourite(
 }
 
 #[tauri::command]
+pub async fn send_check_route(
+    send: State<'_, Send>,
+    id: String,
+) -> CmdResult<prism_send::RouteStatus> {
+    Ok(send.0.routes(&id).await)
+}
+
+#[tauri::command]
 pub async fn send_refresh(send: State<'_, Send>) -> CmdResult<()> {
     send.0.refresh();
     Ok(())
@@ -290,7 +298,11 @@ pub async fn send_items(
     send: State<'_, Send>,
     devices: Vec<String>,
     items: Vec<SendItem>,
+    endpoints: Option<Vec<String>>,
 ) -> CmdResult<Vec<String>> {
+    if let Some(ips) = endpoints {
+        return send.0.send_selected(&devices, &ips, items);
+    }
     send.0.send(&devices, items)
 }
 

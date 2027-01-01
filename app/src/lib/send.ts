@@ -47,6 +47,7 @@ export interface TransferFile {
 }
 
 export interface Transfer {
+  peerIp?: string;
   id: string;
   direction: "in" | "out";
   device: PeerRef;
@@ -99,6 +100,7 @@ export interface HistoryEntry {
 }
 
 export interface NetInterface {
+  linkMbps?: number;
   name: string;
   ip: string;
   prefix: number;
@@ -125,6 +127,7 @@ export interface SendStatus {
 export type SendEvent =
   | { type: "status"; payload: SendStatus }
   | { type: "devices"; payload: SendDevice[] }
+  | { type: "routeChanged"; payload: string }
   | { type: "request"; payload: IncomingRequest }
   | { type: "requestClosed"; payload: { id: string; reason: string } }
   | { type: "message"; payload: TextMessage }
@@ -189,9 +192,10 @@ export const send = {
   update: (patch: SendSettingsPatch) => call<SendSnapshot>("send_update", { patch }),
   setFavourite: (fingerprint: string, alias: string, on: boolean) => call<SendSnapshot>("send_set_favourite", { fingerprint, alias, on }),
   refresh: () => call<void>("send_refresh"),
+  checkRoute: (id: string) => call<RouteStatus>("send_check_route", { id }),
   addDevice: (address: string) => call<SendDevice>("send_add_device", { address }),
   removeDevice: (id: string) => call<void>("send_remove_device", { id }),
-  items: (devices: string[], items: SendItem[]) => call<string[]>("send_items", { devices, items }),
+  items: (devices: string[], items: SendItem[], endpoints?: string[]) => call<string[]>("send_items", { devices, items, endpoints }),
   pin: (transfer: string, pin: string | null) => call<void>("send_pin", { transfer, pin }),
   cancel: (transfer: string) => call<void>("send_cancel", { transfer }),
   respond: (request: string, accept: boolean, files: string[] | null, remember: boolean) => call<void>("send_respond", { request, accept, files, remember }),
@@ -232,6 +236,34 @@ export function beamColor(alias: string, presets: { name: string; color: string 
   let h = 0;
   for (const ch of alias) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return SPECTRUM[h % SPECTRUM.length];
+}
+
+export type RouteChoice = "ethernet" | "network";
+export interface RouteStatus {
+  ethernet: string | null;
+  network: string | null;
+  incoming: boolean;
+  incomingNetwork: string | null;
+}
+
+/** Do not identify a network as Wi-Fi if multiple adapters match the destination. */
+export function pathName(ip: string, interfaces: NetInterface[]): string {
+  if (ip.startsWith("169.254.")) return "Ethernet";
+  const ipv4 = (s: string) => s.split(".").reduce((n, v) => (n << 8) | Number(v), 0);
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return t("Network");
+  const routes = interfaces.filter((i) => i.prefix > 0 && i.prefix <= 32 && ((ipv4(i.ip) ^ ipv4(ip)) >>> (32 - i.prefix)) === 0);
+  return routes.length === 1 && routes[0].kind === "wifi" ? t("Wi‑Fi") : t("Network");
+}
+
+/** An explicit selection must never silently switch networks. */
+export function selectedRoute(paths: RouteStatus, preferred?: RouteChoice): RouteChoice {
+  return preferred ?? (paths.ethernet || (!paths.network && paths.incoming) ? "ethernet" : "network");
+}
+
+export function directionLabel(outgoing: boolean, incoming: boolean) {
+  if (outgoing && incoming) return t("Send and receive");
+  if (outgoing) return t("Send only");
+  return incoming ? t("Receive only") : t("not connected");
 }
 
 export function networkLabel(i: NetInterface | undefined): string {

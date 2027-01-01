@@ -60,6 +60,9 @@ pub struct PrismCaps {
     /// Accepts `POST /api/prism/v1/upload-part` (one file over several connections).
     #[serde(default)]
     pub parts: bool,
+    /// Can receive Prism uploads on a cable session it initiates.
+    #[serde(default)]
+    pub duplex: bool,
 }
 
 /// A device as it introduces itself (multicast announcement, `/register`, `prepare-upload`'s `info`).

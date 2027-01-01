@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Switch, TextArea, TextField } from "../components/Controls";
 import { Modal } from "../components/Modal";
 import { FileTile, ProgressBar } from "../components/Visuals";
@@ -16,6 +16,9 @@ import {
   type HistoryEntry,
   type IncomingRequest,
   type PathInfo,
+  type RouteChoice,
+  type RouteStatus,
+  type NetInterface,
   type SendDevice,
   type SendEvent,
   type SendItem,
@@ -24,11 +27,14 @@ import {
   type Transfer,
   beamColor,
   deviceIcon,
+  directionLabel,
   filesSummary,
   firstUrl,
   isActive,
   networkLabel,
   onSendEvent,
+  pathName,
+  selectedRoute,
   send,
   sendProblem,
   transferLine,
@@ -58,6 +64,7 @@ async function choose(folder: boolean): Promise<string[]> {
  * them. Listens only while this window is open.
  */
 export default function SendWindow({ route }: { route: SendRoute }) {
+  const wakeRoutes = useRef<(id?: string) => void>(() => {});
   const [status, setStatus] = useState<SendStatus | null>(null);
   const [devices, setDevices] = useState<SendDevice[]>([]);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
@@ -95,6 +102,9 @@ export default function SendWindow({ route }: { route: SendRoute }) {
       switch (e.type) {
         case "status":
           setStatus(e.payload);
+          break;
+        case "routeChanged":
+          wakeRoutes.current(e.payload);
           break;
         case "devices":
           setDevices(e.payload);
@@ -210,14 +220,77 @@ export default function SendWindow({ route }: { route: SendRoute }) {
   const network = status?.interfaces[0];
   const items: SendItem[] = mode === "text" ? (text.trim() ? [{ kind: "text", value: text }] : []) : staged.filter((s) => !s.missing).map((s) => ({ kind: "path", value: s.path }));
   const targets = devices.filter((d) => selected.has(d.id));
-  const canSend = !!status?.running && items.length > 0 && targets.length > 0 && !sending;
+  const [choices, setChoices] = useState<Map<string, RouteChoice>>(new Map());
+  const hasCable = !!status?.interfaces.some((i) => i.kind === "wired" && i.ip.startsWith("169.254."));
+  // Poll only the selected Prism peers when there is a cable or a pinned choice.
+  // A new destination or adapter invalidates the previous check immediately.
+  const checkKey = JSON.stringify([
+    targets.filter((d) => d.prism && (hasCable || choices.has(d.id) || d.ip.startsWith("169.254."))).map((d) => [d.id, d.ip, d.verified]),
+    status?.interfaces,
+  ]);
+  const [checked, setChecked] = useState<{ key: string; paths: Map<string, RouteStatus> }>();
+  useEffect(() => {
+    if (!status?.running) return;
+    const [peers]: [[string, string, boolean][]] = JSON.parse(checkKey);
+    if (!peers.length) return;
+    let stopped = false;
+    const paths = new Map<string, RouteStatus>();
+    const timers = new Map<string, number>();
+    const busy = new Set<string>();
+    const again = new Set<string>();
+    const check = async (id: string) => {
+      if (stopped) return;
+      if (busy.has(id)) {
+        again.add(id);
+        return;
+      }
+      window.clearTimeout(timers.get(id));
+      busy.add(id);
+      const result = await send.checkRoute(id).catch(() => undefined);
+      if (stopped) return;
+      busy.delete(id);
+      if (result) paths.set(id, result);
+      else paths.delete(id);
+      // Publish each peer independently. A silent device must not delay other cards.
+      setChecked({ key: checkKey, paths: new Map(paths) });
+      const waiting = !result || (hasCable && (!result.ethernet || !result.incoming));
+      const delay = again.delete(id) ? 60 : waiting ? 650 : 2500;
+      timers.set(id, window.setTimeout(() => void check(id), delay));
+    };
+    const refresh = (id?: string) => {
+      for (const [peer] of peers) if (!id || id === peer) void check(peer);
+    };
+    const focus = () => refresh();
+    wakeRoutes.current = refresh;
+    window.addEventListener("focus", focus);
+    refresh();
+    return () => {
+      stopped = true;
+      wakeRoutes.current = () => {};
+      window.removeEventListener("focus", focus);
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [checkKey, hasCable, status?.running]);
+  const links = new Map<string, PeerLink>();
+  for (const d of targets) {
+    if (!d.prism || (!hasCable && !choices.has(d.id) && !d.ip.startsWith("169.254."))) continue;
+    const paths = checked?.key === checkKey ? checked.paths.get(d.id) : undefined;
+    const choice = paths ? selectedRoute(paths, choices.get(d.id)) : choices.get(d.id);
+    links.set(d.id, { paths, choice });
+  }
+  const endpoints = targets.map((d) => {
+    const link = links.get(d.id);
+    if (!link) return d.prism ? d.ip : "";
+    return link.choice && link.paths?.[link.choice];
+  });
+  const canSend = !!status?.running && items.length > 0 && targets.length > 0 && !sending && endpoints.every((ip) => ip != null);
   const stagedTotal = staged.reduce((s, x) => s + x.size, 0);
   const stagedFiles = staged.reduce((s, x) => s + x.files, 0);
 
   const doSend = async () => {
     if (!canSend) return;
     setSending(true);
-    const ids = await attempt(send.items(targets.map((d) => d.id), items), t("Could not send"));
+    const ids = await attempt(send.items(targets.map((d) => d.id), items, links.size ? endpoints.map((ip) => ip ?? "") : undefined), t("Could not send"));
     setSending(false);
     if (ids) {
       if (mode === "text") setText("");
@@ -268,6 +341,8 @@ export default function SendWindow({ route }: { route: SendRoute }) {
         <aside className="send__side">
           <ThisDevice status={status} color={ownColor} network={network} startError={startError} onSettings={() => setSettingsOpen(true)} onRenamed={applySnapshot} />
           <Devices
+            links={links}
+            choose={(id, path) => setChoices((prev) => new Map(prev).set(id, path))}
             status={status}
             devices={devices}
             selected={selected}
@@ -403,7 +478,7 @@ export default function SendWindow({ route }: { route: SendRoute }) {
             </div>
           </section>
 
-          <Activity transfers={transfers} history={history} folder={folder} onClear={() => void attempt(send.clearHistory(), t("Could not clear the history"))} onForget={(id) => setTransfers((l) => l.filter((x) => x.id !== id))} />
+          <Activity networks={status?.interfaces ?? []} transfers={transfers} history={history} folder={folder} onClear={() => void attempt(send.clearHistory(), t("Could not clear the history"))} onForget={(id) => setTransfers((l) => l.filter((x) => x.id !== id))} />
         </main>
       </div>
 
@@ -556,7 +631,46 @@ function ThisDevice({
 
 // ---- devices nearby ---------------------------------------------------------------------------
 
-function Devices({ status, devices, selected, onToggle }: { status: SendStatus | null; devices: SendDevice[]; selected: Set<string>; onToggle: (id: string) => void }) {
+type PeerLink = { paths?: RouteStatus; choice?: RouteChoice };
+
+function RoutePicker({ device, link, networks, choose }: {
+  device: SendDevice;
+  link: PeerLink;
+  networks: NetInterface[];
+  choose: (route: RouteChoice) => void;
+}) {
+  const { paths, choice } = link;
+  const cables = networks.filter((i) => i.kind === "wired" && i.ip.startsWith("169.254."));
+  const rate = cables.length === 1 ? cables[0].linkMbps : undefined;
+  const other = paths?.network ?? paths?.incomingNetwork;
+  const label = other ? pathName(other, networks) : networks.some((i) => i.kind === "wifi") ? t("Wi‑Fi") : t("Network");
+  return (
+    <div role="group" aria-label={t("Send to {device}", { device: device.alias })} className="sdevice-routes">
+      {(["ethernet", "network"] as const).map((kind) => {
+        const direct = kind === "ethernet";
+        const incoming = direct ? !!paths?.incoming : !!paths?.incomingNetwork;
+        const outgoing = !!paths?.[kind];
+        return (
+          <button key={kind} type="button" aria-pressed={choice === kind} onClick={() => choose(kind)}
+            data-tip={paths?.[kind] ?? undefined} data-connected={outgoing || incoming}>
+            <b><i aria-hidden />{direct ? "Ethernet" : label}</b>
+            <small>{paths ? directionLabel(outgoing, incoming) : t("Checking…")}</small>
+            {direct && rate && (incoming || outgoing) ? <small className="tnum">{rate} Mbps</small> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Devices({ status, devices, selected, onToggle, links, choose }: {
+  status: SendStatus | null;
+  devices: SendDevice[];
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+  links: Map<string, PeerLink>;
+  choose: (id: string, path: RouteChoice) => void;
+}) {
   const [adding, setAdding] = useState(false);
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -602,9 +716,17 @@ function Devices({ status, devices, selected, onToggle }: { status: SendStatus |
       )}
 
       <div className="sdevs__list" role="listbox" aria-multiselectable aria-label={t("Devices nearby")}>
-        {devices.map((d) => (
-          <DeviceRow key={d.id} device={d} presets={status?.presets ?? []} selected={selected.has(d.id)} onToggle={() => onToggle(d.id)} />
-        ))}
+        {devices.map((d) => {
+          const link = links.get(d.id);
+          const ip = link?.choice && link.paths?.[link.choice];
+          const row = <DeviceRow key={d.id} device={d} ip={ip || undefined} presets={status?.presets ?? []} selected={selected.has(d.id)} onToggle={() => onToggle(d.id)} />;
+          return link ? (
+            <div key={d.id} className="sdevice-pair">
+              {row}
+              <RoutePicker device={d} networks={status?.interfaces ?? []} link={link} choose={(path) => choose(d.id, path)} />
+            </div>
+          ) : row;
+        })}
         {running && devices.length === 0 && (
           <div className="sdevs__empty">
             <span className="sradar" aria-hidden>
@@ -621,7 +743,7 @@ function Devices({ status, devices, selected, onToggle }: { status: SendStatus |
   );
 }
 
-function DeviceRow({ device: d, presets, selected, onToggle }: { device: SendDevice; presets: { name: string; color: string }[]; selected: boolean; onToggle: () => void }) {
+function DeviceRow({ device: d, ip, presets, selected, onToggle }: { device: SendDevice; ip?: string; presets: { name: string; color: string }[]; selected: boolean; onToggle: () => void }) {
   const canRemember = d.verified && !d.id.includes(":");
   return (
     <div
@@ -644,7 +766,7 @@ function DeviceRow({ device: d, presets, selected, onToggle }: { device: SendDev
       <div className="sdevice__txt">
         <b className="ellipsis">{d.alias}</b>
         <small className="ellipsis">
-          {d.prism ? "Prism" : (d.model ?? t("Device"))} · {d.ip}
+          {d.prism ? "Prism" : (d.model ?? t("Device"))} · {ip ?? d.ip}
         </small>
       </div>
       <span className="sdevice__end">
@@ -743,7 +865,7 @@ function MessageCard({ message: m, onDismiss }: { message: TextMessage; onDismis
 
 // ---- transfers and history ----------------------------------------------------------------------
 
-function Activity({ transfers, history, folder, onClear, onForget }: { transfers: Transfer[]; history: HistoryEntry[]; folder: string; onClear: () => void; onForget: (id: string) => void }) {
+function Activity({ networks, transfers, history, folder, onClear, onForget }: { networks: NetInterface[]; transfers: Transfer[]; history: HistoryEntry[]; folder: string; onClear: () => void; onForget: (id: string) => void }) {
   const live = [...transfers].sort((a, b) => b.startedAt - a.startedAt);
   const shownIds = new Set(live.map((x) => x.id));
   const older = history.filter((h) => !shownIds.has(h.id));
@@ -765,7 +887,7 @@ function Activity({ transfers, history, folder, onClear, onForget }: { transfers
       </div>
       <div className="sact__list">
         {live.map((tr) => (
-          <TransferRow key={tr.id} tr={tr} onForget={() => onForget(tr.id)} />
+          <TransferRow networks={networks} key={tr.id} tr={tr} onForget={() => onForget(tr.id)} />
         ))}
         {older.map((h) => (
           <HistoryRow key={h.id} h={h} />
@@ -795,7 +917,7 @@ function stateIcon(tr: Transfer): IconName {
   }
 }
 
-function TransferRow({ tr, onForget }: { tr: Transfer; onForget: () => void }) {
+function TransferRow({ networks, tr, onForget }: { networks: NetInterface[]; tr: Transfer; onForget: () => void }) {
   const running = isActive(tr.state);
   const first = tr.files[0];
   const title = tr.text != null ? t("Text") : tr.fileCount === 1 && first ? first.name : t("{count} files", { count: tr.fileCount });
@@ -811,6 +933,7 @@ function TransferRow({ tr, onForget }: { tr: Transfer; onForget: () => void }) {
         </b>
         {running && <ProgressBar value={tr.state === "sending" && tr.total > 0 ? tr.done / tr.total : null} state={tr.state === "sending" ? "active" : "queued"} size="thin" label={title} />}
         <small className={`ellipsis${tone === "failed" ? " text-danger" : ""}`}>
+          {running && tr.peerIp && <strong data-tip={tr.peerIp}>{pathName(tr.peerIp, networks)} · </strong>}
           {transferLine(tr)}
           {tr.state === "sending" && tr.speed > 0 && <span className="tnum"> · {formatSpeed(tr.speed)}</span>}
           {tr.fast && tr.state === "sending" && <span className="strans__fast"> · {t("several connections")}</span>}
