@@ -46,4 +46,17 @@ describe('video titles', () => {
     expect(bestTitle('Facebook video #1234567890123456', '(2) Facebook')).toBe('');
     expect(bestTitle()).toBe('');
   });
+
+  it('extracts the real filename when a direct media tab uses its URL as the title', () => {
+    const longToken = 'a'.repeat(130);
+    expect(cleanTitle(`psv4.vkuserphoto.ru/s/v1/d2/${longToken}/My_Movie_2026_HD-480p.mp4`)).toBe('My_Movie_2026_HD-480p');
+    expect(bestTitle(undefined, `psv4.vkuserphoto.ru/s/v1/d2/${longToken}/My_Movie_2026_HD-1080p.mp4`)).toBe('My_Movie_2026_HD-1080p');
+    expect(cleanTitle('https://cdn.example.com:8443/videos/My%20Clip%20(2026).mkv?token=xyz#t=10')).toBe('My Clip (2026)');
+    expect(bestTitle('https://cdn.example.com/v/1234567890123456.mp4', 'Real Title')).toBe('Real Title');
+    expect(cleanTitle('https://example.com/?x=1')).toBe('');
+    // Real titles containing slashes or hostnames with surrounding words stay intact.
+    expect(cleanTitle('Part 1 / Intro')).toBe('Part 1 / Intro');
+    expect(cleanTitle('2026/01/02 recap')).toBe('2026/01/02 recap');
+    expect(cleanTitle('Watch on example.com/live today')).toBe('Watch on example.com/live today');
+  });
 });
