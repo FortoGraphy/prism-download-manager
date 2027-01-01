@@ -7,6 +7,8 @@ import type { BatchItem, BatchKind, BatchRequest } from '../shared/protocol';
 import { filenameFromUrl } from '../shared/rules';
 import { actionTimeout, cookieCache, tabInfo, userAgent } from './context';
 import { native } from './native';
+import { playerEndpoint } from './player';
+import { sendPlayingMedia } from './video';
 
 export interface CollectedItem {
   url: string;
@@ -136,8 +138,24 @@ export async function collectAndSend(tabId: number, mode: BatchKind, frameId?: n
   const tab = await tabInfo(tabId);
   const incognito = !!tab?.incognito;
   const cookiesFor = cookieCache(incognito);
+  // Player addresses can't be downloaded as they are: each is sent as the media detected for it.
+  const players = res.items.filter((it) => playerEndpoint(it.url));
+  let sent = 0;
+  let playerError: unknown;
+  for (const it of players) {
+    try {
+      if (await sendPlayingMedia(it.url, res.pageUrl, tab)) sent++;
+    } catch (e) {
+      playerError = e;
+    }
+  }
+  const rest = res.items.filter((it) => !players.includes(it));
+  if (!rest.length) {
+    if (!sent && playerError) throw playerError;
+    return sent;
+  }
   const items: BatchItem[] = await Promise.all(
-    res.items.map(async (it) => {
+    rest.map(async (it) => {
       const filename = filenameFromUrl(it.url);
       return {
         url: it.url,
@@ -159,5 +177,5 @@ export async function collectAndSend(tabId: number, mode: BatchKind, frameId?: n
     incognito,
   };
   await native.request(msg, { timeoutMs: actionTimeout() });
-  return items.length;
+  return items.length + sent;
 }

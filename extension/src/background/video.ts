@@ -9,6 +9,7 @@ import { variantOptions } from '../shared/variants';
 import { bestTitle } from '../shared/titles';
 import { actionTimeout, cookieHeaderFor, tabInfo, userAgent } from './context';
 import { native } from './native';
+import { playerEndpoint, playingMedia } from './player';
 import { getTabMedia } from './sniffer';
 import { getState } from './state';
 
@@ -127,7 +128,12 @@ export async function videoOptions(
   const media = tab?.id !== undefined ? visibleMedia(await getTabMedia(tab.id)) : [];
   // The hovered video first: on a feed the tab also holds other posts' and autoplaying ads'
   // streams, and the largest of those is rarely the one the user pointed at.
-  const own = elementMedia(msg.sources ?? [], media, msg.pageUrl);
+  const sources = (msg.sources ?? []).flatMap((s) => {
+    const hit = playingMedia(media, s.url);
+    // An address that only redirects isn't a file: without the media behind it there is nothing to offer.
+    return hit ? [{ ...s, url: hit.url }] : playerEndpoint(s.url) ? [] : [s];
+  });
+  const own = elementMedia(sources, media, msg.pageUrl);
   const ownKeys = new Set(own.map((m) => m.key));
   const rest = media.filter((m) => !ownKeys.has(m.key)).sort((a, b) => rank(a) - rank(b) || (b.size ?? 0) - (a.size ?? 0));
   const incognito = !!tab?.incognito;
@@ -165,6 +171,20 @@ export async function sendVideo(pageUrl: string, title: string, option: VideoOpt
       };
   const reply = await native.request(msg, { timeoutMs: actionTimeout() });
   if (reply.accepted === false) throw new Error(t('videoDeclined'));
+}
+
+/**
+ * The media the browser received for a page's `<video src>`, sent like the video button does. False
+ * when the tab has none for it: the caller sends the address itself, unless it only redirects.
+ */
+export async function sendPlayingMedia(src: string, pageUrl: string, tab: chrome.tabs.Tab | undefined): Promise<boolean> {
+  const hit = tab?.id === undefined ? undefined : playingMedia(visibleMedia(await getTabMedia(tab.id)), src);
+  if (!hit) {
+    if (playerEndpoint(src)) throw new Error(t('noStreams'));
+    return false;
+  }
+  await sendVideo(pageUrl, bestTitle(tab?.title, hit.name) || hit.name, option(hit, 'element'), tab);
+  return true;
 }
 
 /** Popup "Download" on a sniffed media item. */

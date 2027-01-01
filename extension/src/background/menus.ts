@@ -7,6 +7,7 @@ import { showUnreachable } from './badge';
 import { collectAndSend } from './collect';
 import { actionTimeout, cookieHeaderFor, userAgent } from './context';
 import { native } from './native';
+import { sendPlayingMedia } from './video';
 
 type Ctx = chrome.contextMenus.ContextType;
 
@@ -81,6 +82,9 @@ export async function handleMenuClick(info: chrome.contextMenus.OnClickData, tab
   switch (info.menuItemId) {
     case 'prism-link': {
       const url = info.linkUrl ?? info.srcUrl;
+      const onPlayer = !info.linkUrl && (info.mediaType === 'video' || info.mediaType === 'audio');
+      // A player's address may only redirect to the file: send what the browser received for it.
+      if (onPlayer && url && isHandoffUrl(url) && (await sendPlayingMedia(url, info.frameUrl ?? info.pageUrl ?? tab?.url ?? '', tab))) break;
       if (url && (isHandoffUrl(url) || isMagnetUrl(url))) await sendSingleLink(url, info.frameUrl ?? info.pageUrl, tab, 'contextMenu');
       else if (info.mediaType === 'video' || info.mediaType === 'audio') await downloadElementVideo(info, tab);
       break;
