@@ -3,14 +3,18 @@
 //!
 //! * [`probe`] — ffprobe reads a file into a [`MediaInfo`] (kind, display size, duration, …).
 //! * [`convert`] — the formats each kind of file can become, and ffmpeg's arguments for them.
+//! * [`cut`] — a part of a video or a song as a new file, without making it again.
 //! * [`shrink`] — the plan for a size limit (bitrates, resolution, quality) and the runs that
 //!   meet it, checked afterwards.
+//! * [`h264`] — the encoder that makes the videos: x264, or a phone's own.
 //! * [`pack`] — ZIP archives (pure Rust).
 //!
 //! Results go next to the original under a new name ([`output_path`], [`unique_path`]); the
 //! original is never touched. Plans and arguments are pure functions, unit tested.
 
 pub mod convert;
+pub mod cut;
+pub mod h264;
 pub mod pack;
 pub mod probe;
 pub mod shrink;
@@ -72,7 +76,7 @@ pub fn can_make(target: Target, encoders: &str) -> bool {
     let need: &[&str] = match target {
         Target::Mp3 => &["libmp3lame"],
         Target::Webp => &["libwebp"],
-        Target::Mp4 => &["libx264"],
+        Target::Mp4 => return h264::H264::find(encoders).is_some(),
         Target::Webm => &["libvpx-vp9", "libopus"],
         _ => &[],
     };
@@ -111,6 +115,8 @@ pub enum MediaProblem {
     Access,
     /// The original is gone.
     Missing,
+    /// The part to cut out isn't in the file (it starts after the end).
+    NothingThere,
     /// This ffmpeg can't write the format (an encoder missing from the build).
     Encoder,
     /// ffmpeg isn't available and couldn't be downloaded.
@@ -119,6 +125,16 @@ pub enum MediaProblem {
 }
 
 impl MediaProblem {
+    /// Like [`Self::of`], for the file at `input`: when it is there, "not found" was said about
+    /// a tool that couldn't be started.
+    pub fn with(err: &VideoError, input: &Path) -> MediaProblem {
+        let ext = extension(input);
+        match Self::of(err, &ext) {
+            MediaProblem::Missing if input.exists() => MediaProblem::Converter,
+            p => p,
+        }
+    }
+
     /// Classify an error from a tool run. `ext` is the input's extension (lowercase).
     pub fn of(err: &VideoError, ext: &str) -> MediaProblem {
         let heic = matches!(ext, "heic" | "heif");
@@ -329,9 +345,14 @@ pub(crate) fn temp_output(out: &Path) -> PathBuf {
 }
 
 /// Give the finished temp file its name. A file that appeared under that name meanwhile is
-/// never overwritten: the result then gets the next free name. Blocks while another program holds
-/// the file; on an async thread use [`finish_output`].
+/// never overwritten: the result then gets the next free name. One that a full drive may have lost
+/// a part of goes (ffmpeg heard nothing about it). Blocks while another program holds the file; on
+/// an async thread use [`finish_output`].
 pub(crate) fn finish_output_now(tmp: &Path, out: &Path) -> Result<PathBuf> {
+    if let Err(e) = prism_engine::nothing_lost(tmp) {
+        let _ = std::fs::remove_file(tmp);
+        return Err(e.into());
+    }
     let name = || Some(unique_path(out.to_path_buf(), |p| p.exists()));
     Ok(prism_engine::name_when_free(tmp, name)?)
 }
@@ -420,7 +441,7 @@ pub(crate) async fn decode_tiles(
     let tmp = tempfile::Builder::new()
         .prefix("prism-photo-")
         .suffix(".png")
-        .tempfile()?
+        .tempfile_in(crate::probe::temp_dir())?
         .into_temp_path();
     let mut a = base_args();
     a.extend([
@@ -489,6 +510,16 @@ mod tests {
         ] {
             assert!(can_make(t, brew), "{t:?}");
         }
+        // The phone apps' ffmpeg: H.264 with the phone's own encoder.
+        assert!(can_make(
+            Target::Mp4,
+            " V....D h264_mediacodec      Android MediaCodec H.264 encoder (codec h264)\n"
+        ));
+        assert!(can_make(
+            Target::Mp4,
+            " V....D h264_videotoolbox    VideoToolbox H.264 Encoder (codec h264)\n"
+        ));
+        assert!(!can_make(Target::Mp4, " V....D mpeg4  MPEG-4 part 2\n"));
         assert!(
             !can_make(Target::Webm, " V....D libvpx-vp9  VP9\n"),
             "WebM needs Opus too"
@@ -515,6 +546,28 @@ mod tests {
             output_path(p, "jpg", Some("  ")),
             Path::new("/d/Holiday clip.jpg")
         );
+    }
+
+    /// ffmpeg hears nothing of what a phone's full storage loses.
+    #[test]
+    fn a_result_on_a_full_drive_is_no_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("a.mp3");
+        let tmp = temp_output(&out);
+        std::fs::write(&tmp, b"with holes").unwrap();
+        prism_engine::pretend::full(dir.path(), true);
+        let lost = finish_output_now(&tmp, &out).unwrap_err();
+        assert_eq!(MediaProblem::of(&lost, "mp4"), MediaProblem::NoSpace);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        prism_engine::pretend::full(dir.path(), false);
+        std::fs::write(&tmp, b"whole").unwrap();
+        assert_eq!(finish_output_now(&tmp, &out).unwrap(), out);
+        // A name the phone gives to nobody, though nothing is there.
+        let held = dir.path().join("b.mp3");
+        prism_engine::pretend::held(&held, std::io::ErrorKind::PermissionDenied);
+        std::fs::write(&tmp, b"whole").unwrap();
+        let other = dir.path().join("b (1).mp3");
+        assert_eq!(finish_output_now(&tmp, &held).unwrap(), other);
     }
 
     #[test]
@@ -575,5 +628,10 @@ mod tests {
         );
         let gone = VideoError::Io(std::io::Error::from(std::io::ErrorKind::NotFound));
         assert_eq!(MediaProblem::of(&gone, "mp4"), MediaProblem::Missing);
+        // The file is there, so the tool isn't.
+        let here = std::env::current_exe().unwrap();
+        assert_eq!(MediaProblem::with(&gone, &here), MediaProblem::Converter);
+        let nowhere = here.with_extension("mp4-that-is-not-here");
+        assert_eq!(MediaProblem::with(&gone, &nowhere), MediaProblem::Missing);
     }
 }

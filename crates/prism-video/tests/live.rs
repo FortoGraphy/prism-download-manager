@@ -632,3 +632,104 @@ async fn unpacked_ytdlp_install_migration_update_and_start_time() {
     eprintln!("probe {} ms", t.elapsed().as_millis());
     assert!(matches!(probe, Probe::Video(_)));
 }
+
+/// YouTube on a phone, from opening a video to its files. `PRISM_PHONE_TOOLS`: the folder with
+/// the app's tools (yt-dlp, ffmpeg, ffprobe, and QuickJS or Deno), on a phone or a computer.
+#[tokio::test]
+#[ignore]
+async fn youtube_on_a_phone() {
+    let _g = LOCK.lock();
+    let tools = PathBuf::from(std::env::var_os("PRISM_PHONE_TOOLS").expect("PRISM_PHONE_TOOLS"));
+    let program = |name: &str| tools.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let dir = tempfile::tempdir_in(std::env::var_os("PRISM_PHONE_HOME").unwrap_or(".".into()));
+    let dir = dir.unwrap();
+    let svc = VideoService::new(
+        dir.path().join("tools"),
+        VideoOptions {
+            ytdlp_path: Some(program("yt-dlp")),
+            ffmpeg_path: Some(program("ffmpeg")),
+            deno_path: Some(program("deno")).filter(|d| d.is_file()),
+            phone: true,
+            ..Default::default()
+        },
+    );
+    let status = svc.tool_status().await;
+    eprintln!("{status:#?}");
+    assert!(status.ready());
+    // "Me at the zoo": 19 seconds.
+    let url = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+    let none = RequestContext::default();
+    let read = async |what: &str| {
+        let t0 = std::time::Instant::now();
+        let Probe::Video(v) = svc.probe(url, &none).await.unwrap() else {
+            panic!("expected video");
+        };
+        eprintln!(
+            "{what}: {:?}, {} streams, {} captions",
+            t0.elapsed(),
+            v.formats.iter().filter(|f| f.usable).count(),
+            v.subtitles.len()
+        );
+        v
+    };
+    let ids = |v: &VideoInfo| {
+        let usable = v.formats.iter().filter(|f| f.usable);
+        usable
+            .map(|f| f.format_id.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let quick = read("the quick way").await;
+    let again = read("kept").await;
+    assert_eq!(ids(&quick), ids(&again));
+    assert!(quick.formats.iter().any(|f| {
+        f.manifest_url
+            .as_deref()
+            .is_some_and(|u| u.contains("m3u8"))
+    }));
+    svc.forget_page(Some(url));
+    let usual = read("the usual way").await;
+    svc.forget_page(None);
+    let missing: Vec<_> = ids(&usual).difference(&ids(&quick)).cloned().collect();
+    assert!(missing.is_empty(), "only the usual way has {missing:?}");
+    assert_eq!(usual.subtitles.len(), quick.subtitles.len());
+
+    for (name, section, kind) in [
+        ("whole", None, ChoiceKind::Video),
+        ("part", Some(Section::new(5.0, 9.0)), ChoiceKind::Video),
+        ("sound", None, ChoiceKind::Audio),
+    ] {
+        let info = read(name).await;
+        let choice = info.choices.iter().rfind(|c| c.kind == kind).unwrap();
+        let o = OutputOptions {
+            output_dir: dir.path().join("out"),
+            file_template: format!("{name}.%(ext)s"),
+            section,
+            ..Default::default()
+        };
+        // What the core's own engine would download answers.
+        if let Plan::Accelerated(p) = svc.plan(&info, choice, &o, &none) {
+            let s = &p.streams[0];
+            let mut req = reqwest::Client::new().get(&s.url);
+            for (k, v) in &s.headers {
+                req = req.header(k, v);
+            }
+            let r = req.header("Range", "bytes=0-1023").send().await.unwrap();
+            assert_eq!(r.status().as_u16(), 206, "{name}");
+        }
+        // And yt-dlp downloads it from the answer it gave.
+        let info = read(name).await;
+        let job = svc.plan_ytdlp_forced(&info, choice, &o, &none);
+        assert!(job.phone.as_ref().unwrap().page.is_some());
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let t0 = std::time::Instant::now();
+        let file = svc
+            .run_ytdlp(&job, tx, CancellationToken::new())
+            .await
+            .unwrap();
+        let made = svc.media_inspect(&file).await.unwrap();
+        eprintln!("{} in {:?}: {made:?}", file.display(), t0.elapsed());
+        let secs = made.duration.unwrap();
+        let want = section.map_or(19.0, |s| s.length());
+        assert!((secs - want).abs() < 1.0, "{name}: {secs}");
+    }
+}

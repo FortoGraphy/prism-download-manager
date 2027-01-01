@@ -18,6 +18,7 @@
 //! kilobytes), which is negligible next to the copy and syscall costs of the data itself, and
 //! it keeps every invariant trivially consistent (splits, races, flush accounting, snapshots).
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -31,6 +32,23 @@ pub(crate) type WorkerId = u32;
 
 /// Split points are aligned to this many bytes.
 pub(crate) const SPLIT_ALIGN: u64 = 4096;
+
+/// A segment is raced only after its speed was measured this many times (2 s) with its owner. A
+/// new one has no speed yet, and would pass for the slowest of all.
+const RACE_AFTER_TICKS: u32 = 8;
+
+/// After a failed write or sync, what a segment got in this many syncs before isn't believed
+/// either (see [`SegmentTable::lost`]) ...
+const DOUBTED_SYNCS: usize = 5;
+
+/// ... up to this much of it: a drive can lose a whole request without telling, 256 pages. That is
+/// a mebibyte, four where a page has 16 KiB.
+const DOUBTED_BYTES: u64 = 4 << 20;
+
+/// On a disk known to lose bytes that way nothing of this many syncs is believed. Measured on
+/// Android 16 with a disk that was full again and again: of 346 lost ranges 345 began after the
+/// sync before the last one, up to 3.4 MiB before the end, and one a sync earlier.
+const LYING_SYNCS: usize = 2;
 
 /// End marker of a segment whose size is unknown (no `Content-Length`).
 pub(crate) const UNKNOWN_END: u64 = u64::MAX;
@@ -52,6 +70,8 @@ struct Seg {
     received: u64,
     meter: SpeedMeter,
     peak_rate: u64,
+    /// How many times the speed was measured since the owner got it.
+    ticks: u32,
 }
 
 impl Seg {
@@ -70,6 +90,7 @@ impl Seg {
             received: 0,
             meter: SpeedMeter::default(),
             peak_rate: 0,
+            ticks: 0,
         }
     }
 
@@ -120,6 +141,34 @@ struct Inner {
     total: Option<u64>,
     min_split: u64,
     splittable: bool,
+    /// The states as of the last syncs that succeeded and had something new, the newest at the
+    /// end. After a failed write or sync they tell what can be believed (see
+    /// [`SegmentTable::lost`]). Never empty: it begins with where the download did.
+    synced: VecDeque<Vec<SegmentState>>,
+    /// A write or a sync failed, and how many of the last syncs are not believed at all.
+    lost: Option<usize>,
+}
+
+impl Inner {
+    /// What is on the disk for sure after a failure.
+    fn believed(&self) -> Vec<SegmentState> {
+        let (Some(first), Some(last)) = (self.synced.front(), self.synced.back()) else {
+            return Vec::new();
+        };
+        let lying = self.lost.unwrap_or(0) + 1;
+        let honest = &self.synced[self.synced.len().saturating_sub(lying)];
+        let sure = |s: &SegmentState| {
+            // A segment made since then began with nothing.
+            let in_state = |state: &[SegmentState]| {
+                let old = state.iter().find(|o| o.start == s.start);
+                old.map_or(s.start, |o| o.pos)
+            };
+            let pos = in_state(first).max(s.pos.saturating_sub(DOUBTED_BYTES));
+            let pos = pos.min(in_state(honest)).min(s.pos);
+            SegmentState { pos, ..*s }
+        };
+        last.iter().map(sure).collect()
+    }
 }
 
 /// Thread-safe segment table of one download.
@@ -158,6 +207,12 @@ impl SegmentTable {
                 total,
                 min_split: min_split.max(SPLIT_ALIGN),
                 splittable: splittable && total.is_some(),
+                synced: VecDeque::from([vec![SegmentState {
+                    start: 0,
+                    pos: 0,
+                    end,
+                }]]),
+                lost: None,
             }),
             downloaded: AtomicU64::new(0),
         }
@@ -178,6 +233,9 @@ impl SegmentTable {
                 total: Some(total),
                 min_split: min_split.max(SPLIT_ALIGN),
                 splittable: true,
+                // What a resume starts from was synced before it was saved.
+                synced: VecDeque::from([sorted]),
+                lost: None,
             }),
             downloaded: AtomicU64::new(downloaded),
         }
@@ -217,6 +275,7 @@ impl SegmentTable {
             return None;
         }
         s.owner = Some(worker);
+        s.ticks = 0;
         s.failed = false;
         Some(Assignment {
             seg,
@@ -279,6 +338,7 @@ impl SegmentTable {
         {
             let s = &mut g.segs[i];
             s.owner = Some(worker);
+            s.ticks = 0;
             s.failed = false;
             s.req_end = 0;
             return Some((
@@ -350,7 +410,8 @@ impl SegmentTable {
     }
 
     /// A segment whose estimated completion is far behind what a typical connection of this
-    /// download would need: more than 3 s left and at least 4× slower than typical.
+    /// download would need: more than 3 s left and at least 4× slower than typical. Racing
+    /// downloads the rest twice, so it takes more than a connection that only begins.
     fn race_candidate(g: &Inner) -> Option<usize> {
         let mut peaks: Vec<u64> = g
             .segs
@@ -369,6 +430,7 @@ impl SegmentTable {
             .filter(|(_, s)| {
                 s.owner.is_some() && s.racer.is_none() && !s.done() && s.end != UNKNOWN_END
             })
+            .filter(|(_, s)| s.ticks >= RACE_AFTER_TICKS)
             .filter(|(_, s)| {
                 let own = eta_secs(s.remaining(), s.meter.rate());
                 own > 3.0 && own > 4.0 * eta_secs(s.remaining(), typical)
@@ -451,6 +513,9 @@ impl SegmentTable {
             s.written = s.start;
             s.extra = None;
         }
+        for s in g.synced.iter_mut().flatten() {
+            s.pos = s.start;
+        }
         drop(g);
         self.downloaded.store(0, Ordering::Relaxed);
     }
@@ -499,9 +564,35 @@ impl SegmentTable {
         s.written = s.written.min(s.end.max(s.start));
     }
 
+    /// Called by the writer after a successful sync, with the states captured just after it.
+    pub(crate) fn on_synced(&self, states: &[SegmentState]) {
+        let synced = &mut self.lock().synced;
+        if synced.back().is_some_and(|last| last == states) {
+            return;
+        }
+        synced.push_back(states.to_vec());
+        if synced.len() > DOUBTED_SYNCS + 1 {
+            synced.pop_front();
+        }
+    }
+
+    /// A write or a sync failed. The system may take bytes and lose them later (a full disk under
+    /// a network or FUSE drive, such as the shared storage of a phone), and tells it only once.
+    /// From here [`SegmentTable::durable_states`] claims only what was synced, so a resume
+    /// downloads the rest again instead of leaving zeros in the file. And not all of that: the
+    /// last syncs may have said it although the bytes were lost (see [`super::disk`]), so it goes
+    /// back before them. A little downloaded twice is nothing next to a damaged file.
+    pub(crate) fn lost(&self, lying_disk: bool) {
+        let doubted = if lying_disk { LYING_SYNCS } else { 0 };
+        self.lock().lost.get_or_insert(doubted);
+    }
+
     /// Durable segment states (`pos` = written frontier), sorted by start.
     pub(crate) fn durable_states(&self) -> Vec<SegmentState> {
         let g = self.lock();
+        if g.lost.is_some() {
+            return g.believed();
+        }
         let mut v: Vec<SegmentState> = g
             .segs
             .iter()
@@ -521,6 +612,18 @@ impl SegmentTable {
         for s in g.segs.iter_mut() {
             let r = s.meter.update(s.received, now);
             s.peak_rate = s.peak_rate.max(r);
+            s.ticks = s.ticks.saturating_add(1);
+        }
+    }
+
+    /// The network changed: how fast the old one was says nothing about the new one. Next to
+    /// Wi-Fi, every connection over mobile data would look slow and be raced.
+    pub(crate) fn forget_speeds(&self) {
+        let mut g = self.lock();
+        for s in g.segs.iter_mut() {
+            s.meter = SpeedMeter::default();
+            s.peak_rate = 0;
+            s.ticks = 0;
         }
     }
 
@@ -561,6 +664,7 @@ impl SegmentTable {
         s.meter.reset(0, t0);
         s.meter.update(rate, t0 + std::time::Duration::from_secs(1));
         s.peak_rate = peak;
+        s.ticks = RACE_AFTER_TICKS;
     }
 }
 
@@ -642,6 +746,8 @@ mod proofs {
                 total: Some(total),
                 min_split: SPLIT_ALIGN,
                 splittable: true,
+                synced: VecDeque::new(),
+                lost: None,
             }),
             downloaded: AtomicU64::new(downloaded),
         };
@@ -942,6 +1048,57 @@ mod tests {
         assert_eq!(t.downloaded(), 3 * MIB / 2);
     }
 
+    /// A connection that only begins has no speed yet. That is not a slow one.
+    #[test]
+    fn a_new_connection_is_not_raced() {
+        let half = 3 * MIB / 2;
+        let states = [0, 1].map(|i| SegmentState {
+            start: i * half,
+            pos: i * half,
+            end: (i + 1) * half,
+        });
+        let t = SegmentTable::from_states(&states, 2 * half, MIB);
+        let t0 = Instant::now();
+        let at = |n: u64| t0 + std::time::Duration::from_millis(250 * n);
+        let (a, _) = t.acquire(0, true).unwrap();
+        for n in 0..4 {
+            t.advance(a.seg, 0, a.cursor + n * 50_000, 50_000);
+            t.tick(at(n));
+        }
+        let (b, _) = t.acquire(1, true).unwrap();
+        assert!(!t.has_work(true));
+        assert!(t.acquire(2, true).is_none());
+        // It still delivers nothing: now it is a slow one.
+        for n in 4..4 + u64::from(RACE_AFTER_TICKS) {
+            t.advance(a.seg, 0, a.cursor + n * 50_000, 50_000);
+            t.tick(at(n));
+        }
+        assert!(t.has_work(true));
+        let (r, _) = t.acquire(2, true).unwrap();
+        assert!(r.race && r.seg == b.seg);
+    }
+
+    /// From fast Wi-Fi to slow mobile data: every connection is slower than it was, and none is
+    /// slower than the others.
+    #[test]
+    fn a_slower_network_makes_no_connection_a_slow_one() {
+        let t = SegmentTable::new(Some(3 * MIB / 2), MIB, true);
+        let (a, _) = t.acquire(0, true).unwrap();
+        let t0 = Instant::now();
+        let mut cursor = 0;
+        let mut run = |ticks: std::ops::Range<u64>, bytes: u64| {
+            for n in ticks {
+                t.advance(a.seg, 0, cursor, bytes);
+                cursor += bytes;
+                t.tick(t0 + std::time::Duration::from_millis(250 * n));
+            }
+        };
+        run(0..8, 100_000);
+        t.forget_speeds();
+        run(8..60, 1_000);
+        assert!(!t.has_work(true));
+    }
+
     #[test]
     fn race_participant_behind_does_not_double_count() {
         let t = SegmentTable::new(Some(MIB), MIB, true);
@@ -1017,5 +1174,84 @@ mod tests {
         assert_eq!(a.cursor, MIB + 10);
         assert!(t.claim(1, 2).is_none());
         assert_eq!(t.durable_states(), states);
+    }
+
+    /// A full disk under the shared storage of a phone: the system took the bytes and lost them.
+    #[test]
+    fn after_a_lost_write_only_synced_bytes_count() {
+        let write = |t: &SegmentTable, seg, from, len| {
+            t.advance(seg, 0, from, len);
+            t.on_flushed(seg, from, len);
+        };
+        let t = SegmentTable::new(Some(100 * MIB), MIB, true);
+        let (a, _) = t.acquire(0, false).unwrap();
+        for i in 0..20 {
+            write(&t, a.seg, i * MIB, MIB);
+            t.on_synced(&t.durable_states());
+            // Nothing new came meanwhile: that makes the older ones no truer.
+            t.on_synced(&t.durable_states());
+        }
+        write(&t, a.seg, 20 * MIB, 3 * MIB);
+        assert_eq!(t.durable_states()[0].pos, 23 * MIB);
+        t.lost(false);
+        // Not what was never synced, and of the rest not what a drive can lose silently.
+        assert_eq!(t.durable_states()[0].pos, 20 * MIB - DOUBTED_BYTES);
+
+        // A disk that is known to lose bytes silently: nothing of the last two syncs either.
+        let t = SegmentTable::new(Some(100 * MIB), MIB, true);
+        let (a, _) = t.acquire(0, false).unwrap();
+        for i in 0..8 {
+            write(&t, a.seg, i * 10 * MIB, 10 * MIB);
+            t.on_synced(&t.durable_states());
+        }
+        t.lost(true);
+        assert_eq!(t.durable_states()[0].pos, 60 * MIB);
+
+        // Slower ones go back by what they got in the last syncs, one that got nothing not at all.
+        let states = [
+            SegmentState {
+                start: 0,
+                pos: 40 * MIB,
+                end: 40 * MIB,
+            },
+            SegmentState {
+                start: 40 * MIB,
+                pos: 50 * MIB,
+                end: 100 * MIB,
+            },
+        ];
+        let t = SegmentTable::from_states(&states, 100 * MIB, MIB);
+        let slow = t.claim(1, 0).unwrap();
+        for i in 0..20 {
+            write(&t, slow.seg, 50 * MIB + i * 1000, 1000);
+            t.on_synced(&t.durable_states());
+        }
+        t.lost(false);
+        let after = t.durable_states();
+        assert_eq!(after[0], states[0]);
+        assert_eq!(after[1].pos, 50 * MIB + 15 * 1000);
+        assert_eq!((after[1].start, after[1].end), (40 * MIB, 100 * MIB));
+
+        // A segment split off meanwhile goes back to its start at most.
+        let t = SegmentTable::new(Some(8 * MIB), MIB, true);
+        let (a, _) = t.acquire(0, false).unwrap();
+        write(&t, a.seg, 0, MIB);
+        t.on_synced(&t.durable_states());
+        let (b, _) = t.acquire(1, false).unwrap();
+        t.advance(b.seg, 1, b.cursor, 500);
+        t.on_flushed(b.seg, b.cursor, 500);
+        t.on_synced(&t.durable_states());
+        t.lost(false);
+        let after = t.durable_states();
+        assert_eq!((after[0].pos, after[1].pos), (0, after[1].start));
+        assert_eq!(after[1].start, b.cursor);
+
+        // Nothing was ever synced: from the beginning.
+        let t = SegmentTable::new(Some(4 * MIB), MIB, true);
+        let (a, _) = t.acquire(0, false).unwrap();
+        t.advance(a.seg, 0, 0, MIB);
+        t.on_flushed(a.seg, 0, MIB);
+        t.lost(false);
+        assert_eq!(t.durable_states()[0].pos, 0);
     }
 }

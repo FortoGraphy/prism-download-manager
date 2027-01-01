@@ -9,7 +9,9 @@
 use crate::model::*;
 use crate::stats::{StatEntry, Statistics, TOP_HOSTS, Total};
 use parking_lot::Mutex;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::config::DbConfig;
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
 use std::path::{Path, PathBuf};
 
 pub type DbResult<T> = Result<T, rusqlite::Error>;
@@ -22,8 +24,21 @@ pub struct Db {
 
 impl Db {
     pub fn open(path: &Path) -> DbResult<Self> {
-        let conn = Connection::open(path)?;
-        Self::init(conn)
+        let e = match Self::init(Connection::open(path)?, false) {
+            Ok(db) => return Ok(db),
+            Err(e) => e,
+        };
+        // A full disk has no room for `-shm`, through which programs share a database. Who has
+        // it alone needs none: everything can be read, and written once there is room again.
+        let full = matches!(
+            e.sqlite_error_code(),
+            Some(ErrorCode::DiskFull | ErrorCode::SystemIoFailure | ErrorCode::CannotOpen)
+        );
+        if !full {
+            return Err(e);
+        }
+        tracing::error!("open the database: {e}");
+        Self::init(Connection::open(path)?, true).map_err(|_| e)
     }
 
     /// Writes the WAL back into the main database file (on shutdown).
@@ -35,10 +50,20 @@ impl Db {
     }
 
     pub fn open_in_memory() -> DbResult<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, false)
     }
 
-    fn init(conn: Connection) -> DbResult<Self> {
+    /// Whether closing the database writes its log back into the file: not while it may turn out
+    /// to be damaged, or the old file isn't as it was found.
+    pub(crate) fn keep_log(&self, keep: bool) -> DbResult<()> {
+        keep_log(&self.conn.lock(), keep)
+    }
+
+    fn init(conn: Connection, alone: bool) -> DbResult<Self> {
+        keep_log(&conn, true)?;
+        if alone {
+            conn.execute_batch("PRAGMA locking_mode=EXCLUSIVE;")?;
+        }
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
@@ -48,10 +73,41 @@ impl Db {
         let db = Self {
             conn: Mutex::new(conn),
         };
-        if db.migrate()? {
-            db.count_finished_downloads()?;
+        if db.migrate()?
+            && let Err(e) = db.count_finished_downloads()
+        {
+            tracing::error!("statistics: {e}");
+            // The next start makes them again and counts what is in the list then.
+            let _ = db.conn.lock().execute_batch("DROP TABLE stats;");
         }
+        db.keep_log(false)?;
         Ok(db)
+    }
+
+    /// For [`crate::repair`].
+    pub(crate) fn with_connection<R>(&self, f: impl FnOnce(&mut Connection) -> R) -> R {
+        f(&mut self.conn.lock())
+    }
+
+    /// Looks at the whole file. It takes a while, so only when there is a reason to.
+    pub(crate) fn is_sound(&self) -> DbResult<bool> {
+        self.conn
+            .lock()
+            .query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
+            .map(|answer| answer == "ok")
+    }
+
+    /// Statistics that are gone start again with what is in the list.
+    pub(crate) fn count_if_empty(&self) -> DbResult<()> {
+        let any = self
+            .conn
+            .lock()
+            .prepare("SELECT 1 FROM stats")?
+            .exists([])?;
+        if any {
+            return Ok(());
+        }
+        self.count_finished_downloads()
     }
 
     /// New statistics start with the finished downloads that are in the list (and the trash).
@@ -83,16 +139,16 @@ impl Db {
         if version < 1 {
             conn.execute_batch(
                 "BEGIN;
-                CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE categories (
+                CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS categories (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL,
                     extensions TEXT NOT NULL, save_dir TEXT, builtin INTEGER NOT NULL,
                     position INTEGER NOT NULL);
-                CREATE TABLE queues (
+                CREATE TABLE IF NOT EXISTS queues (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, max_concurrent INTEGER NOT NULL,
                     speed_limit INTEGER NOT NULL, position INTEGER NOT NULL, builtin INTEGER NOT NULL,
                     schedule TEXT NOT NULL, running INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE downloads (
+                CREATE TABLE IF NOT EXISTS downloads (
                     id TEXT PRIMARY KEY, kind TEXT NOT NULL, url TEXT NOT NULL, final_url TEXT,
                     file_name TEXT NOT NULL, save_dir TEXT NOT NULL, size INTEGER,
                     downloaded INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, error TEXT,
@@ -102,9 +158,9 @@ impl Db {
                     checksum TEXT, trashed INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0,
                     mirrors TEXT NOT NULL DEFAULT '[]', grabber_project TEXT,
                     request TEXT, resume TEXT, media TEXT);
-                CREATE INDEX downloads_status ON downloads(status);
-                CREATE INDEX downloads_queue ON downloads(queue_id, position);
-                CREATE TABLE grabber_projects (
+                CREATE INDEX IF NOT EXISTS downloads_status ON downloads(status);
+                CREATE INDEX IF NOT EXISTS downloads_queue ON downloads(queue_id, position);
+                CREATE TABLE IF NOT EXISTS grabber_projects (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, config TEXT NOT NULL,
                     results TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
                 COMMIT;",
@@ -124,19 +180,27 @@ impl Db {
         let has_stats = conn
             .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stats'")?
             .exists([])?;
-        if !has_stats {
-            conn.execute_batch(
-                "CREATE TABLE stats (
+        // What fails from here on (the disk is full) isn't needed to read the downloads, and the
+        // next start does it.
+        let new_stats = !has_stats
+            && conn
+                .execute_batch(
+                    "CREATE TABLE stats (
                     day TEXT NOT NULL, host TEXT NOT NULL, category TEXT NOT NULL,
                     files INTEGER NOT NULL, bytes INTEGER NOT NULL,
                     PRIMARY KEY (day, host, category));",
-            )?;
+                )
+                .inspect_err(|e| tracing::error!("statistics: {e}"))
+                .is_ok();
+        if version != SCHEMA_VERSION
+            && let Err(e) = conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?1)",
+                params![SCHEMA_VERSION.to_string()],
+            )
+        {
+            tracing::error!("save the database version: {e}");
         }
-        conn.execute(
-            "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?1)",
-            params![SCHEMA_VERSION.to_string()],
-        )?;
-        Ok(!has_stats)
+        Ok(new_stats)
     }
 
     // ----- statistics -----------------------------------------------------------------------
@@ -229,9 +293,17 @@ impl Db {
             .query_row(
                 "SELECT value FROM settings WHERE key=?1",
                 params![key],
-                |r| r.get(0),
+                |r| {
+                    Ok(match r.get_ref(0)? {
+                        ValueRef::Text(t) | ValueRef::Blob(t) => {
+                            Some(String::from_utf8_lossy(t).into_owned())
+                        }
+                        _ => None,
+                    })
+                },
             )
             .optional()
+            .map(Option::flatten)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> DbResult<()> {
@@ -261,7 +333,7 @@ impl Db {
                 position: r.get(6)?,
             })
         })?;
-        rows.collect()
+        readable(rows)
     }
 
     pub fn upsert_category(&self, c: &Category) -> DbResult<()> {
@@ -316,7 +388,7 @@ impl Db {
                 running: r.get(7)?,
             })
         })?;
-        rows.collect()
+        readable(rows)
     }
 
     pub fn upsert_queue(&self, q: &Queue) -> DbResult<()> {
@@ -352,13 +424,13 @@ impl Db {
 
     // ----- downloads ------------------------------------------------------------------------
 
+    /// Every download that can be read. A damaged row is left out and stays in the database.
     pub fn downloads(&self) -> DbResult<Vec<DownloadItem>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(&format!(
             "SELECT {DOWNLOAD_COLUMNS} FROM downloads ORDER BY added_at"
         ))?;
-        let rows = stmt.query_map([], row_to_item)?;
-        rows.collect()
+        readable(stmt.query_map([], row_to_item)?)
     }
 
     pub fn download(&self, id: &str) -> DbResult<Option<DownloadItem>> {
@@ -376,12 +448,20 @@ impl Db {
         upsert_download_on(&conn, d)
     }
 
-    /// Persist several items atomically (used by the periodic checkpoint).
+    /// Persist several items atomically.
     pub fn upsert_downloads(&self, items: &[DownloadItem]) -> DbResult<()> {
+        self.save_downloads(items, &[])
+    }
+
+    /// Persist several items and forget others, atomically (used by the periodic checkpoint).
+    pub fn save_downloads(&self, items: &[DownloadItem], gone: &[String]) -> DbResult<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         for d in items {
             upsert_download_on(&tx, d)?;
+        }
+        for id in gone {
+            tx.execute("DELETE FROM downloads WHERE id=?1", params![id])?;
         }
         tx.commit()
     }
@@ -410,7 +490,7 @@ impl Db {
                 updated_at: r.get(5)?,
             })
         })?;
-        rows.collect()
+        readable(rows)
     }
 
     pub fn upsert_grabber_project(&self, p: &GrabberProject) -> DbResult<()> {
@@ -437,6 +517,25 @@ impl Db {
             .execute("DELETE FROM grabber_projects WHERE id=?1", params![id])?;
         Ok(())
     }
+}
+
+fn keep_log(conn: &Connection, keep: bool) -> DbResult<()> {
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, keep)
+        .map(|_| ())
+}
+
+/// The rows that make sense. One that doesn't stays in the database and hides no other.
+fn readable<T>(rows: impl Iterator<Item = DbResult<T>>) -> DbResult<Vec<T>> {
+    let mut found = Vec::new();
+    for row in rows {
+        match row {
+            Ok(r) => found.push(r),
+            // Not the row but the database: a part of the list must not pass for all of it.
+            Err(e) if e.sqlite_error().is_some() => return Err(e),
+            Err(e) => tracing::error!("a saved row can't be read: {e}"),
+        }
+    }
+    Ok(found)
 }
 
 const DOWNLOAD_COLUMNS: &str = "id, kind, url, final_url, file_name, save_dir, size, downloaded, status, error,
@@ -547,7 +646,8 @@ pub fn saved_settings(path: &Path) -> Option<crate::settings::Settings> {
             r.get(0)
         })
         .ok()?;
-    serde_json::from_str(&json).ok()
+    serde_json::from_str::<serde_json::Value>(&json).ok()?;
+    Some(crate::settings::Settings::from_saved(&json))
 }
 
 fn to_json<T: serde::Serialize>(v: &T) -> String {
@@ -593,6 +693,76 @@ mod tests {
         assert_eq!(loaded.resume, item.resume);
         db.delete_download("a").unwrap();
         assert!(db.downloads().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_damaged_row_does_not_hide_the_others() {
+        let db = Db::open_in_memory().unwrap();
+        for id in ["a", "b", "c"] {
+            let item = DownloadItem {
+                id: id.into(),
+                ..Default::default()
+            };
+            db.upsert_download(&item).unwrap();
+        }
+        let sql = "UPDATE downloads SET connections = 'many' WHERE id = 'b'";
+        db.conn.lock().execute(sql, []).unwrap();
+        let ids = |db: &Db| -> Vec<String> {
+            let items = db.downloads().unwrap();
+            items.into_iter().map(|i| i.id).collect()
+        };
+        assert_eq!(ids(&db), ["a", "c"]);
+        // Only a deletion takes a row away.
+        db.save_downloads(&[], &["c".into()]).unwrap();
+        assert_eq!(ids(&db), ["a"]);
+        let sql = "UPDATE downloads SET connections = 8";
+        db.conn.lock().execute(sql, []).unwrap();
+        assert_eq!(ids(&db), ["a", "b"]);
+    }
+
+    /// A database that is damaged itself doesn't pass for an empty or a shorter list.
+    #[test]
+    fn a_damaged_database_is_an_error_and_not_a_shorter_list() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prism.db");
+        let items: Vec<DownloadItem> = (0..400)
+            .map(|n| DownloadItem {
+                id: format!("{n}"),
+                description: "x".repeat(500),
+                ..Default::default()
+            })
+            .collect();
+        let db = Db::open(&path).unwrap();
+        db.upsert_downloads(&items).unwrap();
+        db.checkpoint();
+        assert_eq!(db.downloads().unwrap().len(), 400);
+        drop(db);
+        let size = std::fs::metadata(&path).unwrap().len();
+        let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.seek(SeekFrom::Start(size / 2)).unwrap();
+        file.write_all(&vec![0xFF; (size / 4) as usize]).unwrap();
+        drop(file);
+        assert!(Db::open(&path).unwrap().downloads().is_err());
+    }
+
+    /// The way it is opened on a full disk: without `-shm`, and the next start finds everything.
+    #[test]
+    fn a_database_opened_alone_works_like_any_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prism.db");
+        let item = DownloadItem {
+            id: "a".into(),
+            ..Default::default()
+        };
+        Db::open(&path).unwrap().upsert_download(&item).unwrap();
+        let db = Db::init(Connection::open(&path).unwrap(), true).unwrap();
+        assert_eq!(db.downloads().unwrap().len(), 1);
+        db.delete_download("a").unwrap();
+        db.checkpoint();
+        assert!(!dir.path().join("prism.db-shm").exists());
+        drop(db);
+        assert!(Db::open(&path).unwrap().downloads().unwrap().is_empty());
     }
 
     #[test]
@@ -650,6 +820,13 @@ mod tests {
         assert!(read.appearance.system_title_bar);
         drop(db);
         let read = super::saved_settings(&path).expect("settings after closing");
+        assert!(read.appearance.system_title_bar);
+        // A value from a newer Prism takes no other with it.
+        let newer = r#"{"appearance":{"systemTitleBar":true},"general":{"showCaptureDialog":"x"}}"#;
+        let db = Db::open(&path).unwrap();
+        db.set_setting("settings", newer).unwrap();
+        drop(db);
+        let read = super::saved_settings(&path).expect("what it knows");
         assert!(read.appearance.system_title_bar);
         // Settings that don't parse are no settings.
         Db::open(&path)

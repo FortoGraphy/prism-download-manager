@@ -137,6 +137,7 @@ fn decode_to(src: &Path, dst: &Path, coding: Coding, head: [u8; 2]) -> io::Resul
     };
     out.flush()?;
     out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+    crate::nothing_lost(dst)?;
     Ok(size)
 }
 
@@ -179,6 +180,23 @@ mod tests {
     use super::*;
     use flate2::Compression;
     use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
+
+    /// A phone's full storage keeps only a part of what is unpacked, and says that it has it all.
+    #[test]
+    fn a_file_unpacked_onto_a_full_drive_does_not_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.txt.prismpart");
+        std::fs::write(&src, encode("gzip", &sample())).unwrap();
+        crate::pretend::full(dir.path(), true);
+        let lost = decode_copy(&src, Coding::Gzip).unwrap_err();
+        assert_eq!(lost.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        crate::pretend::full(dir.path(), false);
+        assert!(matches!(
+            decode_copy(&src, Coding::Gzip).unwrap(),
+            Decoded::Copy { .. }
+        ));
+    }
 
     fn sample() -> Vec<u8> {
         let mut v = b"MZ\x90\x00".to_vec();

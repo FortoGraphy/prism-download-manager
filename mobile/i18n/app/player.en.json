@@ -1,0 +1,22 @@
+{
+  "{count} minutes": {
+    "one": "{count} minute",
+    "other": "{count} minutes"
+  },
+  "{count} seconds back": {
+    "one": "{count} second back",
+    "other": "{count} seconds back"
+  },
+  "{count} seconds forward": {
+    "one": "{count} second forward",
+    "other": "{count} seconds forward"
+  },
+  "Go to the live picture": "Jump to live",
+  "Leave the full screen": "Leave full screen",
+  "Made automatically": "Generated automatically",
+  "No connection. The video goes on by itself.": "No connection. The video will continue once you're back online.",
+  "The server doesn't answer.": "The server isn't answering.",
+  "The video goes on in a small window over other apps": "The video continues in a small window over other apps",
+  "This file with subtitles can't be read.": "This subtitle file can't be read.",
+  "The site refused to play the video. Try it again in a while.": "The site refused to play the video. Try again in a while."
+}

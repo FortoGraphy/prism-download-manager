@@ -1,6 +1,8 @@
 //! Exponential backoff with jitter (0.5 s · 2ⁿ, capped at 30 s, "equal jitter").
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use crate::error::EngineError;
 
 /// Default first delay.
 pub(crate) const BASE: Duration = Duration::from_millis(500);
@@ -51,6 +53,36 @@ impl Backoff {
     }
 }
 
+/// How long a server has said nothing at all, over tries that followed each other.
+#[derive(Debug, Default)]
+pub(crate) struct Silence {
+    since: Option<Instant>,
+}
+
+impl Silence {
+    /// Notes how the try that began at `began` ended. True when it was at least the second one
+    /// in a row without any answer and they took `limit` together (`None`: never).
+    pub(crate) fn is_too_long(
+        &mut self,
+        began: Instant,
+        error: &EngineError,
+        limit: Option<Duration>,
+    ) -> bool {
+        if *error != EngineError::Timeout {
+            self.since = None;
+            return false;
+        }
+        let again = self.since.is_some();
+        let since = *self.since.get_or_insert(began);
+        again && limit.is_some_and(|l| since.elapsed() >= l)
+    }
+
+    /// Starts over (another network).
+    pub(crate) fn reset(&mut self) {
+        self.since = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,5 +110,24 @@ mod tests {
         assert_eq!(b.attempt, 12);
         b.reset();
         assert!(b.next_delay() <= Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_server_is_silent_only_when_nothing_comes_at_all() {
+        let ago = |s| Instant::now() - Duration::from_secs(s);
+        let limit = Some(Duration::from_secs(90));
+        let reset = EngineError::network("connection reset");
+        let mut s = Silence::default();
+        // One try, however long, isn't enough.
+        assert!(!s.is_too_long(ago(200), &EngineError::Timeout, limit));
+        assert!(s.is_too_long(ago(10), &EngineError::Timeout, limit));
+        // Another answer, or another network, starts it over.
+        assert!(!s.is_too_long(ago(10), &reset, limit));
+        assert!(!s.is_too_long(ago(50), &EngineError::Timeout, limit));
+        assert!(!s.is_too_long(ago(20), &EngineError::Timeout, limit));
+        s.reset();
+        assert!(!s.is_too_long(ago(100), &EngineError::Timeout, limit));
+        // No limit.
+        assert!(!s.is_too_long(ago(100), &EngineError::Timeout, None));
     }
 }

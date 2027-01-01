@@ -3,15 +3,17 @@
 
 use super::Core;
 use super::capture::NewItem;
+use super::places::Waiting;
 use crate::events::CoreEvent;
 use crate::model::*;
 use crate::settings::{self, ConflictAction, HttpVersion, ProxyMode, Settings};
 use anyhow::{Context, Result, anyhow};
+use futures_util::FutureExt;
 use parking_lot::Mutex;
 use prism_engine::{
     ConflictPolicy, Credentials, DownloadEvent, DownloadHandle, DownloadRequest, DownloadState,
-    EngineConfig, EngineError, ExpectedChecksum, HttpPreference, MediaKind, MediaRequest,
-    ProxyConfig, ResumeState, SegmentStatus, Url, VariantSelection,
+    EngineConfig, EngineError, ExpectedChecksum, HttpMethod, HttpPreference, MediaKind,
+    MediaRequest, ProxyConfig, ResumeState, SegmentStatus, Url, VariantSelection,
 };
 use prism_video::{
     AudioFormat, Choice, ChoiceKind, Container, OutputOptions, Plan, Probe, RequestContext,
@@ -21,7 +23,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio_util::sync::CancellationToken;
 
 /// Details window payload.
@@ -93,6 +95,11 @@ pub(crate) enum Job {
     Torrent(Arc<TorrentJob>),
 }
 
+fn unix_ms(at: std::time::SystemTime) -> i64 {
+    let since = at.duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |d| d.as_millis() as i64)
+}
+
 /// A number no other job has: an item started again has a new job while its old one still stops.
 fn next_serial() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -104,6 +111,8 @@ pub(crate) struct EngineJob {
     handle: DownloadHandle,
     /// Status detail shown in the list ("Retrying in 4 s", "Server allows 4 connections").
     detail: Mutex<Option<String>>,
+    /// The server gives the file once, to this request: it can't be stopped and asked again.
+    one_request: bool,
 }
 
 impl Job {
@@ -124,10 +133,25 @@ impl Job {
     }
 
     pub fn progress(&self, item: &DownloadItem) -> Progress {
+        let mut p = self.progress_now(item);
+        // Nothing comes: the engine's speed is an average and falls only slowly, and while a file
+        // is being put together it stays at what it was.
+        if matches!(p.status, Status::Retrying | Status::Processing) {
+            p.speed = 0;
+            p.eta_secs = None;
+        }
+        if p.status != Status::Retrying {
+            p.next_try_at = None;
+        }
+        p
+    }
+
+    fn progress_now(&self, item: &DownloadItem) -> Progress {
         match self {
             Job::Engine(j) => {
                 let s = j.handle.snapshot();
                 let status = match s.state {
+                    DownloadState::Probing if s.waiting.is_some() => Status::Retrying,
                     DownloadState::Probing => Status::Connecting,
                     DownloadState::Downloading if s.active_connections == 0 && s.downloaded > 0 => {
                         Status::Retrying
@@ -141,12 +165,14 @@ impl Job {
                     DownloadState::Finalizing => Some("Finishing".to_string()),
                     _ => j.detail.lock().clone(),
                 };
-                // A download that goes on knows what it has only once the server answered; until
-                // then the window showed 0 % (#546).
-                let downloaded = if s.state == DownloadState::Probing {
-                    s.downloaded.max(item.downloaded)
-                } else {
-                    s.downloaded
+                // Until the server answers, the engine hasn't looked at what is there already.
+                let asking = !matches!(
+                    s.state,
+                    DownloadState::Downloading | DownloadState::Finalizing | DownloadState::Merging
+                );
+                let downloaded = match s.downloaded {
+                    0 if asking && item.resume.is_some() => item.downloaded,
+                    n => n,
                 };
                 Progress {
                     id: item.id.clone(),
@@ -157,12 +183,64 @@ impl Job {
                     eta_secs: s.eta.map(|d| d.as_secs()),
                     connections: s.active_connections,
                     detail,
+                    next_try_at: s.next_try.map(unix_ms),
                     fraction: None,
                 }
             }
             Job::Video(j) => j.progress(item),
             Job::Torrent(j) => j.progress(item),
         }
+    }
+
+    /// How long its server has given nothing while the job tries again. `None`: it goes well, or
+    /// the job can't be stopped and started again without asking for a new link.
+    pub fn waiting(&self) -> Option<Waiting> {
+        let one = |s: prism_engine::ProgressSnapshot| {
+            Some(Waiting {
+                since: s.waiting?,
+                connected: s.active_connections > 0,
+                sleeps: s.next_try.is_some(),
+                runs: s.elapsed,
+            })
+        };
+        match self {
+            Job::Engine(j) => one(j.handle.snapshot()).filter(|_| !j.one_request),
+            // Each of the streams that aren't here yet.
+            Job::Video(j) => {
+                let handles = j.handles.lock();
+                let open = handles.iter().filter(|h| !h.is_finished());
+                let all: Option<Vec<Waiting>> = open.map(|h| one(h.snapshot())).collect();
+                all?.into_iter().reduce(|a, b| Waiting {
+                    since: a.since.min(b.since),
+                    connected: a.connected || b.connected,
+                    sleeps: a.sleeps && b.sleeps,
+                    runs: a.runs.max(b.runs),
+                })
+            }
+            Job::Torrent(_) => None,
+        }
+    }
+
+    /// Whether it runs and its server gives something, or hasn't failed to yet. One that has just
+    /// given up, or only stops, isn't waiting any more either.
+    pub fn goes_on(&self) -> bool {
+        let on = |h: &DownloadHandle| {
+            let s = h.snapshot();
+            s.waiting.is_none() && !s.state.is_terminal()
+        };
+        !self.stopping()
+            && match self {
+                Job::Engine(j) => on(&j.handle),
+                Job::Video(j) => j.handles.lock().iter().any(on),
+                Job::Torrent(_) => true,
+            }
+    }
+
+    /// Whether it has got nothing so far and can be stopped and started again.
+    pub fn is_asking(&self) -> bool {
+        let Job::Engine(j) = self else { return false };
+        let s = j.handle.snapshot();
+        !j.one_request && !self.stopping() && !s.state.is_terminal() && s.downloaded == 0
     }
 
     pub fn segments(&self) -> Vec<SegmentInfo> {
@@ -179,6 +257,22 @@ impl Job {
         }
     }
 
+    /// What it has on the disk so far, of a plain download.
+    pub fn resume_state(&self) -> Option<ResumeState> {
+        match self {
+            Job::Engine(j) => j.handle.resume_state(),
+            _ => None,
+        }
+    }
+
+    /// The running torrent, once it is in the session.
+    pub fn torrent_hash(&self) -> Option<String> {
+        match self {
+            Job::Torrent(j) => j.hash.lock().clone(),
+            _ => None,
+        }
+    }
+
     pub fn torrent_details(&self, core: &Core) -> Option<TorrentDetails> {
         match self {
             Job::Torrent(j) => j.details(core),
@@ -191,6 +285,15 @@ impl Job {
             Job::Engine(j) => j.handle.request_pause(),
             Job::Video(j) => j.stop(StopKind::Pause),
             Job::Torrent(j) => j.stop(StopKind::Pause),
+        }
+    }
+
+    /// Whether it was told to stop, and only ends what it was doing.
+    pub fn stopping(&self) -> bool {
+        match self {
+            Job::Engine(j) => j.handle.is_stopping(),
+            Job::Video(j) => j.cancel.is_cancelled(),
+            Job::Torrent(j) => j.stop.is_cancelled(),
         }
     }
 
@@ -429,6 +532,13 @@ fn proxy_url(s: &Settings) -> Option<String> {
     Some(parsed.to_string())
 }
 
+/// Bytes of its disk a phone's downloads leave free: the system and the other apps live on it
+/// too, and Android stops working properly well before the last byte.
+pub(crate) const PHONE_RESERVE: u64 = 200 << 20;
+/// How long received data may wait there for the thread that writes it: as long as it does anyway
+/// before a piece that nothing follows is written.
+const PHONE_WRITER_REST: Duration = Duration::from_millis(200);
+
 pub(crate) fn engine_config(s: &Settings) -> EngineConfig {
     let user_agent = if s.connection.user_agent.trim().is_empty() {
         crate::DEFAULT_USER_AGENT.to_string()
@@ -544,6 +654,7 @@ pub(crate) fn request_json(n: &NewItem, _settings: &Settings) -> serde_json::Val
         });
     }
     req.destination.file_name = n.file_name.clone();
+    req.destination.untyped = n.untyped;
     req.destination.conflict = match n.conflict {
         Some(ConflictAction::Overwrite) => ConflictPolicy::Overwrite,
         _ => ConflictPolicy::Rename,
@@ -561,6 +672,39 @@ pub(crate) fn set_request_url(item: &mut DownloadItem, url: &str) {
             .ok()
             .map(|s| s.with_url(u))
             .and_then(|s| serde_json::to_value(s).ok());
+    }
+}
+
+/// A name the user has given. Without it a download that hasn't started yet takes the server's,
+/// and one that goes on ends under the name it had when it stopped.
+pub(crate) fn set_request_name(item: &mut DownloadItem) {
+    let name = item.file_name.clone();
+    if let Some(to) = item.resume.as_mut().and_then(|r| r.get_mut("final_path"))
+        && let Some(path) = to.as_str().map(|p| Path::new(p).with_file_name(&name))
+    {
+        *to = serde_json::json!(path);
+    }
+    if let Some(to) = item
+        .request
+        .as_mut()
+        .and_then(|r| r.get_mut("destination"))
+        .and_then(|d| d.as_object_mut())
+    {
+        to.insert("file_name".into(), serde_json::json!(name));
+        // One with an extension people know is meant as it is.
+        if !crate::categories::says_nothing(&name) {
+            to.remove("untyped");
+        }
+    }
+}
+
+/// See [`prism_engine::Destination::untyped`].
+pub(crate) fn set_untyped(item: &mut DownloadItem) {
+    if let Some(to) = (item.request.as_mut())
+        .and_then(|r| r.get_mut("destination"))
+        .and_then(|d| d.as_object_mut())
+    {
+        to.insert("untyped".into(), serde_json::json!(true));
     }
 }
 
@@ -590,7 +734,7 @@ pub(crate) fn torrent_source(item: &DownloadItem) -> Result<prism_torrent::Torre
 }
 
 /// The files a torrent item downloads (indexes), when not all of them.
-fn only_files(spec: &serde_json::Value) -> Option<Vec<usize>> {
+pub(crate) fn only_files(spec: &serde_json::Value) -> Option<Vec<usize>> {
     spec.get("onlyFiles")
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
@@ -613,7 +757,7 @@ pub(crate) fn torrent_began(item: &DownloadItem) -> bool {
 
 /// The files (indexes) Prism made for a torrent without being asked for them: the session
 /// creates every file of a torrent. They go once the torrent is finished.
-fn placeholder_files(item: &DownloadItem) -> Vec<usize> {
+pub(crate) fn placeholder_files(item: &DownloadItem) -> Vec<usize> {
     item.request
         .as_ref()
         .and_then(|r| r.get("placeholders"))
@@ -635,11 +779,102 @@ pub(crate) fn torrent_flat(item: &DownloadItem) -> bool {
 /// session made next to them. `None` = all of the torrent's.
 pub(crate) fn torrent_own_files(item: &DownloadItem) -> Option<Vec<usize>> {
     let mut files = item.request.as_ref().and_then(only_files)?;
+    // Picked once, but no longer: what it has of them stays until the download is deleted.
+    let had = item.request.as_ref().and_then(|r| r.get("hadFiles"));
+    files.extend(
+        had.and_then(|v| serde_json::from_value::<Vec<usize>>(v.clone()).ok())
+            .unwrap_or_default(),
+    );
     // Those are gone once it is finished; a file with such a name came later.
     if item.status != Status::Completed {
         files.extend(placeholder_files(item));
     }
     Some(files)
+}
+
+/// Where those files are; `None` when the torrent's files aren't known.
+pub(crate) fn torrent_item_files(item: &DownloadItem) -> Option<Vec<PathBuf>> {
+    let meta = torrent_layout(item)?;
+    let (mine, flat) = (torrent_own_files(item), torrent_flat(item));
+    let files = meta.files.iter();
+    Some(
+        files
+            .filter(|f| mine.as_ref().is_none_or(|m| m.contains(&f.index)))
+            .filter_map(|f| prism_torrent::file_path(&item.save_dir, &meta, f, flat))
+            .collect(),
+    )
+}
+
+/// The error of a torrent that would write over somebody else's file, as a download says it.
+pub(crate) fn name_taken(path: &Path) -> String {
+    let path = path.to_path_buf();
+    prism_engine::EngineError::FileExists { path }.user_message()
+}
+
+/// Before a torrent goes into the session: notes which of its files the session makes without
+/// being asked for them, and what they are called.
+pub(crate) fn note_torrent_files(
+    core: &Core,
+    item: &DownloadItem,
+    source: &prism_torrent::TorrentSource,
+    meta: &prism_torrent::TorrentMeta,
+    only: Option<&[usize]>,
+    flat: bool,
+) {
+    let mut made = placeholder_files(item);
+    if let Some(only) = only {
+        made.extend(prism_torrent::unpicked_new_files(
+            &item.save_dir,
+            meta,
+            only,
+            flat,
+        ));
+        made.sort_unstable();
+        made.dedup();
+    }
+    core.with_item(&item.id, |i| {
+        if let Some(obj) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+            if !made.is_empty() {
+                obj.insert("placeholders".into(), serde_json::json!(made));
+            }
+            if matches!(source, prism_torrent::TorrentSource::Url(_)) {
+                obj.insert("layout".into(), serde_json::json!(meta));
+            }
+        }
+    });
+}
+
+/// Bytes of the disk the torrent's picked files still take. A file made for it is as long as it
+/// will be, but on phones and Linux it takes only the space of what was written to it.
+pub(crate) fn torrent_space_needed(
+    item: &DownloadItem,
+    meta: &prism_torrent::TorrentMeta,
+    only: Option<&[usize]>,
+) -> u64 {
+    let (dir, flat) = (&item.save_dir, torrent_flat(item));
+    let taken = |f: &prism_torrent::TorrentFile| {
+        let path = prism_torrent::file_path(dir, meta, f, flat)?;
+        let m = std::fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        let on_disk = {
+            use std::os::unix::fs::MetadataExt;
+            m.blocks() * 512
+        };
+        #[cfg(not(unix))]
+        let on_disk = m.len();
+        Some(on_disk.min(f.size))
+    };
+    meta.files
+        .iter()
+        .filter(|f| only.is_none_or(|o| o.contains(&f.index)))
+        .map(|f| f.size - taken(f).unwrap_or(0))
+        // The sizes come from the torrent and may be nonsense.
+        .fold(0, u64::saturating_add)
+        // Some mounted drives say that no file takes any space.
+        .min(match item.size {
+            Some(size) if item.downloaded > 0 => size.saturating_sub(item.downloaded),
+            _ => u64::MAX,
+        })
 }
 
 /// What a torrent item's files are called, also when the session doesn't have the torrent (any
@@ -655,6 +890,27 @@ pub(crate) fn torrent_layout(item: &DownloadItem) -> Option<prism_torrent::Torre
 pub(crate) fn video_temp_dir(item: &DownloadItem) -> PathBuf {
     item.save_dir
         .join(format!(".prism-{}", &item.id[..item.id.len().min(12)]))
+}
+
+/// yt-dlp puts its pieces and the cover next to the video. A phone ends apps without a word, and
+/// then they stayed in the user's folder for good; in the video's work folder they go away with
+/// it, and until then yt-dlp goes on from them.
+fn keep_pieces_in(job: &mut prism_video::YtDlpJob, folder: &Path) {
+    if job.section.is_none() {
+        let temp = format!("temp:{}", folder.to_string_lossy());
+        job.args.extend(["-P".into(), temp]);
+    }
+}
+
+/// Whether yt-dlp has begun a video in this work folder.
+fn has_ytdlp_pieces(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|all| {
+        all.flatten().any(|f| {
+            let name = f.file_name().to_string_lossy().into_owned();
+            // "Name.f134.mp4.part" and, of a stream in pieces, "Name.f134.mp4.part-Frag12.part".
+            name.ends_with(".part") || name.ends_with(".ytdl")
+        })
+    })
 }
 
 /// Removes a video's work folder. Windows can hold a file in it for a moment after its stream
@@ -701,6 +957,7 @@ pub(crate) fn video_ext(
 
 // ----- probing ------------------------------------------------------------------------------
 
+#[derive(Clone)]
 pub(crate) struct ProbeResult {
     pub final_url: String,
     pub file_name: String,
@@ -734,6 +991,15 @@ pub(crate) async fn probe(
     n: &NewItem,
     settings: &Settings,
 ) -> std::result::Result<ProbeResult, ProbeFailure> {
+    open(core, n, settings).await.map(|(found, _)| found)
+}
+
+/// [`probe`] with the server's answer, for a download that begins at once.
+pub(crate) async fn open(
+    core: &Core,
+    n: &NewItem,
+    settings: &Settings,
+) -> std::result::Result<(ProbeResult, Option<prism_engine::OpenAnswer>), ProbeFailure> {
     let mut req = capture_request(n, settings).ok_or_else(|| ProbeFailure {
         message: "Invalid address".into(),
         needs_auth: false,
@@ -744,14 +1010,17 @@ pub(crate) async fn probe(
         .file_name
         .as_deref()
         .is_some_and(crate::categories::is_binary_file_name);
-    match tokio::time::timeout(Duration::from_secs(20), core.0.engine.probe(&req)).await {
-        Ok(Ok(p)) => Ok(ProbeResult {
-            final_url: p.final_url.to_string(),
-            file_name: p.file_name,
-            size: p.size,
-            mime: p.mime,
-            resumable: p.resumable,
-        }),
+    match tokio::time::timeout(Duration::from_secs(20), core.0.engine.open(&req)).await {
+        Ok(Ok((p, answer))) => Ok((
+            ProbeResult {
+                final_url: p.final_url.to_string(),
+                file_name: p.file_name,
+                size: p.size,
+                mime: p.mime,
+                resumable: p.resumable,
+            },
+            answer,
+        )),
         Ok(Err(e)) => Err(ProbeFailure {
             needs_auth: matches!(e, EngineError::AuthRequired),
             // A 403 for a link the browser just downloaded means the server lets only the browser
@@ -774,7 +1043,62 @@ pub(crate) async fn probe(
     }
 }
 
+/// Reads a stream's manifest: whether it is there, and the quality `variant` takes of it.
+pub(crate) async fn probe_stream(
+    n: &NewItem,
+    kind: ItemKind,
+    variant: VariantSelection,
+    settings: &Settings,
+) -> std::result::Result<(ProbeResult, Option<String>), ProbeFailure> {
+    let failure = |message: String| ProbeFailure {
+        message,
+        needs_auth: false,
+        browser_only: false,
+        not_found: false,
+    };
+    let req = capture_request(n, settings).ok_or_else(|| failure("Invalid address".into()))?;
+    let ask = prism_engine::VariantProbeRequest {
+        url: req.url.clone(),
+        kind: match kind {
+            ItemKind::Dash => MediaKind::Dash,
+            _ => MediaKind::Hls,
+        },
+        headers: req.headers,
+        cookies: req.cookies,
+        referer: req.referer,
+        user_agent: req.user_agent,
+        proxy: req.proxy,
+    };
+    let cfg = engine_config(settings);
+    let list = prism_engine::list_variants(&cfg, &ask);
+    let list = tokio::time::timeout(Duration::from_secs(20), list)
+        .await
+        .map_err(|_| failure("The server did not answer in time".into()))?
+        .map_err(|e| failure(e.user_message()))?;
+    let quality = prism_engine::chosen_variant(&list, variant)
+        .and_then(|v| v.height)
+        .map(|h| format!("{h}p"));
+    let found = ProbeResult {
+        final_url: req.url.to_string(),
+        file_name: String::new(),
+        size: None,
+        mime: None,
+        resumable: true,
+    };
+    Ok((found, quality))
+}
+
 // ----- spawning -----------------------------------------------------------------------------
+
+/// What a download that hit a bug says.
+pub(super) const CRASHED: &str = "Internal error: the download crashed.";
+
+/// A job's work, to its end. When it panics (a bug met by odd data) it ends with an error like
+/// any other: otherwise the download would be running forever, and nobody could stop it.
+async fn caught<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    let ended = std::panic::AssertUnwindSafe(work).catch_unwind().await;
+    ended.unwrap_or_else(|_| Err(anyhow!(CRASHED)))
+}
 
 pub(crate) fn spawn(core: &Core, item: &DownloadItem) -> Result<Job> {
     match item.kind {
@@ -793,7 +1117,7 @@ fn limiters_for(core: &Core, item: &DownloadItem) -> Vec<Arc<prism_engine::RateL
         .unwrap_or_default()
 }
 
-fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadRequest> {
+pub(crate) fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadRequest> {
     let value = item
         .request
         .clone()
@@ -807,6 +1131,13 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     {
         req.destination.file_name = Some(item.file_name.clone());
     }
+    // The server has answered already, so it has its extension.
+    req.destination.untyped &= item.final_url.is_none() && item.downloaded == 0;
+    if super::replace::is_again(item) {
+        // Only this one file, whatever name the server says now.
+        req.destination.file_name = Some(item.file_name.clone());
+        req.destination.conflict = ConflictPolicy::Overwrite;
+    }
     req.expect_file = crate::categories::is_binary_file_name(&item.file_name);
     req.connections = item.connections.max(1);
     req.speed_limit = item.speed_limit;
@@ -818,12 +1149,41 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
     if let Some(c) = item.checksum.as_deref().and_then(parse_checksum) {
         req.checksum = Some(c);
     }
+    if !settings.downloads.verify_checksums {
+        req.checksum = None;
+    }
     // Gated and private Hugging Face models: the token is added now, not stored with the item.
     crate::huggingface::authorize(&mut req, settings);
     if req.user_agent.is_none() && !settings.connection.user_agent.is_empty() {
         req.user_agent = Some(settings.connection.user_agent.clone());
     }
     Ok(req)
+}
+
+/// Whether the server can be asked how big a download is without doing anything else to it: a plain
+/// file whose link doesn't end with the first question.
+pub(crate) fn may_ask_for_size(item: &DownloadItem) -> bool {
+    let Ok(url) = Url::parse(item.url.trim()) else {
+        return false;
+    };
+    let posts = item
+        .request
+        .as_ref()
+        .and_then(|r| serde_json::from_value::<HttpMethod>(r.get("method")?.clone()).ok())
+        .is_some_and(|m| m != HttpMethod::Get);
+    matches!(item.kind, ItemKind::Http | ItemKind::Ftp)
+        && !posts
+        && !super::capture::is_torrent_link(&item.url)
+        && !prism_engine::one_request_only(&url)
+}
+
+/// Whether a download has to start over: its unfinished file isn't there, or isn't the one its
+/// state is about. One that only can't be read now (a missing permission) may still be fine.
+fn data_is_gone(state: &ResumeState) -> bool {
+    match state.verify_against_disk() {
+        Ok(()) | Err(EngineError::Io { .. }) => false,
+        Err(_) => true,
+    }
 }
 
 fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
@@ -835,7 +1195,11 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         .resume
         .clone()
         .and_then(|v| serde_json::from_value::<ResumeState>(v).ok());
+    if resume.as_ref().is_some_and(data_is_gone) {
+        core.forget_resume(&item.id);
+    }
     let limiters = limiters_for(core, item);
+    let one_request = req.method != HttpMethod::Get || prism_engine::one_request_only(&req.url);
     let handle = if media {
         let mut m = MediaRequest::new(req.url.clone(), req.destination.dir.clone());
         m.kind = if item.kind == ItemKind::Dash {
@@ -875,13 +1239,15 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
         });
         engine.start_media_with(m, resume, limiters, Some(find))
     } else {
-        core.0.engine.start(req, resume, limiters)
+        let answer = core.take_answer(&item.id);
+        core.0.engine.start_opened(req, resume, limiters, answer)
     };
     let serial = next_serial();
     let job = Arc::new(EngineJob {
         serial,
         handle: handle.clone(),
         detail: Mutex::new(None),
+        one_request,
     });
 
     // Event listener: keep the item in sync with what the engine learns.
@@ -915,6 +1281,9 @@ fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
                     state: DownloadState::Downloading,
                 } => {
                     *job2.detail.lock() = None;
+                    // Its file is made: from now on a kill must not lose it.
+                    core2.note_file(&id, &job2.handle);
+                    core2.0.wake.checkpoint.notify_one();
                 }
                 _ => {}
             }
@@ -972,6 +1341,8 @@ struct VideoState {
     detail: Option<String>,
     downloaded: u64,
     total: Option<u64>,
+    /// Bytes of the streams an earlier run finished.
+    earlier: u64,
     /// Share done while the total isn't known (a part of a video).
     fraction: Option<f64>,
     speed: u64,
@@ -1007,7 +1378,7 @@ impl VideoJob {
         let item = item.clone();
         let j = job.clone();
         tokio::spawn(async move {
-            let result = j.run(&core, &item).await;
+            let result = caught(j.run(&core, &item)).await;
             let stop = {
                 let stop = j.stop.lock();
                 // In one step with the look: whoever deletes it after this finds the file.
@@ -1072,14 +1443,26 @@ impl VideoJob {
         let handles = self.handles.lock();
         let st = self.state.lock();
         // Accelerated: aggregate the engine handles; yt-dlp: use parsed progress.
+        let mut silent = false;
+        let mut next_try = None;
+        // Until the page is read again and the servers answer, it is as far as it was.
+        let mut asking = st.downloaded == 0;
         let (downloaded, total, speed, conns) = if handles.is_empty() {
             (st.downloaded, st.total, st.speed, 0)
         } else {
             let snaps: Vec<_> = handles.iter().map(|h| h.snapshot()).collect();
+            let mut open = snaps.iter().filter(|s| !s.state.is_terminal()).peekable();
+            silent = open.peek().is_some()
+                && open.all(|s| s.waiting.is_some() && s.active_connections == 0);
+            // As with one: not while any of them is being tried.
+            let tries = snaps.iter().filter(|s| !s.state.is_terminal());
+            let tries: Option<Vec<_>> = tries.map(|s| s.next_try).collect();
+            next_try = tries.and_then(|all| all.into_iter().min());
+            asking = snaps.iter().any(|s| s.state == DownloadState::Probing);
             let total = snaps.iter().map(|s| s.total).sum::<Option<u64>>();
             (
-                snaps.iter().map(|s| s.downloaded).sum(),
-                total,
+                st.earlier + snaps.iter().map(|s| s.downloaded).sum::<u64>(),
+                total.map(|t| t.saturating_add(st.earlier)),
                 snaps.iter().map(|s| s.speed).sum(),
                 snaps.iter().map(|s| s.active_connections).sum(),
             )
@@ -1091,17 +1474,26 @@ impl VideoJob {
                 .filter(|_| speed > 0)
                 .map(|t| t.saturating_sub(downloaded) / speed.max(1))
         };
+        let downloaded = match asking {
+            true => downloaded.max(item.downloaded),
+            false => downloaded,
+        };
         // A part cut by ffmpeg has no size until it's done (not an earlier attempt's either).
         let fraction = st.fraction.filter(|_| handles.is_empty());
         Progress {
             id: item.id.clone(),
-            status: st.status,
+            status: if silent && st.status == Status::Downloading {
+                Status::Retrying
+            } else {
+                st.status
+            },
             downloaded,
             size: total.or(item.size).filter(|_| fraction.is_none()),
             speed,
             eta_secs: eta,
             connections: conns,
             detail: st.detail.clone(),
+            next_try_at: next_try.map(unix_ms),
             fraction,
         }
     }
@@ -1173,7 +1565,7 @@ impl VideoJob {
     async fn run_once(&self, core: &Core, item: &DownloadItem) -> Result<(PathBuf, u64)> {
         let settings = core.settings();
         let spec = item.request.clone().unwrap_or_default();
-        let page_url = spec
+        let mut page_url = spec
             .get("pageUrl")
             .and_then(|v| v.as_str())
             .unwrap_or(&item.url)
@@ -1187,9 +1579,10 @@ impl VideoJob {
 
         // Tools first (downloads yt-dlp/deno on first use).
         self.set(|s| s.detail = Some("Preparing yt-dlp".into()));
-        prepare_video_tools(core)
-            .await
-            .context("installing yt-dlp")?;
+        tokio::select! {
+            r = prepare_video_tools(core) => r.context("installing yt-dlp")?,
+            _ = self.cancel.cancelled() => {}
+        }
         if self.cancel.is_cancelled() {
             return Err(anyhow!("stopped"));
         }
@@ -1201,6 +1594,22 @@ impl VideoJob {
         };
         let mut info = match probe {
             Probe::Video(info) => info,
+            Probe::Playlist(post) if is_post(&post) => {
+                let (address, title) = core.split_post(item, &post)?;
+                page_url = address;
+                let first = tokio::select! {
+                    r = video.probe(&page_url, &ctx) => r.map_err(|e| anyhow!("{e}"))?,
+                    _ = self.cancel.cancelled() => return Err(anyhow!("stopped")),
+                };
+                let Probe::Video(mut info) = first else {
+                    return Err(anyhow!(
+                        "No downloadable format (DRM-protected or unsupported)"
+                    ));
+                };
+                // With its place in the post, as the others have it.
+                info.title = title.unwrap_or(info.title);
+                info
+            }
             Probe::Playlist(_) => {
                 return Err(anyhow!(
                     "This address is a playlist; pick its videos in the video dialog"
@@ -1230,24 +1639,55 @@ impl VideoJob {
         let choice = pick_choice(&info.choices, stored_choice.as_ref(), &settings)
             .ok_or_else(|| anyhow!("No downloadable format (DRM-protected or unsupported)"))?;
 
-        let plan = if settings.video.accelerate {
+        // yt-dlp takes a file that is already there for the video it was to download.
+        let beside = super::replace::beside_the_old(item, &opts);
+        let for_ytdlp = beside.as_ref().unwrap_or(&opts);
+
+        // yt-dlp's own pieces from before the app ended: only it can go on from them.
+        let plan = if settings.video.accelerate && !has_ytdlp_pieces(&video_temp_dir(item)) {
             video.plan(&info, &choice, &opts, &ctx)
         } else {
-            Plan::YtDlp(video.plan_ytdlp_forced(&info, &choice, &opts, &ctx))
+            Plan::YtDlp(video.plan_ytdlp_forced(&info, &choice, for_ytdlp, &ctx))
         };
-        match plan {
+        // It is known only now that yt-dlp is to do it.
+        let plan = match plan {
+            Plan::YtDlp(_) if beside.is_some() => {
+                Plan::YtDlp(video.plan_ytdlp_forced(&info, &choice, for_ytdlp, &ctx))
+            }
+            plan => plan,
+        };
+        let done = match plan {
             Plan::Accelerated(plan) => match self.run_accelerated(core, item, plan).await {
                 Ok(done) => Ok(done),
                 // Not enough room to put the video together: yt-dlp would download it all again
                 // and fill the disk (#49).
-                Err(e) if e.downcast_ref::<NotEnoughSpace>().is_some() => Err(e),
+                Err(e)
+                    if e.downcast_ref::<NotEnoughSpace>().is_some()
+                        || e.downcast_ref::<NoRoom>().is_some() =>
+                {
+                    Err(e)
+                }
                 Err(e) if self.stop.lock().is_none() => {
                     tracing::warn!(
                         "accelerated video download failed ({e:#}); falling back to yt-dlp"
                     );
+                    // Putting the video together needed no connection and went on without one.
+                    // From here on it does: a hold that comes now stops it, one that came before
+                    // is seen here, and the streams wait with the download.
+                    self.set(|s| {
+                        s.status = Status::Downloading;
+                        (s.downloaded, s.total, s.earlier) = (0, None, 0);
+                    });
+                    if core.has_to_wait(&item.id) {
+                        self.stop(StopKind::Pause);
+                        return Err(anyhow!("stopped"));
+                    }
                     self.handles.lock().clear();
-                    let job = video.plan_ytdlp_forced(&info, &choice, &opts, &ctx);
-                    let done = self.run_ytdlp(core, job).await;
+                    let mut job = video.plan_ytdlp_forced(&info, &choice, for_ytdlp, &ctx);
+                    if core.on_a_phone() {
+                        keep_pieces_in(&mut job, &video_temp_dir(item));
+                    }
+                    let done = self.run_ytdlp(core, item, job).await;
                     // yt-dlp saved the video by itself: what the first try downloaded is of no
                     // use now, and its folder would stay next to the video (#108).
                     if done.is_ok() {
@@ -1257,8 +1697,29 @@ impl VideoJob {
                 }
                 Err(e) => Err(e),
             },
-            Plan::YtDlp(job) => self.run_ytdlp(core, job).await,
-        }
+            Plan::YtDlp(mut job) => {
+                // It says how big the video is only roughly, and an earlier try may have some.
+                // A computer lets it try.
+                let size = choice
+                    .est_size
+                    .filter(|_| opts.section.is_none() && core.on_a_phone());
+                let needed = (size.unwrap_or(0) / 10 * 9).saturating_sub(item.downloaded);
+                let _space = take_space(core, &item.save_dir, needed)?;
+                if core.on_a_phone() {
+                    let temp = video_temp_dir(item);
+                    keep_pieces_in(&mut job, &temp);
+                    let done = self.run_ytdlp(core, item, job).await;
+                    if done.is_ok() {
+                        remove_temp_dir(&temp).await;
+                    }
+                    done
+                } else {
+                    self.run_ytdlp(core, item, job).await
+                }
+            }
+        };
+        let (made, size) = done?;
+        Ok((super::replace::into_its_place(item, made)?, size))
     }
 
     async fn run_accelerated(
@@ -1322,8 +1783,64 @@ impl VideoJob {
             None => HashMap::new(),
         };
 
+        // A stream whose part file is gone starts over under the same name (see
+        // `Core::forget_resume`), unless it is gone because the stream was finished.
+        let finished = |key: &str| {
+            let path = temp.join(key);
+            match stored.get(key) {
+                None => path.is_file(),
+                Some(state) => {
+                    !state.part_path.exists()
+                        && std::fs::metadata(&path)
+                            .is_ok_and(|m| m.is_file() && Some(m.len()) == state.total_size)
+                }
+            }
+        };
+        if stored.values().any(data_is_gone) {
+            let kept: HashMap<&String, &ResumeState> =
+                stored.iter().filter(|(_, s)| !data_is_gone(s)).collect();
+            let kept = (!kept.is_empty()).then(|| serde_json::json!({ "streams": kept }));
+            core.with_item(&item.id, |i| i.resume = kept);
+            core.0.db.checkpoint();
+        }
+
+        // On a phone all of it has to fit, the streams and the video made of them next to them,
+        // before the first byte is downloaded. A size that is only a guess counts for less. On a
+        // computer there is time to make room: each stream is checked when it starts, and
+        // putting them together before it begins (#49).
+        // The sizes come from the site and may be nonsense.
+        let mut missing = 0u64;
+        let mut merged = 64u64 << 20;
+        for s in &plan.streams {
+            let piece = pieces.get(&s.file_name);
+            let size = match (piece, s.size) {
+                (Some(p), _) => p.to.saturating_sub(p.from).saturating_add(1),
+                (None, Some(size)) if s.size_exact => size,
+                (None, size) => size.unwrap_or(0) / 10 * 9,
+            };
+            let key = piece.map_or(&s.file_name, |p| &p.body);
+            merged = merged.saturating_add(size);
+            if !finished(key) {
+                let state = stored.get(key).filter(|s| !data_is_gone(s));
+                missing = missing.saturating_add(match state {
+                    Some(s) if s.total_size.is_some() => s.space_needed(),
+                    _ => size,
+                });
+            }
+        }
+        let space = if core.on_a_phone() {
+            take_space(core, &item.save_dir, missing.saturating_add(merged))?
+        } else {
+            None
+        };
+        if let Some(space) = &space {
+            // Each stream takes its own from here on.
+            space.track(move || merged);
+        }
+
         let mut handles = Vec::new();
         let mut optional = Vec::new();
+        let mut earlier = 0;
         for s in &plan.streams {
             let Ok(url) = Url::parse(&s.url) else {
                 continue;
@@ -1344,19 +1861,27 @@ impl VideoJob {
             req.speed_limit = item.speed_limit;
             req.proxy = Some(proxy_for_linked(&settings, &req.url, Some(&item.url)));
             let key = piece.map_or(&s.file_name, |p| &p.body);
-            let resume = stored.get(key).cloned().map(|st| st.with_url(url));
             // A stream an earlier run finished is in place: a finished download keeps no resume
-            // state, and starting it again overwrote it from the first byte (#270).
-            if resume.is_none() && temp.join(key).is_file() {
+            // state (or the last one before its end, when the app was killed), and starting it
+            // again overwrote it from the first byte (#270).
+            if finished(key) {
+                earlier += std::fs::metadata(temp.join(key)).map_or(0, |m| m.len());
                 continue;
             }
+            let resume = stored.get(key).cloned().map(|st| st.with_url(url));
             let h = core.0.engine.start(req, resume, limiters_for(core, item));
             if s.optional {
                 optional.push(h.clone());
             }
             handles.push((h, s.optional));
         }
+        self.set(|s| s.earlier = earlier);
         *self.handles.lock() = handles.iter().map(|(h, _)| h.clone()).collect();
+        // Stopped while they were being started: they didn't hear of it.
+        let stopped = *self.stop.lock();
+        if let Some(kind) = stopped {
+            self.stop(kind);
+        }
         self.set(|s| {
             s.status = Status::Downloading;
             s.detail = None;
@@ -1379,11 +1904,30 @@ impl VideoJob {
                     for (other, _) in &handles {
                         other.cancel(false);
                     }
+                    if matches!(e, EngineError::NoSpace { .. }) {
+                        return Err(NoRoom(e).into());
+                    }
                     return Err(anyhow!("{}", e.user_message()));
                 }
             }
         }
-        self.handles.lock().clear();
+        // Everything is here. What comes next adds no bytes, and an earlier share of them (the
+        // last one written down) would be wrong about it.
+        let all = {
+            let mut handles = self.handles.lock();
+            let snaps = handles.iter().map(|h| h.snapshot().downloaded);
+            let all = snaps.sum::<u64>() + earlier;
+            self.set(|s| {
+                s.status = Status::Processing;
+                s.detail = Some("Finishing".into());
+                s.downloaded = all;
+                s.total = Some(all);
+                s.speed = 0;
+            });
+            handles.clear();
+            all
+        };
+        tracing::debug!("{all} bytes of the video's streams are here");
 
         // Each part's stream file: the stream's header, then its pieces.
         for (name, p) in &pieces {
@@ -1414,13 +1958,31 @@ impl VideoJob {
         tokio::pin!(post);
         let out = loop {
             tokio::select! {
-                r = &mut post => break r.map_err(|e| anyhow!("{e}"))?,
+                r = &mut post => break r.map_err(|e| match e {
+                    // A drive that lost some of it without a word. The streams stay.
+                    prism_video::VideoError::Io(e)
+                        if e.kind() == std::io::ErrorKind::StorageFull =>
+                    {
+                        no_room()
+                    }
+                    e => anyhow!("{e}"),
+                })?,
                 Some(p) = rx.recv() => {
                     let pct = p.percent.map(|v| format!(" {v:.0}%")).unwrap_or_default();
                     self.set(|s| s.detail = Some(format!("{}{pct}", stage_label(p.stage))));
                 }
             }
         };
+        // What it was made of goes only once it is on the disk itself.
+        let made = out.clone();
+        let written = tokio::task::spawn_blocking(move || {
+            let file = std::fs::OpenOptions::new().write(true).open(made)?;
+            file.sync_all()
+        });
+        if let Ok(Err(e)) = written.await {
+            tracing::debug!("the video wasn't flushed to the disk: {e}");
+        }
+        drop(space);
         remove_temp_dir(&temp).await;
         let size = tokio::fs::metadata(&out)
             .await
@@ -1429,7 +1991,13 @@ impl VideoJob {
         Ok((out, size))
     }
 
-    async fn run_ytdlp(&self, core: &Core, job: prism_video::YtDlpJob) -> Result<(PathBuf, u64)> {
+    async fn run_ytdlp(
+        &self,
+        core: &Core,
+        item: &DownloadItem,
+        job: prism_video::YtDlpJob,
+    ) -> Result<(PathBuf, u64)> {
+        let started = std::time::SystemTime::now();
         self.set(|s| {
             s.status = Status::Downloading;
             s.detail = Some(format!("yt-dlp: {}", job.reason));
@@ -1444,7 +2012,11 @@ impl VideoJob {
         let out = run
             .await
             .map_err(|e| anyhow!("{e}"))?
-            .map_err(|e| anyhow!("{e}"))?;
+            .map_err(|e| anyhow!("{e}"));
+        if prism_engine::nothing_lost(&item.save_dir).is_err() {
+            return Err(self.lost_by_ytdlp(item, started, out).await);
+        }
+        let out = out?;
         let size = tokio::fs::metadata(&out)
             .await
             .map(|m| m.len())
@@ -1452,35 +2024,82 @@ impl VideoJob {
         Ok((out, size))
     }
 
+    /// yt-dlp and its ffmpeg wrote on a full drive that loses bytes without a word: neither the
+    /// video nor the pieces it would go on from can be trusted.
+    async fn lost_by_ytdlp(
+        &self,
+        item: &DownloadItem,
+        started: std::time::SystemTime,
+        out: Result<PathBuf>,
+    ) -> anyhow::Error {
+        remove_temp_dir(&video_temp_dir(item)).await;
+        match out {
+            Err(e) if self.stop.lock().is_some() => return e,
+            Err(e) => tracing::warn!("yt-dlp on a full storage: {e:#}"),
+            Ok(video) => {
+                // Not one that was there before: yt-dlp takes it for the video. Some file systems
+                // count in steps of two seconds.
+                let changed = tokio::fs::metadata(&video).await.and_then(|m| m.modified());
+                if changed.is_ok_and(|t| t >= started - Duration::from_secs(2)) {
+                    let _ = tokio::fs::remove_file(&video).await;
+                }
+            }
+        }
+        no_room()
+    }
+
     fn apply_yt_progress(&self, p: &YtProgress) {
-        self.set(|s| match p.stage {
+        self.set(|s| s.follow(p));
+    }
+}
+
+impl VideoState {
+    /// What yt-dlp says it does now.
+    fn follow(&mut self, p: &YtProgress) {
+        match p.stage {
             Stage::Downloading => {
-                s.status = Status::Downloading;
-                s.detail = p
+                self.status = Status::Downloading;
+                self.detail = p
                     .fragment_count
                     .map(|n| format!("Fragment {} of {n}", p.fragment_index.unwrap_or(0)));
                 if let Some(d) = p.downloaded {
-                    s.downloaded = d;
+                    self.downloaded = d;
                 }
                 if p.total.is_some() {
-                    s.total = p.total;
+                    self.total = p.total;
                 }
                 // Without a size (a part cut by ffmpeg) the reported share is the progress.
-                s.fraction = match p.total {
+                self.fraction = match p.total {
                     Some(_) => None,
                     None => p.percent.map(|v| (v / 100.0).clamp(0.0, 1.0)),
                 };
-                s.speed = p.speed.unwrap_or(0.0).max(0.0) as u64;
-                s.eta = p.eta;
+                self.speed = p.speed.unwrap_or(0.0).max(0.0) as u64;
+                self.eta = p.eta;
             }
-            Stage::Starting => s.detail = Some("Starting".into()),
+            Stage::Starting => self.detail = Some("Starting".into()),
             Stage::Finished => {}
-            other => {
-                s.status = Status::Processing;
-                s.speed = 0;
-                s.detail = Some(stage_label(other).into());
+            // Asking SponsorBlock, making the picture and the subtitles ready: yt-dlp does that
+            // before it downloads anything as well, when there is nothing to process yet.
+            Stage::SponsorBlock
+            | Stage::EmbeddingThumbnail
+            | Stage::EmbeddingSubtitles
+            | Stage::EmbeddingMetadata
+            | Stage::PostProcessing
+                if self.status == Status::Connecting =>
+            {
+                self.detail = Some("Starting".into())
             }
-        });
+            other => {
+                self.status = Status::Processing;
+                self.speed = 0;
+                // The downloading is over: its last share isn't how far this is.
+                self.fraction = None;
+                if self.downloaded > 0 {
+                    self.total = Some(self.downloaded);
+                }
+                self.detail = Some(stage_label(other).into());
+            }
+        }
     }
 }
 
@@ -1506,6 +2125,38 @@ impl std::fmt::Display for NotEnoughSpace {
 }
 
 impl std::error::Error for NotEnoughSpace {}
+
+/// The disk is too full for a download, found out before its data flows. The same message for
+/// every kind of download, with how much is needed and free.
+#[derive(Debug)]
+pub(crate) struct NoRoom(EngineError);
+
+impl std::fmt::Display for NoRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.user_message())
+    }
+}
+
+impl std::error::Error for NoRoom {}
+
+/// The disk got full while something was written that the engine doesn't download.
+fn no_room() -> anyhow::Error {
+    NoRoom(EngineError::NoSpace {
+        needed: 0,
+        available: 0,
+    })
+    .into()
+}
+
+/// Room for `needed` more bytes in `dir`, for what the engine doesn't download as one file. On a
+/// phone it is taken until the claim is dropped (see [`prism_engine::Engine::take_space`]).
+fn take_space(
+    core: &Core,
+    dir: &Path,
+    needed: u64,
+) -> std::result::Result<Option<prism_engine::SpaceClaim>, NoRoom> {
+    core.0.engine.take_space(dir, needed).map_err(NoRoom)
+}
 
 /// Putting a video's streams together writes a file about as big as they are, next to them;
 /// with less room ffmpeg filled the disk to the last byte (#49). Checked before it starts.
@@ -1665,7 +2316,10 @@ async fn join_piece(temp: &Path, name: &str, p: &PartPiece) -> Result<()> {
     let mut src = tokio::fs::File::open(&body).await?;
     tokio::io::copy(&mut src, &mut out).await?;
     out.flush().await?;
-    drop(src);
+    drop((src, out));
+    if prism_engine::nothing_lost(&temp.join(name)).is_err() {
+        return Err(no_room());
+    }
     let _ = tokio::fs::remove_file(&body).await;
     Ok(())
 }
@@ -1867,7 +2521,7 @@ impl TorrentJob {
         let core = core.clone();
         let item = item.clone();
         tokio::spawn(async move {
-            let result = j.run(&core, &item).await;
+            let result = caught(j.run(&core, &item)).await;
             let result = match result {
                 Ok(Some((path, size))) => JobResult::Completed { path, size },
                 Ok(None) => JobResult::Paused { resume: None },
@@ -1931,6 +2585,7 @@ impl TorrentJob {
                     }
                     _ => format!("{} peers", p.peers),
                 }),
+                next_try_at: None,
                 fraction: None,
             },
             None => Progress {
@@ -1942,6 +2597,33 @@ impl TorrentJob {
                 ..Default::default()
             },
         }
+    }
+
+    /// The storage is full, and it is one that loses bytes without a word: pieces that were right
+    /// when they came may have holes now, and the session would believe the list it keeps of them.
+    /// Out of the session, all of them are read and checked when the download goes on.
+    async fn check_again(
+        &self,
+        core: &Core,
+        engine: &prism_torrent::TorrentEngine,
+        hash: &str,
+        item: &DownloadItem,
+    ) -> anyhow::Error {
+        if engine.is_managed(hash)
+            && let Err(e) = engine.remove(hash, false).await
+        {
+            tracing::warn!(id = %item.id, "the torrent stays in the session: {e:#}");
+        }
+        *self.hash.lock() = None;
+        let now = core.item(&item.id);
+        let files = torrent_item_files(now.as_ref().unwrap_or(item)).unwrap_or_default();
+        let read = move || {
+            files
+                .iter()
+                .for_each(|f| prism_engine::read_from_the_disk(f))
+        };
+        let _ = tokio::task::spawn_blocking(read).await;
+        no_room()
     }
 
     /// Returns `Ok(Some(..))` when finished, `Ok(None)` when paused by the user.
@@ -1956,11 +2638,20 @@ impl TorrentJob {
             .lock()
             .clone()
             .filter(|h| own.as_ref().is_none_or(|o| o.eq_ignore_ascii_case(h)));
+        for hash in existing.iter().chain(&own) {
+            core.end_seeds_of(hash).await;
+        }
         // The files the torrent downloads, as far as this job knows (`None`: not known, as
         // after a resume). A choice saved since (#314) is applied once the torrent runs.
         let mut applied: Option<Option<Vec<usize>>> = None;
+        let mut space = None;
         let hash = match existing.filter(|h| engine.is_managed(h)) {
             Some(h) => {
+                if let Some(meta) = engine.meta(&h) {
+                    let only = only_files(&spec);
+                    let needed = torrent_space_needed(item, &meta, only.as_deref());
+                    space = take_space(core, &item.save_dir, needed)?;
+                }
                 engine.resume(&h).await?;
                 h
             }
@@ -1972,6 +2663,9 @@ impl TorrentJob {
                     r = engine.layout(&source) => r?,
                     _ = self.stop.cancelled() => return Ok(None),
                 };
+                core.end_seeds_of(&meta.info_hash).await;
+                let needed = torrent_space_needed(item, &meta, only.as_deref());
+                space = take_space(core, &item.save_dir, needed)?;
                 // In the session already though this row didn't know it: it is paused, with the
                 // files it was added with (#427). With no other row using it, it is this one's.
                 let left = engine.is_managed(&meta.info_hash)
@@ -1980,28 +2674,18 @@ impl TorrentJob {
                     let _ = engine.remove(&meta.info_hash, false).await;
                 }
                 applied = Some(only.clone());
-                let flat = core.place_torrent(&item.id, &meta);
-                let mut made = placeholder_files(item);
-                if let Some(only) = &only {
-                    made.extend(prism_torrent::unpicked_new_files(
-                        &item.save_dir,
-                        &meta,
-                        only,
-                        flat,
-                    ));
-                    made.sort_unstable();
-                    made.dedup();
-                }
-                core.with_item(&item.id, |i| {
-                    if let Some(obj) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
-                        if !made.is_empty() {
-                            obj.insert("placeholders".into(), serde_json::json!(made));
-                        }
-                        if matches!(source, prism_torrent::TorrentSource::Url(_)) {
-                            obj.insert("layout".into(), serde_json::json!(meta));
-                        }
-                    }
-                });
+                // Its first time here: nothing with the names of its files is its own yet. The
+                // session would cut such a file and write over it.
+                let taken = if torrent_began(item) {
+                    None
+                } else {
+                    let (dir, only) = (&item.save_dir, only.as_deref());
+                    engine
+                        .somebody_elses(&source, &meta, dir, only, &[], false)
+                        .await
+                };
+                let flat = core.place_torrent(&item.id, &meta, taken)?;
+                note_torrent_files(core, item, &source, &meta, only.as_deref(), flat);
                 let h = tokio::select! {
                     r = engine.add_to(&source, &item.save_dir, only, false, flat) => r?,
                     _ = self.stop.cancelled() => return Ok(None),
@@ -2015,11 +2699,25 @@ impl TorrentJob {
             }
         };
         *self.hash.lock() = Some(hash.clone());
+        // What it still has to write, for the other downloads of a phone.
+        let missing = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+        if let Some((space, needed)) = space.as_ref().zip(item.size) {
+            let missing = missing.clone();
+            space.track(move || {
+                let left = missing.load(std::sync::atomic::Ordering::Relaxed);
+                left.min(needed)
+            });
+        }
         let started = Instant::now();
         let mut stall = prism_torrent::StallWatch::new(started);
         let mut files_checked = started;
         loop {
             if let Some(p) = engine.progress(&hash) {
+                if p.state != prism_torrent::TorrentState::Initializing
+                    && prism_engine::nothing_lost(&item.save_dir).is_err()
+                {
+                    return Err(self.check_again(core, &engine, &hash, item).await);
+                }
                 if matches!(
                     p.state,
                     prism_torrent::TorrentState::Downloading | prism_torrent::TorrentState::Seeding
@@ -2064,26 +2762,15 @@ impl TorrentJob {
                             p.name.as_deref().unwrap_or(&item.file_name),
                         )),
                     };
-                    // Personal use: stop seeding once complete. The torrent leaves the session
-                    // (its files stay): only pausing it kept the files open, and the session
-                    // loaded it again at the next start and brought deleted files back (#82).
-                    let meta = engine.meta(&hash);
-                    if engine.remove(&hash, false).await.is_err() {
-                        let _ = engine.pause(&hash).await;
-                    } else if let (Some(meta), Some(now)) = (meta, core.item(&item.id))
-                        && !core.torrent_in_use(&hash, &item.id)
-                    {
-                        // Files nobody asked for: empty, or with a bit of a neighbour's data (#427).
-                        let picked = now.request.as_ref().and_then(only_files);
-                        let mut made = placeholder_files(&now);
-                        made.retain(|f| picked.as_ref().is_some_and(|p| !p.contains(f)));
-                        if !made.is_empty() {
-                            prism_torrent::delete_files(
-                                &item.save_dir,
-                                &meta,
-                                &made,
-                                torrent_flat(&now),
-                            );
+                    // Uploading ends with the download, unless the user wants it to go on
+                    // (`Core::after_torrent`). The torrent leaves the session (its files stay):
+                    // only pausing it kept the files open, and the session loaded it again at
+                    // the next start and brought deleted files back (#82).
+                    if !core.seeds_finished() {
+                        core.leave_session(&engine, &hash, &item.id).await;
+                        // Its last pieces reached the drive only now.
+                        if prism_engine::nothing_lost(&item.save_dir).is_err() {
+                            return Err(self.check_again(core, &engine, &hash, item).await);
                         }
                     }
                     *self.hash.lock() = None;
@@ -2097,6 +2784,12 @@ impl TorrentJob {
                     if let Err(e) = engine.restart(&hash).await {
                         tracing::warn!(id = %item.id, "could not restart a stalled torrent: {e:#}");
                     }
+                }
+                if p.state != prism_torrent::TorrentState::Initializing {
+                    missing.store(
+                        p.total.saturating_sub(p.downloaded),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                 }
                 *self.last.lock() = Some(p);
             } else if started.elapsed() > Duration::from_secs(5)
@@ -2131,11 +2824,11 @@ const PROBE_CACHE_MAX: usize = 16;
 /// Keeps a page's probe for reuse, dropping expired ones and, past [`PROBE_CACHE_MAX`], the
 /// oldest.
 pub(crate) fn remember_probe(
-    probes: &mut HashMap<String, (std::time::Instant, serde_json::Value)>,
+    probes: &mut HashMap<String, (SystemTime, serde_json::Value)>,
     page_url: &str,
     probe: serde_json::Value,
 ) {
-    probes.retain(|_, (at, _)| at.elapsed() < PROBE_KEEP);
+    probes.retain(|_, (at, _)| age(*at) < PROBE_KEEP);
     while probes.len() >= PROBE_CACHE_MAX && !probes.contains_key(page_url) {
         let Some(oldest) = probes
             .iter()
@@ -2146,15 +2839,30 @@ pub(crate) fn remember_probe(
         };
         probes.remove(&oldest);
     }
-    probes.insert(page_url.to_string(), (std::time::Instant::now(), probe));
+    probes.insert(page_url.to_string(), (SystemTime::now(), probe));
 }
 
-fn recent_probe(core: &Core, page_url: &str) -> Option<serde_json::Value> {
+/// By the clock on the wall: the other one stands still while a phone sleeps, and after a night the
+/// addresses in an answer are long dead. A clock that was set back says nothing.
+pub(crate) fn age(at: SystemTime) -> Duration {
+    at.elapsed().unwrap_or(Duration::MAX)
+}
+
+/// An answer to a question of `asked` that is still good. On a phone one about a live stream is
+/// good only for those who asked while it was on its way: a player needs to know what the stream
+/// does now.
+fn recent_probe(core: &Core, page_url: &str, asked: SystemTime) -> Option<serde_json::Value> {
     let st = core.0.state.lock();
-    st.video_probes
-        .get(page_url)
-        .filter(|(at, _)| at.elapsed() < PROBE_REUSE)
-        .map(|(_, p)| p.clone())
+    let (at, probe) = st.video_probes.get(page_url)?;
+    let live = st.conditions.reported && is_live(probe) && *at < asked;
+    (age(*at) < PROBE_REUSE && !live).then(|| probe.clone())
+}
+
+/// Whether an answer is about a stream that is live, about to be, or just over.
+fn is_live(probe: &serde_json::Value) -> bool {
+    let status = probe.get("liveStatus").and_then(|s| s.as_str());
+    probe.get("isLive").and_then(|l| l.as_bool()) == Some(true)
+        || !matches!(status, None | Some("not_live" | "was_live"))
 }
 
 /// Probe a video page for the quality picker: a recent result is reused and a probe of the
@@ -2190,7 +2898,8 @@ async fn probe_video_cached(
     page_url: &str,
     ctx: RequestContext,
 ) -> Result<serde_json::Value> {
-    if let Some(p) = recent_probe(core, page_url) {
+    let asked = SystemTime::now();
+    if let Some(p) = recent_probe(core, page_url, asked) {
         return Ok(p);
     }
     let lock = core
@@ -2202,12 +2911,16 @@ async fn probe_video_cached(
         .clone();
     let res = {
         let _same_page = lock.lock().await;
-        match recent_probe(core, page_url) {
+        match recent_probe(core, page_url, asked) {
             Some(p) => Ok(p),
             None => {
+                let before = core.0.state.lock().probes_forgotten;
                 let res = run_probe_video(core, page_url, ctx).await;
                 if let Ok(p) = &res {
-                    remember_probe(&mut core.0.state.lock().video_probes, page_url, p.clone());
+                    let mut st = core.0.state.lock();
+                    if st.probes_forgotten == before {
+                        remember_probe(&mut st.video_probes, page_url, p.clone());
+                    }
                 }
                 res
             }
@@ -2264,6 +2977,80 @@ fn wanted_container(options: Option<&serde_json::Value>, settings: &Settings) ->
 /// page's fields (#145) and its title when there was none. The title the item was added with
 /// stays (it is what the list and the video window showed). A name typed or changed in the
 /// meantime is kept; a playlist number in front and a part's range behind stay.
+/// More videos than any site lets into one post.
+const POST_LIMIT: usize = 40;
+
+/// A post with several videos, not a list of pages.
+fn is_post(p: &prism_video::PlaylistInfo) -> bool {
+    let own = |e: &prism_video::PlaylistEntry| prism_video::post::split(&e.url).1.is_some();
+    !p.entries.is_empty() && p.entries.len() <= POST_LIMIT && p.entries.iter().all(own)
+}
+
+impl Core {
+    /// `item` was added for a post that has several videos: it goes on with the first of them and
+    /// the others come into the list next to it. Returns the first one's address and title.
+    fn split_post(
+        &self,
+        item: &DownloadItem,
+        post: &prism_video::PlaylistInfo,
+    ) -> Result<(String, Option<String>)> {
+        let many = post.entries.len() > 1;
+        let title = |i: usize| {
+            let own = post.entries[i]
+                .title
+                .clone()
+                .or_else(|| post.title.clone())?;
+            // yt-dlp numbers the videos of an ordinary page itself.
+            let place = format!(" ({})", i + 1);
+            Some(if many && !own.ends_with(&place) {
+                own + &place
+            } else {
+                own
+            })
+        };
+        let first = post.entries[0].url.clone();
+        // Written down before the others come: after a restart they must not come again.
+        self.with_item(&item.id, |i| {
+            if let Some(r) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                r.insert("pageUrl".into(), first.clone().into());
+            }
+        });
+        let settings = self.settings();
+        let spec = item.request.clone().unwrap_or_default();
+        let part = |key: &str| spec.get(key).cloned().unwrap_or_default();
+        let context = spec.get("context").filter(|c| !c.is_null()).cloned();
+        let others: Vec<NewItem> = (1..post.entries.len())
+            .map(|i| {
+                let e = &post.entries[i];
+                NewItem {
+                    save_dir: Some(item.save_dir.clone()),
+                    conflict: Some(ConflictAction::Rename),
+                    wifi_only: super::holds::wifi_only(item).then_some(true),
+                    ..self.video_item(
+                        &settings,
+                        e.url.clone(),
+                        &part("choice"),
+                        &part("options"),
+                        context.clone(),
+                        title(i),
+                        e.thumbnail.clone(),
+                        e.duration,
+                        None,
+                    )
+                }
+            })
+            .collect();
+        if !others.is_empty() {
+            let mode = item.queue_id.clone().map_or(
+                super::capture::StartMode::Now,
+                super::capture::StartMode::Queue,
+            );
+            self.add_items(others, mode)?;
+        }
+        Ok((first, title(0)))
+    }
+}
+
 fn adopt_name(
     core: &Core,
     item: &DownloadItem,
@@ -2306,13 +3093,23 @@ fn adopt_name(
         super::sanitize_name(&prism_video::template::render_name(template, fields, &ext))
     };
     // Still the name it was given: `[NN - ]<template>[ (1m23s–2m45s)]`.
-    let range = media
-        .section
-        .map(|s| s.file_suffix())
-        .filter(|r| stem.ends_with(r.as_str()))
-        .unwrap_or_default();
-    let body = &stem[..stem.len() - range.len()];
-    let Some(prefix) = body.strip_suffix(render(&known).as_str()) else {
+    let given = render(&known);
+    let parts = |stem: &str| {
+        let range = media
+            .section
+            .map(|s| s.file_suffix())
+            .filter(|r| stem.ends_with(r.as_str()))
+            .unwrap_or_default();
+        let prefix = stem[..stem.len() - range.len()].strip_suffix(given.as_str())?;
+        Some((prefix.to_string(), range))
+    };
+    // The next one without a title got a number behind it: "Video (2)".
+    let counted = || {
+        let (name, n) = stem.strip_suffix(')')?.rsplit_once(" (")?;
+        n.parse::<u32>().ok().filter(|_| untitled)?;
+        parts(name)
+    };
+    let Some((prefix, range)) = parts(&stem).or_else(counted) else {
         return item.clone();
     };
     let numbered = prefix
@@ -2347,6 +3144,12 @@ fn adopt_name(
     if name == item.file_name && !untitled {
         return item.clone();
     }
+    // Only now does the title show that another video is saved under it.
+    let name = if name == item.file_name || super::replace::overwrites(item) {
+        name
+    } else {
+        core.free_video_name(&item.save_dir, &name, &core.coming_videos(Some(&item.id)))
+    };
     core.with_item(&item.id, |i| {
         i.file_name = name.clone();
         if let Some(m) = i.media.as_mut() {
@@ -2437,6 +3240,9 @@ impl Core {
         if cfg.ffmpeg_path.is_none() {
             cfg.ffmpeg_path = self.0.ffmpeg_path.lock().clone();
         }
+        let phone = self.on_a_phone();
+        cfg.disk_reserve = phone.then_some(PHONE_RESERVE);
+        cfg.writer_rest = phone.then_some(PHONE_WRITER_REST);
         self.0.engine.update_config(cfg);
     }
 }
@@ -2444,6 +3250,29 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pieces of a part of a video are deleted only when all of it is in the joined file.
+    #[tokio::test]
+    async fn a_piece_stays_when_it_cannot_be_joined() {
+        let dir = tempfile::tempdir().unwrap();
+        let piece = PartPiece {
+            init: b"head ".to_vec(),
+            from: 0,
+            to: 3,
+            start: 0.0,
+            body: "v.piece".into(),
+        };
+        std::fs::write(dir.path().join("v.piece"), b"body").unwrap();
+        prism_engine::pretend::full(dir.path(), true);
+        let lost = join_piece(dir.path(), "v.mp4", &piece).await.unwrap_err();
+        assert!(lost.downcast_ref::<NoRoom>().is_some(), "{lost:?}");
+        assert!(dir.path().join("v.piece").exists());
+        prism_engine::pretend::full(dir.path(), false);
+        join_piece(dir.path(), "v.mp4", &piece).await.unwrap();
+        let joined = std::fs::read(dir.path().join("v.mp4")).unwrap();
+        assert_eq!(joined, b"head body");
+        assert!(!dir.path().join("v.piece").exists());
+    }
 
     #[test]
     fn the_video_window_chooses_subtitle_files_for_one_video() {
@@ -2514,7 +3343,7 @@ mod tests {
         assert_eq!(probes.len(), PROBE_CACHE_MAX);
         assert_eq!(probes["https://v/99"].1["i"], "again");
         // Expired ones go first.
-        let old = std::time::Instant::now() - PROBE_KEEP - Duration::from_secs(1);
+        let old = SystemTime::now() - PROBE_KEEP - Duration::from_secs(1);
         probes.insert("https://old".into(), (old, serde_json::Value::Null));
         remember_probe(&mut probes, "https://new", serde_json::Value::Null);
         assert!(!probes.contains_key("https://old"));
@@ -2546,6 +3375,65 @@ mod tests {
         assert_eq!(pick(720), "b");
         assert_eq!(pick(480), "c");
         assert_eq!(pick(360), "d");
+    }
+
+    #[tokio::test]
+    async fn a_job_that_panics_ends_with_an_error() {
+        assert_eq!(caught(async { Ok(1) }).await.unwrap(), 1);
+        let bug = async {
+            tokio::task::yield_now().await;
+            let odd = "odd".parse::<u8>();
+            Ok(odd.expect("a number"))
+        };
+        assert_eq!(caught(bug).await.unwrap_err().to_string(), CRASHED);
+    }
+
+    /// The sizes in a .torrent can be anything.
+    #[test]
+    fn nonsense_sizes_of_a_torrent_do_not_add_up_to_a_small_one() {
+        let file = |index, size| prism_torrent::TorrentFile {
+            index,
+            path: format!("{index}.bin"),
+            size,
+        };
+        let meta = prism_torrent::TorrentMeta {
+            info_hash: "00".repeat(20),
+            name: "t".into(),
+            total_size: 2,
+            files: vec![file(0, u64::MAX), file(1, 3)],
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let item = DownloadItem {
+            save_dir: dir.path().to_path_buf(),
+            ..Default::default()
+        };
+        assert_eq!(torrent_space_needed(&item, &meta, None), u64::MAX);
+        assert_eq!(torrent_space_needed(&item, &meta, Some(&[1])), 3);
+    }
+
+    /// A download starts over only when its data is really gone.
+    #[cfg(unix)]
+    #[test]
+    fn data_that_cannot_be_read_now_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = |part: &str| -> ResumeState {
+            serde_json::from_value(serde_json::json!({
+                "version": prism_engine::RESUME_STATE_VERSION,
+                "kind": "http",
+                "url": "http://site.example/a",
+                "part_path": dir.path().join(part),
+                "final_path": dir.path().join("a"),
+                "total_size": 10,
+                "resumable": true,
+                "segments": [{"start": 0, "pos": 5, "end": 10}],
+            }))
+            .unwrap()
+        };
+        assert!(data_is_gone(&state("missing.prismpart")));
+        // It leads only to itself: the system can't say what is there.
+        let odd = dir.path().join("odd.prismpart");
+        std::os::unix::fs::symlink(&odd, &odd).unwrap();
+        assert!(!data_is_gone(&state("odd.prismpart")));
     }
 
     #[test]
@@ -2734,6 +3622,28 @@ mod tests {
             proxy_for(&s, &url("http://nas.lan/a.zip")),
             ProxyConfig::System
         );
+    }
+
+    /// yt-dlp asks SponsorBlock before the download: the row said "Processing" with nothing there.
+    #[test]
+    fn a_video_is_processed_only_after_it_is_downloaded() {
+        let mut state = VideoState {
+            status: Status::Connecting,
+            ..Default::default()
+        };
+        let mut after = |stage| {
+            state.follow(&YtProgress {
+                stage,
+                ..Default::default()
+            });
+            state.status
+        };
+        assert_eq!(after(Stage::SponsorBlock), Status::Connecting);
+        assert_eq!(after(Stage::EmbeddingThumbnail), Status::Connecting);
+        assert_eq!(after(Stage::Downloading), Status::Downloading);
+        assert_eq!(after(Stage::SponsorBlock), Status::Processing);
+        assert_eq!(after(Stage::Merging), Status::Processing);
+        assert_eq!(state.detail.as_deref(), Some("Merging video and audio"));
     }
 
     #[test]

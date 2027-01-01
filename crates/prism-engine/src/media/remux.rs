@@ -25,8 +25,33 @@ fn command(ffmpeg: &Path) -> tokio::process::Command {
     cmd
 }
 
+/// Runs ffmpeg to its end: a program, or the one inside the app (see [`crate::toolhost`]).
+async fn output<S: AsRef<std::ffi::OsStr>>(
+    ffmpeg: &Path,
+    args: impl IntoIterator<Item = S>,
+) -> std::io::Result<std::process::Output> {
+    if crate::toolhost::is_in_app(ffmpeg) {
+        let args = args
+            .into_iter()
+            .map(|a| a.as_ref().to_string_lossy().into_owned())
+            .collect();
+        return crate::toolhost::InAppRun::start(ffmpeg, args)?
+            .output()
+            .await;
+    }
+    command(ffmpeg)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .await
+}
+
 /// Whether ffmpeg can be executed.
 pub(crate) async fn available(ffmpeg: &Path) -> bool {
+    if crate::toolhost::is_in_app(ffmpeg) {
+        return true;
+    }
     command(ffmpeg)
         .arg("-version")
         .stdout(Stdio::null())
@@ -46,13 +71,7 @@ async fn knows_movie_timescale(ffmpeg: &Path) -> bool {
     if let Some(known) = KNOWN.lock().ok().and_then(|k| k.get(ffmpeg).copied()) {
         return known;
     }
-    let Ok(out) = command(ffmpeg)
-        .args(["-hide_banner", "-h", "muxer=mp4"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .await
-    else {
+    let Ok(out) = output(ffmpeg, ["-hide_banner", "-h", "muxer=mp4"]).await else {
         return false;
     };
     let known = [&out.stdout, &out.stderr]
@@ -112,11 +131,7 @@ async fn run_mux(
     out: &Path,
 ) -> Result<(), EngineError> {
     let timescale = knows_movie_timescale(ffmpeg).await;
-    let output = command(ffmpeg)
-        .args(mux_args(inputs, audio, out, timescale))
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
+    let output = output(ffmpeg, mux_args(inputs, audio, out, timescale))
         .await
         .map_err(|e| EngineError::Remux {
             message: format!("cannot run {}: {e}", ffmpeg.display()),

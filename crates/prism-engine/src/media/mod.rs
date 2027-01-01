@@ -14,7 +14,7 @@ mod remux;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,7 @@ use url::Url;
 
 use crate::backoff::Backoff;
 use crate::config::EngineConfig;
-use crate::engine::EngineInner;
+use crate::engine::{EngineInner, network_change};
 use crate::error::EngineError;
 use crate::filename::{self, part_path_for};
 use crate::http::client::{ClientSpec, base_tls_config, build_client};
@@ -36,9 +36,10 @@ use crate::progress::{
     Completed, DownloadEvent, DownloadState, ProbeInfo, SegmentStatus, SegmentView,
 };
 use crate::request::{
-    ConflictPolicy, HttpPreference, MediaKind, MediaRequest, VariantProbeRequest,
+    ConflictPolicy, HttpPreference, MediaKind, MediaRequest, VariantProbeRequest, VariantSelection,
 };
 use crate::resume::{MediaResumeState, RESUME_STATE_VERSION, ResumeKind, ResumeState};
+use crate::space::SpaceClaim;
 use crate::storage;
 
 /// Largest manifest accepted.
@@ -183,6 +184,20 @@ pub async fn list_variants(
         .collect())
 }
 
+/// Which of a manifest's variants ([`list_variants`]) a download with this selection takes.
+pub fn chosen_variant(list: &[VariantInfo], sel: VariantSelection) -> Option<&VariantInfo> {
+    let rate = |v: &&VariantInfo| v.bandwidth.unwrap_or(0);
+    match sel {
+        VariantSelection::Best => list.iter().max_by_key(rate),
+        VariantSelection::MaxHeight(h) => list
+            .iter()
+            .filter(|v| v.height.is_some_and(|x| x <= u64::from(h)))
+            .max_by_key(rate)
+            .or_else(|| list.iter().min_by_key(rate)),
+        VariantSelection::Index(i) => list.get(i),
+    }
+}
+
 /// A stream's request headers, and the address the cookies and credentials among them were
 /// given for (the stream's own link). A manifest can send the requests anywhere: to another CDN,
 /// to a key server of its choosing. Each request takes only what a browser would send there
@@ -215,6 +230,15 @@ impl StreamHeaders {
     }
 }
 
+/// Nothing came in time, or something else went wrong on the way.
+fn read_error(e: reqwest::Error) -> EngineError {
+    if e.is_timeout() {
+        EngineError::Timeout
+    } else {
+        EngineError::network(error_chain(&e))
+    }
+}
+
 /// Fetches a small text resource (manifest).
 pub(crate) async fn fetch_text(
     client: &reqwest::Client,
@@ -226,11 +250,11 @@ pub(crate) async fn fetch_text(
         .headers(headers.clone())
         .send()
         .await
-        .map_err(|e| EngineError::network(error_chain(&e)))?;
+        .map_err(read_error)?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(match status {
-            401 | 407 => EngineError::AuthRequired,
+            401 => EngineError::AuthRequired,
             s => EngineError::Http { status: s },
         });
     }
@@ -247,11 +271,7 @@ pub(crate) async fn fetch_text(
     // A chunked reply has no length to check up front: count while reading, so the limit
     // holds for it too (GHSA-vp7c-pw62-pcrw).
     let mut bytes = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| EngineError::network(error_chain(&e)))?
-    {
+    while let Some(chunk) = resp.chunk().await.map_err(read_error)? {
         if bytes.len() + chunk.len() > MAX_MANIFEST {
             return Err(too_large());
         }
@@ -399,9 +419,72 @@ fn seg_file(work_dir: &Path, global: usize) -> PathBuf {
     work_dir.join(format!("seg-{global:06}.bin"))
 }
 
+/// The stream's HTTP client. After a network change a new one is made, with no connections of the
+/// old network in it.
+struct Connection {
+    spec: ClientSpec,
+    network: Arc<tokio::sync::watch::Sender<u64>>,
+    /// The client and the network it was made for (the number of changes so far).
+    client: Mutex<(u64, reqwest::Client)>,
+}
+
+impl Connection {
+    fn new(
+        spec: ClientSpec,
+        network: Arc<tokio::sync::watch::Sender<u64>>,
+    ) -> Result<Self, EngineError> {
+        let now = *network.borrow();
+        let client = build_client(&spec)?;
+        Ok(Self {
+            spec,
+            network,
+            client: Mutex::new((now, client)),
+        })
+    }
+
+    fn client(&self) -> reqwest::Client {
+        let now = *self.network.borrow();
+        let mut held = self.client.lock().expect("media client lock");
+        if held.0 != now
+            && let Ok(client) = build_client(&self.spec)
+        {
+            *held = (now, client);
+        }
+        held.1.clone()
+    }
+}
+
+/// Bytes counted as downloaded for a segment that isn't complete yet: they are taken back when
+/// it is given up (an error, a network change), as the segment is then fetched from its start.
+struct Counted<'a> {
+    progress: &'a MediaProgress,
+    bytes: u64,
+}
+
+impl Counted<'_> {
+    fn add(&mut self, n: u64) {
+        self.bytes += n;
+        self.progress.downloaded.fetch_add(n, Ordering::Relaxed);
+    }
+
+    /// The segment is complete with `bytes` bytes: they stay counted.
+    fn keep(mut self, bytes: u64) {
+        let extra = std::mem::take(&mut self.bytes).saturating_sub(bytes);
+        self.progress.downloaded.fetch_sub(extra, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.progress
+            .downloaded
+            .fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
 /// Shared state of the segment workers.
 struct Fetch {
-    client: reqwest::Client,
+    connection: Connection,
     headers: StreamHeaders,
     plan: MediaPlan,
     progress: Arc<MediaProgress>,
@@ -411,6 +494,8 @@ struct Fetch {
     work_dir: PathBuf,
     read_timeout: Duration,
     max_retries: u32,
+    /// A segment has come in this run (see [`EngineError::first_retries`]).
+    answered: AtomicBool,
     job: Arc<JobShared>,
 }
 
@@ -421,7 +506,8 @@ impl Fetch {
             return Ok(*k);
         }
         let resp = self
-            .client
+            .connection
+            .client()
             .get(uri.clone())
             .headers(self.headers.for_url(uri))
             .send()
@@ -446,7 +532,8 @@ impl Fetch {
     /// Downloads one segment into memory (rate limited), decrypting if needed.
     async fn download(&self, seg: &MediaSegment) -> Result<Vec<u8>, EngineError> {
         let mut rb = self
-            .client
+            .connection
+            .client()
             .get(seg.url.clone())
             .headers(self.headers.for_url(&seg.url));
         if let Some((a, b)) = seg.range {
@@ -479,6 +566,10 @@ impl Fetch {
         };
         let want = seg.range.map(|(a, b)| b - a);
         let mut data = Vec::with_capacity(want.unwrap_or(1 << 20) as usize);
+        let mut counted = Counted {
+            progress: &self.progress,
+            bytes: 0,
+        };
         let mut seen = 0u64;
         loop {
             let chunk = tokio::time::timeout(self.read_timeout, resp.chunk())
@@ -498,9 +589,7 @@ impl Fetch {
             }
             if lo < hi {
                 data.extend_from_slice(&chunk[lo..hi]);
-                self.progress
-                    .downloaded
-                    .fetch_add((hi - lo) as u64, Ordering::Relaxed);
+                counted.add((hi - lo) as u64);
             }
             if want.is_some_and(|w| data.len() as u64 >= w) {
                 break;
@@ -509,22 +598,24 @@ impl Fetch {
         if let Some(w) = want
             && (data.len() as u64) < w
         {
-            // Undo the partial accounting: the segment will be fetched again.
-            self.progress
-                .downloaded
-                .fetch_sub(data.len() as u64, Ordering::Relaxed);
             return Err(EngineError::network("media segment truncated"));
         }
         if let Some(k) = &seg.key {
             let key = self.key(&k.uri).await?;
-            let before = data.len();
             data = hls::decrypt_aes128(&key, &k.iv, data)?;
-            // Account the padding removed by decryption.
-            self.progress
-                .downloaded
-                .fetch_sub((before - data.len()) as u64, Ordering::Relaxed);
         }
+        // Without the padding the decryption removed.
+        counted.keep(data.len() as u64);
         Ok(data)
+    }
+
+    /// How many times a segment is tried again after `e`.
+    fn retries(&self, e: &EngineError) -> u32 {
+        if self.answered.load(Ordering::Relaxed) {
+            self.max_retries
+        } else {
+            e.first_retries(self.max_retries)
+        }
     }
 
     async fn worker(
@@ -543,6 +634,7 @@ impl Fetch {
             self.progress.start(global);
             let mut backoff = Backoff::default();
             let mut attempt = 0u32;
+            let mut network = self.connection.network.subscribe();
             let data = loop {
                 let r = tokio::select! {
                     r = self.download(&seg) => r,
@@ -550,23 +642,25 @@ impl Fetch {
                         self.progress.finish(global, None);
                         return Ok(());
                     }
+                    // The connection died with the old network: the segment again, at once.
+                    _ = network_change(&mut network) => continue,
                 };
                 match r {
-                    Ok(d) => break d,
-                    Err(e) if e.is_transient() && attempt < self.max_retries => {
+                    Ok(d) => {
+                        self.answered.store(true, Ordering::Relaxed);
+                        break d;
+                    }
+                    Err(e) if e.is_transient() && attempt < self.retries(&e) => {
                         attempt += 1;
                         let delay = backoff.next_delay();
-                        self.job.emit(DownloadEvent::Retrying {
-                            reason: e.to_string(),
-                            attempt,
-                            delay,
-                        });
+                        let _next = self.job.tries_again(e.to_string(), attempt, delay);
                         tokio::select! {
                             _ = tokio::time::sleep(delay) => {}
                             _ = stop.cancelled() => {
                                 self.progress.finish(global, None);
                                 return Ok(());
                             }
+                            _ = network_change(&mut network) => attempt = 0,
                         }
                     }
                     Err(e) => {
@@ -594,6 +688,7 @@ fn write_segment(path: &Path, data: &[u8]) -> std::io::Result<()> {
     f.write_all(data)?;
     f.sync_data()?;
     drop(f);
+    crate::nothing_lost(&tmp)?;
     std::fs::rename(&tmp, path)
 }
 
@@ -603,7 +698,7 @@ fn concat_tracks(plan: &MediaPlan, work_dir: &Path) -> std::io::Result<Vec<PathB
     let mut out = Vec::new();
     let mut global = 0usize;
     for (t, track) in plan.tracks.iter().enumerate() {
-        let path = work_dir.join(format!("track{t}.{}", track.ext));
+        let path = track_file(work_dir, t, track.ext);
         let mut w = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&path)?);
         for _ in &track.segments {
             let mut r = std::fs::File::open(seg_file(work_dir, global))?;
@@ -612,6 +707,7 @@ fn concat_tracks(plan: &MediaPlan, work_dir: &Path) -> std::io::Result<Vec<PathB
         }
         w.flush()?;
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+        crate::nothing_lost(&path)?;
         out.push(path);
     }
     Ok(out)
@@ -704,6 +800,12 @@ async fn run_inner(
 ) -> MediaResult {
     let cfg = engine.config();
     let fail = |e: EngineError| Box::new((e, None));
+    if let Some(done) = resume.as_ref().and_then(|r| placed(r, run_started)) {
+        let mut m = job.meta();
+        m.final_path = Some(done.path.clone());
+        m.total = Some(done.size);
+        return Ok(done);
+    }
     let connections = engine.connections(req.connections);
     let spec = ClientSpec {
         proxy: req
@@ -721,7 +823,7 @@ async fn run_inner(
         tls: engine.tls().map_err(fail)?,
         pool_max_idle: connections,
     };
-    let client = build_client(&spec).map_err(fail)?;
+    let connection = Connection::new(spec, engine.network.clone()).map_err(fail)?;
     let headers = StreamHeaders::new(
         base_headers(&req.headers, req.cookies.as_deref(), req.referer.as_deref()).map_err(fail)?,
         req.url.clone(),
@@ -729,19 +831,23 @@ async fn run_inner(
 
     // Resolve the manifest.
     let own_headers = headers.for_url(&req.url);
-    let (text, manifest_url) = tokio::select! {
-        r = fetch_text(&client, &own_headers, &req.url) => r.map_err(fail)?,
-        _ = job.stop.cancelled() => return Err(Box::new((stopped(job), None))),
-    };
-    let kind = detect_kind(req.kind, &manifest_url, &text).map_err(fail)?;
-    let plan = tokio::select! {
-        r = async {
-            match kind {
-                MediaKind::Dash => dash::plan(&client, &own_headers, &manifest_url, &text, req.variant).await,
-                _ => hls::plan(&client, &headers, &manifest_url, &text, req.variant).await,
-            }
-        } => r.map_err(fail)?,
-        _ = job.stop.cancelled() => return Err(Box::new((stopped(job), None))),
+    let mut network = engine.network.subscribe();
+    let (kind, plan, manifest_url) = loop {
+        let client = connection.client();
+        break tokio::select! {
+            r = async {
+                let (text, url) = fetch_text(&client, &own_headers, &req.url).await?;
+                let kind = detect_kind(req.kind, &url, &text)?;
+                let plan = match kind {
+                    MediaKind::Dash => dash::plan(&client, &own_headers, &url, &text, req.variant).await,
+                    _ => hls::plan(&client, &headers, &url, &text, req.variant).await,
+                }?;
+                Ok((kind, plan, url))
+            } => r.map_err(fail)?,
+            _ = job.stop.cancelled() => return Err(Box::new((stopped(job), None))),
+            // Another network: ask again there.
+            _ = network_change(&mut network) => continue,
+        };
     };
     if plan.total_segments() == 0 {
         return Err(fail(EngineError::Unsupported {
@@ -801,7 +907,7 @@ async fn run_inner(
                 _ => "ts",
             };
             let name = match &req.destination.file_name {
-                Some(n) if !n.trim().is_empty() => filename::sanitize(n),
+                Some(n) if !n.trim().is_empty() => as_saved(filename::sanitize(n), ext),
                 _ => filename::sanitize(&format!("{}.{ext}", plan.name)),
             };
             std::fs::create_dir_all(&req.destination.dir)
@@ -867,7 +973,7 @@ async fn run_inner(
     limiters.push(engine.global.clone());
     let before = progress.downloaded();
     let fetch = Arc::new(Fetch {
-        client,
+        connection,
         headers,
         plan: plan.clone(),
         progress: progress.clone(),
@@ -883,6 +989,7 @@ async fn run_inner(
         work_dir: work_dir.clone(),
         read_timeout: cfg.read_timeout,
         max_retries: req.max_retries.unwrap_or(cfg.max_retries),
+        answered: AtomicBool::new(false),
         job: job.clone(),
     });
     let stop = job.stop.child_token();
@@ -892,6 +999,11 @@ async fn run_inner(
     }
     let mut meter_tick = tokio::time::interval(Duration::from_millis(250));
     let mut error: Option<EngineError> = None;
+    // Merging writes everything again, once or twice, before the segments go. A phone, where
+    // others count on the free space too, takes the room as soon as the size is about known.
+    let copies = if can_remux { 2 } else { 1 };
+    let mut unclaimed = cfg.disk_reserve.is_some();
+    let mut space = None;
     while !workers.is_empty() {
         tokio::select! {
             Some(r) = workers.join_next() => {
@@ -903,7 +1015,18 @@ async fn run_inner(
             }
             _ = meter_tick.tick() => {
                 let active = progress.lock().active.len() as u32;
-                job.update_rates(progress.downloaded(), progress.total_estimate(), active, connections as u32);
+                let total = progress.total_estimate();
+                job.update_rates(progress.downloaded(), total, active, connections as u32);
+                if let Some(total) = total.filter(|_| unclaimed) {
+                    unclaimed = false;
+                    match claim_rest(engine, &work_dir, &progress, total, copies) {
+                        Ok(claim) => space = claim,
+                        Err(e) => {
+                            error.get_or_insert(e);
+                            stop.cancel();
+                        }
+                    }
+                }
             }
         }
     }
@@ -917,20 +1040,35 @@ async fn run_inner(
 
     // Merge.
     job.set_state(DownloadState::Merging);
+    let _ = std::fs::remove_file(work_dir.join(PLACING));
+    drop(space);
+    let on_disk = progress.downloaded();
+    let _space = match cfg.disk_reserve {
+        Some(_) => engine
+            .take_space(&work_dir, on_disk.saturating_mul(copies))
+            .map_err(|e| Box::new((e, state.clone())))?,
+        None => None,
+    };
+    let _leftovers = Leftovers::of(&plan, &work_dir);
     let plan2 = plan.clone();
     let wd = work_dir.clone();
     let tracks = tokio::task::spawn_blocking(move || concat_tracks(&plan2, &wd))
         .await
         .map_err(|e| Box::new((EngineError::internal(e), state.clone())))?
-        .map_err(|e| Box::new((EngineError::from_io(&e, 0), state.clone())))?;
+        .map_err(|e| Box::new((EngineError::from_io(&e, on_disk), state.clone())))?;
     let mut warning = None;
     let mut extra_files = Vec::new();
     let output = if can_remux {
-        let tmp = part_path_for(&final_path, ".remux.mp4");
+        let tmp = work_dir.join(REMUXED);
         tokio::select! {
             r = remux::mux(&ffmpeg, &tracks, &tmp) => r.map_err(|e| Box::new((e, state.clone())))?,
             _ = job.stop.cancelled() => return Err(Box::new((stopped(job), state))),
         }
+        let (wd, merged) = (work_dir.clone(), tmp.clone());
+        tokio::task::spawn_blocking(move || note_placing(&wd, &merged))
+            .await
+            .map_err(|e| Box::new((EngineError::internal(e), state.clone())))?
+            .map_err(|e| Box::new((EngineError::from_io(&e, 0), state.clone())))?;
         place(&tmp, &final_path, req.destination.conflict)
             .await
             .map_err(|e| Box::new((e, state.clone())))?
@@ -940,6 +1078,10 @@ async fn run_inner(
         } else {
             "remuxing disabled; the stream was saved as downloaded".to_string()
         });
+        if tracks.len() == 1 {
+            note_placing(&work_dir, &tracks[0])
+                .map_err(|e| Box::new((EngineError::from_io(&e, 0), state.clone())))?;
+        }
         let main = place(&tracks[0], &final_path, req.destination.conflict)
             .await
             .map_err(|e| Box::new((e, state.clone())))?;
@@ -961,6 +1103,7 @@ async fn run_inner(
         }
         main
     };
+    storage::sync_dir_of(&output);
     let _ = std::fs::remove_dir_all(&work_dir);
     let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
     {
@@ -976,6 +1119,95 @@ async fn run_inner(
         transferred: progress.downloaded().saturating_sub(before),
         extra_files,
         warning,
+    })
+}
+
+/// Takes the room for what is left to download and for merging it.
+fn claim_rest(
+    engine: &EngineInner,
+    work_dir: &Path,
+    progress: &Arc<MediaProgress>,
+    total: u64,
+    copies: u64,
+) -> Result<Option<SpaceClaim>, EngineError> {
+    let rest = move |p: &MediaProgress, total: u64| {
+        let merging = total.saturating_mul(copies);
+        merging.saturating_add(total.saturating_sub(p.downloaded()))
+    };
+    let claim = engine.take_space(work_dir, rest(progress, total))?;
+    if let Some(claim) = &claim {
+        let progress = progress.clone();
+        claim.track(move || rest(&progress, progress.total_estimate().unwrap_or(total)));
+    }
+    Ok(claim)
+}
+
+/// What ffmpeg writes, in the work directory.
+const REMUXED: &str = "merged.mp4";
+
+fn track_file(work_dir: &Path, t: usize, ext: &str) -> PathBuf {
+    work_dir.join(format!("track{t}.{ext}"))
+}
+
+/// What merging writes next to the segments. It goes when merging fails or is stopped: a full
+/// disk would stay full, and the next try wouldn't have the room either.
+struct Leftovers(Vec<PathBuf>);
+
+impl Leftovers {
+    fn of(plan: &MediaPlan, work_dir: &Path) -> Self {
+        // The note first: without the file it tells of, it would say that it is in its place.
+        let mut files = vec![work_dir.join(PLACING), work_dir.join(REMUXED)];
+        for (t, track) in plan.tracks.iter().enumerate() {
+            files.push(track_file(work_dir, t, track.ext));
+        }
+        Self(files)
+    }
+}
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        for file in &self.0 {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// In the work directory while the finished file is moved to its place: which file, and how long.
+const PLACING: &str = "placing";
+
+/// Puts the finished `file` on the disk for good (ffmpeg doesn't) and notes that it is about to
+/// be moved to its place.
+fn note_placing(work_dir: &Path, file: &Path) -> std::io::Result<()> {
+    let f = std::fs::File::open(file)?;
+    storage::sync(&f, file)?;
+    crate::nothing_lost(file)?;
+    let size = f.metadata()?.len();
+    write_segment(
+        &work_dir.join(PLACING),
+        format!("{size}\n{}", file.display()).as_bytes(),
+    )
+}
+
+/// The app was killed after the finished file got its place and before anybody was told: it is
+/// done, and downloading or merging again would leave a second copy next to it.
+fn placed(state: &ResumeState, run_started: Instant) -> Option<Completed> {
+    let work_dir = &state.media.as_ref()?.work_dir;
+    let note = std::fs::read_to_string(work_dir.join(PLACING)).ok()?;
+    let (size, source) = note.split_once('\n')?;
+    let size: u64 = size.parse().ok()?;
+    let there = std::fs::metadata(&state.final_path).ok()?;
+    if Path::new(source).exists() || !there.is_file() || there.len() != size {
+        return None;
+    }
+    let _ = std::fs::remove_dir_all(work_dir);
+    Some(Completed {
+        path: state.final_path.clone(),
+        size,
+        checksum_ok: None,
+        elapsed: run_started.elapsed(),
+        transferred: 0,
+        extra_files: Vec::new(),
+        warning: None,
     })
 }
 
@@ -1031,9 +1263,9 @@ fn place_now(from: &Path, to: &Path, conflict: ConflictPolicy) -> Result<PathBuf
         message: format!("cannot move {}: {e}", from.display()),
     };
     match conflict {
-        ConflictPolicy::Overwrite => storage::when_free(|| storage::rename_replace(from, to))
-            .map(|_| to.to_path_buf())
-            .map_err(io),
+        ConflictPolicy::Overwrite => {
+            storage::when_free(|| storage::rename_over(from, to)).map_err(io)
+        }
         ConflictPolicy::Fail => {
             if storage::when_free(|| storage::rename_no_replace(from, to)).map_err(io)? {
                 Ok(to.to_path_buf())
@@ -1043,27 +1275,22 @@ fn place_now(from: &Path, to: &Path, conflict: ConflictPolicy) -> Result<PathBuf
                 })
             }
         }
-        ConflictPolicy::Rename => {
-            let name = to
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            for n in 0..10_000u32 {
-                let candidate = if n == 0 {
-                    to.to_path_buf()
-                } else {
-                    to.with_file_name(filename::numbered_name(&name, n))
-                };
-                if storage::when_free(|| storage::rename_no_replace(from, &candidate))
-                    .map_err(io)?
-                {
-                    return Ok(candidate);
-                }
-            }
-            Err(EngineError::FileExists {
+        ConflictPolicy::Rename => storage::when_free(|| storage::rename_numbered(from, to))
+            .map_err(io)?
+            .ok_or_else(|| EngineError::FileExists {
                 path: to.to_path_buf(),
-            })
+            }),
+    }
+}
+
+/// The name asked for, with the ending of what is saved: without ffmpeg a stream stays an MPEG-TS
+/// file, and `.mp4` would be wrong about it.
+fn as_saved(name: String, ext: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, old)) if ext == "ts" && old.eq_ignore_ascii_case("mp4") => {
+            format!("{stem}.ts")
         }
+        _ => name,
     }
 }
 

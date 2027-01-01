@@ -1,0 +1,15 @@
+{
+  "Add a subtitle file": "Añadir un archivo de subtítulos",
+  "In the video": "En el video",
+  "Large": "Grande",
+  "Medium": "Medio",
+  "Small": "Pequeño",
+  "The proxy from Settings can't be used here.": "El proxy de Ajustes no se puede usar aquí.",
+  "The video stopped loading. Check the connection and try again.": "El video dejó de cargarse. Revisa la conexión y vuelve a intentarlo.",
+  "Turn the sound on": "Activar el sonido",
+  "Up next": "A continuación",
+  "You can leave it. The new file will be in Files.": "Puedes salir. El archivo nuevo estará en Archivos.",
+  "iPhone and iPad can't play {format} files. Prism can convert it, or another app may open it.": "El iPhone y el iPad no pueden reproducir archivos {format}. Prism puede convertir este archivo, o quizá otra app pueda abrirlo.",
+  "{time} of {total}": "{time} de {total}",
+  "The video couldn't be played.": "No se pudo reproducir el video."
+}

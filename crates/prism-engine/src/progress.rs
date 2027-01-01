@@ -1,7 +1,7 @@
 //! Observation types: progress snapshots, events and the completion record.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -101,6 +101,13 @@ pub struct ProgressSnapshot {
     pub final_url: Option<Url>,
     /// Time since the job started.
     pub elapsed: Duration,
+    /// How long nothing has come since a try failed and it is being tried again: no answer to the
+    /// first request, or no byte more. `None` while it goes well.
+    #[serde(default)]
+    pub waiting: Option<Duration>,
+    /// When it is tried again. Only while nothing is being tried: every connection waits.
+    #[serde(default)]
+    pub next_try: Option<SystemTime>,
     /// Segments, sorted by start.
     pub segments: Vec<SegmentView>,
 }

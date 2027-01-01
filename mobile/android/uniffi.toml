@@ -1,0 +1,7 @@
+# How UniFFI writes the Kotlin side of crates/prism-mobile (see mobile/tools/core-android.sh).
+[crates.prism_mobile.bindings.kotlin]
+package_name = "app.prism.mobile.core.ffi"
+cdylib_name = "prism_mobile"
+android = true
+kotlin_target_version = "2.4.21"
+generate_immutable_records = true

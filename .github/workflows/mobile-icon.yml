@@ -1,0 +1,44 @@
+name: iPhone and iPad icon
+
+# Light, dark and tinted icons work only from Apple's compiled catalog, and only Apple's actool
+# makes it. This takes about a minute on a Mac and runs only when the icon changes; the result is
+# kept in git (mobile/ios/Resources/AppIcon/Assets.car), so building the app needs no Mac.
+on:
+  push:
+    branches: [main, mobile-app]
+    paths: ["mobile/ios/AppIcon.xcassets/**", ".github/workflows/mobile-icon.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  icon:
+    name: Icon catalog
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/ios/AppIcon.xcassets
+      - name: Compile
+        run: |
+          mkdir out
+          xcrun actool mobile/ios/AppIcon.xcassets --compile out --platform iphoneos \
+            --minimum-deployment-target 17.0 --target-device iphone --target-device ipad \
+            --app-icon AppIcon --output-partial-info-plist out/partial.plist \
+            --output-format human-readable-text --warnings --errors --notices
+          xcrun assetutil --info out/Assets.car > out/assets.json
+          plutil -p out/partial.plist
+          ls -l out
+      - name: All three are in it
+        run: |
+          grep -q UIAppearanceDark out/assets.json
+          grep -q ISAppearanceTintable out/assets.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: icon
+          path: out
+          retention-days: 7

@@ -1,0 +1,2696 @@
+diff --git a/fftools/cmdutils.c b/fftools/cmdutils.c
+index 116988e..41ccf81 100644
+--- a/fftools/cmdutils.c
++++ b/fftools/cmdutils.c
+@@ -51,18 +51,12 @@
+ #include "compat/w32dlfcn.h"
+ #endif
+ 
+-AVDictionary *sws_dict;
+-AVDictionary *swr_opts;
+-AVDictionary *format_opts, *codec_opts;
+-
+-int hide_banner = 0;
+-
+ void uninit_opts(void)
+ {
+-    av_dict_free(&swr_opts);
+-    av_dict_free(&sws_dict);
+-    av_dict_free(&format_opts);
+-    av_dict_free(&codec_opts);
++    av_dict_free(&G_swr_opts);
++    av_dict_free(&G_sws_dict);
++    av_dict_free(&G_format_opts);
++    av_dict_free(&G_codec_opts);
+ }
+ 
+ void log_callback_help(void *ptr, int level, const char *fmt, va_list vl)
+@@ -241,7 +235,8 @@ static int write_option(void *optctx, const OptionDef *po, const char *opt,
+     /* new-style options contain an offset into optctx, old-style address of
+      * a global var*/
+     void *dst = po->flags & OPT_FLAG_OFFSET ?
+-                (uint8_t *)optctx + po->u.off : po->u.dst_ptr;
++                (uint8_t *)optctx + po->u.off :
++                po->type == OPT_TYPE_FUNC ? NULL : prism_option_target(po->u.dst_ptr);
+     char *arg_allocated = NULL;
+ 
+     enum OptionType so_type = po->type;
+@@ -511,30 +506,6 @@ int locate_option(int argc, char **argv, const OptionDef *options,
+     return 0;
+ }
+ 
+-static void dump_argument(FILE *report_file, const char *a)
+-{
+-    const unsigned char *p;
+-
+-    for (p = a; *p; p++)
+-        if (!((*p >= '+' && *p <= ':') || (*p >= '@' && *p <= 'Z') ||
+-              *p == '_' || (*p >= 'a' && *p <= 'z')))
+-            break;
+-    if (!*p) {
+-        fputs(a, report_file);
+-        return;
+-    }
+-    fputc('"', report_file);
+-    for (p = a; *p; p++) {
+-        if (*p == '\\' || *p == '"' || *p == '$' || *p == '`')
+-            fprintf(report_file, "\\%c", *p);
+-        else if (*p < ' ' || *p > '~')
+-            fprintf(report_file, "\\x%02x", *p);
+-        else
+-            fputc(*p, report_file);
+-    }
+-    fputc('"', report_file);
+-}
+-
+ static void check_options(const OptionDef *po)
+ {
+     while (po->name) {
+@@ -554,7 +525,6 @@ static void check_options(const OptionDef *po)
+ void parse_loglevel(int argc, char **argv, const OptionDef *options)
+ {
+     int idx;
+-    char *env;
+ 
+     check_options(options);
+ 
+@@ -563,22 +533,6 @@ void parse_loglevel(int argc, char **argv, const OptionDef *options)
+         idx = locate_option(argc, argv, options, "v");
+     if (idx && argv[idx + 1])
+         opt_loglevel(NULL, "loglevel", argv[idx + 1]);
+-    idx = locate_option(argc, argv, options, "report");
+-    env = getenv_utf8("FFREPORT");
+-    if (env || idx) {
+-        FILE *report_file = NULL;
+-        init_report(env, &report_file);
+-        if (report_file) {
+-            int i;
+-            fprintf(report_file, "Command line:\n");
+-            for (i = 0; i < argc; i++) {
+-                dump_argument(report_file, argv[i]);
+-                fputc(i < argc - 1 ? ' ' : '\n', report_file);
+-            }
+-            fflush(report_file);
+-        }
+-    }
+-    freeenv_utf8(env);
+     idx = locate_option(argc, argv, options, "hide_banner");
+     if (idx)
+         hide_banner = 1;
+@@ -619,12 +573,12 @@ int opt_default(void *optctx, const char *opt, const char *arg)
+                          AV_OPT_SEARCH_CHILDREN | AV_OPT_SEARCH_FAKE_OBJ)) ||
+         ((opt[0] == 'v' || opt[0] == 'a' || opt[0] == 's') &&
+          (o = opt_find(&cc, opt + 1, NULL, 0, AV_OPT_SEARCH_FAKE_OBJ)))) {
+-        av_dict_set(&codec_opts, opt, arg, FLAGS);
++        av_dict_set(&G_codec_opts, opt, arg, FLAGS);
+         consumed = 1;
+     }
+     if ((o = opt_find(&fc, opt, NULL, 0,
+                          AV_OPT_SEARCH_CHILDREN | AV_OPT_SEARCH_FAKE_OBJ))) {
+-        av_dict_set(&format_opts, opt, arg, FLAGS);
++        av_dict_set(&G_format_opts, opt, arg, FLAGS);
+         if (consumed)
+             av_log(NULL, AV_LOG_VERBOSE, "Routing option %s to both codec and muxer layer\n", opt);
+         consumed = 1;
+@@ -638,7 +592,7 @@ int opt_default(void *optctx, const char *opt, const char *arg)
+             av_log(NULL, AV_LOG_ERROR, "Directly using swscale dimensions/format options is not supported, please use the -s or -pix_fmt options\n");
+             return AVERROR(EINVAL);
+         }
+-        av_dict_set(&sws_dict, opt, arg, FLAGS);
++        av_dict_set(&G_sws_dict, opt, arg, FLAGS);
+ 
+         consumed = 1;
+     }
+@@ -651,7 +605,7 @@ int opt_default(void *optctx, const char *opt, const char *arg)
+ #if CONFIG_SWRESAMPLE
+     if (!consumed && (o=opt_find(&swr_class, opt, NULL, 0,
+                                     AV_OPT_SEARCH_CHILDREN | AV_OPT_SEARCH_FAKE_OBJ))) {
+-        av_dict_set(&swr_opts, opt, arg, FLAGS);
++        av_dict_set(&G_swr_opts, opt, arg, FLAGS);
+         consumed = 1;
+     }
+ #endif
+@@ -702,15 +656,15 @@ static int finish_group(OptionParseContext *octx, int group_idx,
+     *g             = octx->cur_group;
+     g->arg         = arg;
+     g->group_def   = l->group_def;
+-    g->sws_dict    = sws_dict;
+-    g->swr_opts    = swr_opts;
+-    g->codec_opts  = codec_opts;
+-    g->format_opts = format_opts;
++    g->sws_dict    = G_sws_dict;
++    g->swr_opts    = G_swr_opts;
++    g->codec_opts  = G_codec_opts;
++    g->format_opts = G_format_opts;
+ 
+-    codec_opts  = NULL;
+-    format_opts = NULL;
+-    sws_dict    = NULL;
+-    swr_opts    = NULL;
++    G_codec_opts  = NULL;
++    G_format_opts = NULL;
++    G_sws_dict    = NULL;
++    G_swr_opts    = NULL;
+ 
+     memset(&octx->cur_group, 0, sizeof(octx->cur_group));
+ 
+@@ -899,7 +853,7 @@ do {                                                                           \
+         return AVERROR_OPTION_NOT_FOUND;
+     }
+ 
+-    if (octx->cur_group.nb_opts || codec_opts || format_opts)
++    if (octx->cur_group.nb_opts || G_codec_opts || G_format_opts)
+         av_log(NULL, AV_LOG_WARNING, "Trailing option(s) found in the "
+                "command: may be ignored.\n");
+ 
+@@ -910,13 +864,7 @@ do {                                                                           \
+ 
+ int read_yesno(void)
+ {
+-    int c = getchar();
+-    int yesno = (av_toupper(c) == 'Y');
+-
+-    while (c != '\n' && c != EOF)
+-        c = getchar();
+-
+-    return yesno;
++    return 0;
+ }
+ 
+ FILE *get_preset_file(char *filename, size_t filename_size,
+diff --git a/fftools/cmdutils.h b/fftools/cmdutils.h
+index 85b468f..59e6d15 100644
+--- a/fftools/cmdutils.h
++++ b/fftools/cmdutils.h
+@@ -34,20 +34,7 @@
+ #undef main /* We don't want SDL to override our main() */
+ #endif
+ 
+-/**
+- * program name, defined by the program for show_version().
+- */
+-extern const char program_name[];
+-
+-/**
+- * program birth year, defined by the program for show_banner()
+- */
+-extern const int program_birth_year;
+-
+-extern AVDictionary *sws_dict;
+-extern AVDictionary *swr_opts;
+-extern AVDictionary *format_opts, *codec_opts;
+-extern int hide_banner;
++#include "inprocess.h"
+ 
+ /**
+  * Initialize dynamic library loading
+diff --git a/fftools/ffmpeg.c b/fftools/ffmpeg.c
+index 186b549..855b66a 100644
+--- a/fftools/ffmpeg.c
++++ b/fftools/ffmpeg.c
+@@ -55,19 +55,6 @@
+ #include <windows.h>
+ #endif
+ 
+-#if HAVE_SYS_SELECT_H
+-#include <sys/select.h>
+-#endif
+-
+-#if HAVE_TERMIOS_H
+-#include <fcntl.h>
+-#include <sys/ioctl.h>
+-#include <sys/time.h>
+-#include <termios.h>
+-#elif HAVE_KBHIT
+-#include <conio.h>
+-#endif
+-
+ #include "libavutil/bprint.h"
+ #include "libavutil/dict.h"
+ #include "libavutil/mem.h"
+@@ -84,256 +71,37 @@
+ #include "ffmpeg.h"
+ #include "ffmpeg_sched.h"
+ #include "ffmpeg_utils.h"
+-#include "graph/graphprint.h"
+-
+-const char program_name[] = "ffmpeg";
+-const int program_birth_year = 2000;
+-
+-FILE *vstats_file;
+-
+-typedef struct BenchmarkTimeStamps {
+-    int64_t real_usec;
+-    int64_t user_usec;
+-    int64_t sys_usec;
+-} BenchmarkTimeStamps;
+ 
+ static BenchmarkTimeStamps get_benchmark_time_stamps(void);
+ static int64_t getmaxrss(void);
+ 
+-atomic_uint nb_output_dumped = 0;
+-
+-static BenchmarkTimeStamps current_time;
+-AVIOContext *progress_avio = NULL;
+-
+-InputFile   **input_files   = NULL;
+-int        nb_input_files   = 0;
+-
+-OutputFile   **output_files   = NULL;
+-int         nb_output_files   = 0;
+-
+-FilterGraph **filtergraphs;
+-int        nb_filtergraphs;
+-
+-Decoder     **decoders;
+-int        nb_decoders;
+-
+-#if HAVE_TERMIOS_H
+-
+-/* init terminal so that we can grab keys */
+-static struct termios oldtty;
+-static int restore_tty;
+-#endif
+-
+-static void term_exit_sigsafe(void)
+-{
+-#if HAVE_TERMIOS_H
+-    if(restore_tty)
+-        tcsetattr (0, TCSANOW, &oldtty);
+-#endif
+-}
+-
++/* There is no terminal and there are no signals: a run ends when its caller says so. */
+ void term_exit(void)
+ {
+-    av_log(NULL, AV_LOG_QUIET, "%s", "");
+-    term_exit_sigsafe();
+ }
+ 
+-static volatile int received_sigterm = 0;
+-static volatile int received_nb_signals = 0;
+-static atomic_int transcode_init_done = 0;
+-static volatile int ffmpeg_exited = 0;
+-static int64_t copy_ts_first_pts = AV_NOPTS_VALUE;
+-
+-static void
+-sigterm_handler(int sig)
+-{
+-    int ret;
+-    received_sigterm = sig;
+-    received_nb_signals++;
+-    term_exit_sigsafe();
+-    if(received_nb_signals > 3) {
+-        ret = write(2/*STDERR_FILENO*/, "Received > 3 system signals, hard exiting\n",
+-                    strlen("Received > 3 system signals, hard exiting\n"));
+-        if (ret < 0) { /* Do nothing */ };
+-        exit(123);
+-    }
+-}
+-
+-#if HAVE_SETCONSOLECTRLHANDLER
+-static BOOL WINAPI CtrlHandler(DWORD fdwCtrlType)
+-{
+-    av_log(NULL, AV_LOG_DEBUG, "\nReceived windows signal %ld\n", fdwCtrlType);
+-
+-    switch (fdwCtrlType)
+-    {
+-    case CTRL_C_EVENT:
+-    case CTRL_BREAK_EVENT:
+-        sigterm_handler(SIGINT);
+-        return TRUE;
+-
+-    case CTRL_CLOSE_EVENT:
+-    case CTRL_LOGOFF_EVENT:
+-    case CTRL_SHUTDOWN_EVENT:
+-        sigterm_handler(SIGTERM);
+-        /* Basically, with these 3 events, when we return from this method the
+-           process is hard terminated, so stall as long as we need to
+-           to try and let the main thread(s) clean up and gracefully terminate
+-           (we have at most 5 seconds, but should be done far before that). */
+-        while (!ffmpeg_exited) {
+-            Sleep(0);
+-        }
+-        return TRUE;
+-
+-    default:
+-        av_log(NULL, AV_LOG_ERROR, "Received unknown windows signal %ld\n", fdwCtrlType);
+-        return FALSE;
+-    }
+-}
+-#endif
+-
+-#ifdef __linux__
+-#define SIGNAL(sig, func)               \
+-    do {                                \
+-        action.sa_handler = func;       \
+-        sigaction(sig, &action, NULL);  \
+-    } while (0)
+-#else
+-#define SIGNAL(sig, func) \
+-    signal(sig, func)
+-#endif
+-
+ void term_init(void)
+ {
+-#if defined __linux__
+-    struct sigaction action = {0};
+-    action.sa_handler = sigterm_handler;
+-
+-    /* block other interrupts while processing this one */
+-    sigfillset(&action.sa_mask);
+-
+-    /* restart interruptible functions (i.e. don't fail with EINTR)  */
+-    action.sa_flags = SA_RESTART;
+-#endif
+-
+-#if HAVE_TERMIOS_H
+-    /* A closed fd 0 is later reused by the first opened input file. read_key()
+-     * would then read from that input instead of the terminal and corrupt the
+-     * stream, so disable interaction when fd 0 is not an open descriptor.
+-     */
+-    if (stdin_interaction && fcntl(0, F_GETFD) == -1) {
+-        av_log(NULL, AV_LOG_WARNING,
+-               "fd 0 is not an open file descriptor, stdin interaction disabled\n");
+-        stdin_interaction = 0;
+-    }
+-
+-    if (stdin_interaction) {
+-        struct termios tty;
+-        if (tcgetattr (0, &tty) == 0) {
+-            oldtty = tty;
+-            restore_tty = 1;
+-
+-            tty.c_iflag &= ~(IGNBRK|BRKINT|PARMRK|ISTRIP
+-                             |INLCR|IGNCR|ICRNL|IXON);
+-            tty.c_oflag |= OPOST;
+-            tty.c_lflag &= ~(ECHO|ECHONL|ICANON|IEXTEN);
+-            tty.c_cflag &= ~(CSIZE|PARENB);
+-            tty.c_cflag |= CS8;
+-            tty.c_cc[VMIN] = 1;
+-            tty.c_cc[VTIME] = 0;
+-
+-            tcsetattr (0, TCSANOW, &tty);
+-        }
+-        SIGNAL(SIGQUIT, sigterm_handler); /* Quit (POSIX).  */
+-    }
+-#endif
+-
+-    SIGNAL(SIGINT , sigterm_handler); /* Interrupt (ANSI).    */
+-    SIGNAL(SIGTERM, sigterm_handler); /* Termination (ANSI).  */
+-#ifdef SIGXCPU
+-    SIGNAL(SIGXCPU, sigterm_handler);
+-#endif
+-#ifdef SIGPIPE
+-    signal(SIGPIPE, SIG_IGN); /* Broken pipe (POSIX). */
+-#endif
+-#if HAVE_SETCONSOLECTRLHANDLER
+-    SetConsoleCtrlHandler((PHANDLER_ROUTINE) CtrlHandler, TRUE);
+-#endif
+-}
+-
+-/* read a key without blocking */
+-static int read_key(void)
+-{
+-#if HAVE_TERMIOS_H
+-    int n = 1;
+-    struct timeval tv;
+-    fd_set rfds;
+-
+-    FD_ZERO(&rfds);
+-    FD_SET(0, &rfds);
+-    tv.tv_sec = 0;
+-    tv.tv_usec = 0;
+-    n = select(1, &rfds, NULL, NULL, &tv);
+-    if (n > 0) {
+-        unsigned char ch;
+-        n = read(0, &ch, 1);
+-        if (n == 1)
+-            return ch;
+-
+-        return n;
+-    }
+-#elif HAVE_KBHIT
+-#    if HAVE_PEEKNAMEDPIPE && HAVE_GETSTDHANDLE
+-    static int is_pipe;
+-    static HANDLE input_handle;
+-    DWORD dw, nchars;
+-    if(!input_handle){
+-        input_handle = GetStdHandle(STD_INPUT_HANDLE);
+-        is_pipe = !GetConsoleMode(input_handle, &dw);
+-    }
+-
+-    if (is_pipe) {
+-        /* When running under a GUI, you will end here. */
+-        if (!PeekNamedPipe(input_handle, NULL, 0, NULL, &nchars, NULL)) {
+-            // input pipe may have been closed by the program that ran ffmpeg
+-            return -1;
+-        }
+-        //Read it
+-        if(nchars != 0) {
+-            unsigned char ch;
+-            if (read(0, &ch, 1) == 1)
+-                return ch;
+-            return 0;
+-        }else{
+-            return -1;
+-        }
+-    }
+-#    endif
+-    if(kbhit())
+-        return(getch());
+-#endif
+-    return -1;
++    stdin_interaction = 0;
+ }
+ 
+ static int decode_interrupt_cb(void *ctx)
+ {
+-    return received_nb_signals > atomic_load(&transcode_init_done);
++    return prism_stopped();
+ }
+ 
+ const AVIOInterruptCB int_cb = { decode_interrupt_cb, NULL };
+ 
+ static void ffmpeg_cleanup(int ret)
+ {
+-    if ((print_graphs || print_graphs_file) && nb_output_files > 0)
+-        print_filtergraphs(filtergraphs, nb_filtergraphs, input_files, nb_input_files, output_files, nb_output_files);
+-
+     if (do_benchmark) {
+         int64_t maxrss = getmaxrss() / 1024;
+         av_log(NULL, AV_LOG_INFO, "bench: maxrss=%"PRId64"KiB\n", maxrss);
+     }
+ 
+-    for (int i = 0; i < nb_filtergraphs; i++)
+-        fg_free(&filtergraphs[i]);
+-    av_freep(&filtergraphs);
++    for (int i = 0; i < G_nb_filtergraphs; i++)
++        fg_free(&G_filtergraphs[i]);
++    av_freep(&G_filtergraphs);
+ 
+     for (int i = 0; i < nb_output_files; i++)
+         of_free(&output_files[i]);
+@@ -358,9 +126,6 @@ static void ffmpeg_cleanup(int ret)
+ 
+     av_freep(&filter_nbthreads);
+ 
+-    av_freep(&print_graphs_file);
+-    av_freep(&print_graphs_format);
+-
+     av_freep(&input_files);
+     av_freep(&output_files);
+ 
+@@ -368,14 +133,12 @@ static void ffmpeg_cleanup(int ret)
+ 
+     avformat_network_deinit();
+ 
+-    if (received_sigterm) {
+-        av_log(NULL, AV_LOG_INFO, "Exiting normally, received signal %d.\n",
+-               (int) received_sigterm);
++    if (prism_stopped()) {
++        av_log(NULL, AV_LOG_INFO, "Exiting, the run was cancelled.\n");
+     } else if (ret && atomic_load(&transcode_init_done)) {
+         av_log(NULL, AV_LOG_INFO, "Conversion failed!\n");
+     }
+     term_exit();
+-    ffmpeg_exited = 1;
+ }
+ 
+ OutputStream *ost_iter(OutputStream *prev)
+@@ -590,8 +353,6 @@ static void print_report(int is_last_report, int64_t timer_start, int64_t cur_ti
+     int vid;
+     double bitrate;
+     double speed;
+-    static int64_t last_time = -1;
+-    static int first_report = 1;
+     uint64_t nb_frames_dup = 0, nb_frames_drop = 0;
+     int mins, secs, ms, us;
+     int64_t hours;
+@@ -603,13 +364,13 @@ static void print_report(int is_last_report, int64_t timer_start, int64_t cur_ti
+         return;
+ 
+     if (!is_last_report) {
+-        if (last_time == -1) {
+-            last_time = cur_time;
++        if (report_last_time == -1) {
++            report_last_time = cur_time;
+         }
+-        if (((cur_time - last_time) < stats_period && !first_report) ||
+-            (first_report && atomic_load(&nb_output_dumped) < nb_output_files))
++        if (((cur_time - report_last_time) < stats_period && !report_first) ||
++            (report_first && atomic_load(&nb_output_dumped) < nb_output_files))
+             return;
+-        last_time = cur_time;
++        report_last_time = cur_time;
+     }
+ 
+     t = (cur_time-timer_start) / 1000000.0;
+@@ -742,7 +503,7 @@ static void print_report(int is_last_report, int64_t timer_start, int64_t cur_ti
+         }
+     }
+ 
+-    first_report = 0;
++    report_first = 0;
+ }
+ 
+ static void print_stream_maps(void)
+@@ -754,7 +515,7 @@ static void print_stream_maps(void)
+                 av_log(NULL, AV_LOG_INFO, "  Stream #%d:%d (%s) -> %s",
+                        ist->file->index, ist->index, ist->dec ? ist->dec->name : "?",
+                        ist->filters[j]->name);
+-                if (nb_filtergraphs > 1)
++                if (G_nb_filtergraphs > 1)
+                     av_log(NULL, AV_LOG_INFO, " (graph %d)", ist->filters[j]->graph->index);
+                 av_log(NULL, AV_LOG_INFO, "\n");
+             }
+@@ -772,7 +533,7 @@ static void print_stream_maps(void)
+         if (ost->filter && !filtergraph_is_simple(ost->filter->graph)) {
+             /* output from a complex graph */
+             av_log(NULL, AV_LOG_INFO, "  %s", ost->filter->name);
+-            if (nb_filtergraphs > 1)
++            if (G_nb_filtergraphs > 1)
+                 av_log(NULL, AV_LOG_INFO, " (graph %d)", ost->filter->graph->index);
+ 
+             av_log(NULL, AV_LOG_INFO, " -> Stream #%d:%d (%s)\n", ost->file->index,
+@@ -821,80 +582,6 @@ static void print_stream_maps(void)
+     }
+ }
+ 
+-static void set_tty_echo(int on)
+-{
+-#if HAVE_TERMIOS_H
+-    struct termios tty;
+-    if (tcgetattr(0, &tty) == 0) {
+-        if (on) tty.c_lflag |= ECHO;
+-        else    tty.c_lflag &= ~ECHO;
+-        tcsetattr(0, TCSANOW, &tty);
+-    }
+-#endif
+-}
+-
+-static int check_keyboard_interaction(int64_t cur_time)
+-{
+-    int i, key;
+-    static int64_t last_time;
+-    /* read_key() returns 0 on EOF */
+-    if (cur_time - last_time >= 100000) {
+-        key =  read_key();
+-        last_time = cur_time;
+-    }else
+-        key = -1;
+-    if (key == 'q') {
+-        av_log(NULL, AV_LOG_INFO, "\n\n[q] command received. Exiting.\n\n");
+-        return AVERROR_EXIT;
+-    }
+-    if (key == '+') av_log_set_level(av_log_get_level()+10);
+-    if (key == '-') av_log_set_level(av_log_get_level()-10);
+-    if (key == 'c' || key == 'C'){
+-        char buf[4096], target[64], command[256], arg[256] = {0};
+-        double time;
+-        int k, n = 0;
+-        fprintf(stderr, "\nEnter command: <target>|all <time>|-1 <command>[ <argument>]\n");
+-        i = 0;
+-        set_tty_echo(1);
+-        while ((k = read_key()) != '\n' && k != '\r' && i < sizeof(buf)-1)
+-            if (k > 0)
+-                buf[i++] = k;
+-        buf[i] = 0;
+-        set_tty_echo(0);
+-        fprintf(stderr, "\n");
+-        if (k > 0 &&
+-            (n = sscanf(buf, "%63[^ ] %lf %255[^ ] %255[^\n]", target, &time, command, arg)) >= 3) {
+-            av_log(NULL, AV_LOG_DEBUG, "Processing command target:%s time:%f command:%s arg:%s",
+-                   target, time, command, arg);
+-            for (OutputStream *ost = ost_iter(NULL); ost; ost = ost_iter(ost)) {
+-                if (ost->fg_simple)
+-                    fg_send_command(ost->fg_simple, time, target, command, arg,
+-                                    key == 'C');
+-            }
+-            for (i = 0; i < nb_filtergraphs; i++)
+-                fg_send_command(filtergraphs[i], time, target, command, arg,
+-                                key == 'C');
+-        } else {
+-            av_log(NULL, AV_LOG_ERROR,
+-                   "Parse error, at least 3 arguments were expected, "
+-                   "only %d given in string '%s'\n", n, buf);
+-        }
+-    }
+-    if (key == '?'){
+-        fprintf(stderr, "key    function\n"
+-                        "?      show this help\n"
+-                        "+      increase verbosity\n"
+-                        "-      decrease verbosity\n"
+-                        "c      Send command to first matching filter supporting it\n"
+-                        "C      Send/Queue command to all matching filters\n"
+-                        "h      dump packets/hex press to cycle through the 3 states\n"
+-                        "q      quit\n"
+-                        "s      Show QP histogram\n"
+-        );
+-    }
+-    return 0;
+-}
+-
+ /*
+  * The following code is the main loop of the file converter
+  */
+@@ -911,23 +598,15 @@ static int transcode(Scheduler *sch)
+     if (ret < 0)
+         return ret;
+ 
+-    if (stdin_interaction) {
+-        av_log(NULL, AV_LOG_INFO, "Press [q] to stop, [?] for help\n");
+-    }
+-
+     timer_start = av_gettime_relative();
+ 
+-    while (!sch_wait(sch, stats_period, &transcode_ts)) {
++    /* Wakes up often enough to notice a cancelled run; print_report() keeps to stats_period. */
++    while (!sch_wait(sch, FFMIN(stats_period, 100000), &transcode_ts)) {
+         int64_t cur_time= av_gettime_relative();
+ 
+-        if (received_nb_signals)
++        if (prism_stopped())
+             break;
+ 
+-        /* if 'q' pressed, exits */
+-        if (stdin_interaction)
+-            if (check_keyboard_interaction(cur_time) < 0)
+-                break;
+-
+         /* dump report by using the output first video and audio streams */
+         print_report(0, timer_start, cur_time, transcode_ts);
+     }
+@@ -992,7 +671,7 @@ static int64_t getmaxrss(void)
+ #endif
+ }
+ 
+-int main(int argc, char **argv)
++int ffmpeg_main(int argc, char **argv)
+ {
+     Scheduler *sch = NULL;
+ 
+@@ -1001,8 +680,6 @@ int main(int argc, char **argv)
+ 
+     init_dynload();
+ 
+-    setvbuf(stderr,NULL,_IONBF,0); /* win32 runtime needs this */
+-
+     av_log_set_flags(AV_LOG_SKIP_REPEATED);
+     parse_loglevel(argc, argv, options);
+ 
+@@ -1054,7 +731,7 @@ int main(int argc, char **argv)
+                utime / 1000000.0, stime / 1000000.0, rtime / 1000000.0);
+     }
+ 
+-    ret = received_nb_signals                 ? 255 :
++    ret = prism_stopped()                     ? 255 :
+           (ret == FFMPEG_ERROR_RATE_EXCEEDED) ?  69 : ret;
+ 
+ finish:
+diff --git a/fftools/ffmpeg.h b/fftools/ffmpeg.h
+index f518674..338777b 100644
+--- a/fftools/ffmpeg.h
++++ b/fftools/ffmpeg.h
+@@ -731,65 +731,11 @@ typedef struct FrameData {
+     AVDictionary *reinit_opts;
+ } FrameData;
+ 
+-extern InputFile   **input_files;
+-extern int        nb_input_files;
+-
+-extern OutputFile   **output_files;
+-extern int         nb_output_files;
+-
+-// complex filtergraphs
+-extern FilterGraph **filtergraphs;
+-extern int        nb_filtergraphs;
+-
+-// standalone decoders (not tied to demuxed streams)
+-extern Decoder     **decoders;
+-extern int        nb_decoders;
+-
+-extern char *vstats_filename;
+-
+-extern float dts_delta_threshold;
+-extern float dts_error_threshold;
+-
+-extern enum VideoSyncMethod video_sync_method;
+-extern float frame_drop_threshold;
+-extern int do_benchmark;
+-extern int do_benchmark_all;
+-extern int do_hex_dump;
+-extern int do_pkt_dump;
+-extern int copy_ts;
+-extern int start_at_zero;
+-extern int copy_tb;
+-extern int debug_ts;
+-extern int exit_on_error;
+-extern int abort_on_flags;
+-extern int print_stats;
+-extern int64_t stats_period;
+-extern int stdin_interaction;
+-extern AVIOContext *progress_avio;
+-extern float max_error_rate;
+-
+-extern char *filter_nbthreads;
+-extern int filter_complex_nbthreads;
+-extern int filter_buffered_frames;
+-extern int vstats_version;
+-extern int print_graphs;
+-extern char *print_graphs_file;
+-extern char *print_graphs_format;
+-extern int auto_conversion_filters;
++/* The global variables are in PrismVars, see inprocess.h. */
+ 
+ extern const AVIOInterruptCB int_cb;
+ 
+ extern const OptionDef options[];
+-extern HWDevice *filter_hw_device;
+-
+-extern atomic_uint nb_output_dumped;
+-
+-extern int ignore_unknown_streams;
+-extern int copy_unknown_streams;
+-
+-extern int recast_media;
+-
+-extern FILE *vstats_file;
+ 
+ void term_init(void);
+ void term_exit(void);
+diff --git a/fftools/ffmpeg_dec.c b/fftools/ffmpeg_dec.c
+--- a/fftools/ffmpeg_dec.c
++++ b/fftools/ffmpeg_dec.c
+@@ -1591,6 +1591,10 @@
+     dp->dec_ctx->get_format            = get_format;
+     dp->dec_ctx->get_buffer2           = get_buffer;
+     dp->dec_ctx->pkt_timebase          = o->time_base;
++    /* Prism: a file of some 100 KB can hold a picture that needs gigabytes, and the system ends an
++     * app that takes them. Twice the pixels of an 8K video are enough. -max_pixels changes it. A
++     * stream that is only copied may have any size. */
++    dp->dec_ctx->max_pixels            = 8192 * 8192;
+ 
+     if (!av_dict_get(*dec_opts, "threads", NULL, 0))
+         av_dict_set(dec_opts, "threads", "auto", 0);
+diff --git a/fftools/ffmpeg_demux.c b/fftools/ffmpeg_demux.c
+index 5409dcd..c6f36b3 100644
+--- a/fftools/ffmpeg_demux.c
++++ b/fftools/ffmpeg_demux.c
+@@ -1988,7 +1988,7 @@ static int istg_parse_alpha(const OptionsContext *o, Demuxer *d, InputStreamGrou
+     if (ret < 0)
+         goto fail;
+ 
+-    istg->fg = filtergraphs[nb_filtergraphs-1];
++    istg->fg = G_filtergraphs[G_nb_filtergraphs-1];
+     istg->fg->is_internal = 1;
+ 
+     ret = 0;
+@@ -2072,7 +2072,7 @@ static int istg_parse_tile_grid(const OptionsContext *o, Demuxer *d, InputStream
+     if (ret < 0)
+         goto fail;
+ 
+-    istg->fg = filtergraphs[nb_filtergraphs-1];
++    istg->fg = G_filtergraphs[G_nb_filtergraphs-1];
+     istg->fg->is_internal = 1;
+ 
+     ret = 0;
+diff --git a/fftools/ffmpeg_filter.c b/fftools/ffmpeg_filter.c
+index 2bd358f..b45b1e2 100644
+--- a/fftools/ffmpeg_filter.c
++++ b/fftools/ffmpeg_filter.c
+@@ -21,7 +21,6 @@
+ #include <stdint.h>
+ 
+ #include "ffmpeg.h"
+-#include "graph/graphprint.h"
+ 
+ #include "libavfilter/avfilter.h"
+ #include "libavfilter/buffersink.h"
+@@ -1228,14 +1227,14 @@ int fg_create(FilterGraph **pfg, char **graph_desc, Scheduler *sch,
+         *pfg = fg;
+         fg->index = -1;
+     } else {
+-        ret = av_dynarray_add_nofree(&filtergraphs, &nb_filtergraphs, fgp);
++        ret = av_dynarray_add_nofree(&G_filtergraphs, &G_nb_filtergraphs, fgp);
+         if (ret < 0) {
+             av_freep(graph_desc);
+             av_freep(&fgp);
+             return ret;
+         }
+ 
+-        fg->index = nb_filtergraphs - 1;
++        fg->index = G_nb_filtergraphs - 1;
+     }
+ 
+     fg->class       = &fg_class;
+@@ -1449,8 +1448,8 @@ static int fg_complex_bind_input(FilterGraph *fg, InputFilter *ifilter, int comm
+         int file_idx;
+ 
+         // try finding an unbound filtergraph output with this label
+-        for (int i = 0; i < nb_filtergraphs; i++) {
+-            FilterGraph *fg_src = filtergraphs[i];
++        for (int i = 0; i < G_nb_filtergraphs; i++) {
++            FilterGraph *fg_src = G_filtergraphs[i];
+ 
+             if (fg == fg_src)
+                 continue;
+@@ -1527,8 +1526,8 @@ static int fg_complex_bind_input(FilterGraph *fg, InputFilter *ifilter, int comm
+                    ifilter->linklabel, ist->file->index, ist->index);
+     } else {
+         // try finding an unbound filtergraph output
+-        for (int i = 0; i < nb_filtergraphs; i++) {
+-            FilterGraph *fg_src = filtergraphs[i];
++        for (int i = 0; i < G_nb_filtergraphs; i++) {
++            FilterGraph *fg_src = G_filtergraphs[i];
+ 
+             if (fg == fg_src)
+                 continue;
+@@ -1605,23 +1604,23 @@ int fg_finalise_bindings(void)
+     int ret;
+ 
+ retry:
+-    for (int i = 0; i < nb_filtergraphs; i++) {
+-        FilterGraph *fg = filtergraphs[i];
++    for (int i = 0; i < G_nb_filtergraphs; i++) {
++        FilterGraph *fg = G_filtergraphs[i];
+         for (int j = 0; j < fg->nb_outputs; j++) {
+             OutputFilter *output = fg->outputs[j];
+             ofp_from_ofilter(output)->needed &= ~NEEDED_INTERNAL;
+         }
+     }
+-    for (int i = 0; i < nb_filtergraphs; i++) {
+-        ret = bind_inputs(filtergraphs[i], 0);
++    for (int i = 0; i < G_nb_filtergraphs; i++) {
++        ret = bind_inputs(G_filtergraphs[i], 0);
+         if (ret < 0)
+             return ret;
+     }
+ 
+     // check that all outputs were marked as needed to be bound
+-    for (int i = nb_filtergraphs - 1; i >= 0; i--) {
+-        FilterGraph *fg = filtergraphs[i];
+-        FilterGraphPriv *fgp = fgp_from_fg(filtergraphs[i]);
++    for (int i = G_nb_filtergraphs - 1; i >= 0; i--) {
++        FilterGraph *fg = G_filtergraphs[i];
++        FilterGraphPriv *fgp = fgp_from_fg(G_filtergraphs[i]);
+ 
+         for (int j = 0; j < fg->nb_outputs; j++) {
+             OutputFilter *output = fg->outputs[j];
+@@ -1639,19 +1638,19 @@ retry:
+                        output->name, j,
+                        output->linklabel ? (const char *)output->linklabel : "unlabeled");
+                 sch_remove_filtergraph(fgp->sch, fgp->sch_idx);
+-                fg_free(&filtergraphs[i]);
+-                nb_filtergraphs--;
+-                if (nb_filtergraphs > 0)
+-                    memmove(&filtergraphs[i],
+-                            &filtergraphs[i + 1],
+-                            (nb_filtergraphs - i) * sizeof(*filtergraphs));
++                fg_free(&G_filtergraphs[i]);
++                G_nb_filtergraphs--;
++                if (G_nb_filtergraphs > 0)
++                    memmove(&G_filtergraphs[i],
++                            &G_filtergraphs[i + 1],
++                            (G_nb_filtergraphs - i) * sizeof(*G_filtergraphs));
+                 goto retry;
+             }
+         }
+     }
+ 
+-    for (int i = 0; i < nb_filtergraphs; i++) {
+-        ret = bind_inputs(filtergraphs[i], 1);
++    for (int i = 0; i < G_nb_filtergraphs; i++) {
++        ret = bind_inputs(G_filtergraphs[i], 1);
+         if (ret < 0)
+             return ret;
+     }
+@@ -3613,8 +3612,6 @@ read_frames:
+ 
+ finish:
+ 
+-    if (print_graphs || print_graphs_file)
+-        print_filtergraph(fg, fgt.graph);
+ 
+     // EOF is normal termination
+     if (ret == AVERROR_EOF)
+diff --git a/fftools/ffmpeg_hw.c b/fftools/ffmpeg_hw.c
+index 5d4c06c..419d41d 100644
+--- a/fftools/ffmpeg_hw.c
++++ b/fftools/ffmpeg_hw.c
+@@ -22,8 +22,6 @@
+ 
+ #include "ffmpeg.h"
+ 
+-static int nb_hw_devices;
+-static HWDevice **hw_devices;
+ 
+ HWDevice *hw_device_get_by_type(enum AVHWDeviceType type)
+ {
+diff --git a/fftools/ffmpeg_mux_init.c b/fftools/ffmpeg_mux_init.c
+index 011519f..6a317cd 100644
+--- a/fftools/ffmpeg_mux_init.c
++++ b/fftools/ffmpeg_mux_init.c
+@@ -159,9 +159,6 @@ typedef struct EncStatsFile {
+     AVIOContext *io;
+ } EncStatsFile;
+ 
+-static EncStatsFile   *enc_stats_files;
+-static          int nb_enc_stats_files;
+-
+ static int enc_stats_get_file(AVIOContext **io, const char *path)
+ {
+     EncStatsFile *esf;
+@@ -1917,8 +1914,8 @@ static int map_manual(Muxer *mux, const OptionsContext *o, const StreamMap *map)
+         OutputFilter *ofilter = NULL;
+         int j, k;
+ 
+-        for (j = 0; j < nb_filtergraphs; j++) {
+-            fg = filtergraphs[j];
++        for (j = 0; j < G_nb_filtergraphs; j++) {
++            fg = G_filtergraphs[j];
+             for (k = 0; k < fg->nb_outputs; k++) {
+                 const char *linklabel = fg->outputs[k]->linklabel;
+                 if (linklabel && !strcmp(linklabel, map->linklabel)) {
+@@ -2092,8 +2089,8 @@ static int create_streams(Muxer *mux, const OptionsContext *o)
+     int ret;
+ 
+     /* create streams for all unlabeled output pads */
+-    for (int i = 0; i < nb_filtergraphs; i++) {
+-        FilterGraph *fg = filtergraphs[i];
++    for (int i = 0; i < G_nb_filtergraphs; i++) {
++        FilterGraph *fg = G_filtergraphs[i];
+         for (int j = 0; j < fg->nb_outputs; j++) {
+             OutputFilter *ofilter = fg->outputs[j];
+ 
+diff --git a/fftools/ffmpeg_opt.c b/fftools/ffmpeg_opt.c
+index 265bfba..9707ad9 100644
+--- a/fftools/ffmpeg_opt.c
++++ b/fftools/ffmpeg_opt.c
+@@ -47,45 +47,6 @@
+ #include "libavutil/opt.h"
+ #include "libavutil/parseutils.h"
+ #include "libavutil/stereo3d.h"
+-#include "graph/graphprint.h"
+-
+-HWDevice *filter_hw_device;
+-
+-char *vstats_filename;
+-
+-float dts_delta_threshold   = 10;
+-float dts_error_threshold   = 3600*30;
+-
+-float frame_drop_threshold = 0;
+-int do_benchmark      = 0;
+-int do_benchmark_all  = 0;
+-int do_hex_dump       = 0;
+-int do_pkt_dump       = 0;
+-int copy_ts           = 0;
+-int start_at_zero     = 0;
+-int copy_tb           = -1;
+-int debug_ts          = 0;
+-int exit_on_error     = 0;
+-int abort_on_flags    = 0;
+-int print_stats       = -1;
+-int stdin_interaction = 1;
+-float max_error_rate  = 2.0/3;
+-char *filter_nbthreads;
+-int filter_complex_nbthreads = 0;
+-int filter_buffered_frames = 0;
+-int vstats_version = 2;
+-int print_graphs = 0;
+-char *print_graphs_file = NULL;
+-char *print_graphs_format = NULL;
+-int auto_conversion_filters = 1;
+-int64_t stats_period = 500000;
+-
+-
+-static int file_overwrite     = 0;
+-static int no_file_overwrite  = 0;
+-int ignore_unknown_streams = 0;
+-int copy_unknown_streams = 0;
+-int recast_media = 0;
+ 
+ // this struct is passed as the optctx argument
+ // to func_arg() for global options
+@@ -827,8 +788,6 @@ int assert_file_overwrite(const char *filename)
+             if (stdin_interaction && !no_file_overwrite) {
+                 fprintf(stderr,"File '%s' already exists. Overwrite? [y/N] ", filename);
+                 fflush(stderr);
+-                term_exit();
+-                signal(SIGINT, SIG_DFL);
+                 if (!read_yesno()) {
+                     av_log(NULL, AV_LOG_FATAL, "Not overwriting - exiting\n");
+                     return AVERROR(EEXIST);
+@@ -1015,8 +974,8 @@ static int opt_target(void *optctx, const char *opt, const char *arg)
+         return AVERROR(EINVAL);
+     }
+ 
+-    av_dict_copy(&o->g->codec_opts,  codec_opts, AV_DICT_DONT_OVERWRITE);
+-    av_dict_copy(&o->g->format_opts, format_opts, AV_DICT_DONT_OVERWRITE);
++    av_dict_copy(&o->g->codec_opts,  G_codec_opts, AV_DICT_DONT_OVERWRITE);
++    av_dict_copy(&o->g->format_opts, G_format_opts, AV_DICT_DONT_OVERWRITE);
+ 
+     return 0;
+ }
+@@ -1032,7 +991,7 @@ static int opt_vstats(void *optctx, const char *opt, const char *arg)
+ {
+     char filename[40];
+     time_t today2 = time(NULL);
+-    struct tm *today = localtime(&today2);
++    struct tm today_buf, *today = localtime_r(&today2, &today_buf);
+ 
+     if (!today) { // maybe tomorrow
+         av_log(NULL, AV_LOG_FATAL, "Unable to get current time: %s\n", strerror(errno));
+@@ -1065,19 +1024,19 @@ static int opt_data_frames(void *optctx, const char *opt, const char *arg)
+ static int opt_default_new(OptionsContext *o, const char *opt, const char *arg)
+ {
+     int ret;
+-    AVDictionary *cbak = codec_opts;
+-    AVDictionary *fbak = format_opts;
+-    codec_opts = NULL;
+-    format_opts = NULL;
++    AVDictionary *cbak = G_codec_opts;
++    AVDictionary *fbak = G_format_opts;
++    G_codec_opts = NULL;
++    G_format_opts = NULL;
+ 
+     ret = opt_default(NULL, opt, arg);
+ 
+-    av_dict_copy(&o->g->codec_opts , codec_opts, 0);
+-    av_dict_copy(&o->g->format_opts, format_opts, 0);
+-    av_dict_free(&codec_opts);
+-    av_dict_free(&format_opts);
+-    codec_opts = cbak;
+-    format_opts = fbak;
++    av_dict_copy(&o->g->codec_opts , G_codec_opts, 0);
++    av_dict_copy(&o->g->format_opts, G_format_opts, 0);
++    av_dict_free(&G_codec_opts);
++    av_dict_free(&G_format_opts);
++    G_codec_opts = cbak;
++    G_format_opts = fbak;
+ 
+     return ret;
+ }
+@@ -1250,7 +1209,7 @@ static int opt_filter_complex(void *optctx, const char *opt, const char *arg)
+     return 0;
+ }
+ 
+-void show_help_default(const char *opt, const char *arg)
++void ffmpeg_show_help_default(const char *opt, const char *arg)
+ {
+     int show_advanced = 0, show_avoptions = 0;
+ 
+@@ -1522,21 +1481,7 @@ static int opt_progress(void *optctx, const char *opt, const char *arg)
+ 
+ int opt_timelimit(void *optctx, const char *opt, const char *arg)
+ {
+-#if HAVE_SETRLIMIT
+-    int ret;
+-    double lim;
+-    struct rlimit rl;
+-
+-    ret = parse_number(opt, arg, OPT_TYPE_INT64, 0, INT_MAX, &lim);
+-    if (ret < 0)
+-        return ret;
+-
+-    rl = (struct rlimit){ lim, lim + 1 };
+-    if (setrlimit(RLIMIT_CPU, &rl))
+-        perror("setrlimit");
+-#else
+-    av_log(NULL, AV_LOG_WARNING, "-%s not implemented on this OS\n", opt);
+-#endif
++    av_log(NULL, AV_LOG_WARNING, "Option -%s has no effect inside an app\n", opt);
+     return 0;
+ }
+ 
+@@ -1549,6 +1494,9 @@ static const char *const alt_qscale[]         = { "q", NULL};
+ static const char *const alt_tag[]            = { "atag", "vtag", "stag", NULL };
+ 
+ #define OFFSET(x) offsetof(OptionsContext, x)
++/* The table is constant: it points into the template of the variables. */
++#undef FFV
++#define FFV (&prism_vars_template)
+ const OptionDef options[] = {
+     /* main options */
+     CMDUTILS_COMMON_OPTIONS
+@@ -1556,19 +1504,19 @@ const OptionDef options[] = {
+         { .off       = OFFSET(format) },
+         "force container format (auto-detected otherwise)", "fmt" },
+     { "y",                      OPT_TYPE_BOOL, 0,
+-        {              &file_overwrite },
++        {              (void *)&file_overwrite },
+         "overwrite output files" },
+     { "n",                      OPT_TYPE_BOOL, 0,
+-        {              &no_file_overwrite },
++        {              (void *)&no_file_overwrite },
+         "never overwrite output files" },
+     { "ignore_unknown",         OPT_TYPE_BOOL, OPT_EXPERT,
+-        {              &ignore_unknown_streams },
++        {              (void *)&ignore_unknown_streams },
+         "Ignore unknown stream types" },
+     { "copy_unknown",           OPT_TYPE_BOOL, OPT_EXPERT,
+-        {              &copy_unknown_streams },
++        {              (void *)&copy_unknown_streams },
+         "Copy unknown stream types" },
+     { "recast_media",           OPT_TYPE_BOOL, OPT_EXPERT,
+-        {              &recast_media },
++        {              (void *)&recast_media },
+         "allow recasting stream type in order to force a decoder of different media type" },
+     { "c",                      OPT_TYPE_STRING, OPT_PERSTREAM | OPT_INPUT | OPT_OUTPUT | OPT_DECODER | OPT_HAS_CANON,
+         { .off       = OFFSET(codec_names) },
+@@ -1645,25 +1593,25 @@ const OptionDef options[] = {
+         "set the number of data frames to output", "number",
+         .u1.name_canon = "frames" },
+     { "benchmark",              OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &do_benchmark },
++        { (void *)&do_benchmark },
+         "add timings for benchmarking" },
+     { "benchmark_all",          OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &do_benchmark_all },
++        { (void *)&do_benchmark_all },
+       "add timings for each task" },
+     { "progress",               OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT,
+         { .func_arg = opt_progress },
+       "write program-readable progress information", "url" },
+     { "stdin",                  OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &stdin_interaction },
++        { (void *)&stdin_interaction },
+       "enable or disable interaction on standard input" },
+     { "timelimit",              OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT,
+         { .func_arg = opt_timelimit },
+         "set max runtime in seconds in CPU user time", "limit" },
+     { "dump",                   OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &do_pkt_dump },
++        { (void *)&do_pkt_dump },
+         "dump each input packet" },
+     { "hex",                    OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &do_hex_dump },
++        { (void *)&do_hex_dump },
+         "when dumping packets, also dump the payload" },
+     { "re",                     OPT_TYPE_BOOL, OPT_EXPERT | OPT_OFFSET | OPT_INPUT,
+         { .off = OFFSET(rate_emu) },
+@@ -1682,16 +1630,16 @@ const OptionDef options[] = {
+         "specify target file type (\"vcd\", \"svcd\", \"dvd\", \"dv\" or \"dv50\" "
+         "with optional prefixes \"pal-\", \"ntsc-\" or \"film-\")", "type" },
+     { "frame_drop_threshold",   OPT_TYPE_FLOAT, OPT_EXPERT,
+-        { &frame_drop_threshold },
++        { (void *)&frame_drop_threshold },
+         "frame drop threshold", "" },
+     { "copyts",                 OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &copy_ts },
++        { (void *)&copy_ts },
+         "copy timestamps" },
+     { "start_at_zero",          OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &start_at_zero },
++        { (void *)&start_at_zero },
+         "shift input timestamps to start at 0 when using copyts" },
+     { "copytb",                 OPT_TYPE_INT, OPT_EXPERT,
+-        { &copy_tb },
++        { (void *)&copy_tb },
+         "copy input stream time base when stream copying", "mode" },
+     { "shortest",               OPT_TYPE_BOOL, OPT_EXPERT | OPT_OFFSET | OPT_OUTPUT,
+         { .off = OFFSET(shortest) },
+@@ -1703,13 +1651,13 @@ const OptionDef options[] = {
+         { .off = OFFSET(bitexact) },
+         "bitexact mode" },
+     { "dts_delta_threshold",    OPT_TYPE_FLOAT, OPT_EXPERT,
+-        { &dts_delta_threshold },
++        { (void *)&dts_delta_threshold },
+         "timestamp discontinuity delta threshold", "threshold" },
+     { "dts_error_threshold",    OPT_TYPE_FLOAT, OPT_EXPERT,
+-        { &dts_error_threshold },
++        { (void *)&dts_error_threshold },
+         "timestamp error delta threshold", "threshold" },
+     { "xerror",                 OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &exit_on_error },
++        { (void *)&exit_on_error },
+         "exit on error", "error" },
+     { "abort_on",               OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT,
+         { .func_arg = opt_abort_on },
+@@ -1747,7 +1695,7 @@ const OptionDef options[] = {
+         { .func_arg = opt_filter_threads },
+         "number of non-complex filter threads" },
+     { "filter_buffered_frames", OPT_TYPE_INT, OPT_EXPERT,
+-        { &filter_buffered_frames },
++        { (void *)&filter_buffered_frames },
+         "maximum number of buffered frames in a filter graph" },
+     { "reinit_filter",          OPT_TYPE_INT, OPT_PERSTREAM | OPT_INPUT | OPT_EXPERT,
+         { .off = OFFSET(reinit_filters) },
+@@ -1759,25 +1707,16 @@ const OptionDef options[] = {
+         { .func_arg = opt_filter_complex },
+         "create a complex filtergraph", "graph_description" },
+     { "filter_complex_threads", OPT_TYPE_INT, OPT_EXPERT,
+-        { &filter_complex_nbthreads },
++        { (void *)&filter_complex_nbthreads },
+         "number of threads for -filter_complex" },
+     { "lavfi",               OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT,
+         { .func_arg = opt_filter_complex },
+         "create a complex filtergraph", "graph_description" },
+-    { "print_graphs",   OPT_TYPE_BOOL, 0,
+-        { &print_graphs },
+-        "print execution graph data to stderr" },
+-    { "print_graphs_file", OPT_TYPE_STRING, 0,
+-        { &print_graphs_file },
+-        "write execution graph data to the specified file", "filename" },
+-    { "print_graphs_format", OPT_TYPE_STRING, 0,
+-        { &print_graphs_format },
+-      "set the output printing format (available formats are: default, compact, csv, flat, ini, json, xml, mermaid, mermaidhtml)", "format" },
+     { "auto_conversion_filters", OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &auto_conversion_filters },
++        { (void *)&auto_conversion_filters },
+         "enable automatic conversion filters globally" },
+     { "stats",               OPT_TYPE_BOOL, 0,
+-        { &print_stats },
++        { (void *)&print_stats },
+         "print progress report during encoding", },
+     { "stats_period",        OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT,
+         { .func_arg = opt_stats_period },
+@@ -1791,10 +1730,10 @@ const OptionDef options[] = {
+     { "stream_loop",         OPT_TYPE_INT, OPT_EXPERT | OPT_INPUT | OPT_OFFSET,
+         { .off = OFFSET(loop) }, "set number of times input stream shall be looped", "loop count" },
+     { "debug_ts",            OPT_TYPE_BOOL, OPT_EXPERT,
+-        { &debug_ts },
++        { (void *)&debug_ts },
+         "print timestamp debugging info" },
+     { "max_error_rate",      OPT_TYPE_FLOAT, OPT_EXPERT,
+-        { &max_error_rate },
++        { (void *)&max_error_rate },
+         "ratio of decoding errors (0.0: no errors, 1.0: 100% errors) above which ffmpeg returns an error instead of success.", "maximum error rate" },
+     { "discard",             OPT_TYPE_STRING, OPT_PERSTREAM | OPT_INPUT | OPT_EXPERT,
+         { .off = OFFSET(discard) },
+@@ -1903,7 +1842,7 @@ const OptionDef options[] = {
+         { .func_arg = opt_vstats_file },
+         "dump video coding statistics to file", "file" },
+     { "vstats_version",             OPT_TYPE_INT,    OPT_VIDEO | OPT_EXPERT,
+-        { &vstats_version },
++        { (void *)&vstats_version },
+         "Version of the vstats format to use."},
+     { "vf",                         OPT_TYPE_FUNC,   OPT_VIDEO | OPT_FUNC_ARG | OPT_PERFILE | OPT_OUTPUT | OPT_HAS_CANON,
+         { .func_arg = opt_video_filters },
+@@ -2111,3 +2050,5 @@ const OptionDef options[] = {
+ 
+     { NULL, },
+ };
++#undef FFV
++#define FFV (&prism_program()->vars)
+diff --git a/fftools/ffmpeg_sched.c b/fftools/ffmpeg_sched.c
+index e9b57ed..192d331 100644
+--- a/fftools/ffmpeg_sched.c
++++ b/fftools/ffmpeg_sched.c
+@@ -636,7 +636,7 @@ Scheduler *sch_alloc(void)
+     if (ret)
+         goto fail;
+ 
+-    ret = pthread_cond_init(&sch->finish_cond, NULL);
++    ret = prism_cond_init(&sch->finish_cond);
+     if (ret)
+         goto fail;
+ 
+@@ -1808,16 +1808,10 @@ int sch_wait(Scheduler *sch, uint64_t timeout_us, int64_t *transcode_ts)
+ {
+     int ret;
+ 
+-    // convert delay to absolute timestamp
+-    timeout_us += av_gettime();
+-
+     pthread_mutex_lock(&sch->finish_lock);
+ 
+-    if (sch->nb_mux_done < sch->nb_mux) {
+-        struct timespec tv = { .tv_sec  =  timeout_us / 1000000,
+-                               .tv_nsec = (timeout_us % 1000000) * 1000 };
+-        pthread_cond_timedwait(&sch->finish_cond, &sch->finish_lock, &tv);
+-    }
++    if (sch->nb_mux_done < sch->nb_mux)
++        prism_cond_wait(&sch->finish_cond, &sch->finish_lock, timeout_us);
+ 
+     // abort transcoding if any task failed
+     ret = sch->nb_mux_done == sch->nb_mux || sch->task_failed;
+diff --git a/fftools/ffprobe.c b/fftools/ffprobe.c
+index 0f71c3e..219d76f 100644
+--- a/fftools/ffprobe.c
++++ b/fftools/ffprobe.c
+@@ -23,6 +23,7 @@
+  * simple media prober based on the FFmpeg libraries
+  */
+ 
++#define FFTOOLS_FFPROBE
+ #include "config.h"
+ #include "libavutil/ffversion.h"
+ 
+@@ -91,62 +92,9 @@ typedef struct InputFile {
+     int       nb_streams;
+ } InputFile;
+ 
+-const char program_name[] = "ffprobe";
+-const int program_birth_year = 2007;
+-
+-static int do_analyze_frames = 0;
+-static int do_bitexact = 0;
+-static int do_count_frames = 0;
+-static int do_count_packets = 0;
+-static int do_read_frames  = 0;
+-static int do_read_packets = 0;
+-static int do_show_chapters = 0;
+-static int do_show_error   = 0;
+-static int do_show_format  = 0;
+-static int do_show_frames  = 0;
+-static int do_show_packets = 0;
+-static int do_show_programs = 0;
+-static int do_show_stream_groups = 0;
+-static int do_show_stream_group_components = 0;
+-static int do_show_streams = 0;
+-static int do_show_stream_disposition = 0;
+-static int do_show_stream_group_disposition = 0;
+-static int do_show_data    = 0;
+-static int do_show_program_version  = 0;
+-static int do_show_library_versions = 0;
+-static int do_show_pixel_formats = 0;
+-static int do_show_pixel_format_flags = 0;
+-static int do_show_pixel_format_components = 0;
+-static int do_show_log = 0;
+-
+-static int do_show_chapter_tags = 0;
+-static int do_show_format_tags = 0;
+-static int do_show_frame_tags = 0;
+-static int do_show_program_tags = 0;
+-static int do_show_stream_group_tags = 0;
+-static int do_show_stream_tags = 0;
+-static int do_show_packet_tags = 0;
+-
+-static int show_value_unit              = 0;
+-static int use_value_prefix             = 0;
+-static int use_byte_value_binary_prefix = 0;
+-static int use_value_sexagesimal_format = 0;
+-static int show_private_data            = 1;
+-
+-static const char *audio_codec_name = NULL;
+-static const char *data_codec_name = NULL;
+-static const char *subtitle_codec_name = NULL;
+-static const char *video_codec_name = NULL;
+-
+ #define SHOW_OPTIONAL_FIELDS_AUTO       -1
+ #define SHOW_OPTIONAL_FIELDS_NEVER       0
+ #define SHOW_OPTIONAL_FIELDS_ALWAYS      1
+-static int show_optional_fields = SHOW_OPTIONAL_FIELDS_AUTO;
+-
+-static char *output_format;
+-static char *stream_specifier;
+-static char *show_data_hash;
+-static char *data_dump_format;
+ 
+ typedef struct ReadInterval {
+     int id;             ///< identifier
+@@ -156,11 +104,6 @@ typedef struct ReadInterval {
+     int duration_frames;
+ } ReadInterval;
+ 
+-static ReadInterval *read_intervals;
+-static int read_intervals_nb = 0;
+-
+-static int find_stream_info  = 1;
+-
+ /* section structure definition */
+ 
+ typedef enum {
+@@ -373,27 +316,13 @@ typedef struct EntrySelection {
+     AVDictionary *entries_to_show;
+ } EntrySelection;
+ 
+-static EntrySelection selected_entries[FF_ARRAY_ELEMS(sections)] = { 0 };
+-
+-static const OptionDef *options;
+-
+-/* FFprobe context */
+-static const char *input_filename;
+-static const char *print_input_filename;
+-static const AVInputFormat *iformat = NULL;
+-static const char *output_filename = NULL;
++static const OptionDef real_options[];
++#define options real_options
+ 
+ static const char unit_hertz_str[]          = "Hz"   ;
+ static const char unit_byte_str[]           = "byte" ;
+ static const char unit_bit_per_second_str[] = "bit/s";
+ 
+-static unsigned int nb_streams;
+-static uint64_t *nb_streams_packets;
+-static uint64_t *nb_streams_frames;
+-static int *selected_streams;
+-static int *streams_with_closed_captions;
+-static int *streams_with_film_grain;
+-
+ static AVMutex log_mutex = AV_MUTEX_INITIALIZER;
+ 
+ typedef struct LogBuffer {
+@@ -405,9 +334,6 @@ typedef struct LogBuffer {
+     AVClassCategory parent_category;
+ }LogBuffer;
+ 
+-static LogBuffer *log_buffer;
+-static int log_buffer_size;
+-
+ static int is_key_selected_callback(AVTextFormatContext *tctx, const char *key)
+ {
+     const AVTextFormatSection *section = tctx->section[tctx->level];
+@@ -421,12 +347,11 @@ static void log_callback(void *ptr, int level, const char *fmt, va_list vl)
+     AVClass* avc = ptr ? *(AVClass **) ptr : NULL;
+     va_list vl2;
+     char line[1024];
+-    static int print_prefix = 1;
+     void *new_log_buffer;
+ 
+     va_copy(vl2, vl);
+     av_log_default_callback(ptr, level, fmt, vl);
+-    av_log_format_line(ptr, level, fmt, vl2, line, sizeof(line), &print_prefix);
++    av_log_format_line(ptr, level, fmt, vl2, line, sizeof(line), &log_print_prefix);
+     va_end(vl2);
+ 
+ #if HAVE_THREADS
+@@ -1855,13 +1780,13 @@ static int read_interval_packets(AVTextFormatContext *tfc, InputFile *ifile,
+         goto end;
+     }
+     while (!av_read_frame(fmt_ctx, pkt)) {
+-        if (fmt_ctx->nb_streams > nb_streams) {
+-            REALLOCZ_ARRAY_STREAM(nb_streams_frames,  nb_streams, fmt_ctx->nb_streams);
+-            REALLOCZ_ARRAY_STREAM(nb_streams_packets, nb_streams, fmt_ctx->nb_streams);
+-            REALLOCZ_ARRAY_STREAM(selected_streams,   nb_streams, fmt_ctx->nb_streams);
+-            REALLOCZ_ARRAY_STREAM(streams_with_closed_captions,   nb_streams, fmt_ctx->nb_streams);
+-            REALLOCZ_ARRAY_STREAM(streams_with_film_grain,        nb_streams, fmt_ctx->nb_streams);
+-            nb_streams = fmt_ctx->nb_streams;
++        if (fmt_ctx->nb_streams > G_nb_streams) {
++            REALLOCZ_ARRAY_STREAM(nb_streams_frames,  G_nb_streams, fmt_ctx->nb_streams);
++            REALLOCZ_ARRAY_STREAM(nb_streams_packets, G_nb_streams, fmt_ctx->nb_streams);
++            REALLOCZ_ARRAY_STREAM(selected_streams,   G_nb_streams, fmt_ctx->nb_streams);
++            REALLOCZ_ARRAY_STREAM(streams_with_closed_captions,   G_nb_streams, fmt_ctx->nb_streams);
++            REALLOCZ_ARRAY_STREAM(streams_with_film_grain,        G_nb_streams, fmt_ctx->nb_streams);
++            G_nb_streams = fmt_ctx->nb_streams;
+         }
+         if (selected_streams[pkt->stream_index]) {
+             AVRational tb = ifile->streams[pkt->stream_index].st->time_base;
+@@ -2761,6 +2686,11 @@ static const AVCodec *get_decoder_for_stream(AVFormatContext *fmt_ctx, AVStream
+     return codec;
+ }
+ 
++static int interrupt_cb(void *opaque)
++{
++    return prism_stopped();
++}
++
+ static int open_input_file(InputFile *ifile, const char *filename,
+                            const char *print_filename)
+ {
+@@ -2773,15 +2703,20 @@ static int open_input_file(InputFile *ifile, const char *filename,
+     if (!fmt_ctx)
+         return AVERROR(ENOMEM);
+ 
++    /* closed by the caller, also after an error */
++    ifile->fmt_ctx = fmt_ctx;
++    fmt_ctx->interrupt_callback.callback = interrupt_cb;
++
+     err = set_decoders(fmt_ctx);
+     if (err < 0)
+         return err;
+-    if (!av_dict_get(format_opts, "scan_all_pmts", NULL, AV_DICT_MATCH_CASE)) {
+-        av_dict_set(&format_opts, "scan_all_pmts", "1", AV_DICT_DONT_OVERWRITE);
++    if (!av_dict_get(G_format_opts, "scan_all_pmts", NULL, AV_DICT_MATCH_CASE)) {
++        av_dict_set(&G_format_opts, "scan_all_pmts", "1", AV_DICT_DONT_OVERWRITE);
+         scan_all_pmts_set = 1;
+     }
+     if ((err = avformat_open_input(&fmt_ctx, filename,
+-                                   iformat, &format_opts)) < 0) {
++                                   G_iformat, &G_format_opts)) < 0) {
++        ifile->fmt_ctx = NULL; /* freed by avformat_open_input() */
+         print_error(filename, err);
+         return err;
+     }
+@@ -2791,15 +2726,15 @@ static int open_input_file(InputFile *ifile, const char *filename,
+     }
+     ifile->fmt_ctx = fmt_ctx;
+     if (scan_all_pmts_set)
+-        av_dict_set(&format_opts, "scan_all_pmts", NULL, AV_DICT_MATCH_CASE);
+-    while ((t = av_dict_iterate(format_opts, t)))
++        av_dict_set(&G_format_opts, "scan_all_pmts", NULL, AV_DICT_MATCH_CASE);
++    while ((t = av_dict_iterate(G_format_opts, t)))
+         av_log(NULL, AV_LOG_WARNING, "Option %s skipped - not known to demuxer.\n", t->key);
+ 
+-    if (find_stream_info) {
++    if (G_find_stream_info) {
+         AVDictionary **opts;
+         int orig_nb_streams = fmt_ctx->nb_streams;
+ 
+-        err = setup_find_stream_info_opts(fmt_ctx, codec_opts, &opts);
++        err = setup_find_stream_info_opts(fmt_ctx, G_codec_opts, &opts);
+         if (err < 0)
+             return err;
+ 
+@@ -2819,7 +2754,7 @@ static int open_input_file(InputFile *ifile, const char *filename,
+ 
+     ifile->streams = av_calloc(fmt_ctx->nb_streams, sizeof(*ifile->streams));
+     if (!ifile->streams)
+-        exit(1);
++        return AVERROR(ENOMEM);
+     ifile->nb_streams = fmt_ctx->nb_streams;
+ 
+     /* bind a decoder to each input stream */
+@@ -2837,39 +2772,46 @@ static int open_input_file(InputFile *ifile, const char *filename,
+         {
+             AVDictionary *opts;
+ 
+-            err = filter_codec_opts(codec_opts, stream->codecpar->codec_id,
++            err = filter_codec_opts(G_codec_opts, stream->codecpar->codec_id,
+                                     fmt_ctx, stream, codec, &opts, NULL);
+             if (err < 0)
+-                exit(1);
++                return err;
+ 
+             ist->dec_ctx = avcodec_alloc_context3(codec);
+-            if (!ist->dec_ctx)
+-                exit(1);
++            if (!ist->dec_ctx) {
++                av_dict_free(&opts);
++                return AVERROR(ENOMEM);
++            }
+ 
+             err = avcodec_parameters_to_context(ist->dec_ctx, stream->codecpar);
+-            if (err < 0)
+-                exit(1);
++            if (err < 0) {
++                av_dict_free(&opts);
++                return err;
++            }
+ 
+             if (do_show_log) {
+                 // For logging it is needed to disable at least frame threads as otherwise
+                 // the log information would need to be reordered and matches up to contexts and frames
+                 // That is in fact possible but not trivial
+-                av_dict_set(&codec_opts, "threads", "1", 0);
++                av_dict_set(&G_codec_opts, "threads", "1", 0);
+             }
+ 
+             av_dict_set(&opts, "flags", "+copy_opaque", AV_DICT_MULTIKEY);
+ 
+             ist->dec_ctx->pkt_timebase = stream->time_base;
+ 
+-            if (avcodec_open2(ist->dec_ctx, codec, &opts) < 0) {
++            err = avcodec_open2(ist->dec_ctx, codec, &opts);
++            if (err < 0) {
+                 av_log(NULL, AV_LOG_WARNING, "Could not open codec for input stream %d\n",
+                        stream->index);
+-                exit(1);
++                av_dict_free(&opts);
++                return err;
+             }
+ 
+             if ((t = av_dict_iterate(opts, NULL))) {
+                 av_log(NULL, AV_LOG_ERROR, "Option %s for input stream %d not found\n",
+                        t->key, stream->index);
++                av_dict_free(&opts);
+                 return AVERROR_OPTION_NOT_FOUND;
+             }
+         }
+@@ -2909,7 +2851,7 @@ static int probe_file(AVTextFormatContext *tfc, const char *filename,
+ 
+ #define CHECK_END if (ret < 0) goto end
+ 
+-    nb_streams = ifile.fmt_ctx->nb_streams;
++    G_nb_streams = ifile.fmt_ctx->nb_streams;
+     REALLOCZ_ARRAY_STREAM(nb_streams_frames,0,ifile.fmt_ctx->nb_streams);
+     REALLOCZ_ARRAY_STREAM(nb_streams_packets,0,ifile.fmt_ctx->nb_streams);
+     REALLOCZ_ARRAY_STREAM(selected_streams,0,ifile.fmt_ctx->nb_streams);
+@@ -3091,25 +3033,25 @@ static void ffprobe_show_pixel_formats(AVTextFormatContext *tfc)
+ 
+ static int opt_show_optional_fields(void *optctx, const char *opt, const char *arg)
+ {
+-    if      (!av_strcasecmp(arg, "always")) show_optional_fields = SHOW_OPTIONAL_FIELDS_ALWAYS;
+-    else if (!av_strcasecmp(arg, "never"))  show_optional_fields = SHOW_OPTIONAL_FIELDS_NEVER;
+-    else if (!av_strcasecmp(arg, "auto"))   show_optional_fields = SHOW_OPTIONAL_FIELDS_AUTO;
++    if      (!av_strcasecmp(arg, "always")) G_show_optional_fields = SHOW_OPTIONAL_FIELDS_ALWAYS;
++    else if (!av_strcasecmp(arg, "never"))  G_show_optional_fields = SHOW_OPTIONAL_FIELDS_NEVER;
++    else if (!av_strcasecmp(arg, "auto"))   G_show_optional_fields = SHOW_OPTIONAL_FIELDS_AUTO;
+ 
+-    if (show_optional_fields == SHOW_OPTIONAL_FIELDS_AUTO && av_strcasecmp(arg, "auto")) {
++    if (G_show_optional_fields == SHOW_OPTIONAL_FIELDS_AUTO && av_strcasecmp(arg, "auto")) {
+         double num;
+         int ret = parse_number("show_optional_fields", arg, OPT_TYPE_INT,
+                                SHOW_OPTIONAL_FIELDS_AUTO, SHOW_OPTIONAL_FIELDS_ALWAYS, &num);
+         if (ret < 0)
+             return ret;
+-        show_optional_fields = num;
++        G_show_optional_fields = num;
+     }
+     return 0;
+ }
+ 
+ static int opt_format(void *optctx, const char *opt, const char *arg)
+ {
+-    iformat = av_find_input_format(arg);
+-    if (!iformat) {
++    G_iformat = av_find_input_format(arg);
++    if (!G_iformat) {
+         av_log(NULL, AV_LOG_ERROR, "Unknown input format: %s\n", arg);
+         return AVERROR(EINVAL);
+     }
+@@ -3251,7 +3193,7 @@ static int opt_print_filename(void *optctx, const char *opt, const char *arg)
+     return print_input_filename ? 0 : AVERROR(ENOMEM);
+ }
+ 
+-void show_help_default(const char *opt, const char *arg)
++void ffprobe_show_help_default(const char *opt, const char *arg)
+ {
+     av_log_set_callback(log_callback_help);
+     show_usage();
+@@ -3404,10 +3346,10 @@ static int opt_read_intervals(void *optctx, const char *opt, const char *arg)
+ 
+ static int opt_pretty(void *optctx, const char *opt, const char *arg)
+ {
+-    show_value_unit              = 1;
+-    use_value_prefix             = 1;
+-    use_byte_value_binary_prefix = 1;
+-    use_value_sexagesimal_format = 1;
++    G_show_value_unit              = 1;
++    G_use_value_prefix             = 1;
++    G_use_byte_value_binary_prefix = 1;
++    G_use_value_sexagesimal_format = 1;
+     return 0;
+ }
+ 
+@@ -3498,60 +3440,65 @@ DEFINE_OPT_SHOW_SECTION(streams,          STREAMS)
+ DEFINE_OPT_SHOW_SECTION(programs,         PROGRAMS)
+ DEFINE_OPT_SHOW_SECTION(stream_groups,    STREAM_GROUPS)
+ 
++/* The table is constant: it points into the template of the variables. */
++#undef FFV
++#define FFV (&prism_vars_template)
+ static const OptionDef real_options[] = {
+     CMDUTILS_COMMON_OPTIONS
+     { "f",                     OPT_TYPE_FUNC, OPT_FUNC_ARG, {.func_arg = opt_format}, "force format", "format" },
+-    { "unit",                  OPT_TYPE_BOOL,        0, {&show_value_unit}, "show unit of the displayed values" },
+-    { "prefix",                OPT_TYPE_BOOL,        0, {&use_value_prefix}, "use SI prefixes for the displayed values" },
+-    { "byte_binary_prefix",    OPT_TYPE_BOOL,        0, {&use_byte_value_binary_prefix},
++    { "unit",                  OPT_TYPE_BOOL,        0, {(void *)&G_show_value_unit}, "show unit of the displayed values" },
++    { "prefix",                OPT_TYPE_BOOL,        0, {(void *)&G_use_value_prefix}, "use SI prefixes for the displayed values" },
++    { "byte_binary_prefix",    OPT_TYPE_BOOL,        0, {(void *)&G_use_byte_value_binary_prefix},
+       "use binary prefixes for byte units" },
+-    { "sexagesimal",           OPT_TYPE_BOOL,        0, {&use_value_sexagesimal_format},
++    { "sexagesimal",           OPT_TYPE_BOOL,        0, {(void *)&G_use_value_sexagesimal_format},
+       "use sexagesimal format HOURS:MM:SS.MICROSECONDS for time units" },
+     { "pretty",                OPT_TYPE_FUNC,        0, {.func_arg = opt_pretty},
+       "prettify the format of displayed values, make it more human readable" },
+-    { "output_format",         OPT_TYPE_STRING,      0, { &output_format },
++    { "output_format",         OPT_TYPE_STRING,      0, { (void *)&output_format },
+       "set the output printing format (available formats are: default, compact, csv, flat, ini, json, xml)", "format" },
+-    { "print_format",          OPT_TYPE_STRING,      0, { &output_format }, "alias for -output_format (deprecated)" },
+-    { "of",                    OPT_TYPE_STRING,      0, { &output_format }, "alias for -output_format", "format" },
+-    { "select_streams",        OPT_TYPE_STRING,      0, { &stream_specifier }, "select the specified streams", "stream_specifier" },
++    { "print_format",          OPT_TYPE_STRING,      0, { (void *)&output_format }, "alias for -output_format (deprecated)" },
++    { "of",                    OPT_TYPE_STRING,      0, { (void *)&output_format }, "alias for -output_format", "format" },
++    { "select_streams",        OPT_TYPE_STRING,      0, { (void *)&stream_specifier }, "select the specified streams", "stream_specifier" },
+     { "sections",              OPT_TYPE_FUNC, OPT_EXIT, {.func_arg = opt_sections}, "print sections structure and section information, and exit" },
+-    { "data_dump_format",      OPT_TYPE_STRING,      0, { &data_dump_format }, "set data dump format (available formats are: xxd, base64)" },
+-    { "show_data",             OPT_TYPE_BOOL,        0, { &do_show_data }, "show packets data" },
+-    { "show_data_hash",        OPT_TYPE_STRING,      0, { &show_data_hash }, "show packets data hash" },
++    { "data_dump_format",      OPT_TYPE_STRING,      0, { (void *)&G_data_dump_format }, "set data dump format (available formats are: xxd, base64)" },
++    { "show_data",             OPT_TYPE_BOOL,        0, { (void *)&do_show_data }, "show packets data" },
++    { "show_data_hash",        OPT_TYPE_STRING,      0, { (void *)&show_data_hash }, "show packets data hash" },
+     { "show_error",            OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_error },  "show probing error" },
+     { "show_format",           OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_format }, "show format/container info" },
+     { "show_frames",           OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_frames }, "show frames info" },
+     { "show_entries",          OPT_TYPE_FUNC, OPT_FUNC_ARG, {.func_arg = opt_show_entries},
+       "show a set of specified entries", "entry_list" },
+ #if HAVE_THREADS
+-    { "show_log",              OPT_TYPE_INT,         0, { &do_show_log }, "show log" },
++    { "show_log",              OPT_TYPE_INT,         0, { (void *)&do_show_log }, "show log" },
+ #endif
+     { "show_packets",          OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_packets }, "show packets info" },
+     { "show_programs",         OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_programs }, "show programs info" },
+     { "show_stream_groups",    OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_stream_groups }, "show stream groups info" },
+     { "show_streams",          OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_streams }, "show streams info" },
+     { "show_chapters",         OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_chapters }, "show chapters info" },
+-    { "count_frames",          OPT_TYPE_BOOL,        0, { &do_count_frames }, "count the number of frames per stream" },
+-    { "count_packets",         OPT_TYPE_BOOL,        0, { &do_count_packets }, "count the number of packets per stream" },
++    { "count_frames",          OPT_TYPE_BOOL,        0, { (void *)&do_count_frames }, "count the number of frames per stream" },
++    { "count_packets",         OPT_TYPE_BOOL,        0, { (void *)&do_count_packets }, "count the number of packets per stream" },
+     { "show_program_version",  OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_program_version },  "show ffprobe version" },
+     { "show_library_versions", OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_library_versions }, "show library versions" },
+     { "show_versions",         OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_versions }, "show program and library versions" },
+     { "show_pixel_formats",    OPT_TYPE_FUNC,        0, { .func_arg = &opt_show_pixel_formats }, "show pixel format descriptions" },
+     { "show_optional_fields",  OPT_TYPE_FUNC, OPT_FUNC_ARG, { .func_arg = &opt_show_optional_fields }, "show optional fields" },
+-    { "show_private_data",     OPT_TYPE_BOOL,        0, { &show_private_data }, "show private data" },
+-    { "private",               OPT_TYPE_BOOL,        0, { &show_private_data }, "same as show_private_data" },
+-    { "analyze_frames",        OPT_TYPE_BOOL,        0, { &do_analyze_frames }, "analyze frames to provide additional stream-level information" },
+-    { "bitexact",              OPT_TYPE_BOOL,        0, {&do_bitexact}, "force bitexact output" },
++    { "show_private_data",     OPT_TYPE_BOOL,        0, { (void *)&show_private_data }, "show private data" },
++    { "private",               OPT_TYPE_BOOL,        0, { (void *)&show_private_data }, "same as show_private_data" },
++    { "analyze_frames",        OPT_TYPE_BOOL,        0, { (void *)&do_analyze_frames }, "analyze frames to provide additional stream-level information" },
++    { "bitexact",              OPT_TYPE_BOOL,        0, {(void *)&do_bitexact}, "force bitexact output" },
+     { "read_intervals",        OPT_TYPE_FUNC, OPT_FUNC_ARG, {.func_arg = opt_read_intervals}, "set read intervals", "read_intervals" },
+     { "i",                     OPT_TYPE_FUNC, OPT_FUNC_ARG, {.func_arg = opt_input_file_i}, "read specified file", "input_file"},
+     { "o",                     OPT_TYPE_FUNC, OPT_FUNC_ARG, {.func_arg = opt_output_file_o}, "write to specified output", "output_file"},
+     { "print_filename",        OPT_TYPE_FUNC, OPT_FUNC_ARG, {.func_arg = opt_print_filename}, "override the printed input filename", "print_file"},
+-    { "find_stream_info",      OPT_TYPE_BOOL, OPT_INPUT | OPT_EXPERT, { &find_stream_info },
++    { "find_stream_info",      OPT_TYPE_BOOL, OPT_INPUT | OPT_EXPERT, { (void *)&G_find_stream_info },
+         "read and decode the streams to fill missing information with heuristics" },
+     { "c",                     OPT_TYPE_FUNC, OPT_FUNC_ARG, { .func_arg = opt_codec}, "force decoder", "decoder_name" },
+     { "codec",                 OPT_TYPE_FUNC, OPT_FUNC_ARG, { .func_arg = opt_codec}, "alias for -c (force decoder)", "decoder_name" },
+     { NULL, },
+ };
++#undef FFV
++#define FFV (&prism_program()->vars)
+ 
+ static inline int check_section_show_entries(int section_id, int require_explicit)
+ {
+@@ -3578,7 +3525,7 @@ static inline int check_section_show_entries(int section_id, int require_explici
+             do_show_##varname = 1;                                      \
+     } while (0)
+ 
+-int main(int argc, char **argv)
++int ffprobe_main(int argc, char **argv)
+ {
+     const AVTextFormatter *f;
+     AVTextFormatContext *tctx;
+@@ -3590,11 +3537,12 @@ int main(int argc, char **argv)
+ 
+     init_dynload();
+ 
+-    setvbuf(stderr, NULL, _IONBF, 0); /* win32 runtime needs this */
++    selected_entries = av_calloc(FF_ARRAY_ELEMS(sections), sizeof(*selected_entries));
++    if (!selected_entries)
++        return 1;
+ 
+     av_log_set_flags(AV_LOG_SKIP_REPEATED);
+ 
+-    options = real_options;
+     parse_loglevel(argc, argv, options);
+     avformat_network_init();
+ #if CONFIG_AVDEVICE
+@@ -3676,13 +3624,13 @@ int main(int argc, char **argv)
+         goto end;
+     }
+ 
+-    if (data_dump_format) {
+-        if (!strcmp(data_dump_format, "xxd")) {
++    if (G_data_dump_format) {
++        if (!strcmp(G_data_dump_format, "xxd")) {
+             data_dump_format_id = AV_TEXTFORMAT_DATADUMP_XXD;
+-        } else if (!strcmp(data_dump_format, "base64")) {
++        } else if (!strcmp(G_data_dump_format, "base64")) {
+             data_dump_format_id = AV_TEXTFORMAT_DATADUMP_BASE64;
+         } else {
+-            av_log(NULL, AV_LOG_ERROR, "Unknown data dump format with name '%s'\n", data_dump_format);
++            av_log(NULL, AV_LOG_ERROR, "Unknown data dump format with name '%s'\n", G_data_dump_format);
+             ret = AVERROR(EINVAL);
+             goto end;
+         }
+@@ -3698,11 +3646,11 @@ int main(int argc, char **argv)
+ 
+     AVTextFormatOptions tf_options = {
+         .is_key_selected              = is_key_selected_callback,
+-        .show_optional_fields = show_optional_fields,
+-        .show_value_unit = show_value_unit,
+-        .use_value_prefix = use_value_prefix,
+-        .use_byte_value_binary_prefix = use_byte_value_binary_prefix,
+-        .use_value_sexagesimal_format = use_value_sexagesimal_format,
++        .show_optional_fields = G_show_optional_fields,
++        .show_value_unit = G_show_value_unit,
++        .use_value_prefix = G_use_value_prefix,
++        .use_byte_value_binary_prefix = G_use_byte_value_binary_prefix,
++        .use_value_sexagesimal_format = G_use_value_sexagesimal_format,
+         .data_dump_format             = data_dump_format_id,
+     };
+ 
+@@ -3755,8 +3703,16 @@ end:
+     av_freep(&read_intervals);
+ 
+     uninit_opts();
+-    for (size_t i = 0; i < FF_ARRAY_ELEMS(selected_entries); ++i)
++    for (size_t i = 0; i < FF_ARRAY_ELEMS(sections); ++i)
+         av_dict_free(&selected_entries[i].entries_to_show);
++    av_freep(&selected_entries);
++    av_freep(&stream_specifier);
++    av_freep(&show_data_hash);
++    av_freep(&G_data_dump_format);
++    clear_log(1);
++    av_freep(&log_buffer);
++    if (prism_stopped())
++        ret = -1;
+ 
+     avformat_network_deinit();
+ 
+diff --git a/fftools/inprocess.h b/fftools/inprocess.h
+new file mode 100644
+index 0000000..060a63f
+--- /dev/null
++++ b/fftools/inprocess.h
+@@ -0,0 +1,357 @@
++/*
++ * This file is part of FFmpeg as changed for Prism.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ */
++
++/**
++ * @file
++ * ffmpeg and ffprobe as functions. Every global variable of the two programs lives in a
++ * PrismVars that belongs to one run, so runs can follow each other and go side by side in one
++ * process. A thread finds its run in a thread variable; threads started by FFmpeg inherit it
++ * (prism_pthread_create).
++ */
++
++#ifndef FFTOOLS_INPROCESS_H
++#define FFTOOLS_INPROCESS_H
++
++#include <pthread.h>
++#include <signal.h>
++#include <stdarg.h>
++#include <stdatomic.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "libavutil/avutil.h"
++#include "libavutil/log.h"
++#include "libavutil/prism_hooks.h"
++
++struct AVDictionary;
++struct AVIOContext;
++struct AVInputFormat;
++
++typedef struct BenchmarkTimeStamps {
++    int64_t real_usec;
++    int64_t user_usec;
++    int64_t sys_usec;
++} BenchmarkTimeStamps;
++
++typedef struct PrismVars {
++    /* both programs */
++    struct AVDictionary *sws_dict, *swr_opts, *format_opts, *codec_opts;
++    int hide_banner;
++    int warned_cfg;
++
++    /* ffmpeg.c */
++    FILE *vstats_file;
++    atomic_uint nb_output_dumped;
++    BenchmarkTimeStamps current_time;
++    struct AVIOContext *progress_avio;
++    struct InputFile **input_files;
++    int nb_input_files;
++    struct OutputFile **output_files;
++    int nb_output_files;
++    struct FilterGraph **filtergraphs;
++    int nb_filtergraphs;
++    struct Decoder **decoders;
++    int nb_decoders;
++    atomic_int transcode_init_done;
++    int64_t copy_ts_first_pts;
++    int64_t report_last_time;
++    int report_first;
++
++    /* ffmpeg_hw.c, ffmpeg_mux_init.c */
++    int nb_hw_devices;
++    struct HWDevice **hw_devices;
++    struct EncStatsFile *enc_stats_files;
++    int nb_enc_stats_files;
++
++    /* ffmpeg_opt.c */
++    struct HWDevice *filter_hw_device;
++    char *vstats_filename;
++    float dts_delta_threshold;
++    float dts_error_threshold;
++    float frame_drop_threshold;
++    int do_benchmark;
++    int do_benchmark_all;
++    int do_hex_dump;
++    int do_pkt_dump;
++    int copy_ts;
++    int start_at_zero;
++    int copy_tb;
++    int debug_ts;
++    int exit_on_error;
++    int abort_on_flags;
++    int print_stats;
++    int stdin_interaction;
++    float max_error_rate;
++    char *filter_nbthreads;
++    int filter_complex_nbthreads;
++    int filter_buffered_frames;
++    int vstats_version;
++    int auto_conversion_filters;
++    int64_t stats_period;
++    int file_overwrite;
++    int no_file_overwrite;
++    int ignore_unknown_streams;
++    int copy_unknown_streams;
++    int recast_media;
++
++    /* ffprobe.c */
++    int do_analyze_frames;
++    int do_bitexact;
++    int do_count_frames;
++    int do_count_packets;
++    int do_read_frames;
++    int do_read_packets;
++    int do_show_chapters;
++    int do_show_error;
++    int do_show_format;
++    int do_show_frames;
++    int do_show_packets;
++    int do_show_programs;
++    int do_show_stream_groups;
++    int do_show_stream_group_components;
++    int do_show_streams;
++    int do_show_stream_disposition;
++    int do_show_stream_group_disposition;
++    int do_show_data;
++    int do_show_program_version;
++    int do_show_library_versions;
++    int do_show_pixel_formats;
++    int do_show_pixel_format_flags;
++    int do_show_pixel_format_components;
++    int do_show_log;
++    int do_show_chapter_tags;
++    int do_show_format_tags;
++    int do_show_frame_tags;
++    int do_show_program_tags;
++    int do_show_stream_group_tags;
++    int do_show_stream_tags;
++    int do_show_packet_tags;
++    int show_value_unit;
++    int use_value_prefix;
++    int use_byte_value_binary_prefix;
++    int use_value_sexagesimal_format;
++    int show_private_data;
++    const char *audio_codec_name;
++    const char *data_codec_name;
++    const char *subtitle_codec_name;
++    const char *video_codec_name;
++    int show_optional_fields;
++    char *output_format;
++    char *stream_specifier;
++    char *show_data_hash;
++    char *data_dump_format;
++    struct ReadInterval *read_intervals;
++    int read_intervals_nb;
++    int find_stream_info;
++    struct EntrySelection *selected_entries;
++    const char *input_filename;
++    const char *print_input_filename;
++    const struct AVInputFormat *iformat;
++    const char *output_filename;
++    unsigned int nb_streams;
++    uint64_t *nb_streams_packets;
++    uint64_t *nb_streams_frames;
++    int *selected_streams;
++    int *streams_with_closed_captions;
++    int *streams_with_film_grain;
++    struct LogBuffer *log_buffer;
++    int log_buffer_size;
++    int log_print_prefix;
++} PrismVars;
++
++/** The part of a run the two programs see. */
++typedef struct PrismProgram {
++    const char *program_name;
++    int program_birth_year;
++    void (*show_help_default)(const char *opt, const char *arg);
++    FILE *out, *err;
++    PrismVars vars;
++} PrismProgram;
++
++/** The values every run starts with. The option tables point here; write_option() moves the
++ * pointer into the run's own copy. */
++extern const PrismVars prism_vars_template;
++
++/** The run this thread works for. */
++PrismProgram *prism_program(void);
++
++/** Where an option of the table is in this run. */
++void *prism_option_target(void *in_template);
++
++/** Whether the run was asked to stop. */
++int prism_stopped(void);
++
++/* A condition with waits of at most so many microseconds, however the time of day changes. */
++int prism_cond_init(pthread_cond_t *cond);
++void prism_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex, int64_t us);
++
++int ffmpeg_main(int argc, char **argv);
++int ffprobe_main(int argc, char **argv);
++void ffmpeg_show_help_default(const char *opt, const char *arg);
++void ffprobe_show_help_default(const char *opt, const char *arg);
++
++#ifndef FFTOOLS_INPROCESS_HOST
++#define FFV (&prism_program()->vars)
++
++#define program_name        (prism_program()->program_name)
++#define program_birth_year  (prism_program()->program_birth_year)
++
++/* Output goes to the caller of the run, never to the app's own streams. */
++#undef stdout
++#undef stderr
++#define stdout (prism_program()->out)
++#define stderr (prism_program()->err)
++#undef printf
++#define printf(...) fprintf(stdout, __VA_ARGS__)
++#undef vprintf
++#define vprintf(format, args) vfprintf(stdout, format, args)
++#undef putchar
++#define putchar(c) fputc(c, stdout)
++#undef puts
++#define puts(s) fprintf(stdout, "%s\n", s)
++
++/* The log callback belongs to the run too. */
++#define av_log_set_callback    prism_log_set_callback
++#define av_log_default_callback prism_log_default
++
++/* Names that are also fields of other structs have a G_ in front. */
++#define G_sws_dict                      (FFV->sws_dict)
++#define G_swr_opts                      (FFV->swr_opts)
++#define G_format_opts                   (FFV->format_opts)
++#define G_codec_opts                    (FFV->codec_opts)
++#define G_iformat                       (FFV->iformat)
++#define G_nb_streams                    (FFV->nb_streams)
++#define G_show_value_unit               (FFV->show_value_unit)
++#define G_use_value_prefix              (FFV->use_value_prefix)
++#define G_use_byte_value_binary_prefix  (FFV->use_byte_value_binary_prefix)
++#define G_use_value_sexagesimal_format  (FFV->use_value_sexagesimal_format)
++#define G_show_optional_fields          (FFV->show_optional_fields)
++#define G_data_dump_format              (FFV->data_dump_format)
++#define G_filtergraphs                  (FFV->filtergraphs)
++#define G_nb_filtergraphs               (FFV->nb_filtergraphs)
++#define G_find_stream_info              (FFV->find_stream_info)
++
++#define hide_banner                     (FFV->hide_banner)
++#define warned_cfg                      (FFV->warned_cfg)
++
++/* ffprobe.c has names that are local variables in ffmpeg. */
++#ifdef FFTOOLS_FFPROBE
++#define do_analyze_frames               (FFV->do_analyze_frames)
++#define do_bitexact                     (FFV->do_bitexact)
++#define do_count_frames                 (FFV->do_count_frames)
++#define do_count_packets                (FFV->do_count_packets)
++#define do_read_frames                  (FFV->do_read_frames)
++#define do_read_packets                 (FFV->do_read_packets)
++#define do_show_chapters                (FFV->do_show_chapters)
++#define do_show_error                   (FFV->do_show_error)
++#define do_show_format                  (FFV->do_show_format)
++#define do_show_frames                  (FFV->do_show_frames)
++#define do_show_packets                 (FFV->do_show_packets)
++#define do_show_programs                (FFV->do_show_programs)
++#define do_show_stream_groups           (FFV->do_show_stream_groups)
++#define do_show_stream_group_components (FFV->do_show_stream_group_components)
++#define do_show_streams                 (FFV->do_show_streams)
++#define do_show_stream_disposition      (FFV->do_show_stream_disposition)
++#define do_show_stream_group_disposition (FFV->do_show_stream_group_disposition)
++#define do_show_data                    (FFV->do_show_data)
++#define do_show_program_version         (FFV->do_show_program_version)
++#define do_show_library_versions        (FFV->do_show_library_versions)
++#define do_show_pixel_formats           (FFV->do_show_pixel_formats)
++#define do_show_pixel_format_flags      (FFV->do_show_pixel_format_flags)
++#define do_show_pixel_format_components (FFV->do_show_pixel_format_components)
++#define do_show_log                     (FFV->do_show_log)
++#define do_show_chapter_tags            (FFV->do_show_chapter_tags)
++#define do_show_format_tags             (FFV->do_show_format_tags)
++#define do_show_frame_tags              (FFV->do_show_frame_tags)
++#define do_show_program_tags            (FFV->do_show_program_tags)
++#define do_show_stream_group_tags       (FFV->do_show_stream_group_tags)
++#define do_show_stream_tags             (FFV->do_show_stream_tags)
++#define do_show_packet_tags             (FFV->do_show_packet_tags)
++#define show_private_data               (FFV->show_private_data)
++#define audio_codec_name                (FFV->audio_codec_name)
++#define data_codec_name                 (FFV->data_codec_name)
++#define subtitle_codec_name             (FFV->subtitle_codec_name)
++#define video_codec_name                (FFV->video_codec_name)
++#define output_format                   (FFV->output_format)
++#define stream_specifier                (FFV->stream_specifier)
++#define show_data_hash                  (FFV->show_data_hash)
++#define read_intervals                  (FFV->read_intervals)
++#define read_intervals_nb               (FFV->read_intervals_nb)
++#define selected_entries                (FFV->selected_entries)
++#define input_filename                  (FFV->input_filename)
++#define print_input_filename            (FFV->print_input_filename)
++#define output_filename                 (FFV->output_filename)
++#define nb_streams_packets              (FFV->nb_streams_packets)
++#define nb_streams_frames               (FFV->nb_streams_frames)
++#define selected_streams                (FFV->selected_streams)
++#define streams_with_closed_captions    (FFV->streams_with_closed_captions)
++#define streams_with_film_grain         (FFV->streams_with_film_grain)
++#define log_buffer                      (FFV->log_buffer)
++#define log_buffer_size                 (FFV->log_buffer_size)
++#define log_print_prefix                (FFV->log_print_prefix)
++#else
++#define vstats_file                     (FFV->vstats_file)
++#define nb_output_dumped                (FFV->nb_output_dumped)
++#define current_time                    (FFV->current_time)
++#define progress_avio                   (FFV->progress_avio)
++#define input_files                     (FFV->input_files)
++#define nb_input_files                  (FFV->nb_input_files)
++#define output_files                    (FFV->output_files)
++#define nb_output_files                 (FFV->nb_output_files)
++#define decoders                        (FFV->decoders)
++#define nb_decoders                     (FFV->nb_decoders)
++#define transcode_init_done             (FFV->transcode_init_done)
++#define copy_ts_first_pts               (FFV->copy_ts_first_pts)
++#define report_last_time                (FFV->report_last_time)
++#define report_first                    (FFV->report_first)
++#define nb_hw_devices                   (FFV->nb_hw_devices)
++#define hw_devices                      (FFV->hw_devices)
++#define enc_stats_files                 (FFV->enc_stats_files)
++#define nb_enc_stats_files              (FFV->nb_enc_stats_files)
++#define filter_hw_device                (FFV->filter_hw_device)
++#define vstats_filename                 (FFV->vstats_filename)
++#define dts_delta_threshold             (FFV->dts_delta_threshold)
++#define dts_error_threshold             (FFV->dts_error_threshold)
++#define frame_drop_threshold            (FFV->frame_drop_threshold)
++#define do_benchmark                    (FFV->do_benchmark)
++#define do_benchmark_all                (FFV->do_benchmark_all)
++#define do_hex_dump                     (FFV->do_hex_dump)
++#define do_pkt_dump                     (FFV->do_pkt_dump)
++#define copy_ts                         (FFV->copy_ts)
++#define start_at_zero                   (FFV->start_at_zero)
++#define copy_tb                         (FFV->copy_tb)
++#define debug_ts                        (FFV->debug_ts)
++#define exit_on_error                   (FFV->exit_on_error)
++#define abort_on_flags                  (FFV->abort_on_flags)
++#define print_stats                     (FFV->print_stats)
++#define stdin_interaction               (FFV->stdin_interaction)
++#define max_error_rate                  (FFV->max_error_rate)
++#define filter_nbthreads                (FFV->filter_nbthreads)
++#define filter_complex_nbthreads        (FFV->filter_complex_nbthreads)
++#define filter_buffered_frames          (FFV->filter_buffered_frames)
++#define vstats_version                  (FFV->vstats_version)
++#define auto_conversion_filters         (FFV->auto_conversion_filters)
++#define stats_period                    (FFV->stats_period)
++#define file_overwrite                  (FFV->file_overwrite)
++#define no_file_overwrite               (FFV->no_file_overwrite)
++#define ignore_unknown_streams          (FFV->ignore_unknown_streams)
++#define copy_unknown_streams            (FFV->copy_unknown_streams)
++#define recast_media                    (FFV->recast_media)
++#endif
++
++#endif /* FFTOOLS_INPROCESS_HOST */
++#endif /* FFTOOLS_INPROCESS_H */
+diff --git a/fftools/opt_common.c b/fftools/opt_common.c
+index 572cc56..7e9feaa 100644
+--- a/fftools/opt_common.c
++++ b/fftools/opt_common.c
+@@ -73,9 +73,6 @@ enum show_codec {
+     SHOW_ENCODER,
+ };
+ 
+-static FILE *report_file;
+-static int report_file_level = AV_LOG_DEBUG;
+-
+ int show_license(void *optctx, const char *opt, const char *arg)
+ {
+ #if CONFIG_NONFREE
+@@ -150,8 +147,6 @@ int show_license(void *optctx, const char *opt, const char *arg)
+     return 0;
+ }
+ 
+-static int warned_cfg = 0;
+-
+ #define INDENT        1
+ #define SHOW_VERSION  2
+ #define SHOW_CONFIG   4
+@@ -213,6 +208,7 @@ static void print_program_info(int flags, int level)
+ 
+ static void print_buildconf(int flags, int level)
+ {
++    char *save = NULL;
+     const char *indent = flags & INDENT ? "  " : "";
+     char str[] = { FFMPEG_CONFIGURATION };
+     char *conflist, *remove_tilde, *splitconf;
+@@ -229,11 +225,11 @@ static void print_buildconf(int flags, int level)
+         remove_tilde[sizeof("pkg-config~") - 2] = ' ';
+     }
+ 
+-    splitconf = strtok(str, "~");
++    splitconf = av_strtok(str, "~", &save);
+     av_log(NULL, level, "\n%sconfiguration:\n", indent);
+     while (splitconf != NULL) {
+         av_log(NULL, level, "%s%s%s\n", indent, indent, splitconf);
+-        splitconf = strtok(NULL, "~");
++        splitconf = av_strtok(NULL, "~", &save);
+     }
+ }
+ 
+@@ -600,7 +596,7 @@ int show_help(void *optctx, const char *opt, const char *arg)
+         *par++ = 0;
+ 
+     if (!*topic) {
+-        show_help_default(topic, par);
++        prism_program()->show_help_default(topic, par);
+     } else if (!strcmp(topic, "decoder")) {
+         show_help_codec(par, SHOW_DECODER);
+     } else if (!strcmp(topic, "encoder")) {
+@@ -618,7 +614,7 @@ int show_help(void *optctx, const char *opt, const char *arg)
+     } else if (!strcmp(topic, "bsf")) {
+         show_help_bsf(par);
+     } else {
+-        show_help_default(topic, par);
++        prism_program()->show_help_default(topic, par);
+     }
+ 
+     av_freep(&topic);
+@@ -1074,190 +1070,36 @@ int show_dispositions(void *optctx, const char *opt, const char *arg)
+     return 0;
+ }
+ 
+-int opt_cpuflags(void *optctx, const char *opt, const char *arg)
++/* These change the whole process, which is an app here. */
++static int not_in_app(const char *opt)
+ {
+-    int ret;
+-    unsigned flags = av_get_cpu_flags();
+-
+-    if ((ret = av_parse_cpu_caps(&flags, arg)) < 0)
+-        return ret;
+-
+-    av_force_cpu_flags(flags);
++    av_log(NULL, AV_LOG_WARNING, "Option -%s has no effect inside an app\n", opt);
+     return 0;
+ }
+ 
+-int opt_cpucount(void *optctx, const char *opt, const char *arg)
+-{
+-    int ret;
+-    int count;
+-
+-    static const AVOption opts[] = {
+-        {"count", NULL, 0, AV_OPT_TYPE_INT, { .i64 = -1}, -1, INT_MAX},
+-        {NULL},
+-    };
+-    static const AVClass class = {
+-        .class_name = "cpucount",
+-        .item_name  = av_default_item_name,
+-        .option     = opts,
+-        .version    = LIBAVUTIL_VERSION_INT,
+-    };
+-    const AVClass *pclass = &class;
+-
+-    ret = av_opt_eval_int(&pclass, opts, arg, &count);
+-
+-    if (!ret) {
+-        av_cpu_force_count(count);
+-    }
+-
+-    return ret;
+-}
+-
+-static void expand_filename_template(AVBPrint *bp, const char *template,
+-                                     struct tm *tm)
++int opt_cpuflags(void *optctx, const char *opt, const char *arg)
+ {
+-    int c;
+-
+-    while ((c = *(template++))) {
+-        if (c == '%') {
+-            if (!(c = *(template++)))
+-                break;
+-            switch (c) {
+-            case 'p':
+-                av_bprintf(bp, "%s", program_name);
+-                break;
+-            case 't':
+-                av_bprintf(bp, "%04d%02d%02d-%02d%02d%02d",
+-                           tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
+-                           tm->tm_hour, tm->tm_min, tm->tm_sec);
+-                break;
+-            case '%':
+-                av_bprint_chars(bp, c, 1);
+-                break;
+-            }
+-        } else {
+-            av_bprint_chars(bp, c, 1);
+-        }
+-    }
++    return not_in_app(opt);
+ }
+ 
+-static void log_callback_report(void *ptr, int level, const char *fmt, va_list vl)
++int opt_cpucount(void *optctx, const char *opt, const char *arg)
+ {
+-    va_list vl2;
+-    char line[1024];
+-    static int print_prefix = 1;
+-
+-    va_copy(vl2, vl);
+-    av_log_default_callback(ptr, level, fmt, vl);
+-    av_log_format_line(ptr, level, fmt, vl2, line, sizeof(line), &print_prefix);
+-    va_end(vl2);
+-    if (report_file_level >= level) {
+-        fputs(line, report_file);
+-        fflush(report_file);
+-    }
++    return not_in_app(opt);
+ }
+ 
+ int init_report(const char *env, FILE **file)
+ {
+-    char *filename_template = NULL;
+-    char *key, *val;
+-    int ret, count = 0;
+-    int prog_loglevel, envlevel = 0;
+-    time_t now;
+-    struct tm *tm;
+-    AVBPrint filename;
+-
+-    if (report_file) /* already opened */
+-        return 0;
+-    time(&now);
+-    tm = localtime(&now);
+-
+-    while (env && *env) {
+-        if ((ret = av_opt_get_key_value(&env, "=", ":", 0, &key, &val)) < 0) {
+-            if (count)
+-                av_log(NULL, AV_LOG_ERROR,
+-                       "Failed to parse FFREPORT environment variable: %s\n",
+-                       av_err2str(ret));
+-            break;
+-        }
+-        if (*env)
+-            env++;
+-        count++;
+-        if (!strcmp(key, "file")) {
+-            av_free(filename_template);
+-            filename_template = val;
+-            val = NULL;
+-        } else if (!strcmp(key, "level")) {
+-            char *tail;
+-            report_file_level = strtol(val, &tail, 10);
+-            if (*tail) {
+-                av_log(NULL, AV_LOG_FATAL, "Invalid report file level\n");
+-                av_free(key);
+-                av_free(val);
+-                av_free(filename_template);
+-                return AVERROR(EINVAL);
+-            }
+-            envlevel = 1;
+-        } else {
+-            av_log(NULL, AV_LOG_ERROR, "Unknown key '%s' in FFREPORT\n", key);
+-        }
+-        av_free(val);
+-        av_free(key);
+-    }
+-
+-    av_bprint_init(&filename, 0, AV_BPRINT_SIZE_AUTOMATIC);
+-    expand_filename_template(&filename,
+-                             av_x_if_null(filename_template, "%p-%t.log"), tm);
+-    av_free(filename_template);
+-    if (!av_bprint_is_complete(&filename)) {
+-        av_log(NULL, AV_LOG_ERROR, "Out of memory building report file name\n");
+-        return AVERROR(ENOMEM);
+-    }
+-
+-    prog_loglevel = av_log_get_level();
+-    if (!envlevel)
+-        report_file_level = FFMAX(report_file_level, prog_loglevel);
+-
+-    report_file = fopen_utf8(filename.str, "w");
+-    if (!report_file) {
+-        int ret = AVERROR(errno);
+-        av_log(NULL, AV_LOG_ERROR, "Failed to open report \"%s\": %s\n",
+-               filename.str, strerror(errno));
+-        return ret;
+-    }
+-    av_log_set_callback(log_callback_report);
+-    av_log(NULL, AV_LOG_INFO,
+-           "%s started on %04d-%02d-%02d at %02d:%02d:%02d\n"
+-           "Report written to \"%s\"\n"
+-           "Log level: %d\n",
+-           program_name,
+-           tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday,
+-           tm->tm_hour, tm->tm_min, tm->tm_sec,
+-           filename.str, report_file_level);
+-    av_bprint_finalize(&filename, NULL);
+-
+-    if (file)
+-        *file = report_file;
+-
+-    return 0;
++    return not_in_app("report");
+ }
+ 
+ int opt_report(void *optctx, const char *opt, const char *arg)
+ {
+-    return init_report(NULL, NULL);
++    return not_in_app(opt);
+ }
+ 
+ int opt_max_alloc(void *optctx, const char *opt, const char *arg)
+ {
+-    char *tail;
+-    size_t max;
+-
+-    max = strtol(arg, &tail, 10);
+-    if (*tail) {
+-        av_log(NULL, AV_LOG_FATAL, "Invalid max_alloc \"%s\".\n", arg);
+-        return AVERROR(EINVAL);
+-    }
+-    av_max_alloc(max);
+-    return 0;
++    return not_in_app(opt);
+ }
+ 
+ int opt_loglevel(void *optctx, const char *opt, const char *arg)
+diff --git a/fftools/opt_common.h b/fftools/opt_common.h
+index 32d53b5..0920acf 100644
+--- a/fftools/opt_common.h
++++ b/fftools/opt_common.h
+@@ -226,7 +226,7 @@ int opt_cpucount(void *optctx, const char *opt, const char *arg);
+     { "max_alloc",    OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT, { .func_arg = opt_max_alloc },    "set maximum size of a single allocated block", "bytes" }, \
+     { "cpuflags",     OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT, { .func_arg = opt_cpuflags },     "force specific cpu flags", "flags" },     \
+     { "cpucount",     OPT_TYPE_FUNC, OPT_FUNC_ARG | OPT_EXPERT, { .func_arg = opt_cpucount },     "force specific cpu count", "count" },     \
+-    { "hide_banner",  OPT_TYPE_BOOL, OPT_EXPERT,            {&hide_banner},                   "do not show program banner", "hide_banner" }, \
++    { "hide_banner",  OPT_TYPE_BOOL, OPT_EXPERT,            { (void *)&hide_banner },                   "do not show program banner", "hide_banner" }, \
+     CMDUTILS_COMMON_OPTIONS_AVDEVICE                                                                                    \
+ 
+ #endif /* FFTOOLS_OPT_COMMON_H */
+diff --git a/fftools/textformat/tw_stdout.c b/fftools/textformat/tw_stdout.c
+index 3e2a8dd..439ba35 100644
+--- a/fftools/textformat/tw_stdout.c
++++ b/fftools/textformat/tw_stdout.c
+@@ -25,6 +25,8 @@
+ #include "avtextwriters.h"
+ #include "libavutil/opt.h"
+ 
++#include "fftools/inprocess.h"
++
+ /* STDOUT Writer */
+ 
+ # define WRITER_NAME "stdoutwriter"
+diff --git a/libavcodec/pngdec.c b/libavcodec/pngdec.c
+--- a/libavcodec/pngdec.c
++++ b/libavcodec/pngdec.c
+@@ -903,6 +903,10 @@
+ {
+     int ret;
+     size_t byte_depth = s->bit_depth > 8 ? 2 : 1;
++    /* Prism: somebody who skips the picture wants to know what it is, for which the pixels aren't
++     * needed. With them, a look at a small file with a giant picture takes some 700 MB. */
++    int skip = avctx->codec_id == AV_CODEC_ID_PNG &&
++               avctx->skip_frame == AVDISCARD_ALL;
+ 
+     if (!p)
+         return AVERROR_INVALIDDATA;
+@@ -910,6 +914,8 @@
+         av_log(avctx, AV_LOG_ERROR, "IDAT without IHDR\n");
+         return AVERROR_INVALIDDATA;
+     }
++    if (skip && s->pic_state & PNG_IDAT)
++        return 0;
+     if (!(s->pic_state & PNG_IDAT)) {
+         /* init image info */
+         ret = ff_set_dimensions(avctx, s->width, s->height);
+@@ -996,6 +1002,11 @@
+             s->color_type == PNG_COLOR_TYPE_GRAY_ALPHA)
+             avctx->alpha_mode = AVALPHA_MODE_STRAIGHT;
+ 
++        if (skip) {
++            s->pic_state |= PNG_IDAT;
++            return populate_avctx_color_fields(avctx, p);
++        }
++
+         ff_progress_frame_unref(&s->picture);
+         if (s->dispose_op == APNG_DISPOSE_OP_PREVIOUS) {
+             /* We only need a buffer for the current picture. */
+diff --git a/libavformat/file.c b/libavformat/file.c
+index 31a7f6a..27c0265 100644
+--- a/libavformat/file.c
++++ b/libavformat/file.c
+@@ -29,6 +29,7 @@
+ #include "libavutil/internal.h"
+ #include "libavutil/mem.h"
+ #include "libavutil/opt.h"
++#include "libavutil/prism_hooks.h"
+ #include "avio.h"
+ #if HAVE_DIRENT_H
+ #include <dirent.h>
+@@ -149,6 +150,8 @@ static int file_read(URLContext *h, unsigned char *buf, int size)
+     FileContext *c = h->priv_data;
+     int ret;
+     size = FFMIN(size, c->blocksize);
++    if (PRISM_IS_STD(c->fd))
++        return prism_std_read(buf, size);
+     ret = read(c->fd, buf, size);
+     if (ret == 0 && c->follow)
+         return AVERROR(EAGAIN);
+@@ -162,6 +165,8 @@ static int file_write(URLContext *h, const unsigned char *buf, int size)
+     FileContext *c = h->priv_data;
+     int ret;
+     size = FFMIN(size, c->blocksize);
++    if (PRISM_IS_STD(c->fd))
++        return prism_std_write(PRISM_STD(c->fd), buf, size);
+     ret = write(c->fd, buf, size);
+     return (ret == -1) ? AVERROR(errno) : ret;
+ }
+@@ -238,7 +243,10 @@ static int fd_check(URLContext *h, int mask)
+ static int file_close(URLContext *h)
+ {
+     FileContext *c = h->priv_data;
+-    int ret = close(c->fd);
++    int ret;
++    if (PRISM_IS_STD(c->fd))
++        return 0;
++    ret = close(c->fd);
+     return (ret == -1) ? AVERROR(errno) : 0;
+ }
+ 
+@@ -479,10 +487,14 @@ static int pipe_open(URLContext *h, const char *filename, int flags)
+         c->fd = fd;
+     }
+ 
++    h->is_streamed = 1;
++    if (c->fd <= 2) {
++        c->fd = PRISM_STD(c->fd);
++        return 0;
++    }
+     c->fd = fd_dup(h, c->fd);
+     if (c->fd == -1)
+         return AVERROR(errno);
+-    h->is_streamed = 1;
+     return 0;
+ }
+ 
+@@ -521,6 +533,11 @@ static int fd_open(URLContext *h, const char *filename, int flags)
+             c->fd = 0;
+         }
+     }
++    if (c->fd <= 2) {
++        h->is_streamed = 1;
++        c->fd = PRISM_STD(c->fd);
++        return 0;
++    }
+     if (fstat(c->fd, &st) < 0)
+         return AVERROR(errno);
+     h->is_streamed = !(S_ISREG(st.st_mode) || S_ISBLK(st.st_mode));
+diff --git a/libavutil/log.c b/libavutil/log.c
+index 6e52f97..68a4498 100644
+--- a/libavutil/log.c
++++ b/libavutil/log.c
+@@ -42,6 +42,7 @@
+ #include "common.h"
+ #include "internal.h"
+ #include "log.h"
++#include "prism_hooks.h"
+ #include "thread.h"
+ #include "time.h"
+ #include "time_internal.h"
+@@ -332,7 +333,7 @@ static void format_line(void *avcl, int level, const char *fmt, va_list vl,
+     av_bprint_init(part+2, 0, AV_BPRINT_SIZE_AUTOMATIC);
+     av_bprint_init(part+3, 0, 65536);
+     av_bprint_init(part+4, 0, AV_BPRINT_SIZE_AUTOMATIC);
+-    int flags = atomic_load_explicit(&av_log_flags, memory_order_relaxed);
++    int flags = av_log_get_flags();
+ 
+     if(type) type[0] = type[1] = AV_CLASS_CATEGORY_NA + 16;
+     if (*print_prefix && avc) {
+@@ -476,21 +477,31 @@ void av_vlog(void* avcl, int level, const char *fmt, va_list vl)
+ 
+ int av_log_get_level(void)
+ {
++    int own;
++    if (prism_log_get(&own, NULL))
++        return own;
+     return atomic_load_explicit(&av_log_level, memory_order_relaxed);
+ }
+ 
+ void av_log_set_level(int level)
+ {
++    if (prism_log_put(&level, NULL))
++        return;
+     atomic_store_explicit(&av_log_level, level, memory_order_relaxed);
+ }
+ 
+ void av_log_set_flags(int arg)
+ {
++    if (prism_log_put(NULL, &arg))
++        return;
+     atomic_store_explicit(&av_log_flags, arg, memory_order_relaxed);
+ }
+ 
+ int av_log_get_flags(void)
+ {
++    int own;
++    if (prism_log_get(NULL, &own))
++        return own;
+     return atomic_load_explicit(&av_log_flags, memory_order_relaxed);
+ }
+ 
+diff --git a/libavutil/prism_hooks.h b/libavutil/prism_hooks.h
+new file mode 100644
+index 0000000..d471c67
+--- /dev/null
++++ b/libavutil/prism_hooks.h
+@@ -0,0 +1,40 @@
++/*
++ * This file is part of FFmpeg as changed for Prism.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ */
++
++/**
++ * @file
++ * What the libraries ask the program they are built into (tool_runs.c): the log level and the
++ * standard streams belong to a run of ffmpeg or ffprobe, not to the process.
++ */
++
++#ifndef AVUTIL_PRISM_HOOKS_H
++#define AVUTIL_PRISM_HOOKS_H
++
++#include <stdarg.h>
++
++/** Reads the log level and flags of this thread's run. 0 = the thread works for no run. */
++int prism_log_get(int *level, int *flags);
++/** Sets them. 0 = the thread works for no run. */
++int prism_log_put(const int *level, const int *flags);
++
++void prism_log_set_callback(void (*callback)(void *, int, const char *, va_list));
++void prism_log_default(void *ptr, int level, const char *fmt, va_list vl);
++
++/** Descriptors 0, 1 and 2 are the run's own streams; they are kept as -10, -11 and -12. */
++#define PRISM_STD(fd)    (-10 - (fd))
++#define PRISM_IS_STD(fd) ((fd) <= -10 && (fd) >= -12)
++int prism_std_write(int fd, const void *buf, int size);
++int prism_std_read(void *buf, int size);
++
++#endif /* AVUTIL_PRISM_HOOKS_H */

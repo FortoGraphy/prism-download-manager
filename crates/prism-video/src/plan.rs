@@ -73,6 +73,9 @@ pub struct YtDlpJob {
     /// The part of the video being cut (its progress is ffmpeg's, see [`crate::progress::PartProgress`]).
     #[serde(default)]
     pub section: Option<Section>,
+    /// On a phone: what is done differently there (see [`crate::phone`]).
+    #[serde(skip)]
+    pub phone: Option<Box<crate::phone::PhoneJob>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -348,7 +351,7 @@ pub fn plan(
     }
 }
 
-fn plan_accelerated(
+pub(crate) fn plan_accelerated(
     info: &VideoInfo,
     choice: &Choice,
     opts: &OutputOptions,
@@ -740,18 +743,18 @@ pub fn plan_ytdlp(
     if !info.webpage_url.is_empty() {
         context.cookies = crate::probe::page_cookies_for(ctx, &info.webpage_url, &info.webpage_url);
     }
-    let (page, clip) = crate::clips::split_clip(&info.webpage_url);
-    a.extend(crate::probe::clip_args(clip));
     YtDlpJob {
-        url: if page.is_empty() {
+        // Which video of a post it is stays in it until yt-dlp is asked.
+        url: if info.webpage_url.is_empty() {
             info.id.clone()
         } else {
-            page.to_string()
+            info.webpage_url.clone()
         },
         args: a,
         output_dir: opts.output_dir.clone(),
         context,
         reason,
         section,
+        phone: None,
     }
 }

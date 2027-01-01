@@ -1,0 +1,22 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		AA0000000000000000000003 = {isa = PBXBuildFile; fileRef = AA0000000000000000000001; };
+		AA0000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Walk.swift; sourceTree = "<group>"; };
+		AA0000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Walk.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000004 = {isa = PBXGroup; children = (AA0000000000000000000001, AA0000000000000000000005); sourceTree = "<group>"; };
+		AA0000000000000000000005 = {isa = PBXGroup; children = (AA0000000000000000000002); name = Products; sourceTree = "<group>"; };
+		AA0000000000000000000006 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000000000000000000007 = {isa = PBXNativeTarget; buildConfigurationList = AA0000000000000000000012; buildPhases = (AA0000000000000000000006, AA0000000000000000000014); buildRules = (); dependencies = (); name = Walk; productName = Walk; productReference = AA0000000000000000000002; productType = "com.apple.product-type.bundle.ui-testing"; };
+		AA0000000000000000000008 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2600; }; buildConfigurationList = AA0000000000000000000013; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = AA0000000000000000000004; productRefGroup = AA0000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (AA0000000000000000000007); };
+		AA0000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; PRODUCT_BUNDLE_IDENTIFIER = app.prism.walk; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		AA0000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = { ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; }; name = Debug; };
+		AA0000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (AA0000000000000000000009); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		AA0000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (AA0000000000000000000011); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+	};
+	rootObject = AA0000000000000000000008;
+}

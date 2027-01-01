@@ -1,0 +1,22 @@
+version: 1
+bundleID: app.prism.mobile
+product: Prism
+infoPath: Config/Prism-Info.plist
+entitlementsPath: Config/Prism.entitlements
+resources:
+- Resources/Texts
+- Resources/Fonts
+- Resources/Sounds
+- Resources/AppIcon
+- Resources/cs.lproj
+- Resources/en.lproj
+- Resources/es.lproj
+- Resources/id.lproj
+- Resources/zh-Hans.lproj
+extensions:
+- product: PrismShare
+  infoPath: Config/PrismShare-Info.plist
+  entitlementsPath: Config/PrismShare.entitlements
+- product: PrismWidget
+  infoPath: Config/PrismWidget-Info.plist
+  entitlementsPath: Config/PrismWidget.entitlements

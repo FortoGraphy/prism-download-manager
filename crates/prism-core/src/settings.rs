@@ -15,6 +15,8 @@ pub struct Settings {
     pub appearance: Appearance,
     pub downloads: Downloads,
     pub connection: Connection,
+    /// Uploading finished torrents, and how their session talks to the network.
+    pub torrents: Torrents,
     pub proxy: Proxy,
     pub capture: Capture,
     pub sounds: Sounds,
@@ -547,6 +549,45 @@ pub struct Connection {
     pub torrent_no_folder: bool,
 }
 
+/// Torrents. What isn't here is in [`Connection`], where it has always been.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Torrents {
+    /// A finished torrent goes on uploading to others ("seeding"). Off, it leaves the session.
+    pub seed: bool,
+    /// It stops once it has given this many times its size (0 = no limit).
+    pub seed_ratio: f64,
+    /// It stops after this many minutes of uploading (0 = no limit).
+    pub seed_minutes: u32,
+    /// Bytes/s all torrents upload together, also while downloading (0 = no limit). The limiter
+    /// of all downloads counts too.
+    pub upload_limit: u64,
+    /// Most peers of one torrent (0 = the session's own, 128); for torrents started from now on.
+    pub max_peers: u32,
+    /// Finds peers without a tracker. This and the next two are read when the torrent session
+    /// starts.
+    pub dht: bool,
+    /// Asks the router to open the port other peers call Prism on.
+    pub upnp: bool,
+    /// Finds peers on the local network.
+    pub local_discovery: bool,
+}
+
+impl Default for Torrents {
+    fn default() -> Self {
+        Self {
+            seed: false,
+            seed_ratio: 0.0,
+            seed_minutes: 0,
+            upload_limit: 0,
+            max_peers: 0,
+            dht: true,
+            upnp: true,
+            local_discovery: true,
+        }
+    }
+}
+
 impl Connection {
     /// The torrent trackers that are tracker addresses (udp, http(s) or ws(s) URLs), each once.
     pub fn extra_trackers(&self) -> Vec<String> {
@@ -932,6 +973,30 @@ impl Default for Video {
 }
 
 impl Settings {
+    /// Saved settings. A value this version doesn't know (from a newer Prism, or a damaged one)
+    /// takes its default and no other value with it.
+    pub fn from_saved(json: &str) -> Self {
+        let e = match serde_json::from_str(json) {
+            Ok(settings) => return settings,
+            Err(e) => e,
+        };
+        tracing::error!("some settings can't be read: {e}");
+        let mut settings = Self::default();
+        let saved = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
+        for (name, group) in saved.as_object().into_iter().flatten() {
+            if settings
+                .apply_patch(&serde_json::json!({ name: group }))
+                .is_ok()
+            {
+                continue;
+            }
+            for (key, value) in group.as_object().into_iter().flatten() {
+                let _ = settings.apply_patch(&serde_json::json!({ name: { key: value } }));
+            }
+        }
+        settings
+    }
+
     /// Merge a partial JSON patch (as sent by the settings UI) into these settings.
     pub fn apply_patch(&mut self, patch: &serde_json::Value) -> Result<(), serde_json::Error> {
         let mut current = serde_json::to_value(&*self)?;
@@ -966,6 +1031,21 @@ mod tests {
         assert!(!s.general.hide_tray_icon);
         assert!(s.hidden_statistics_sites.is_empty());
         assert!(s.capture.extensions.iter().any(|e| e == "zip"));
+    }
+
+    #[test]
+    fn one_unknown_value_does_not_reset_the_other_settings() {
+        let mut changed = Settings::default();
+        changed.downloads.default_connections = 16;
+        changed.downloads.max_retries = 3;
+        changed.general.language = "cs".into();
+        let mut json = serde_json::to_value(&changed).unwrap();
+        assert_eq!(Settings::from_saved(&json.to_string()), changed);
+        json["downloads"]["conflict"] = "from the future".into();
+        json["appearance"] = 7.into();
+        let read = Settings::from_saved(&json.to_string());
+        assert_eq!(read, changed);
+        assert_eq!(Settings::from_saved("{not json"), Settings::default());
     }
 
     #[test]

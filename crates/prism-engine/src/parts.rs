@@ -6,63 +6,63 @@
 //! that was gone and failed at 100% (#433, #392). So a download deletes only what is still its
 //! own.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use uuid::Uuid;
 
-static OWNERS: LazyLock<Mutex<HashMap<PathBuf, Uuid>>> = LazyLock::new(Default::default);
+use crate::storage::same_place;
 
-fn owners() -> MutexGuard<'static, HashMap<PathBuf, Uuid>> {
+/// The part files of the running downloads. Their names are compared as their disk does it.
+static OWNERS: LazyLock<Mutex<Vec<(PathBuf, Uuid)>>> = LazyLock::new(Default::default);
+
+fn owners() -> MutexGuard<'static, Vec<(PathBuf, Uuid)>> {
     OWNERS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The path as the file systems of Windows and macOS compare it.
-fn key(path: &Path) -> PathBuf {
-    if cfg!(any(windows, target_os = "macos")) {
-        PathBuf::from(path.to_string_lossy().to_lowercase())
-    } else {
-        path.to_path_buf()
-    }
 }
 
 /// `path` is the part file of `job` from now on.
 pub(crate) fn claim(path: &Path, job: Uuid) {
-    owners().insert(key(path), job);
+    let mut owners = owners();
+    owners.retain(|(p, _)| !same_place(p, path));
+    owners.push((path.to_path_buf(), job));
 }
 
 /// Whether the part file belongs to another running download.
 pub(crate) fn is_taken(path: &Path, job: Uuid) -> bool {
-    owners().get(&key(path)).is_some_and(|owner| *owner != job)
+    owners()
+        .iter()
+        .any(|(p, owner)| *owner != job && same_place(p, path))
 }
 
 /// `job` ended: nothing is its own any more.
 pub(crate) fn release(job: Uuid) {
-    owners().retain(|_, owner| *owner != job);
+    owners().retain(|(_, owner)| *owner != job);
 }
 
 /// Deletes `job`'s part file, unless the name belongs to another download by now or the file
 /// was deleted for it already.
 pub(crate) fn remove(path: &Path, job: Uuid) {
     let mut owners = owners();
-    let key = key(path);
-    if owners.get(&key) == Some(&job) {
-        owners.remove(&key);
+    let own = |(p, owner): &(PathBuf, Uuid)| *owner == job && same_place(p, path);
+    if let Some(n) = owners.iter().position(own) {
+        owners.swap_remove(n);
         let _ = std::fs::remove_file(path);
     }
 }
 
 /// Deletes a part file by its name, whichever download it belongs to: for a download that leaves
-/// the list. A job still stopping won't delete the name a second time.
-pub fn remove_part_file(path: &Path) {
+/// the list. A job still stopping won't delete the name a second time. An error says that the
+/// file is still there.
+pub fn remove_part_file(path: &Path) -> std::io::Result<()> {
     let mut owners = owners();
-    let gone = match std::fs::remove_file(path) {
-        Ok(()) => true,
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-    };
-    if gone {
-        owners.remove(&key(path));
+    let others = |(p, _): &(PathBuf, Uuid)| !same_place(p, path);
+    let kept: Vec<_> = owners.iter().filter(|o| others(o)).cloned().collect();
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => {
+            *owners = kept;
+            Ok(())
+        }
     }
 }
 
@@ -87,7 +87,7 @@ mod tests {
         // before and after the new one claims it.
         write();
         claim(&part, old);
-        remove_part_file(&part);
+        remove_part_file(&part).unwrap();
         assert!(!part.exists());
         write();
         remove(&part, old);
@@ -101,10 +101,21 @@ mod tests {
         release(new);
         remove(&part, new);
         assert!(part.exists());
-        if cfg!(windows) {
+        // In other letter case it is the same file, or another one: the disk decides.
+        let other_case = dir.path().join("big.ISO.prismpart");
+        let one_file = other_case.exists();
+        claim(&part, new);
+        remove(&other_case, new);
+        assert_eq!(part.exists(), !one_file);
+        if !one_file {
+            std::fs::write(&other_case, b"y").unwrap();
             claim(&part, new);
-            remove(&dir.path().join("big.ISO.prismpart"), new);
-            assert!(!part.exists(), "names are compared without case");
+            claim(&other_case, old);
+            assert!(is_taken(&part, old) && is_taken(&other_case, new));
+            remove(&other_case, old);
+            assert!(part.exists() && !other_case.exists());
+            assert!(is_taken(&part, old), "the first one is still its own");
         }
+        release(new);
     }
 }

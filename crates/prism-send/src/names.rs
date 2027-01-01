@@ -101,10 +101,12 @@ pub fn random_name() -> &'static str {
     PRESETS[(u16::from_le_bytes(b) as usize) % PRESETS.len()].name
 }
 
-/// A device name as it may be shown and sent: trimmed, single-line, at most 48 characters.
+/// A device name as it may be shown and sent: trimmed, single-line, at most 48 characters, and
+/// without marks that turn the text around it.
 pub fn clean_alias(alias: &str) -> String {
     let one_line: String = alias
         .chars()
+        .filter(|c| !crate::fsutil::invisible(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let trimmed = one_line.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -127,5 +129,6 @@ mod tests {
         assert_eq!(clean_alias("  My\n Laptop\t "), "My Laptop");
         assert_eq!(clean_alias(&"x".repeat(80)).len(), 48);
         assert_eq!(clean_alias("Žluťoučký Beam"), "Žluťoučký Beam");
+        assert_eq!(clean_alias("\u{202E}maeB\u{2066} \u{200B}"), "maeB");
     }
 }

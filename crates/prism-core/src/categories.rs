@@ -65,6 +65,12 @@ const BUILTIN: &[(&str, &str, &str, &[&str])] = &[
     ("other", "Other", "cat-other", &[]),
 ];
 
+/// Whether the name doesn't tell what the file is: no extension, or one that isn't of a category
+/// ("Trip 2.5").
+pub fn says_nothing(name: &str) -> bool {
+    classify(&builtin_categories(), name) == OTHER
+}
+
 /// A file name whose content is never a web page: programs, archives and disk images, media and
 /// binary documents. A small HTML answer for one is an error or check page, not the file.
 pub fn is_binary_file_name(name: &str) -> bool {

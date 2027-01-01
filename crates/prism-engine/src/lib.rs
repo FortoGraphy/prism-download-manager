@@ -23,6 +23,7 @@
 
 #![warn(missing_docs)]
 
+mod adopt;
 mod backoff;
 mod checksum;
 mod config;
@@ -34,6 +35,7 @@ mod ftp;
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub mod fuzzing;
+mod handoff;
 mod hostlimits;
 mod http;
 mod job;
@@ -46,21 +48,24 @@ mod resume;
 mod segmented;
 pub mod site;
 mod small;
+mod space;
 mod speed;
 mod storage;
+pub mod toolhost;
 mod transfer;
 pub mod util;
 pub mod zone;
 
 pub use config::EngineConfig;
-pub use engine::Engine;
+pub use engine::{Engine, OpenAnswer};
 pub use error::EngineError;
+pub use handoff::DirectRequest;
 pub use hostlimits::HostLimit;
 pub use http::one_request_only;
 pub use http::remote::{RemoteFile, RemoteStream};
 pub use job::DownloadHandle;
 pub use limiter::{MAX_ACQUIRE, RateLimiter};
-pub use media::{FindFfmpeg, VariantInfo, list_variants};
+pub use media::{FindFfmpeg, VariantInfo, chosen_variant, list_variants};
 pub use parts::remove_part_file;
 pub use progress::{
     Completed, DownloadEvent, DownloadState, ProbeInfo, ProgressSnapshot, SegmentStatus,
@@ -72,6 +77,14 @@ pub use request::{
     VariantProbeRequest, VariantSelection,
 };
 pub use resume::{MediaResumeState, RESUME_STATE_VERSION, ResumeKind, ResumeState, SegmentState};
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub use segmented::disk::pretend;
+pub use segmented::disk::{nothing_lost, read_from_the_disk};
 pub use small::{SmallFile, SmallResponse, fetch_small, fetch_small_file};
-pub use storage::{name_when_free, when_free};
+pub use space::SpaceClaim;
+pub use storage::{
+    FileMark, file_mark, name_when_free, rename_no_replace, rename_numbered, rename_over,
+    same_file, same_place, sync_dir_of, when_free, without_case,
+};
 pub use url::Url;

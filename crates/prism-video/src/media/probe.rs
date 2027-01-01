@@ -46,7 +46,7 @@ pub(crate) async fn inspect(ffprobe: &Path, path: &Path) -> Result<MediaInfo> {
         Err(e) => {
             let mut info = MediaInfo::other(path, size);
             info.kind = kind_by_name(path);
-            info.problem = Some(match MediaProblem::of(&e, &info.ext) {
+            info.problem = Some(match MediaProblem::with(&e, path) {
                 MediaProblem::Failed => {
                     if matches!(info.ext.as_str(), "heic" | "heif") {
                         MediaProblem::Heic
@@ -96,6 +96,26 @@ async fn run_ffprobe(ffprobe: &Path, path: &Path) -> Result<Value> {
         });
     }
     unreachable!("the second try returns")
+}
+
+/// How long the picture of a video lasts, in seconds (its sound may be longer).
+pub(crate) async fn picture_length(ffprobe: &Path, path: &Path) -> Option<f64> {
+    picture_length_in(&run_ffprobe(ffprobe, path).await.ok()?)
+}
+
+fn picture_length_in(v: &Value) -> Option<f64> {
+    let picture = v.get("streams")?.as_array()?.iter().find(|s| {
+        text(s, "codec_type") == Some("video")
+            && s.pointer("/disposition/attached_pic").and_then(num) != Some(1.0)
+    })?;
+    // MKV has it only among the tags, as `00:01:02.500000000`.
+    let tag = || {
+        let t = text(picture.get("tags")?, "DURATION")?;
+        t.split(':').try_fold(0.0, |all, part| {
+            Some(all * 60.0 + part.parse::<f64>().ok()?)
+        })
+    };
+    field(picture, "duration").or_else(tag).filter(|d| *d > 0.0)
 }
 
 fn num(v: &Value) -> Option<f64> {
@@ -468,6 +488,22 @@ mod tests {
         let info = parse(Path::new("p.jpg"), 4_000_000, &jpg, Some(6));
         assert_eq!((info.width, info.height), (Some(3000), Some(4000)));
         assert!(!info.has_alpha);
+    }
+
+    #[test]
+    fn length_of_the_picture() {
+        let of = |streams: Value| picture_length_in(&serde_json::json!({ "streams": streams }));
+        let sound = serde_json::json!({"codec_type": "audio", "duration": "9.0"});
+        let cover = serde_json::json!({"codec_type": "video", "duration": "8.0",
+            "disposition": {"attached_pic": 1}});
+        let mp4 = serde_json::json!({"codec_type": "video", "duration": "3.2",
+            "disposition": {"attached_pic": 0}});
+        let mkv = serde_json::json!({"codec_type": "video",
+            "tags": {"DURATION": "01:02:03.500000000"}});
+        assert_eq!(of(serde_json::json!([sound, cover, mp4])), Some(3.2));
+        assert_eq!(of(serde_json::json!([mkv])), Some(3723.5));
+        assert_eq!(of(serde_json::json!([sound, cover])), None);
+        assert_eq!(of(serde_json::json!([{"codec_type": "video"}])), None);
     }
 
     #[test]

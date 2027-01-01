@@ -1,0 +1,12 @@
+{
+  "Finding out…": "Averiguando…",
+  "Failed: {count}": "Con error: {count}",
+  "Back to {name}": "Volver a {name}",
+  "Turn on notifications": "Activar notificaciones",
+  "iPhone and iPad don't let an app start at a given time, and notifications are off, so Prism can't remind you. The queue starts only while Prism is open.": "El iPhone y el iPad no dejan que una app se inicie a una hora fija y las notificaciones están desactivadas, así que Prism no puede avisarte. La cola solo se inicia con Prism abierto.",
+  "Extracted to {folder}": "Extraído en {folder}",
+  "Download now over mobile data": "Descargar ahora con datos móviles",
+  "Finding the video…": "Buscando el video…",
+  "Back to normal browsing": "Volver a la navegación normal",
+  "Last week": "Última semana"
+}

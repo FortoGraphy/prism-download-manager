@@ -1,0 +1,27 @@
+{
+  "Next (videos)": "Next",
+  "{count} comments": {
+    "one": "{count} comment",
+    "other": "{count} comments"
+  },
+  "{count} likes": {
+    "one": "{count} like",
+    "other": "{count} likes"
+  },
+  "{count} lines weren't of YouTube and were left out.": {
+    "one": "{count} line wasn't from YouTube and was left out.",
+    "other": "{count} lines weren't from YouTube and were left out."
+  },
+  "{count} replies": {
+    "one": "{count} reply",
+    "other": "{count} replies"
+  },
+  "{count} videos in playlists": {
+    "one": "{count} video in playlists",
+    "other": "{count} videos in playlists"
+  },
+  "In NewPipe open Subscriptions and their menu.": "In NewPipe, open Subscriptions and then the menu there.",
+  "Open More at any video or song and choose Save to playlist.": "Open More on any video or song and choose Save to playlist.",
+  "Put videos and songs into your own playlists: open More at any of them and choose Save to playlist.": "Put videos and songs into your own playlists: open More on any of them and choose Save to playlist.",
+  "What you download from Prism Tube plays here also without a connection.": "What you download from Prism Tube plays here even without a connection."
+}

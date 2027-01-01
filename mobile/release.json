@@ -1,0 +1,11 @@
+{
+  "version": "0.1.0-beta.1",
+  "tag": "mobile-v0.1.0-beta.1",
+  "date": "2027-01-01",
+  "repository": "https://github.com/FortoGraphy/prism-download-manager",
+  "site": "https://prismdl.site",
+  "arm64": "Prism-0.1.0-beta.1-arm64.apk",
+  "universal": "Prism-0.1.0-beta.1-universal.apk",
+  "ipa": "Prism-0.1.0-beta.1.ipa",
+  "fdroid": "47470D39BF413F461F668DEA91E844F2D394EF84ED6D2FD90DBF1B518649DCB3"
+}

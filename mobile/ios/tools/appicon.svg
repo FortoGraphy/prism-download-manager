@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 64 896 896" width="1024" height="1024" fill="none">
+  <title>Prism</title>
+  <defs>
+    <clipPath id="tile"><rect x="64" y="64" width="896" height="896"/></clipPath>
+    <linearGradient id="bg" x1="512" y1="64" x2="512" y2="960" gradientUnits="userSpaceOnUse"><stop stop-color="#262741"/><stop offset=".55" stop-color="#11121c"/><stop offset="1" stop-color="#08090e"/></linearGradient>
+    <radialGradient id="glowA" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(250 230) rotate(40) scale(560 460)"><stop stop-color="#7c78ff" stop-opacity=".55"/><stop offset="1" stop-color="#7c78ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="glowB" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(900 820) rotate(-140) scale(520 420)"><stop stop-color="#2fcbe6" stop-opacity=".22"/><stop offset="1" stop-color="#2fcbe6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sheen" x1="512" y1="64" x2="512" y2="520" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".10"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="22"/></filter>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feGaussianBlur stdDeviation="18"/></filter>
+    <linearGradient id="ag" x1="10" y1="8" x2="46" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity=".58"/><stop offset=".45" stop-color="#c9c8ff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity=".32"/></linearGradient>
+    <linearGradient id="ar" x1="8" y1="8" x2="48" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset=".5" stop-color="#fff" stop-opacity=".4"/><stop offset="1" stop-color="#fff" stop-opacity=".85"/></linearGradient>
+    <linearGradient id="ab" x1="-4" y1="0" x2="11" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="64" y="64" width="896" height="896" fill="url(#bg)"/>
+    <rect x="64" y="64" width="896" height="896" fill="url(#glowA)"/>
+    <rect x="64" y="64" width="896" height="896" fill="url(#glowB)"/>
+    <g transform="translate(162 172) scale(10)">
+      <g filter="url(#blur)" opacity=".55" transform="scale(0.1) "><g transform="scale(10)"><path d="M41 31.5L70.48 8.65" stroke="#ff7f8f" stroke-width="5" stroke-linecap="round"/>
+  <path d="M41.6 32.6L73.24 20.81" stroke="#f2c14e" stroke-width="5" stroke-linecap="round"/>
+  <path d="M42 34L74.20 34.00" stroke="#2ed3a9" stroke-width="5" stroke-linecap="round"/>
+  <path d="M42.2 35.4L73.20 47.30" stroke="#46a8ff" stroke-width="5" stroke-linecap="round"/>
+  <path d="M42 36.6L70.44 58.91" stroke="#8b7bff" stroke-width="5" stroke-linecap="round"/></g></g>
+      <path d="M-6 43.5L10.6 34.7" stroke="url(#ab)" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M41 31.5L70.48 8.65" stroke="#ff7f8f" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="9 3.5 6 3.5 60"/>
+  <path d="M41.6 32.6L73.24 20.81" stroke="#f2c14e" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="6 3.5 10 3.5 60"/>
+  <path d="M42 34L74.20 34.00" stroke="#2ed3a9" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="11 3.5 5 3.5 60"/>
+  <path d="M42.2 35.4L73.20 47.30" stroke="#46a8ff" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="7 3.5 9 3.5 60"/>
+  <path d="M42 36.6L70.44 58.91" stroke="#8b7bff" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="10 3.5 7 3.5 60"/>
+      <path d="M24.4 9.6a3 3 0 0 1 5.2 0l20.3 37.3a3 3 0 0 1-2.6 4.4H6.7a3 3 0 0 1-2.6-4.4z" fill="#0c0d16" fill-opacity=".2"/>
+      <path d="M24.4 9.6a3 3 0 0 1 5.2 0l20.3 37.3a3 3 0 0 1-2.6 4.4H6.7a3 3 0 0 1-2.6-4.4z" fill="url(#ag)" stroke="url(#ar)" stroke-width="1.8"/>
+      <path d="M11.5 34.6L41.2 33.8" stroke="#fff" stroke-opacity=".6" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M22.6 14.2L9.4 38.6" stroke="#fff" stroke-opacity=".75" stroke-width="1.2" stroke-linecap="round"/>
+    </g>
+    <rect x="64" y="64" width="896" height="896" fill="url(#sheen)"/>
+  </g>
+</svg>

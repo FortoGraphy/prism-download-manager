@@ -21,7 +21,7 @@ impl Core {
         name: String,
         config: GrabberConfig,
     ) -> Result<GrabberProject> {
-        let _rt = crate::rt::enter();
+        let _rt = self.enter();
         let now = now_ms();
         let project = GrabberProject {
             id: project_id.unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string()),
@@ -51,7 +51,10 @@ impl Core {
         }
         let (tx, mut rx) = mpsc::unbounded_channel();
         let cfg = config.clone();
-        tokio::spawn(grabber::crawl(cfg, cancel, tx));
+        // On a computer the switch has never done anything, and a project that found its files
+        // finds them as before.
+        let respect_robots = self.on_a_phone() && self.settings().grabber.respect_robots;
+        tokio::spawn(grabber::crawl(cfg, respect_robots, cancel, tx));
         let core = self.clone();
         let pid = project.id.clone();
         let mut stored = project.clone();
@@ -81,6 +84,7 @@ impl Core {
                     &config.user_agent,
                     &config.cookies,
                     start.as_ref(),
+                    respect_robots,
                 )
                 .await;
             }

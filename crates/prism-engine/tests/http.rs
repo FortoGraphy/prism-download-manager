@@ -150,6 +150,29 @@ async fn slow_connection_tail_is_split_and_raced() {
     assert!(splits >= 3, "expected dynamic splits, got {splits}");
 }
 
+/// Connections that take a while to begin, as on mobile data: none is slow, so nothing is
+/// downloaded twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connections_that_only_begin_are_not_raced() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 6 * MIB;
+    let url = srv.url(&format!(
+        "/file/b.bin?size={size}&seed=6&throttle=512K&ttfb_ms=700"
+    ));
+    let h = engine().start(request(&url, dir.path(), 8), None, vec![]);
+    let events = collect_events(&h);
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(6, size));
+    let raced = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| matches!(e, DownloadEvent::SegmentSplit { race: true, .. }))
+        .count();
+    assert_eq!(raced, 0);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_range_server_uses_single_connection() {
     let srv = default_server().await;
@@ -1781,7 +1804,7 @@ async fn a_cancelled_download_leaves_the_next_ones_file_alone() {
         // What deleting it from the list does.
         let part = old.part_path().unwrap();
         old.cancel(true);
-        prism_engine::remove_part_file(&part);
+        prism_engine::remove_part_file(&part).unwrap();
         let new = engine.start(request(&url, dir.path(), 16), None, vec![]);
         let done = wait(&new, 60).await.unwrap();
         assert_eq!(wait(&old, 10).await.unwrap_err(), EngineError::Cancelled);
@@ -1804,7 +1827,7 @@ async fn a_resume_never_shares_another_downloads_part_file() {
     let first = engine.start(request(&url, dir.path(), 2), None, vec![]);
     wait_for_progress(&first, MIB / 2).await;
     let state = first.pause().await.unwrap();
-    prism_engine::remove_part_file(&state.part_path);
+    prism_engine::remove_part_file(&state.part_path).unwrap();
     let second = engine.start(request(&url, dir.path(), 4), None, vec![]);
     wait_for_progress(&second, MIB / 2).await;
     assert_eq!(second.part_path().unwrap(), state.part_path);
@@ -1817,6 +1840,96 @@ async fn a_resume_never_shares_another_downloads_part_file() {
     for done in [a, b] {
         assert_eq!(sha256_file(&done.path), expected_sha256(33, size));
     }
+}
+
+/// A server that tells the second connection, or everyone, to come back in
+/// 500 billion years.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_asks_to_wait_forever_does_not_stop_a_download() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const SIZE: u64 = 3 << 20;
+    let body: Arc<Vec<u8>> = Arc::new((0..SIZE).map(|i| (i % 251) as u8).collect());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let closed = Arc::new(AtomicBool::new(false));
+    let refused = Arc::new(AtomicUsize::new(0));
+    let (data, nobody, count) = (body.clone(), closed.clone(), refused.clone());
+    tokio::spawn(async move {
+        let mut n = 0;
+        while let Ok((mut s, _)) = listener.accept().await {
+            n += 1;
+            let (data, nobody, count) = (data.clone(), nobody.clone(), count.clone());
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if s.read_exact(&mut b).await.is_err() {
+                        return;
+                    }
+                    head.push(b[0]);
+                }
+                if nobody.load(Ordering::SeqCst) || n == 2 {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    let no = format!(
+                        "HTTP/1.1 429 No\r\nRetry-After: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        u64::MAX
+                    );
+                    let _ = s.write_all(no.as_bytes()).await;
+                    return;
+                }
+                let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+                let (from, to) = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("range: bytes="))
+                    .and_then(|r| r.trim().split_once('-'))
+                    .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap_or(SIZE - 1)))
+                    .unwrap_or((0, SIZE - 1));
+                let to: u64 = to.min(SIZE - 1);
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{SIZE}\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                    to - from + 1
+                );
+                let _ = s.write_all(head.as_bytes()).await;
+                for part in data[from as usize..=to as usize].chunks(64 << 10) {
+                    if s.write_all(part).await.is_err() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            });
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine();
+    let start = |name: &str| {
+        let url = format!("http://{addr}/{name}");
+        engine.start(request(&url, dir.path(), 4), None, vec![])
+    };
+    // A connection that is refused while it is the only one comes back after a minute.
+    let done = wait(&start("a.bin"), 150).await.unwrap();
+    assert_eq!(sha256_file(&done.path), sha256(&body));
+    assert!(refused.load(Ordering::SeqCst) > 0);
+
+    // Nobody gets in: the first request waits, but not longer than a few minutes.
+    closed.store(true, Ordering::SeqCst);
+    let h = start("b.bin");
+    let events = collect_events(&h);
+    let wait_for = || {
+        events.lock().unwrap().iter().find_map(|e| match e {
+            DownloadEvent::Retrying { delay, .. } => Some(*delay),
+            _ => None,
+        })
+    };
+    let begun = Instant::now();
+    while wait_for().is_none() {
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(wait_for(), Some(Duration::from_secs(300)));
+    h.cancel(true);
+    assert!(wait(&h, 10).await.is_err());
 }
 
 /// #463: a file host that cuts every connection after a while and answers the next request with
@@ -1954,6 +2067,181 @@ async fn a_made_up_status_sends_the_download_back_to_its_own_link() {
     assert_eq!(std::fs::read(&done.path).unwrap(), *body);
     assert!(refused.load(Ordering::Relaxed) >= 1);
     assert!(tickets.load(Ordering::Relaxed) >= 2);
+}
+
+/// Settings for a server that says nothing: waits of 0.4 s, given up after 1 s.
+fn impatient() -> prism_engine::Engine {
+    prism_engine::Engine::new(prism_engine::EngineConfig {
+        read_timeout: Duration::from_millis(400),
+        answer_limit: Duration::from_secs(1),
+        max_retries: 6,
+        ..Default::default()
+    })
+}
+
+/// Takes connections; answers each request with `answer` after `wait` (`None`: never). Returns
+/// its port and how many connections came.
+async fn slow_server(
+    wait: Option<Duration>,
+    greets: bool,
+) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = count.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = listener.accept().await.unwrap();
+            seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tokio::spawn(async move {
+                if greets {
+                    s.write_all(b"220 hello\r\n").await.unwrap();
+                }
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = s.read(&mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let Some(wait) = wait else { continue };
+                    tokio::time::sleep(wait).await;
+                    let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+                    let _ = s.write_all(answer).await;
+                }
+            });
+        }
+    });
+    (port, count)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_never_answers_ends_a_new_download_in_time() {
+    let (http, asked) = slow_server(None, false).await;
+    let (ftp, _) = slow_server(None, false).await;
+    let (ftp_greets, _) = slow_server(None, true).await;
+    for url in [
+        format!("http://127.0.0.1:{http}/a.zip"),
+        format!("ftp://127.0.0.1:{ftp}/a.zip"),
+        format!("ftp://127.0.0.1:{ftp_greets}/a.zip"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let h = impatient().start(request(&url, dir.path(), 4), None, vec![]);
+        let error = wait(&h, 30).await.unwrap_err();
+        let took = started.elapsed();
+        assert_eq!(error, EngineError::Timeout, "{url}");
+        // 0.4 s, a short wait, 0.8 s: asked twice, not seven times.
+        assert!(
+            took >= Duration::from_secs(1) && took < Duration::from_secs(8),
+            "{took:?}"
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+    assert!((2..=3).contains(&asked.load(std::sync::atomic::Ordering::Relaxed)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_answers_late_is_waited_for() {
+    // Longer than the usual wait, less than the second one (with room for a busy computer).
+    let (port, _) = slow_server(Some(Duration::from_millis(1200)), false).await;
+    let engine = prism_engine::Engine::new(prism_engine::EngineConfig {
+        read_timeout: Duration::from_secs(1),
+        answer_limit: Duration::from_secs(20),
+        max_retries: 6,
+        ..Default::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("http://127.0.0.1:{port}/a.txt");
+    let h = engine.start(request(&url, dir.path(), 4), None, vec![]);
+    let done = wait(&h, 30).await.unwrap();
+    assert_eq!(std::fs::read(done.path).unwrap(), b"hello");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_download_does_not_give_up_on_a_silent_server_that_soon() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let url = srv.url(&format!("/file/a.bin?size={}&seed=3&throttle=2M", 16 * MIB));
+    let h = engine().start(request(&url, dir.path(), 2), None, vec![]);
+    wait_for_progress(&h, MIB).await;
+    let mut state = h.pause().await.expect("state");
+    let had = state.downloaded();
+    let part = state.part_path.clone();
+    assert!(had >= MIB);
+
+    let (port, asked) = slow_server(None, false).await;
+    state.url = Url::parse(&format!("http://127.0.0.1:{port}/a.bin")).unwrap();
+    state.final_url = None;
+    let h = impatient().start(request(&url, dir.path(), 2), Some(state), vec![]);
+    // Three times the limit of a new one, and longer when the computer is busy.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let until = Instant::now() + Duration::from_secs(30);
+    while asked.load(std::sync::atomic::Ordering::Relaxed) < 3 {
+        assert!(Instant::now() < until, "it gave up");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // It was still trying, and what is downloaded stays (the caller keeps the state it gave).
+    let _ = h.pause().await;
+    assert_eq!(wait(&h, 5).await.unwrap_err(), EngineError::Paused);
+    assert!(part.metadata().unwrap().len() >= had);
+}
+
+/// A download that begins with the answer to an earlier question is the same file: with ranges,
+/// without them, and when the server gave up on that answer meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_begins_with_the_answer_it_already_has() {
+    let srv = default_server().await;
+    let size = 12 * MIB + 7;
+    for (name, more) in [
+        ("ranges", ""),
+        ("plain", "&ranges=0"),
+        ("chunked", "&ranges=0&chunked=1"),
+        ("cut", "&drop_after=900000"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        srv.reset_stats();
+        let engine = engine();
+        let url = srv.url(&format!("/file/{name}.bin?size={size}&seed=21{more}"));
+        let req = request(&url, dir.path(), 8);
+        let (info, answer) = engine.open(&req).await.unwrap();
+        assert_eq!(info.file_name, format!("{name}.bin"));
+        assert_eq!(srv.stats().requests.len(), 1);
+        // The list, the folder and a question about the size take a moment.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let h = engine.start_opened(req, None, vec![], answer);
+        let done = wait(&h, 60).await.unwrap();
+        assert_eq!(done.size, size, "{name}");
+        assert_eq!(sha256_file(&done.path), expected_sha256(21, size), "{name}");
+        let first = |r: &&prism_testserver::RequestLog| {
+            r.range.as_deref().is_none_or(|r| r.starts_with("bytes=0-"))
+        };
+        let asked = srv.stats().requests.iter().filter(first).count();
+        assert_eq!(asked, 1, "{name}: the beginning is asked for once");
+    }
+}
+
+/// A link that lives for a minute is asked once, also when the first answer is kept (#199).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_kept_answer_of_a_short_lived_link_is_the_whole_file() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 4 * MIB;
+    let path = "/expiring/itch.zip";
+    let mut req = request(
+        &srv.url(&format!(
+            "{path}?size={size}&seed=21&throttle=2M&ttl_ms=100&X-Amz-Expires=60&X-Amz-Signature=ab"
+        )),
+        dir.path(),
+        8,
+    );
+    req.max_request_size = Some(512 * 1024);
+    let engine = engine();
+    let (info, answer) = engine.open(&req).await.unwrap();
+    assert_eq!(info.size, Some(size));
+    let h = engine.start_opened(req, None, vec![], answer);
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(21, size));
+    assert_eq!(srv.stats().requests_to(path), 1);
 }
 
 #[tokio::test]

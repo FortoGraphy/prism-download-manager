@@ -541,6 +541,82 @@ async fn local_postprocess_cancel_and_delete_inputs() {
     assert!(!copy.exists());
 }
 
+/// A full shared storage of a phone loses bytes without a word: such a video takes nobody's place
+/// and what it was made of stays.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn a_video_put_together_on_a_full_drive_does_not_count() {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg not on PATH, skipping");
+        return;
+    }
+    let m = make_media();
+    let svc = service();
+    let dir = m.dir.path().join("full");
+    std::fs::create_dir(&dir).unwrap();
+    let out = dir.join("x.mp4");
+    std::fs::write(&out, b"the one before").unwrap();
+    let mut job = base_job(&out);
+    job.inputs = vec![
+        inp(StreamRole::Video, &m.video, None, None),
+        inp(StreamRole::Audio, &m.audio, None, None),
+        inp(StreamRole::Subtitle, &m.subs, Some("en"), None),
+    ];
+    job.delete_inputs = true;
+    job.write_subtitles = true;
+    let files = || std::fs::read_dir(&dir).unwrap().count();
+
+    prism_engine::pretend::full(&dir, true);
+    let lost = svc.postprocess(&job, None, CancellationToken::new()).await;
+    assert!(
+        matches!(&lost, Err(VideoError::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull),
+        "{lost:?}"
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), b"the one before");
+    assert_eq!(files(), 1);
+    assert!(m.video.exists() && m.audio.exists() && m.subs.exists());
+
+    prism_engine::pretend::full(&dir, false);
+    let whole = svc.postprocess(&job, None, CancellationToken::new()).await;
+    assert_eq!(whole.unwrap(), out);
+    assert!(std::fs::metadata(&out).unwrap().len() > 1000);
+    assert_eq!(files(), 2, "the video and its subtitles");
+    assert!(!m.video.exists() && !m.audio.exists());
+}
+
+/// A phone keeps the name of a file that is gone and gives it to nobody: the video gets the next
+/// one, and its subtitles stay named as it is.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn a_video_whose_name_is_held_gets_a_number() {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg not on PATH, skipping");
+        return;
+    }
+    let m = make_media();
+    let svc = service();
+    let dir = m.dir.path().join("held");
+    std::fs::create_dir(&dir).unwrap();
+    let out = dir.join("x.mp4");
+    let mut job = base_job(&out);
+    job.inputs = vec![
+        inp(StreamRole::Video, &m.video, None, None),
+        inp(StreamRole::Audio, &m.audio, None, None),
+        inp(StreamRole::Subtitle, &m.subs, Some("en"), None),
+    ];
+    job.write_subtitles = true;
+    prism_engine::pretend::held(&out, std::io::ErrorKind::PermissionDenied);
+    let made = svc.postprocess(&job, None, CancellationToken::new()).await;
+    assert_eq!(made.unwrap(), dir.join("x (1).mp4"));
+    let mut names: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names[0].starts_with("x (1).en."), "{names:?}");
+}
+
 #[tokio::test]
 async fn local_part_is_cut_on_the_exact_frame() {
     if !have_ffmpeg() {

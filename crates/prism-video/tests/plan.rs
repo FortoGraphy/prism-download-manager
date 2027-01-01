@@ -232,8 +232,10 @@ fn ytdlp_gets_the_picked_video_of_a_post() {
         8,
         "test".into(),
     );
-    assert_eq!(job.url, "https://x.com/a/status/1");
-    assert!(job.args.join(" ").ends_with("--playlist-items 3"));
+    let dir = tempfile::tempdir().unwrap();
+    let service = prism_video::VideoService::new(dir.path().into(), Default::default());
+    let line = service.ytdlp_command_line(&job, None).join(" ");
+    assert!(line.ends_with("--playlist-items 3 -- https://x.com/a/status/1"));
 
     let args = prism_video::probe::probe_args(&v.webpage_url, &RequestContext::default());
     assert_eq!(args[..2], ["--playlist-items", "3"]);

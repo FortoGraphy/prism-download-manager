@@ -5,11 +5,13 @@ use crate::model::*;
 use crate::proto::*;
 use crate::service::{Inner, SendItem, Transfer, our_info, peer_ref};
 use futures_util::{StreamExt, TryStreamExt};
+use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::sync::CancellationToken;
@@ -17,7 +19,23 @@ use tokio_util::sync::CancellationToken;
 /// Files at least this big go over several connections to another Prism.
 const PARTS_FROM: u64 = 32 << 20;
 const PARTS: u64 = 4;
-const MAX_FILES: usize = 50_000;
+
+/// The network may drop for a moment (a phone changes its Wi-Fi): this long a file waits for the
+/// other device to be reachable again. Then the device is gone, and the rest isn't tried, or
+/// thousands of files would each wait for their own failure.
+const COME_BACK: Duration = Duration::from_secs(30);
+/// The same when the device is there and nobody listens: its app was closed.
+const COME_BACK_REFUSED: Duration = Duration::from_secs(3);
+/// So many times a file that breaks off on its way is sent; other apps give a transfer up sooner.
+const TRIES: u32 = 3;
+const TRIES_OTHERS: u32 = 2;
+/// Up to 1.4.4 a Prism waits a minute for the rest of a broken try, and takes no other one until
+/// then.
+const HELD: Duration = Duration::from_secs(75);
+/// What is sent again waits this long for an answer before its first byte: a device that has it
+/// already (or doesn't take it yet) says so at once, and an older Prism then ends the
+/// connection, which would cost the answer if the file was already on its way.
+const LISTEN: Duration = Duration::from_millis(700);
 
 #[derive(Debug, Clone)]
 pub(crate) struct OutFile {
@@ -98,7 +116,7 @@ async fn run(
         .iter()
         .map(|f| (f.id.clone(), Arc::new(AtomicU64::new(0))))
         .collect();
-    inner.set_transfer(&id, |t| {
+    let goes_on = inner.go_on(&id, |t| {
         let mut list: Vec<FileProgress> = files
             .iter()
             .map(|f| FileProgress {
@@ -117,6 +135,9 @@ async fn run(
         t.info.state = TransferState::Waiting;
         t.file_done = progress.clone();
     });
+    if !goes_on {
+        return;
+    }
 
     let request = {
         let st = inner.st.lock();
@@ -143,27 +164,29 @@ async fn run(
             files: map,
         }
     };
-    let Some((mut http, _)) = inner.running() else {
+    if inner.running().is_none() {
         return inner.finish(&id, TransferState::Cancelled, None);
-    };
-    // A device we know by its certificate: nothing goes to anybody else at its address.
-    if dev.https && dev.verified {
-        let identity = inner.st.lock().identity.clone();
-        match identity.map(|i| client::pinned(&i, &dev.fingerprint)) {
-            Some(Ok(c)) => http = c,
-            other => {
-                tracing::warn!("send: no connection for this device only: {other:?}");
-                return inner.finish(&id, TransferState::Failed, Some("connectionLost".into()));
-            }
-        }
     }
+    let identity = inner.st.lock().identity.clone();
+    let clients = identity.map(|i| anyhow::Ok((client::to(&i, &dev)?, client::to_anew(&i, &dev)?)));
+    let (http, http_anew) = match clients {
+        Some(Ok(both)) => both,
+        other => {
+            tracing::warn!("send: no connection for this device: {other:?}");
+            return inner.finish(&id, TransferState::Failed, Some("connectionLost".into()));
+        }
+    };
 
     // Ask; a PIN may be needed (and may be wrong).
     let mut pin: Option<String> = None;
     let accepted = loop {
-        let answer = tokio::select! {
-            _ = cancel.cancelled() => return,
-            a = client::prepare(&http, &dev, &request, pin.as_deref()) => a,
+        let answer = {
+            let mut asking = pin!(client::prepare(&http, &dev, &request, pin.as_deref()));
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return withdraw(&http, &dev, asking).await,
+                a = &mut asking => a,
+            }
         };
         match answer {
             Prepared::Accepted(r) => break r,
@@ -179,7 +202,10 @@ async fn run(
                 let wrong = pin.is_some();
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 inner.st.lock().pin_waiters.insert(id.clone(), tx);
-                inner.set_transfer(&id, |t| t.info.state = TransferState::NeedPin);
+                if !inner.go_on(&id, |t| t.info.state = TransferState::NeedPin) {
+                    inner.st.lock().pin_waiters.remove(&id);
+                    return;
+                }
                 inner.emit(SendEvent::NeedPin {
                     transfer_id: id.clone(),
                     device: dev.alias.clone(),
@@ -194,7 +220,9 @@ async fn run(
                 match given {
                     Some(p) if !p.trim().is_empty() => {
                         pin = Some(p.trim().to_string());
-                        inner.set_transfer(&id, |t| t.info.state = TransferState::Waiting);
+                        if !inner.go_on(&id, |t| t.info.state = TransferState::Waiting) {
+                            return;
+                        }
                     }
                     _ => return inner.finish(&id, TransferState::Cancelled, None),
                 }
@@ -219,48 +247,46 @@ async fn run(
     for f in files.iter().filter(|f| !accepted.files.contains_key(&f.id)) {
         inner.set_file_state(&id, &f.id, FileState::Skipped, None);
     }
-    let total_done = {
-        let mut st = inner.st.lock();
-        let Some(t) = st.transfers.get_mut(&id) else {
-            return;
-        };
+    let mut total = Arc::default();
+    let goes_on = inner.go_on(&id, |t| {
         t.remote = Some((dev.clone(), accepted.session_id.clone()));
         t.info.state = TransferState::Sending;
         t.info.fast = fast;
         t.info.total = chosen.iter().map(|f| f.size).sum();
         t.last = (0, Instant::now());
-        t.done.clone()
-    };
-    inner.emit_transfer(&id);
+        total = t.done.clone();
+    });
+    let session = accepted.session_id;
+    if !goes_on {
+        // Cancelled just when the yes came: the other device would wait for the files.
+        goodbye(&http, &dev, &session, false).await;
+        return;
+    }
 
-    let session = accepted.session_id.clone();
+    let going = Arc::new(Going {
+        http: http.clone(),
+        http_anew,
+        dev: dev.clone(),
+        session: session.clone(),
+        fast,
+        total,
+        cancel: cancel.clone(),
+        patience: inner.st.lock().patience,
+        moved: Arc::new(Mutex::new(Instant::now())),
+        gone: OnceLock::new(),
+    });
     let parallel = if fast { 3 } else { 2 };
     let results: Vec<(String, Result<(), String>)> =
         futures_util::stream::iter(chosen.iter().cloned())
             .map(|f| {
-                let http = http.clone();
-                let dev = dev.clone();
-                let session = session.clone();
+                let going = going.clone();
                 let token = accepted.files.get(&f.id).cloned().unwrap_or_default();
-                let file_progress = progress[&f.id].clone();
-                let total_done = total_done.clone();
-                let cancel = cancel.clone();
+                let progress = progress[&f.id].clone();
                 let inner = inner.clone();
                 let id = id.clone();
                 async move {
                     inner.set_file_state(&id, &f.id, FileState::Moving, None);
-                    let r = send_file(
-                        &http,
-                        &dev,
-                        &session,
-                        &f,
-                        &token,
-                        fast,
-                        file_progress,
-                        total_done,
-                        cancel,
-                    )
-                    .await;
+                    let r = send_file(&going, &f, &token, &progress).await;
                     inner.set_file_state(
                         &id,
                         &f.id,
@@ -271,7 +297,6 @@ async fn run(
                         },
                         None,
                     );
-                    inner.emit_transfer(&id);
                     (f.id.clone(), r)
                 }
             })
@@ -285,114 +310,230 @@ async fn run(
         .iter()
         .filter_map(|(_, r)| r.as_ref().err())
         .collect();
-    if failed.is_empty() {
-        inner.finish(&id, TransferState::Done, None);
-    } else if failed.len() < results.len() {
-        inner.finish(&id, TransferState::Partial, Some(failed[0].clone()));
+    let Some(first) = failed.first() else {
+        return inner.finish(&id, TransferState::Done, None);
+    };
+    // The other device would wait for the rest and be busy for everybody else.
+    goodbye(&http, &dev, &session, true).await;
+    let state = if failed.len() < results.len() {
+        TransferState::Partial
     } else {
-        let _ = client::cancel(&http, &dev, Some(&session)).await;
-        inner.finish(&id, TransferState::Failed, Some(failed[0].clone()));
+        TransferState::Failed
+    };
+    inner.finish(&id, state, Some(first.to_string()));
+}
+
+/// Tells the other device that nothing more comes ([`client::cancel`]). The network that broke the
+/// files may break this word too: then it is said a few times more, and nobody here waits for it.
+/// It names its session, so it can't end a newer one.
+async fn goodbye(http: &reqwest::Client, dev: &Device, session: &str, unsent: bool) {
+    if client::cancel(http, dev, Some(session), unsent)
+        .await
+        .is_ok()
+    {
+        return;
+    }
+    let (http, dev, session) = (http.clone(), dev.clone(), session.to_owned());
+    tokio::spawn(async move {
+        for wait in [500, 1_000, 2_000, 4_000] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            let said = client::cancel(&http, &dev, Some(&session), unsent).await;
+            if said.is_ok() {
+                return;
+            }
+        }
+    });
+}
+
+/// The user cancelled while the other device was being asked, and it was told so. That may have
+/// come there before the question itself: then it would show the question, or wait for files it
+/// said yes to, and be busy for everybody else.
+async fn withdraw(
+    http: &reqwest::Client,
+    dev: &Device,
+    mut asking: Pin<&mut impl Future<Output = Prepared>>,
+) {
+    for wait in [300, 1_000, 2_000] {
+        match tokio::time::timeout(Duration::from_millis(wait), &mut asking).await {
+            Ok(Prepared::Accepted(r)) => {
+                let _ = client::cancel(http, dev, Some(&r.session_id), false).await;
+                return;
+            }
+            Ok(_) => return,
+            Err(_) => {
+                let _ = client::cancel(http, dev, None, false).await;
+            }
+        }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn send_file(
-    http: &reqwest::Client,
-    dev: &Device,
-    session: &str,
-    f: &OutFile,
-    token: &str,
+/// An accepted transfer on its way.
+struct Going {
+    http: reqwest::Client,
+    /// For what broke off.
+    http_anew: reqwest::Client,
+    dev: Device,
+    session: String,
     fast: bool,
-    progress: Arc<AtomicU64>,
     total: Arc<AtomicU64>,
     cancel: CancellationToken,
-) -> Result<(), String> {
-    if fast && f.size >= PARTS_FROM && f.path.is_some() {
-        let step = f.size.div_ceil(PARTS).div_ceil(1 << 20) << 20;
-        let ranges: Vec<(u64, u64)> = (0..f.size)
-            .step_by(step as usize)
-            .map(|s| (s, step.min(f.size - s)))
-            .collect();
-        let tasks = ranges.into_iter().map(|(offset, len)| {
-            let (progress, total, cancel) = (progress.clone(), total.clone(), cancel.clone());
-            async move {
-                let mut last = String::new();
-                // A part that breaks off is sent again (twice at most).
-                for attempt in 0..3 {
-                    if attempt > 0 {
-                        tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
-                    }
-                    match upload(
-                        http,
-                        dev,
-                        session,
-                        f,
-                        token,
-                        Some((offset, len)),
-                        progress.clone(),
-                        total.clone(),
-                        cancel.clone(),
-                    )
-                    .await
-                    {
-                        Ok(()) => return Ok(()),
-                        Err(e) if cancel.is_cancelled() => return Err(e),
-                        Err(e) if e == "otherDeviceError" || e == "otherDiskFull" => return Err(e),
-                        Err(e) => last = e,
-                    }
-                }
-                Err(last)
+    /// How long the other device may take nothing.
+    patience: Duration,
+    /// When something last got through.
+    moved: Arc<Mutex<Instant>>,
+    /// The other device is gone or ended the transfer, and why: the rest isn't tried.
+    gone: OnceLock<String>,
+}
+
+/// Why an upload didn't end well.
+enum Broken {
+    /// The device wasn't reached, so it knows nothing of this try.
+    Unreached {
+        code: String,
+        refused: bool,
+    },
+    /// It was on its way. The device may even have all of it, and only its answer got lost.
+    Lost(String),
+    /// The device has it already.
+    Here,
+    /// The device still waits for the rest of an earlier try.
+    Held,
+    Other(String),
+}
+
+impl Going {
+    /// Sends a file or a part of it, also over a break of the network: again from its start when
+    /// it was on its way.
+    async fn upload(
+        &self,
+        f: &OutFile,
+        token: &str,
+        range: Option<(u64, u64)>,
+        progress: &Arc<AtomicU64>,
+    ) -> Result<(), String> {
+        let tries = if self.dev.prism { TRIES } else { TRIES_OTHERS };
+        let mut tried = 0;
+        let mut lost: Option<String> = None;
+        let mut held: Option<Instant> = None;
+        loop {
+            if let Some(code) = self.gone.get() {
+                return Err(code.clone());
             }
-        });
-        futures_util::stream::iter(tasks)
-            .buffer_unordered(PARTS as usize)
-            .try_collect::<Vec<()>>()
-            .await
-            .map(|_| ())
-    } else {
-        upload(http, dev, session, f, token, None, progress, total, cancel).await
+            // Thousands of files may be left: none of them is opened, or connected for, any more.
+            if self.cancel.is_cancelled() {
+                return Err("cancelled".into());
+            }
+            let pause = match upload(self, f, token, range, progress, tried > 0).await {
+                Ok(()) => return Ok(()),
+                // The answer to an earlier try got lost, not the file.
+                Err(Broken::Here) if lost.is_some() => {
+                    let len = range.map_or(f.size, |r| r.1);
+                    progress.fetch_add(len, Ordering::Relaxed);
+                    self.total.fetch_add(len, Ordering::Relaxed);
+                    return Ok(());
+                }
+                Err(Broken::Held)
+                    if lost.is_some() && held.get_or_insert_with(Instant::now).elapsed() < HELD =>
+                {
+                    Duration::from_secs(1)
+                }
+                Err(Broken::Here | Broken::Held) => {
+                    return Err(lost.unwrap_or_else(|| "otherDeviceError".into()));
+                }
+                Err(Broken::Lost(code)) => {
+                    tried += 1;
+                    if tried == tries {
+                        return Err(code);
+                    }
+                    lost = Some(code);
+                    Duration::from_millis(500) * tried
+                }
+                // An app that gave the transfer up after the break: the break is why.
+                Err(Broken::Other(code)) if code == "otherDeviceError" => {
+                    return Err(lost.unwrap_or(code));
+                }
+                Err(Broken::Other(code)) => return Err(code),
+                Err(Broken::Unreached { code, refused }) => {
+                    let limit = if refused {
+                        COME_BACK_REFUSED
+                    } else {
+                        COME_BACK
+                    };
+                    if self.moved.lock().elapsed() > limit {
+                        let _ = self.gone.set(code.clone());
+                        return Err(code);
+                    }
+                    Duration::from_secs(1)
+                }
+            };
+            tokio::select! {
+                _ = self.cancel.cancelled() => return Err("cancelled".into()),
+                _ = tokio::time::sleep(pause) => {}
+            }
+        }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+async fn send_file(
+    going: &Going,
+    f: &OutFile,
+    token: &str,
+    progress: &Arc<AtomicU64>,
+) -> Result<(), String> {
+    if !(going.fast && f.size >= PARTS_FROM && f.path.is_some()) {
+        return going.upload(f, token, None, progress).await;
+    }
+    let step = f.size.div_ceil(PARTS).div_ceil(1 << 20) << 20;
+    let ranges: Vec<(u64, u64)> = (0..f.size)
+        .step_by(step as usize)
+        .map(|s| (s, step.min(f.size - s)))
+        .collect();
+    let parts = ranges
+        .into_iter()
+        .map(|range| going.upload(f, token, Some(range), progress));
+    futures_util::stream::iter(parts)
+        .buffer_unordered(PARTS as usize)
+        .try_collect::<Vec<()>>()
+        .await
+        .map(|_| ())
+}
+
 async fn upload(
-    http: &reqwest::Client,
-    dev: &Device,
-    session: &str,
+    going: &Going,
     f: &OutFile,
     token: &str,
     range: Option<(u64, u64)>,
-    progress: Arc<AtomicU64>,
-    total: Arc<AtomicU64>,
-    cancel: CancellationToken,
-) -> Result<(), String> {
+    progress: &Arc<AtomicU64>,
+    again: bool,
+) -> Result<(), Broken> {
     let (offset, len) = range.unwrap_or((0, f.size));
-    let attempt = Arc::new(AtomicU64::new(0));
+    let count = Arc::new(Count {
+        taken: Mutex::new(Some(0)),
+        file: progress.clone(),
+        total: going.total.clone(),
+        moved: going.moved.clone(),
+    });
+    let _end = Uncounted(count.clone());
     let body = match (&f.text, &f.path) {
         (Some(text), _) => {
-            progress.fetch_add(len, Ordering::Relaxed);
-            total.fetch_add(len, Ordering::Relaxed);
-            attempt.fetch_add(len, Ordering::Relaxed);
+            count.add(len);
             reqwest::Body::from(text.clone().into_bytes())
         }
         (None, Some(path)) => file_body(
             path,
             offset,
             len,
-            progress.clone(),
-            total.clone(),
-            attempt.clone(),
-            cancel.clone(),
+            count.clone(),
+            going.cancel.clone(),
+            if again { LISTEN } else { Duration::ZERO },
         )
         .await
-        .map_err(|e| {
-            if e.kind() == io::ErrorKind::NotFound {
-                "fileMissing".to_string()
-            } else {
-                "readFailed".to_string()
-            }
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => Broken::Other("fileMissing".into()),
+            // Another program may hold it for a moment.
+            _ => Broken::Lost("readFailed".into()),
         })?,
-        (None, None) => return Err("fileMissing".into()),
+        (None, None) => return Err(Broken::Other("fileMissing".into())),
     };
     let path = if range.is_some() {
         "/api/prism/v1/upload-part".to_string()
@@ -400,7 +541,7 @@ async fn upload(
         format!("{API}/upload")
     };
     let mut q: Vec<(&str, String)> = vec![
-        ("sessionId", session.into()),
+        ("sessionId", going.session.clone()),
         ("fileId", f.id.clone()),
         ("token", token.into()),
     ];
@@ -408,8 +549,9 @@ async fn upload(
         q.push(("offset", offset.to_string()));
         q.push(("length", len.to_string()));
     }
+    let http = if again { &going.http_anew } else { &going.http };
     let mut rb = http
-        .post(client::url(dev, &path))
+        .post(client::url(&going.dev, &path))
         .query(&q)
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream");
     if f.text.is_none() {
@@ -417,34 +559,127 @@ async fn upload(
     }
     let send = rb.body(body).send();
     let result = tokio::select! {
-        _ = cancel.cancelled() => Err("cancelled".to_string()),
+        _ = going.cancel.cancelled() => Err(Broken::Other("cancelled".into())),
+        _ = stands_still(going, &count, len) => {
+            let _ = going.gone.set("connectionLost".into());
+            Err(Broken::Other("connectionLost".into()))
+        }
         r = send => match r {
-            Ok(r) if r.status().is_success() => Ok(()),
-            Ok(r) => Err(match r.status().as_u16() {
-                507 => "otherDiskFull",
-                403 | 409 => "otherDeviceError",
-                _ => "otherDeviceError",
-            }.to_string()),
-            Err(e) => Err(client::net_error(&e)),
+            Ok(r) => {
+                *going.moved.lock() = Instant::now();
+                answered(going, r).await
+            }
+            Err(e) => {
+                let code = client::net_error(&e);
+                if code == client::IDENTITY_CHANGED {
+                    let _ = going.gone.set(code.clone());
+                }
+                if e.is_connect() {
+                    let refused = client::refused(&e);
+                    Err(Broken::Unreached { code, refused })
+                } else {
+                    Err(Broken::Lost(code))
+                }
+            }
         },
     };
-    if result.is_err() {
-        // What this attempt counted doesn't count any more.
-        let n = attempt.load(Ordering::Relaxed);
-        progress.fetch_sub(n.min(progress.load(Ordering::Relaxed)), Ordering::Relaxed);
-        total.fetch_sub(n.min(total.load(Ordering::Relaxed)), Ordering::Relaxed);
-    }
+    count.over(result.is_ok().then_some(len));
     result
+}
+
+/// How much of one upload is on its way.
+struct Count {
+    /// Nothing once it's over: what still reads the file a moment longer doesn't count.
+    taken: Mutex<Option<u64>>,
+    file: Arc<AtomicU64>,
+    total: Arc<AtomicU64>,
+    /// When something last got through.
+    moved: Arc<Mutex<Instant>>,
+}
+
+impl Count {
+    fn add(&self, bytes: u64) {
+        if let Some(n) = &mut *self.taken.lock() {
+            *n += bytes;
+            for counter in [&self.file, &self.total] {
+                counter.fetch_add(bytes, Ordering::Relaxed);
+            }
+            *self.moved.lock() = Instant::now();
+        }
+    }
+    fn now(&self) -> u64 {
+        self.taken.lock().unwrap_or_default()
+    }
+    /// `len` when all of it arrived (the device may know that before it read everything);
+    /// otherwise what was counted doesn't count.
+    fn over(&self, len: Option<u64>) {
+        let n = self.taken.lock().take().unwrap_or_default();
+        for counter in [&self.file, &self.total] {
+            counter.fetch_add(len.unwrap_or_default(), Ordering::Relaxed);
+            counter.fetch_sub(n, Ordering::Relaxed);
+        }
+    }
+}
+
+/// An upload that is left in the middle doesn't count either.
+struct Uncounted(Arc<Count>);
+
+impl Drop for Uncounted {
+    fn drop(&mut self) {
+        self.0.over(None);
+    }
+}
+
+/// What the device said to an upload.
+async fn answered(going: &Going, r: reqwest::Response) -> Result<(), Broken> {
+    let code = match r.status().as_u16() {
+        200..300 => return Ok(()),
+        // It heard nothing for a minute.
+        408 => return Err(Broken::Lost("connectionLost".into())),
+        409 if going.dev.prism => {
+            return Err(match client::message(r).await.as_deref() {
+                Some("Already received") => Broken::Here,
+                Some("Already receiving" | "Range taken") => Broken::Held,
+                _ => Broken::Other("otherDeviceError".into()),
+            });
+        }
+        507 => "otherDiskFull",
+        403 => {
+            // Its user cancelled, or it gave up waiting: it won't take the other files either.
+            let _ = going.gone.set("otherDeviceError".into());
+            "otherDeviceError"
+        }
+        _ => "otherDeviceError",
+    };
+    Err(Broken::Other(code.into()))
+}
+
+/// Ends when the other device takes nothing for too long although there is more: its app is
+/// frozen, and the connection alone never ends. What it does after the last byte (putting a film
+/// into its gallery) may take its time.
+async fn stands_still(going: &Going, count: &Count, len: u64) {
+    // Counted in steps: while this app itself was frozen, only one of them passed.
+    const STEPS: u32 = 20;
+    let (mut last, mut quiet) = (0, 0);
+    while quiet < STEPS {
+        tokio::time::sleep(going.patience / STEPS).await;
+        let now = count.now();
+        quiet = if now == last && now < len {
+            quiet + 1
+        } else {
+            0
+        };
+        last = now;
+    }
 }
 
 async fn file_body(
     path: &Path,
     offset: u64,
     len: u64,
-    progress: Arc<AtomicU64>,
-    total: Arc<AtomicU64>,
-    attempt: Arc<AtomicU64>,
+    count: Arc<Count>,
     cancel: CancellationToken,
+    listen: Duration,
 ) -> io::Result<reqwest::Body> {
     let mut file = tokio::fs::File::open(path).await?;
     if offset > 0 {
@@ -456,14 +691,15 @@ async fn file_body(
                 return Err(io::Error::other("cancelled"));
             }
             if let Ok(b) = &chunk {
-                let n = b.len() as u64;
-                progress.fetch_add(n, Ordering::Relaxed);
-                total.fetch_add(n, Ordering::Relaxed);
-                attempt.fetch_add(n, Ordering::Relaxed);
+                count.add(b.len() as u64);
             }
             chunk
         });
-    Ok(reqwest::Body::wrap_stream(stream))
+    let stream = futures_util::stream::once(async move {
+        tokio::time::sleep(listen).await;
+        stream
+    });
+    Ok(reqwest::Body::wrap_stream(stream.flatten()))
 }
 
 /// Everything to send, folders opened up.

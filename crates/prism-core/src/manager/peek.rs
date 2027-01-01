@@ -338,6 +338,7 @@ impl Core {
             _ = stop.cancelled() => Err(PeekProblem::Cancelled),
         };
         drop(out);
+        let written = written.and_then(|()| prism_engine::nothing_lost(&part).map_err(disk));
         if let Err(e) = written {
             let _ = tokio::fs::remove_file(&part).await;
             return Err(e);

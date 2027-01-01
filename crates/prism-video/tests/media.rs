@@ -61,6 +61,14 @@ fn ffmpeg(dir: &Path, args: &[&str]) {
     );
 }
 
+/// Such as "8.0.1-full_build".
+fn version(dir: &Path) -> String {
+    let exe = dir.join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX));
+    let out = Command::new(exe).arg("-version").output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    said.split_whitespace().nth(2).unwrap_or_default().into()
+}
+
 /// `codec_name` of the first stream of a kind, and the format name.
 fn probe(dir: &Path, file: &Path, kind: &str) -> (String, String) {
     let exe = dir.join(format!("ffprobe{}", std::env::consts::EXE_SUFFIX));
@@ -451,4 +459,151 @@ async fn heic_photo_from_a_phone() {
         .await
         .unwrap();
     assert!(small.size <= 500_000);
+}
+
+/// A GIF shows just the part that was picked: the clip is red, then green, then blue.
+#[tokio::test]
+async fn a_gif_of_the_picked_part() {
+    let Some((svc, dir, work)) = setup() else {
+        return;
+    };
+    let clip = work.path().join("three colours.mkv");
+    let long = |colour: &str| format!("color=c={colour}:size=320x180:rate=10:duration=40");
+    ffmpeg(
+        &dir,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &long("red"),
+            "-f",
+            "lavfi",
+            "-i",
+            &long("lime"),
+            "-f",
+            "lavfi",
+            "-i",
+            &long("blue"),
+            "-filter_complex",
+            "[0][1][2]concat=n=3[v]",
+            "-map",
+            "[v]",
+            &clip.to_string_lossy(),
+        ],
+    );
+    let info = svc.media_inspect(&clip).await.unwrap();
+    let cancel = CancellationToken::new();
+    let seen = std::sync::Mutex::new(Vec::new());
+    let report = |p: prism_video::media::MediaProgress| seen.lock().unwrap().extend(p.fraction);
+    let part = (43.0, 47.0);
+    let out = prism_video::media::cut::gif_path(&info, part.0, part.1);
+    assert_eq!(out.file_name().unwrap(), "three colours (0.43-0.47).gif");
+    let made = svc
+        .media_gif(&info, part, Quality::Standard, &out, &report, &cancel)
+        .await
+        .unwrap();
+    assert_eq!(made, out);
+    let gif = svc.media_inspect(&made).await.unwrap();
+    assert!((gif.duration.unwrap() - 4.0).abs() < 0.2, "{gif:?}");
+    // Every picture of it is green.
+    let raw = work.path().join("raw.rgb");
+    ffmpeg(
+        &dir,
+        &[
+            "-i",
+            &made.to_string_lossy(),
+            "-vf",
+            "scale=1:1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            &raw.to_string_lossy(),
+        ],
+    );
+    let pixels = std::fs::read(&raw).unwrap();
+    assert!(pixels.len() >= 3 * 40, "{}", pixels.len());
+    for p in pixels.chunks(3) {
+        assert!(p[1] > 200 && p[0] < 60 && p[2] < 60, "{p:?}");
+    }
+    let seen = seen.into_inner().unwrap();
+    assert!(
+        seen.is_sorted() && seen.last().is_some_and(|f| *f > 0.9),
+        "{seen:?}"
+    );
+    // It moves while the colours are looked for too, more than half of the time. ffmpeg 4 (Ubuntu
+    // 22.04) says nothing until it has them.
+    let early = seen.iter().filter(|f| **f > 0.0 && **f < 0.59).count();
+    assert!(early >= 5 || version(&dir).starts_with("4."), "{seen:?}");
+    // Nothing is left beside it, and all of a short clip has the plain name.
+    let left = std::fs::read_dir(work.path()).unwrap().flatten().count();
+    assert_eq!(left, 3, "the clip, the GIF and the raw pixels");
+    let short = prism_video::media::MediaInfo {
+        duration: Some(20.0),
+        ..info
+    };
+    assert_eq!(
+        prism_video::media::cut::gif_path(&short, 0.0, 20.0)
+            .file_name()
+            .unwrap(),
+        "three colours.gif"
+    );
+}
+
+/// The sound goes on for longer than the picture: a part after its end says that nothing is
+/// there, not that the file is damaged. Of a video of unknown length a minute is taken at most.
+#[tokio::test]
+async fn a_gif_where_there_is_no_picture() {
+    let Some((svc, dir, work)) = setup() else {
+        return;
+    };
+    let clip = work.path().join("clip.mp4");
+    ffmpeg(
+        &dir,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x120:rate=10:duration=5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=90",
+            "-c:a",
+            "aac",
+            &clip.to_string_lossy(),
+        ],
+    );
+    let mut info = svc.media_inspect(&clip).await.unwrap();
+    assert!(info.duration.unwrap() > 80.0, "{info:?}");
+    let cancel = CancellationToken::new();
+    let out = work.path().join("clip.gif");
+    let part = |info: prism_video::media::MediaInfo, start: f64, end: f64| {
+        let (svc, out, cancel) = (svc.clone(), out.clone(), cancel.clone());
+        async move {
+            svc.media_gif(
+                &info,
+                (start, end),
+                Quality::Standard,
+                &out,
+                &|_| {},
+                &cancel,
+            )
+            .await
+        }
+    };
+    let r = part(info.clone(), 20.0, 24.0).await;
+    assert!(
+        matches!(r, Err(VideoError::Media(MediaProblem::NothingThere))),
+        "{r:?}"
+    );
+    assert_eq!(std::fs::read_dir(work.path()).unwrap().count(), 1);
+    info.duration = None;
+    let made = part(info.clone(), 0.0, convert::GIF_MAX_SECONDS)
+        .await
+        .unwrap();
+    let gif = svc.media_inspect(&made).await.unwrap();
+    assert!((gif.duration.unwrap() - 5.0).abs() < 0.3, "{gif:?}");
+    let r = part(info, 0.0, convert::GIF_MAX_SECONDS + 1.0).await;
+    assert!(matches!(r, Err(VideoError::Media(MediaProblem::TooLong))));
 }

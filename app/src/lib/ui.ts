@@ -3,7 +3,7 @@
 
 import { create } from "zustand";
 import type { ColumnKey } from "./columns";
-import { t } from "./i18n";
+import { t, tk } from "./i18n";
 import type { Category } from "./types";
 
 export type Sheet =
@@ -165,12 +165,15 @@ export function toast(title: string, opts: { kind?: ToastKind; body?: string; ac
   return id;
 }
 
+/** What the core says in English and the catalogs translate. */
+export const CORE_ERRORS = [tk("A file with this name is already here.")];
+
 /** Run a backend call; failures become an error toast instead of an unhandled rejection. */
 export async function attempt<T>(p: Promise<T>, failTitle = t("Something went wrong")): Promise<T | undefined> {
   try {
     return await p;
   } catch (e) {
-    toast(failTitle, { kind: "error", body: e instanceof Error ? e.message : String(e) });
+    toast(failTitle, { kind: "error", body: t(e instanceof Error ? e.message : String(e)) });
     return undefined;
   }
 }

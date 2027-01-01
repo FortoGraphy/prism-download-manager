@@ -8,6 +8,8 @@ members = [
   "crates/prism-video",
   "crates/prism-torrent",
   "crates/prism-send",
+  "crates/prism-tube",
+  "crates/prism-mobile",
   "app/src-tauri",
 ]
 # Patched third-party crates (see their Cargo.toml), built as dependencies only.

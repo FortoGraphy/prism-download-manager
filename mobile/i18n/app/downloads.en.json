@@ -1,0 +1,34 @@
+{
+  "Added (message)": "Added",
+  "Completed, and {count} more": {
+    "one": "Completed, and {count} more",
+    "other": "Completed, and {count} more"
+  },
+  "Download {count} files": {
+    "one": "Download {count} file",
+    "other": "Download {count} files"
+  },
+  "From (sender)": "From",
+  "{count} downloads deleted with files": {
+    "one": "{count} download deleted with files",
+    "other": "{count} downloads deleted with files"
+  },
+  "{count} more qualities": {
+    "one": "{count} more quality",
+    "other": "{count} more qualities"
+  },
+  "{count} videos": {
+    "one": "{count} video",
+    "other": "{count} videos"
+  },
+  "A video that doesn't have it comes in the closest lower one.": "A video that doesn't have this quality is downloaded in the closest lower one.",
+  "It waits when you are on mobile data.": "Waits while you're on mobile data.",
+  "Prism can only save into the storage of this device or a memory card.": "Prism can only save to this device's storage or a memory card.",
+  "Prism can't write into {folder}. Choose another folder.": "Prism can't write to {folder}. Choose another folder.",
+  "Tell you when it’s done?": "Want to know when it’s done?",
+  "This address is among your downloads.": "This address is already in your downloads.",
+  "This torrent is among your downloads.": "This torrent is already in your downloads.",
+  "To save into {folder}, Android wants you to allow Prism access to all files. Without it Prism can save into Download and Documents.": "To save to {folder}, Prism needs you to allow access to all files in Android. Without it, Prism can save to Download and Documents.",
+  "What is downloaded so far will be deleted.": "What has been downloaded so far will be deleted.",
+  "Write the numbers that change into brackets, for example [01-20].": "Put the numbers that change in brackets, for example [01-20]."
+}

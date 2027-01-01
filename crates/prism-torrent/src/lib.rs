@@ -6,11 +6,12 @@
 
 use anyhow::{Context, Result};
 use librqbit::api::TorrentIdOrHash;
+use librqbit::dht::DhtPersistenceConfig;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, ConnectionOptions, ManagedTorrent,
-    PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig, TorrentStatsState,
-    ValidatedTorrentMetaV1Info,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, ConnectionOptions, DhtSessionConfig,
+    ManagedTorrent, PeerConnectionOptions, Session, SessionOptions, SessionPersistenceConfig,
+    TorrentStatsState, ValidatedTorrentMetaV1Info,
 };
 use librqbit::{ListenerMode, ListenerOptions};
 use std::str::FromStr;
@@ -21,6 +22,12 @@ use std::time::{Duration, Instant};
 /// dropped every one of them, and called it again only after 10 s, then a minute, then six,
 /// so a torrent with few peers stopped after a minute or two until it was paused and resumed.
 const PEER_SILENCE: Duration = Duration::from_secs(150);
+
+/// What peers ask for at once.
+const BLOCK: u64 = 16 << 10;
+
+/// In the state folder while a session runs: the boot of the system it runs in.
+const RUNNING: &str = "running";
 
 /// The port Prism listens on for peers when it is free (librqbit's own default).
 const LISTEN_PORT: u16 = 4240;
@@ -41,7 +48,7 @@ use std::collections::HashMap;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Where a torrent comes from.
@@ -202,18 +209,88 @@ pub struct TorrentPeer {
     pub downloaded: u64,
 }
 
+/// How a session is set up. librqbit reads these only when it starts, so a change counts from the
+/// next start of the session ([`Self::max_peers`] from the next torrent added).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionConfig {
+    /// `socks5://[user:password@]host:port`: carries the connections to peers and the HTTP
+    /// trackers' requests (#363). A session that won't start with it starts without.
+    pub proxy: Option<String>,
+    /// Where peers call, for a port opened in the router or by a VPN; 0 = Prism's own.
+    pub port: u16,
+    /// Most peers one torrent talks to at once; 0 = librqbit's own (128).
+    pub max_peers: u32,
+    /// The DHT: finds peers without a tracker. Off, a magnet link without trackers finds nobody.
+    pub dht: bool,
+    /// Asks the router to open the port (UPnP).
+    pub upnp: bool,
+    /// Calls out to peers on the local network (multicast).
+    pub local_discovery: bool,
+}
+
+/// How the session finds peers by itself (DHT), the best way first. A torrent has other ways too,
+/// so none of them may keep the session from starting.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DhtTry {
+    /// With what it knew the last time, on the same port.
+    Saved,
+    /// Another program has that port, or a second Prism.
+    OtherPort,
+    /// The file can't be read or written.
+    Forgetful,
+    Off,
+}
+
+impl DhtTry {
+    const ALL: [Self; 4] = [Self::Saved, Self::OtherPort, Self::Forgetful, Self::Off];
+
+    /// In a file of its own: librqbit's default is one for the whole user, so another program
+    /// made with it had the port, and a phone has no folder for it at all.
+    fn config(self, state_dir: &Path, bootstrap: Option<Vec<String>>) -> Option<DhtSessionConfig> {
+        let file = DhtPersistenceConfig {
+            config_filename: Some(state_dir.join("dht.json")),
+            ..Default::default()
+        };
+        (self != Self::Off).then(|| DhtSessionConfig {
+            bootstrap_addrs: bootstrap,
+            port: (self != Self::Saved).then_some(0),
+            persistence: (self != Self::Forgetful).then_some(file),
+        })
+    }
+}
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            proxy: None,
+            port: 0,
+            max_peers: 0,
+            dht: true,
+            upnp: true,
+            local_discovery: true,
+        }
+    }
+}
+
 /// A running BitTorrent session.
 pub struct TorrentEngine {
     session: Arc<Session>,
     /// Metadata `inspect` resolved for URL sources (magnets, .torrent links), so `add` knows
     /// the torrent's layout without resolving it a second time.
-    inspected: Mutex<HashMap<String, TorrentMeta>>,
+    inspected: Mutex<HashMap<String, Inspected>>,
     /// Trackers added to every torrent next to its own (the user's list, #175).
     extra_trackers: Mutex<Vec<String>>,
     /// The number the next torrent gets in the session. librqbit picks "the highest saved one
     /// plus one" itself, then waits: torrents added at the same moment got the same number, and
     /// all but the first were answered with the first one's torrent (#434).
     next_id: AtomicUsize,
+    /// Most peers for each torrent added from now on (0 = librqbit's own).
+    max_peers: AtomicU32,
+    /// A torrent is paused, resumed, changed or removed one after another: librqbit writes one
+    /// down after pausing it, so one removed meanwhile was back among the saved ones.
+    changes: Arc<tokio::sync::Mutex<()>>,
+    /// Where the session notes that it runs (see [`note_running`]); `None` without saved state.
+    state_dir: Option<PathBuf>,
 }
 
 impl TorrentEngine {
@@ -221,37 +298,49 @@ impl TorrentEngine {
     /// a torrent is added without an explicit folder. Saved torrents for which `keep` says no
     /// (finished or forgotten downloads) are dropped before the session loads them: loading one
     /// opens its files and creates the ones that were deleted, full size (#82).
-    ///
-    /// `proxy` (`socks5://[user:password@]host:port`) carries the connections to peers and the
-    /// HTTP trackers' requests (#363). A session that won't start with it starts without.
-    ///
-    /// `port`: where peers call, for a port opened in the router or by a VPN; 0 = Prism's own.
     pub async fn start(
         state_dir: &Path,
         default_output: PathBuf,
         keep: &(dyn Fn(&str) -> bool + Send + Sync),
-        proxy: Option<String>,
-        port: u16,
+        config: &SessionConfig,
     ) -> Result<Self> {
         std::fs::create_dir_all(state_dir).context("create torrent state dir")?;
         prepare_saved(state_dir, keep);
-        if let Some(url) = proxy {
-            match Self::start_with(state_dir, default_output.clone(), Some(url), port).await {
-                Ok(engine) => return Ok(engine),
+        forget_unsure_pieces(state_dir, boot_id().as_deref());
+        let mut engine = None;
+        if config.proxy.is_some() {
+            match Self::start_with(state_dir, default_output.clone(), config, None).await {
+                Ok(e) => engine = Some(e),
                 Err(e) => tracing::warn!("torrent session didn't start with the proxy: {e:#}"),
             }
         }
-        Self::start_with(state_dir, default_output, None, port).await
+        let mut engine = match engine {
+            Some(e) => e,
+            None => {
+                let direct = SessionConfig {
+                    proxy: None,
+                    ..config.clone()
+                };
+                Self::start_with(state_dir, default_output, &direct, None).await?
+            }
+        };
+        engine.set_max_peers(config.max_peers);
+        note_running(state_dir, boot_id().as_deref());
+        engine.state_dir = Some(state_dir.to_path_buf());
+        Ok(engine)
     }
 
     async fn start_with(
         state_dir: &Path,
         default_output: PathBuf,
-        proxy: Option<String>,
-        port: u16,
+        config: &SessionConfig,
+        bootstrap: Option<Vec<String>>,
     ) -> Result<Self> {
-        let opts = |listen| SessionOptions {
-            connect: proxy.clone().map(|url| ConnectionOptions {
+        let opts = |listen, dht: DhtTry| SessionOptions {
+            dht: dht.config(state_dir, bootstrap.clone()),
+            disable_local_service_discovery: !config.local_discovery,
+            peer_limit: (config.max_peers > 0).then_some(config.max_peers as usize),
+            connect: config.proxy.clone().map(|url| ConnectionOptions {
                 proxy_url: Some(url),
                 ..Default::default()
             }),
@@ -266,11 +355,20 @@ impl TorrentEngine {
         let listener = |port| ListenerOptions {
             mode: LISTENER_MODE,
             listen_addr: (Ipv6Addr::UNSPECIFIED, port).into(),
-            enable_upnp_port_forwarding: true,
+            enable_upnp_port_forwarding: config.upnp,
             ..Default::default()
         };
-        let port = if port == 0 { LISTEN_PORT } else { port };
-        Self::listening(default_output, port, opts, listener).await
+        let port = if config.port == 0 {
+            LISTEN_PORT
+        } else {
+            config.port
+        };
+        let dht = if config.dht {
+            &DhtTry::ALL[..]
+        } else {
+            &[DhtTry::Off]
+        };
+        Self::listening(default_output, port, opts, listener, dht).await
     }
 
     /// A session that peers can call: without it, Prism reaches only the peers that accept
@@ -280,20 +378,32 @@ impl TorrentEngine {
     async fn listening(
         default_output: PathBuf,
         port: u16,
-        opts: impl Fn(Option<ListenerOptions>) -> SessionOptions,
+        opts: impl Fn(Option<ListenerOptions>, DhtTry) -> SessionOptions,
         listener: impl Fn(u16) -> ListenerOptions,
+        dht: &[DhtTry],
     ) -> Result<Self> {
-        let mut failed = None;
-        for port in [Some(port), Some(0), None] {
-            match Self::with_options(default_output.clone(), opts(port.map(&listener))).await {
+        let ports = [Some(port), Some(0), None];
+        let (mut l, mut d) = (0, 0);
+        loop {
+            let (port, how) = (ports[l], dht[d]);
+            let listen = port.map(&listener);
+            let e = match Self::with_options(default_output.clone(), opts(listen, how)).await {
                 Ok(engine) => return Ok(engine),
-                Err(e) => {
-                    tracing::warn!("torrent session didn't start, listening on {port:?}: {e:#}");
-                    failed = Some(e);
-                }
+                Err(e) => e,
+            };
+            tracing::warn!("torrent session didn't start ({port:?}, DHT {how:?}): {e:#}");
+            // The error says which of the two it was. When it doesn't, all are tried.
+            let is_dht = e.chain().any(|c| c.to_string().contains("DHT"));
+            if is_dht && d + 1 < dht.len() {
+                d += 1;
+            } else if l + 1 < ports.len() {
+                l += 1;
+            } else if d + 1 < dht.len() {
+                (l, d) = (0, d + 1);
+            } else {
+                return Err(e);
             }
         }
-        Err(failed.expect("tried to start"))
     }
 
     /// Where peers can call this session, if it listens.
@@ -340,6 +450,37 @@ impl TorrentEngine {
         Self::with_options(default_output, opts).await
     }
 
+    /// [`Self::start_offline`] that peers can call on this computer (and with its state in
+    /// `state_dir`, when given): for tests of what goes between two sessions.
+    #[doc(hidden)]
+    pub async fn start_local(
+        state_dir: Option<&Path>,
+        default_output: PathBuf,
+        keep: &(dyn Fn(&str) -> bool + Send + Sync),
+    ) -> Result<Self> {
+        if let Some(dir) = state_dir {
+            std::fs::create_dir_all(dir).context("create torrent state dir")?;
+            prepare_saved(dir, keep);
+        }
+        let opts = SessionOptions {
+            dht: None,
+            disable_trackers: true,
+            disable_local_service_discovery: true,
+            listen: Some(ListenerOptions {
+                mode: ListenerMode::TcpOnly,
+                listen_addr: (std::net::Ipv4Addr::LOCALHOST, 0).into(),
+                enable_upnp_port_forwarding: false,
+                ..Default::default()
+            }),
+            fastresume: state_dir.is_some(),
+            persistence: state_dir.map(|d| SessionPersistenceConfig::Json {
+                folder: Some(d.to_path_buf()),
+            }),
+            ..Default::default()
+        };
+        Self::with_options(default_output, opts).await
+    }
+
     async fn with_options(default_output: PathBuf, mut opts: SessionOptions) -> Result<Self> {
         let next_id = match &opts.persistence {
             Some(SessionPersistenceConfig::Json { folder: Some(dir) }) => first_free_id(dir),
@@ -362,7 +503,15 @@ impl TorrentEngine {
             inspected: Mutex::new(HashMap::new()),
             extra_trackers: Mutex::new(Vec::new()),
             next_id: AtomicUsize::new(next_id),
+            max_peers: AtomicU32::new(0),
+            changes: Arc::default(),
+            state_dir: None,
         })
+    }
+
+    /// Most peers each torrent added from now on talks to at once (0 = librqbit's own, 128).
+    pub fn set_max_peers(&self, max: u32) {
+        self.max_peers.store(max, Ordering::Relaxed);
     }
 
     /// Trackers to add to the torrents added from now on, next to their own. A private torrent
@@ -390,13 +539,15 @@ impl TorrentEngine {
             ..Default::default()
         };
         let resp = self.session.add_torrent(add, Some(opts)).await?;
-        let meta = match resp {
-            AddTorrentResponse::ListOnly(list) => {
-                meta_from_info(list.info_hash.as_string(), &list.info)
-            }
+        let (meta, pieces) = match resp {
+            AddTorrentResponse::ListOnly(list) => (
+                meta_from_info(list.info_hash.as_string(), &list.info),
+                Some(Arc::new(Pieces::of(&list.info))),
+            ),
             AddTorrentResponse::AlreadyManaged(_, handle)
             | AddTorrentResponse::Added(_, handle) => {
-                meta_from_handle(&handle).context("torrent metadata not resolved yet")?
+                let meta = meta_from_handle(&handle);
+                (meta.context("torrent metadata not resolved yet")?, None)
             }
         };
         if let TorrentSource::Url(url) = source {
@@ -404,7 +555,7 @@ impl TorrentEngine {
             if seen.len() >= 64 {
                 seen.clear();
             }
-            seen.insert(url.clone(), meta.clone());
+            seen.insert(url.clone(), (meta.clone(), pieces));
         }
         Ok(meta)
     }
@@ -414,16 +565,64 @@ impl TorrentEngine {
     pub async fn layout(&self, source: &TorrentSource) -> Result<TorrentMeta> {
         if let TorrentSource::Url(url) = source {
             let seen = self.inspected.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(meta) = seen.get(url) {
+            if let Some((meta, _)) = seen.get(url) {
                 return Ok(meta.clone());
             }
         }
         self.inspect(source).await
     }
 
+    /// Hashes of the pieces of a torrent, as far as they are known without asking anybody.
+    fn pieces_of(&self, source: &TorrentSource, info_hash: &str) -> Option<Arc<Pieces>> {
+        if let TorrentSource::File(b) = source {
+            let info = librqbit::torrent_from_bytes(b).ok()?.info.data;
+            return Some(Arc::new(Pieces::of(&info.validate().ok()?)));
+        }
+        if let Some(h) = self.handle(info_hash)
+            && let Ok(pieces) = h.with_metadata(|m| Pieces::of(&m.info))
+        {
+            return Some(Arc::new(pieces));
+        }
+        let TorrentSource::Url(url) = source else {
+            return None;
+        };
+        let seen = self.inspected.lock().unwrap_or_else(|e| e.into_inner());
+        seen.get(url)?.1.clone()
+    }
+
+    /// A file in `output_folder` that the torrent `meta` would write over when it downloads
+    /// `picked` (`None`: all its files) although it is somebody else's: it only has the name of
+    /// one of them, or of one that shares a piece with them. Known by its size, which is another
+    /// one, with nothing of the torrent in it. `own` (indexes) are there because of the torrent
+    /// already.
+    pub async fn somebody_elses(
+        &self,
+        source: &TorrentSource,
+        meta: &TorrentMeta,
+        output_folder: &Path,
+        picked: Option<&[usize]>,
+        own: &[usize],
+        flat: bool,
+    ) -> Option<PathBuf> {
+        let pieces = self.pieces_of(source, &meta.info_hash)?;
+        let root = files_root(output_folder, meta, flat);
+        let (files, picked, own) = (
+            meta.files.clone(),
+            picked.map(<[usize]>::to_vec),
+            own.to_vec(),
+        );
+        // It may have to read a part of them.
+        tokio::task::spawn_blocking(move || {
+            strange_file(&root, &files, &pieces, picked.as_deref(), &own)
+        })
+        .await
+        .ok()?
+    }
+
     /// Add (or re-attach to) a torrent and return its info-hash. A torrent with several
     /// files goes into its own folder inside `output_folder` (see [`content_path`]), like in
-    /// other clients; a single file goes straight into `output_folder`.
+    /// other clients; a single file goes straight into `output_folder`. Dropped before it ends,
+    /// it leaves nothing in the session.
     pub async fn add(
         &self,
         source: &TorrentSource,
@@ -485,6 +684,7 @@ impl TorrentEngine {
         }
         let folder = files_root(output_folder, &meta, flat);
         let (add, trackers) = source.to_add(&self.extra_trackers());
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let opts = AddTorrentOptions {
             paused,
             only_files,
@@ -492,10 +692,20 @@ impl TorrentEngine {
             overwrite: true,
             trackers,
             initial_peers: peers,
-            preferred_id: Some(self.next_id.fetch_add(1, Ordering::Relaxed)),
+            preferred_id: Some(id),
+            peer_limit: match self.max_peers.load(Ordering::Relaxed) {
+                0 => None,
+                n => Some(n as usize),
+            },
             ..Default::default()
         };
+        let mut adding = Adding {
+            session: self.session.clone(),
+            runtime: tokio::runtime::Handle::current(),
+            id: Some(id),
+        };
         let resp = self.session.add_torrent(add, Some(opts)).await?;
+        adding.id = None;
         let handle = resp.into_handle().context("torrent was not added")?;
         let hash = handle.info_hash().as_string();
         // Never tie a download to a torrent that isn't its own.
@@ -594,33 +804,64 @@ impl TorrentEngine {
 
     /// Downloads only `files` (indexes) of a torrent the session has, from now on (#314).
     pub async fn set_only_files(&self, info_hash: &str, files: &[usize]) -> Result<()> {
+        let _one = self.changes.lock().await;
         let handle = self.handle(info_hash).context("unknown torrent")?;
         let files = files.iter().copied().collect();
         self.session.update_only_files(&handle, &files).await
     }
 
+    /// While the torrent's data is being checked, the check stops, and starts over with
+    /// [`Self::resume`]; until then the torrent stays [`TorrentState::Initializing`].
     pub async fn pause(&self, info_hash: &str) -> Result<()> {
+        let _one = self.changes.lock().await;
         let handle = self.handle(info_hash).context("unknown torrent")?;
-        self.session.pause(&handle).await
+        self.session.pause(&handle).await?;
+        // librqbit forgets a pause asked for near the end of the check, and the torrent runs
+        // then. A check that did stop looks the same from outside, so this gives up in the end.
+        if checking(&handle) {
+            let (session, changes) = (self.session.clone(), self.changes.clone());
+            tokio::spawn(async move {
+                let begun = Instant::now();
+                while checking(&handle)
+                    && handle.is_paused()
+                    && !session.cancellation_token().is_cancelled()
+                    && begun.elapsed() < Duration::from_secs(600)
+                {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                let _one = changes.lock().await;
+                if handle.is_paused()
+                    && matches!(handle.stats().state, TorrentStatsState::Live)
+                    && has(&session, &handle)
+                    && let Err(e) = session.pause(&handle).await
+                {
+                    tracing::warn!("could not pause the torrent after its check: {e:#}");
+                }
+            });
+        }
+        Ok(())
     }
 
     pub async fn resume(&self, info_hash: &str) -> Result<()> {
+        let _one = self.changes.lock().await;
         let handle = self.handle(info_hash).context("unknown torrent")?;
         self.session.unpause(&handle).await?;
         // librqbit drops an unpause asked for while it still checks the torrent's data (as it
         // does for every saved torrent right after the session starts): the check then ends
         // Paused. Ask again once it is over, unless the torrent was paused meanwhile (#280).
         if !matches!(handle.stats().state, TorrentStatsState::Live) {
-            let session = self.session.clone();
+            let (session, changes) = (self.session.clone(), self.changes.clone());
             tokio::spawn(async move {
                 // Not past the session's end: a check it stopped would be waited for forever.
                 let checked = tokio::select! {
                     r = handle.wait_until_initialized() => r.is_ok(),
                     _ = session.cancellation_token().cancelled() => false,
                 };
+                let _one = changes.lock().await;
                 if checked
                     && !handle.is_paused()
                     && matches!(handle.stats().state, TorrentStatsState::Paused)
+                    && has(&session, &handle)
                     && let Err(e) = session.unpause(&handle).await
                 {
                     tracing::warn!("could not resume the torrent after its check: {e:#}");
@@ -634,6 +875,7 @@ impl TorrentEngine {
     /// ones it waits minutes to call again after an error) and asks the trackers and the DHT
     /// for more. What a user did by hand when a download stood still; see [`StallWatch`].
     pub async fn restart(&self, info_hash: &str) -> Result<()> {
+        let _one = self.changes.lock().await;
         let handle = self.handle(info_hash).context("unknown torrent")?;
         self.session.pause(&handle).await?;
         self.session.unpause(&handle).await
@@ -643,27 +885,89 @@ impl TorrentEngine {
     /// closed and stay where they are, and the session no longer remembers it.
     pub async fn remove(&self, info_hash: &str, delete_files: bool) -> Result<()> {
         let id = librqbit::dht::Id20::from_str(info_hash)?;
+        let _one = self.changes.lock().await;
         self.session
             .delete(TorrentIdOrHash::Hash(id), delete_files)
             .await
     }
 
-    /// Global download limit in bytes/s (0 = unlimited). Upload is limited to the same
-    /// value to keep the link usable while seeding.
+    /// Limits of all torrents together in bytes/s (0 = unlimited), while downloading and while
+    /// seeding. A limit is at least one block of data (16 KiB) a second: below that librqbit's
+    /// limiter fails instead of waiting, and the torrent stops for good.
     pub fn set_limits(&self, download_bps: u64, upload_bps: u64) {
-        let nz = |v: u64| NonZeroU32::new(v.min(u32::MAX as u64) as u32);
+        let nz = |v: u64| {
+            let v = if v == 0 {
+                0
+            } else {
+                v.clamp(BLOCK, u32::MAX.into())
+            };
+            NonZeroU32::new(v as u32)
+        };
         self.session.ratelimits.set_download_bps(nz(download_bps));
         self.session.ratelimits.set_upload_bps(nz(upload_bps));
     }
 
+    /// The limits in use, `(download, upload)` in bytes/s (0 = unlimited).
+    pub fn limits(&self) -> (u64, u64) {
+        let get = |v: Option<NonZeroU32>| v.map_or(0, |v| u64::from(v.get()));
+        let l = self.session.ratelimits.get_config();
+        (get(l.download_bps), get(l.upload_bps))
+    }
+
     pub async fn shutdown(&self) {
         self.session.stop().await;
+        if let Some(dir) = &self.state_dir {
+            let _ = std::fs::remove_file(dir.join(RUNNING));
+        }
     }
 
     /// Default limits used by tests and as a template for the app.
     pub fn default_limits() -> LimitsConfig {
         LimitsConfig::default()
     }
+}
+
+/// A torrent on its way into the session. librqbit puts it in its list first, writes the list,
+/// and only then begins to check the data: when whoever adds it goes away in between (a pause, a
+/// lost connection), nobody would ever begin, and it would look like being checked forever.
+struct Adding {
+    session: Arc<Session>,
+    runtime: tokio::runtime::Handle,
+    /// Its number, which no other torrent gets; `None` once it is in.
+    id: Option<usize>,
+}
+
+impl Drop for Adding {
+    fn drop(&mut self) {
+        let Some(id) = self.id.map(TorrentIdOrHash::Id) else {
+            return;
+        };
+        if self.session.get(id).is_none() {
+            return;
+        }
+        let session = self.session.clone();
+        let mut leave = Box::pin(async move {
+            if let Err(e) = session.delete(id, false).await {
+                tracing::warn!("a torrent that wasn't added stays in the session: {e:#}");
+            }
+        });
+        // The first step takes it off the list, so whoever adds it next doesn't find this one.
+        let _in = self.runtime.enter();
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        if leave.as_mut().poll(&mut cx).is_pending() {
+            self.runtime.spawn(leave);
+        }
+    }
+}
+
+/// Whether the session still has this torrent, and not another one of the same hash.
+fn has(session: &Session, handle: &ManagedTorrentHandle) -> bool {
+    let now = session.get(TorrentIdOrHash::Hash(handle.info_hash()));
+    now.is_some_and(|h| Arc::ptr_eq(&h, handle))
+}
+
+fn checking(handle: &ManagedTorrentHandle) -> bool {
+    matches!(handle.stats().state, TorrentStatsState::Initializing { .. })
 }
 
 /// Tells when a downloading torrent has stood still long enough to [restart] it. The wait
@@ -799,6 +1103,43 @@ fn prepare_saved(state_dir: &Path, keep: &dyn Fn(&str) -> bool) {
     }
 }
 
+/// Tells one run of the system from the next; `None` where it doesn't say.
+fn boot_id() -> Option<String> {
+    if !cfg!(any(target_os = "linux", target_os = "android")) {
+        return None;
+    }
+    let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(id.trim().to_string()).filter(|id| !id.is_empty())
+}
+
+/// Notes that a session runs, until it is stopped properly.
+fn note_running(state_dir: &Path, boot: Option<&str>) {
+    if let Some(boot) = boot
+        && let Err(e) = std::fs::write(state_dir.join(RUNNING), boot)
+    {
+        tracing::warn!("could not note that the torrent session runs: {e}");
+    }
+}
+
+/// After the power went out under a running session, forgets which pieces the torrents have, so
+/// they are checked again. librqbit syncs that list to the disk, but not the pieces: the last
+/// ones may be missing, and it looks at a few at random only. When just the app was killed (the
+/// same boot), the system wrote everything by itself.
+fn forget_unsure_pieces(state_dir: &Path, boot: Option<&str>) {
+    let Ok(ran_in) = std::fs::read_to_string(state_dir.join(RUNNING)) else {
+        return;
+    };
+    if boot.is_none_or(|b| b == ran_in.trim()) {
+        return;
+    }
+    tracing::info!("the power went out while torrents ran: checking their data again");
+    for f in std::fs::read_dir(state_dir).into_iter().flatten().flatten() {
+        if f.path().extension().is_some_and(|e| e == "bitv") {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
 /// One more than the highest number a saved torrent has in the session.
 fn first_free_id(state_dir: &Path) -> usize {
     let saved = std::fs::read_to_string(state_dir.join("session.json")).unwrap_or_default();
@@ -831,31 +1172,196 @@ pub fn unpicked_new_files(
         .collect()
 }
 
+/// What [`TorrentEngine::inspect`] found out.
+type Inspected = (TorrentMeta, Option<Arc<Pieces>>);
+
+/// The hashes of a torrent's pieces.
+struct Pieces {
+    /// Bytes in each, but the last one.
+    length: u64,
+    /// 20 bytes for each.
+    hashes: Vec<u8>,
+}
+
+impl Pieces {
+    fn of<B: AsRef<[u8]>>(info: &ValidatedTorrentMetaV1Info<B>) -> Self {
+        Pieces {
+            length: info.info().piece_length.into(),
+            hashes: info.info().pieces.as_ref().to_vec(),
+        }
+    }
+
+    /// The first and the last piece with something of `size` bytes from `offset`.
+    fn ends(&self, offset: u64, size: u64) -> Option<(u64, u64)> {
+        let last = offset.checked_add(size)?.checked_sub(1)?;
+        (size > 0 && self.length > 0).then(|| (offset / self.length, last / self.length))
+    }
+
+    /// Whether the piece `n` is on the disk whole and right. `files`: each with where it begins
+    /// in the torrent.
+    fn is_there(&self, n: u64, root: &Path, files: &[(u64, &TorrentFile)]) -> bool {
+        use sha1::{Digest, Sha1};
+        let total = files.last().map_or(0, |(at, f)| at.saturating_add(f.size));
+        let from = n.saturating_mul(self.length);
+        let to = from.saturating_add(self.length).min(total);
+        let known = usize::try_from(n)
+            .ok()
+            .and_then(|n| self.hashes.as_chunks::<20>().0.get(n));
+        let Some(hash) = known.filter(|_| from < to) else {
+            return false;
+        };
+        let mut hasher = Sha1::new();
+        let first = files.partition_point(|(at, f)| at.saturating_add(f.size) <= from);
+        for (at, f) in &files[first..] {
+            if *at >= to {
+                break;
+            }
+            let (a, b) = (from.max(*at), to.min(at.saturating_add(f.size)));
+            if a >= b {
+                continue;
+            }
+            let add = |bytes: &[u8]| hasher.update(bytes);
+            if !stays_inside(&f.path) || read_part(&root.join(&f.path), a - at, b - a, add).is_err()
+            {
+                return false;
+            }
+        }
+        hasher.finalize().as_slice() == hash
+    }
+}
+
+/// Gives `len` bytes of a file from `offset` to `take`; an error when it hasn't so many.
+fn read_part(
+    path: &Path,
+    offset: u64,
+    len: u64,
+    mut take: impl FnMut(&[u8]),
+) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut buf = vec![0; 64 * 1024];
+    let mut left = len;
+    while left > 0 {
+        let n = left.min(buf.len() as u64) as usize;
+        file.read_exact(&mut buf[..n])?;
+        take(&buf[..n]);
+        left -= n as u64;
+    }
+    Ok(())
+}
+
+/// See [`TorrentEngine::somebody_elses`].
+fn strange_file(
+    root: &Path,
+    files: &[TorrentFile],
+    pieces: &Pieces,
+    picked: Option<&[usize]>,
+    own: &[usize],
+) -> Option<PathBuf> {
+    /// So much is read of one file at most, in pieces from all over it.
+    const LOOK_AT: u64 = 256 * 1024 * 1024;
+    const PIECES: u64 = 32;
+    let mut at = 0u64;
+    let mut begins = |f: &TorrentFile| {
+        let here = at;
+        at = at.saturating_add(f.size);
+        here
+    };
+    let files: Vec<(u64, &TorrentFile)> = files.iter().map(|f| (begins(f), f)).collect();
+    let is_picked = |f: &TorrentFile| picked.is_none_or(|p| p.contains(&f.index));
+    // A piece is written whole, also the part that belongs to a neighbour: only the first and the
+    // last one of a file have any.
+    let shared: std::collections::HashSet<u64> = files
+        .iter()
+        .filter(|(_, f)| is_picked(f))
+        .filter_map(|(at, f)| pieces.ends(*at, f.size))
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    files.iter().find_map(|(at, f)| {
+        let touched = is_picked(f)
+            || pieces
+                .ends(*at, f.size)
+                .is_some_and(|(a, b)| shared.contains(&a) || shared.contains(&b));
+        if !touched || own.contains(&f.index) || !stays_inside(&f.path) {
+            return None;
+        }
+        let path = root.join(&f.path);
+        let has = path.metadata().ok().filter(|m| m.is_file())?.len();
+        // The session makes its files as long as they will be and checks what is in them.
+        if has == 0 || has == f.size {
+            return None;
+        }
+        let ours = has < f.size
+            && pieces.ends(*at, has).is_some_and(|(a, b)| {
+                let there = b - a;
+                let looks = (LOOK_AT / pieces.length).clamp(2, PIECES).min(there + 1);
+                let steps = (looks - 1).max(1);
+                (0..looks).any(|n| pieces.is_there(a + there * n / steps, root, &files))
+            });
+        (!ours).then_some(path)
+    })
+}
+
 /// Deletes the torrent's `files` (indexes) in `output_folder`, then the folders of the torrent
 /// that are empty because of it. Nothing else in those folders is touched.
 pub fn delete_files(output_folder: &Path, meta: &TorrentMeta, files: &[usize], flat: bool) {
+    let left = delete_files_but(output_folder, meta, files, flat, &|_| false);
+    if !left.is_empty() {
+        tracing::warn!("{} of a torrent's files could not be deleted", left.len());
+    }
+}
+
+/// [`delete_files`], except for those `keep` names. Returns what should be gone but is still
+/// there: files, and folders that are empty.
+pub fn delete_files_but(
+    output_folder: &Path,
+    meta: &TorrentMeta,
+    files: &[usize],
+    flat: bool,
+    keep: &dyn Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
     let root = files_root(output_folder, meta, flat);
     let mut folders = std::collections::BTreeSet::new();
+    let mut left = Vec::new();
     for f in &meta.files {
         if !files.contains(&f.index) || !stays_inside(&f.path) {
             continue;
         }
         let path = root.join(&f.path);
-        if let Err(e) = std::fs::remove_file(&path)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!("could not delete a torrent's file: {e}");
+        if keep(&path) {
+            continue;
         }
         let mut dir = path.parent();
         while let Some(d) = dir.filter(|d| d.starts_with(&root) && *d != output_folder) {
             folders.insert(d.to_path_buf());
             dir = d.parent();
         }
+        if let Err(e) = std::fs::remove_file(&path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("a torrent's file is still there: {e}");
+            left.push(path);
+        }
     }
     // The deepest first; a folder with anything left in it stays.
-    for d in folders.iter().rev() {
-        let _ = std::fs::remove_dir(d);
+    for d in folders.into_iter().rev() {
+        let empty = |d: &Path| std::fs::read_dir(d).is_ok_and(|mut r| r.next().is_none());
+        if std::fs::remove_dir(&d).is_err() && empty(&d) {
+            left.push(d);
+        }
     }
+    left
+}
+
+/// Where one of the torrent's files is; `None` for a path that leaves the folder.
+pub fn file_path(
+    output_folder: &Path,
+    meta: &TorrentMeta,
+    file: &TorrentFile,
+    flat: bool,
+) -> Option<PathBuf> {
+    stays_inside(&file.path).then(|| files_root(output_folder, meta, flat).join(&file.path))
 }
 
 /// The torrent's files in `output_folder`, those whose names stay inside it.
@@ -953,7 +1459,8 @@ fn meta_from_info<B: AsRef<[u8]>>(
             .name()
             .map(|n| n.to_string())
             .unwrap_or_else(|| "torrent".into()),
-        total_size: files.iter().map(|f| f.size).sum(),
+        // Sizes that make no sense must not add up to one that does.
+        total_size: files.iter().map(|f| f.size).fold(0, u64::saturating_add),
         files,
     }
 }
@@ -1010,6 +1517,28 @@ mod serde_bytes_b64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_power_cut_makes_the_pieces_be_checked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let bitv = dir.path().join("abc.bitv");
+        let kept = |boot: Option<&str>| {
+            std::fs::write(&bitv, b"x").unwrap();
+            std::fs::write(dir.path().join("abc.torrent"), b"x").unwrap();
+            forget_unsure_pieces(dir.path(), boot);
+            assert!(dir.path().join("abc.torrent").exists());
+            bitv.exists()
+        };
+        // Stopped properly, and a system that doesn't tell its boots apart.
+        assert!(kept(Some("one")));
+        note_running(dir.path(), None);
+        assert!(kept(Some("one")));
+        // Killed, in the same boot; then the power went out.
+        note_running(dir.path(), Some("one"));
+        assert!(kept(Some("one")));
+        assert!(kept(None));
+        assert!(!kept(Some("two")));
+    }
 
     #[test]
     fn piece_map_folds_pieces_into_runs() {
@@ -1098,7 +1627,7 @@ mod tests {
     #[tokio::test]
     async fn listens_on_another_port_when_its_own_is_taken() {
         let dir = tempfile::tempdir().unwrap();
-        let opts = |listen| SessionOptions {
+        let opts = |listen, _| SessionOptions {
             listen,
             dht: None,
             disable_trackers: true,
@@ -1113,7 +1642,8 @@ mod tests {
         };
         // Whoever has the port, it is taken while the session starts.
         let taken = std::net::TcpListener::bind(("127.0.0.1", LISTEN_PORT));
-        let engine = TorrentEngine::listening(dir.path().to_path_buf(), LISTEN_PORT, opts, local)
+        let out = dir.path().to_path_buf();
+        let engine = TorrentEngine::listening(out, LISTEN_PORT, opts, local, &[DhtTry::Off])
             .await
             .unwrap();
         let addr = engine.listen_addr().expect("the session listens");
@@ -1126,6 +1656,104 @@ mod tests {
         }
         engine.shutdown().await;
         drop(taken);
+    }
+
+    /// Another program or a second Prism has the port the session had the last time; its file
+    /// can't be read; or there is nowhere to keep it. Torrents start all the same.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn torrents_start_whatever_happens_to_dht() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = SessionConfig {
+            upnp: false,
+            local_discovery: false,
+            ..Default::default()
+        };
+        let state = |name: &str| dir.path().join(name);
+        // Nobody else is asked for peers: only a port of this computer that answers nothing.
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let nobody = silent.local_addr().unwrap().to_string();
+        let start = async |state: &Path| {
+            std::fs::create_dir_all(state).unwrap();
+            let out = dir.path().join("dl");
+            TorrentEngine::start_with(state, out, &config, Some(vec![nobody.clone()]))
+                .await
+                .unwrap()
+        };
+        let port = |e: &TorrentEngine| e.session.get_dht().map(|d| d.listen_addr().port());
+
+        // What the library writes once a minute.
+        let first = start(&state("one")).await;
+        let dht = first.session.get_dht().unwrap();
+        let had = dht.listen_addr();
+        let file = state("one").join("dht.json");
+        let saved = dht.with_routing_tables(|v4, v6| {
+            serde_json::json!({"addr": had, "table": v4, "table_v6": v6, "peer_store": null})
+        });
+        std::fs::write(&file, saved.to_string()).unwrap();
+        // It is kept in the session's own folder, so two of them don't meet.
+        let second = start(&state("two")).await;
+        assert_ne!(port(&second), port(&first));
+        second.shutdown().await;
+
+        // The first one still has its port: a second Prism with the same folder. Linux and Mac let two
+        // sockets share it.
+        let again = start(&state("one")).await;
+        let other = port(&again);
+        assert!(
+            other.is_some_and(|p| p != 0 && (cfg!(unix) || p != had.port())),
+            "{other:?} {had}"
+        );
+        again.shutdown().await;
+        first.shutdown().await;
+
+        // Something that isn't a file is in its place.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let odd = start(&state("one")).await;
+        assert!(port(&odd).is_some());
+        odd.shutdown().await;
+
+        let off = SessionConfig {
+            dht: false,
+            ..config.clone()
+        };
+        let quiet = TorrentEngine::start_with(&state("one"), state("dl"), &off, None).await;
+        assert!(quiet.unwrap().session.get_dht().is_none());
+    }
+
+    /// The last resort is a session without it.
+    #[tokio::test]
+    async fn a_session_starts_without_dht_when_nothing_else_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let tried = std::sync::Mutex::new(Vec::new());
+        // Text that is no address and a folder that can't be made fail everywhere.
+        let in_the_way = dir.path().join("file");
+        std::fs::write(&in_the_way, b"x").unwrap();
+        let opts = |listen, dht: DhtTry| {
+            tried.lock().unwrap().push(dht);
+            SessionOptions {
+                listen,
+                dht: match dht {
+                    DhtTry::Off => None,
+                    _ => DhtTry::Saved.config(&in_the_way, Some(Vec::new())),
+                },
+                disable_trackers: true,
+                disable_local_service_discovery: true,
+                persistence: None,
+                ..Default::default()
+            }
+        };
+        let local = |port| ListenerOptions {
+            mode: LISTENER_MODE,
+            listen_addr: (std::net::Ipv4Addr::LOCALHOST, port).into(),
+            ..Default::default()
+        };
+        let out = dir.path().to_path_buf();
+        let engine = TorrentEngine::listening(out, 0, opts, local, &DhtTry::ALL).await;
+        let engine = engine.unwrap();
+        assert!(engine.session.get_dht().is_none() && engine.listen_addr().is_some());
+        assert_eq!(*tried.lock().unwrap(), DhtTry::ALL, "each once");
+        engine.shutdown().await;
     }
 
     #[test]

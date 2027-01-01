@@ -64,6 +64,9 @@ fn local_day(ms: Timestamp) -> String {
 
 /// Where a download came from: the video site's name, else the address' host without "www.".
 fn site_of(item: &DownloadItem) -> String {
+    if crate::manager::Core::is_private(item) {
+        return String::new();
+    }
     if let Some(site) = item.media.as_ref().and_then(|m| m.site.as_deref())
         && !site.trim().is_empty()
     {

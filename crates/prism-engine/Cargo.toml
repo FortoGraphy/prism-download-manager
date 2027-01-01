@@ -55,10 +55,13 @@ rustix = { version = "1.1", features = ["fs"] }
 
 [dev-dependencies]
 prism-testserver = { path = "../prism-testserver" }
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 tracing-subscriber = { workspace = true }
 libunftp = { version = "0.23", default-features = false, features = ["ring"] }
 unftp-sbe-fs = "0.4"
+# A test server with a certificate nobody trusts.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 
 [lints.rust]
 # Proof harnesses run under Kani (`cargo kani`), which sets this cfg.

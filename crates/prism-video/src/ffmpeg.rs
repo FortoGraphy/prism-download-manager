@@ -9,6 +9,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{Result, VideoError};
+use crate::extras::{self, Picture};
+use crate::media::h264::{H264, ToTheEnd, Way};
 use crate::model::{AudioFormat, Chapter, Container, SubtitleFiles};
 use crate::plan::StreamRole;
 use crate::process::{self, Spawned};
@@ -168,6 +170,10 @@ fn escape_meta(s: &str) -> String {
     out
 }
 
+/// The latest time a chapter can have, in milliseconds: an MKV counts them in nanoseconds, and
+/// ffmpeg doesn't make one with a time that is too big for that.
+const LAST_CHAPTER_MS: f64 = (i64::MAX / 1_000_000) as f64;
+
 /// Generate an FFMETADATA1 document with global tags and chapters.
 pub fn ffmetadata(meta: Option<&Metadata>, chapters: &[Chapter]) -> String {
     let mut s = String::from(";FFMETADATA1\n");
@@ -187,8 +193,9 @@ pub fn ffmetadata(meta: Option<&Metadata>, chapters: &[Chapter]) -> String {
         }
     }
     for c in chapters {
-        let start = (c.start * 1000.0).round().max(0.0) as u64;
-        let end = (c.end * 1000.0).round().max(0.0) as u64;
+        // The times come from the site and may be nonsense.
+        let ms = |secs: f64| (secs * 1000.0).round().clamp(0.0, LAST_CHAPTER_MS) as u64;
+        let (start, end) = (ms(c.start), ms(c.end));
         if end <= start {
             continue;
         }
@@ -376,6 +383,37 @@ fn cut_input(cut: Option<&Cut>, offset: impl Fn(&Cut) -> f64) -> Vec<String> {
         ]
     })
     .unwrap_or_default()
+}
+
+/// Whether ffmpeg has to decode and encode pictures or sound for this, not only copy them.
+fn recodes(args: &[String]) -> bool {
+    // Subtitles are text.
+    const LIGHT: [&str; 6] = ["copy", "mov_text", "srt", "subrip", "webvtt", "ass"];
+    let codec = |a: &str| a == "-c" || a.starts_with("-c:") || a.starts_with("-codec");
+    let mut codecs = args.windows(2).filter(|w| codec(&w[0])).peekable();
+    codecs.peek().is_none() || codecs.any(|w| !LIGHT.contains(&w[1].as_str()))
+}
+
+/// `args` for at most `threads` threads: for reading each input, the filters, and the result.
+fn with_threads(args: &[String], threads: usize) -> Vec<String> {
+    let n = threads.to_string();
+    if args.iter().any(|a| a == "-threads") {
+        return args.to_vec();
+    }
+    let mut out: Vec<String> = ["-filter_threads", "2", "-filter_complex_threads", "2"]
+        .map(s)
+        .to_vec();
+    let Some((result, before)) = args.split_last() else {
+        return Vec::new();
+    };
+    for a in before {
+        if a == "-i" {
+            out.extend([s("-threads"), n.clone()]);
+        }
+        out.push(a.clone());
+    }
+    out.extend([s("-threads"), n, result.clone()]);
+    out
 }
 
 fn strs(v: &[String]) -> Vec<&str> {
@@ -646,10 +684,18 @@ pub(crate) async fn run_ffmpeg(
             args
         };
     let mut cmd = process::command(ffmpeg);
-    cmd.args(args);
+    match process::recode_threads().filter(|_| recodes(args)) {
+        Some(threads) => {
+            cmd.args(with_threads(args, threads));
+            cmd.step_back();
+        }
+        None => {
+            cmd.args(args);
+        }
+    }
     let mut sp = Spawned::spawn(&mut cmd)?;
-    let stdout = sp.child.stdout.take().expect("piped");
-    let stderr = sp.child.stderr.take().expect("piped");
+    let stdout = sp.take_stdout();
+    let stderr = sp.take_stderr();
     let err_task = tokio::spawn(async move {
         let mut lines = tokio::io::BufReader::new(stderr).lines();
         let mut tail: Vec<String> = Vec::new();
@@ -697,7 +743,7 @@ pub(crate) async fn run_ffmpeg(
             sp.kill_tree().await;
             return Err(VideoError::Cancelled);
         }
-        st = sp.child.wait() => st?,
+        st = sp.wait() => st?,
     };
     let stderr_tail = err_task.await.unwrap_or_default();
     if !status.success() {
@@ -710,20 +756,52 @@ pub(crate) async fn run_ffmpeg(
     Ok(())
 }
 
-/// Convert a thumbnail to JPEG when it is not already JPEG/PNG (e.g. WebP).
+/// The thumbnail as a JPEG or PNG file with the right ending, and whether that is a new file
+/// (`false`: it is `src`). Any other picture (WebP) becomes a JPEG. `None`: it is no picture.
+///
+/// Goes by the contents: the ending comes from the address, which may have none, and what the
+/// site sent may be something else entirely.
 pub(crate) async fn prepare_thumbnail(
     ffmpeg: &Path,
     src: &Path,
     cancel: &CancellationToken,
-) -> Result<(PathBuf, bool)> {
-    let ext = src
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
-        return Ok((src.to_path_buf(), false));
+) -> Result<Option<(PathBuf, bool)>> {
+    let Some(picture) = Picture::of(src) else {
+        return Ok(None);
+    };
+    let ext = src.extension().unwrap_or_default().to_string_lossy();
+    if picture.is_named(&ext) {
+        return Ok(Some((src.to_path_buf(), false)));
     }
-    let out = with_suffix(src, ".cover.jpg");
+    let out = with_suffix(
+        src,
+        match picture {
+            Picture::Png => ".cover.png",
+            Picture::Jpeg | Picture::Other => ".cover.jpg",
+        },
+    );
+    let made = if picture == Picture::Other {
+        picture_to_jpeg(ffmpeg, src, &out, cancel).await
+    } else {
+        tokio::fs::copy(src, &out)
+            .await
+            .map(|_| ())
+            .map_err(Into::into)
+    };
+    let there = made.is_ok() && Picture::of(&out).is_some();
+    if !there {
+        let _ = tokio::fs::remove_file(&out).await;
+    }
+    made.map(|()| there.then_some((out, true)))
+}
+
+/// Writes a picture (WebP, AVIF…) as a JPEG.
+async fn picture_to_jpeg(
+    ffmpeg: &Path,
+    src: &Path,
+    out: &Path,
+    cancel: &CancellationToken,
+) -> Result<()> {
     let args = vec![
         s("-hide_banner"),
         s("-nostdin"),
@@ -740,8 +818,42 @@ pub(crate) async fn prepare_thumbnail(
         s("2"),
         out.to_string_lossy().into_owned(),
     ];
-    run_ffmpeg(ffmpeg, &args, None, Stage::EmbeddingThumbnail, None, cancel).await?;
-    Ok((out, true))
+    run_ffmpeg(ffmpeg, &args, None, Stage::EmbeddingThumbnail, None, cancel).await
+}
+
+/// Makes `job`'s file as `out_tmp`. When ffmpeg stops at the cover or at a subtitle, it is made
+/// without it (`inputs` then has it no more): that happens before anything is encoded.
+#[allow(clippy::too_many_arguments)]
+async fn make_file(
+    ffmpeg: &Path,
+    job: &PostProcess,
+    inputs: &mut FfmpegInputs,
+    out_tmp: &Path,
+    stage: Stage,
+    progress: Option<&UnboundedSender<YtProgress>>,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    loop {
+        // What a run before this one left isn't this one's work.
+        let _ = tokio::fs::remove_file(out_tmp).await;
+        let args = build_ffmpeg_args(job, inputs, out_tmp);
+        let res = run_ffmpeg(ffmpeg, &args, job.duration, stage, progress, cancel).await;
+        match res {
+            Err(e) if extras::leave_out(&e, &args, inputs, out_tmp) => {
+                tracing::warn!("going on without a cover or subtitles that can't be used: {e}")
+            }
+            res => return res,
+        }
+    }
+}
+
+/// Copies a subtitle file or the cover next to the video: whole, or not at all.
+async fn copy_beside(from: &Path, to: &Path) {
+    let copied = tokio::fs::copy(from, to).await;
+    if copied.is_ok() && prism_engine::nothing_lost(to).is_err() {
+        tracing::warn!("{} isn't saved: the storage is full", to.display());
+        let _ = tokio::fs::remove_file(to).await;
+    }
 }
 
 /// Writes a subtitle file (WebVTT, ASS…) as SubRip.
@@ -803,9 +915,64 @@ pub(crate) async fn cut_encoder(ffmpeg: &Path, container: Container) -> Vec<Stri
     args.iter().map(|x| x.to_string()).collect()
 }
 
-/// Full post-processing run. `client` is used for SponsorBlock.
+/// How the video of a part (`cut` out of `main`) can be encoded again, in the order to try:
+/// [`cut_encoder`], or on a phone each way of its own encoder. Those fail more easily, so there
+/// the last one is the copy, which starts on the keyframe before the part.
+async fn cut_encoders(
+    ffmpeg: &Path,
+    ffprobe: Option<&Path>,
+    container: Container,
+    main: &Path,
+    cut: &Cut,
+) -> Vec<(Way, Vec<String>)> {
+    let first = cut_encoder(ffmpeg, container).await;
+    let encoder = match crate::media::encoders(ffmpeg).await {
+        Some(list) if first.is_empty() && container != Container::Webm => H264::find(&list),
+        _ => None,
+    };
+    let Some(encoder) = encoder else {
+        return vec![(Way::default(), first)];
+    };
+    let mut info = match ffprobe {
+        Some(p) => crate::media::probe::inspect(p, main)
+            .await
+            .unwrap_or_default(),
+        None => Default::default(),
+    };
+    // The file holds only the pieces around the part, whatever length its header tells.
+    let secs = cut.main_offset + cut.length;
+    if secs > 0.0 && info.size > 0 {
+        info.video_kbps = Some((info.size as f64 * 8.0 / 1000.0 / secs).ceil() as u32);
+    }
+    cut_ways(encoder, &info)
+}
+
+fn cut_ways(encoder: H264, info: &crate::media::MediaInfo) -> Vec<(Way, Vec<String>)> {
+    use crate::media::convert::{EVEN, fit_long_side};
+    use crate::media::h264::{Look, kbps_for};
+    let size = info.width.zip(info.height);
+    let mut ways: Vec<_> = encoder
+        .ways()
+        .into_iter()
+        .map(|way| {
+            let kbps = kbps_for(Look::High, way.fitted(size), info.fps, info);
+            let mut a = way.args("v:0", kbps, info.fps);
+            let filter = match way.longest.filter(|_| way.too_big(size)) {
+                Some(max) => fit_long_side(max),
+                None => s(EVEN),
+            };
+            a.extend([s("-filter:v:0"), filter]);
+            (way, a)
+        })
+        .collect();
+    ways.push((Way::default(), Vec::new()));
+    ways
+}
+
+/// Full post-processing run. `client` is used for SponsorBlock, `ffprobe` for a part on a phone.
 pub(crate) async fn postprocess(
     ffmpeg: &Path,
+    ffprobe: Option<&Path>,
     client: &reqwest::Client,
     job: &PostProcess,
     progress: Option<&UnboundedSender<YtProgress>>,
@@ -852,12 +1019,13 @@ pub(crate) async fn postprocess(
             .filter(|p| p.is_file())
     {
         match prepare_thumbnail(ffmpeg, &t, cancel).await {
-            Ok((p, converted)) => {
+            Ok(Some((p, converted))) => {
                 if converted {
                     temps.push(p.clone());
                 }
                 thumbnail = Some(p);
             }
+            Ok(None) => tracing::warn!("the thumbnail isn't a picture, skipping it"),
             Err(VideoError::Cancelled) => return Err(VideoError::Cancelled),
             Err(e) => tracing::warn!("thumbnail conversion failed, skipping: {e}"),
         }
@@ -908,18 +1076,24 @@ pub(crate) async fn postprocess(
             None
         };
 
-    let inputs = FfmpegInputs {
+    let encoders = match &job.cut {
+        Some(cut) if !audio_only => {
+            cut_encoders(ffmpeg, ffprobe, job.container, &main_path, cut).await
+        }
+        _ => vec![(Way::default(), Vec::new())],
+    };
+    let mut inputs = FfmpegInputs {
         main: main_path,
         audio: audio_path,
-        subtitles: subtitles.clone(),
+        subtitles: subtitles
+            .iter()
+            .filter(|(p, ..)| job.embed_subtitles && extras::has_subtitles(p))
+            .cloned()
+            .collect(),
         thumbnail: thumbnail.clone(),
         ffmetadata: ffmeta,
-        video_encoder: match &job.cut {
-            Some(_) if !audio_only => cut_encoder(ffmpeg, job.container).await,
-            _ => Vec::new(),
-        },
+        video_encoder: Vec::new(),
     };
-    let args = build_ffmpeg_args(&job_eff, &inputs, &out_tmp);
     let stage = if job.cut.is_some() {
         Stage::Cutting
     } else if audio_only {
@@ -927,7 +1101,30 @@ pub(crate) async fn postprocess(
     } else {
         Stage::Merging
     };
-    let res = run_ffmpeg(ffmpeg, &args, job.duration, stage, progress, cancel).await;
+    let phone = encoders.iter().any(|(w, _)| !w.is_x264());
+    let part = job.cut.as_ref().map(|c| (c.main_offset, c.length));
+    let mut end = ToTheEnd::new(ffprobe.filter(|_| phone), &inputs.main, part).await;
+    let mut res = Ok(());
+    for (way, encoder) in encoders {
+        inputs.video_encoder = encoder;
+        res = make_file(
+            ffmpeg,
+            &job_eff,
+            &mut inputs,
+            &out_tmp,
+            stage,
+            progress,
+            cancel,
+        )
+        .await;
+        match &res {
+            Err(e) if way.refused(e) => tracing::warn!("{way:?} didn't make the part: {e}"),
+            Ok(()) if !end.reached(way, &out_tmp).await => {}
+            _ => break,
+        }
+    }
+    // Before it takes the place of anything, and before what it was made of may go.
+    let res = res.and_then(|()| Ok(prism_engine::nothing_lost(&out_tmp)?));
     if let Err(e) = res {
         let _ = tokio::fs::remove_file(&out_tmp).await;
         for t in &temps {
@@ -935,7 +1132,12 @@ pub(crate) async fn postprocess(
         }
         return Err(e);
     }
-    crate::tools::atomic_replace(&out_tmp, &job.output_path)?;
+    let output = if job.output_path.exists() {
+        crate::tools::atomic_replace(&out_tmp, &job.output_path)?;
+        job.output_path.clone()
+    } else {
+        prism_engine::rename_over(&out_tmp, &job.output_path)?
+    };
 
     // Side files.
     if job.write_subtitles {
@@ -946,15 +1148,17 @@ pub(crate) async fn postprocess(
                 .unwrap_or_else(|| "vtt".into());
             let lang = lang.as_deref().unwrap_or("und");
             if job.subtitle_format == SubtitleFiles::Srt && sext != "srt" {
-                let dest = with_suffix(&job.output_path, &format!(".{lang}.srt"));
-                if subtitle_to_srt(ffmpeg, p, &dest, cancel).await.is_ok() {
+                let dest = with_suffix(&output, &format!(".{lang}.srt"));
+                if subtitle_to_srt(ffmpeg, p, &dest, cancel).await.is_ok()
+                    && prism_engine::nothing_lost(&dest).is_ok()
+                {
                     continue;
                 }
                 // ffmpeg couldn't read it: the file as the site gave it is better than none.
                 let _ = tokio::fs::remove_file(&dest).await;
             }
-            let dest = with_suffix(&job.output_path, &format!(".{lang}.{sext}"));
-            let _ = tokio::fs::copy(p, &dest).await;
+            let dest = with_suffix(&output, &format!(".{lang}.{sext}"));
+            copy_beside(p, &dest).await;
         }
     }
     if job.write_thumbnail
@@ -964,7 +1168,7 @@ pub(crate) async fn postprocess(
             .extension()
             .map(|e| e.to_string_lossy().into_owned())
             .unwrap_or_else(|| "jpg".into());
-        let _ = tokio::fs::copy(t, with_suffix(&job.output_path, &format!(".{text}"))).await;
+        copy_beside(t, &with_suffix(&output, &format!(".{text}"))).await;
     }
 
     for t in &temps {
@@ -973,7 +1177,7 @@ pub(crate) async fn postprocess(
     if job.delete_inputs {
         for i in &job.inputs {
             if let Some(p) = &i.path
-                && p != &job.output_path
+                && p != &output
             {
                 let _ = tokio::fs::remove_file(p).await;
             }
@@ -983,16 +1187,47 @@ pub(crate) async fn postprocess(
         let _ = tx.send(YtProgress {
             stage: Stage::Finished,
             percent: Some(100.0),
-            filename: Some(job.output_path.to_string_lossy().into_owned()),
+            filename: Some(output.to_string_lossy().into_owned()),
             ..Default::default()
         });
     }
-    Ok(job.output_path.clone())
+    Ok(output)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a phone a conversion leaves half of the cores alone. Copying isn't a conversion.
+    #[test]
+    fn only_a_conversion_gets_fewer_threads() {
+        let args = |t: &str| t.split(' ').map(s).collect::<Vec<_>>();
+        for copy in [
+            "-y -i a.mp4 -i a.m4a -map 0:v -map 1:a -c copy out.mp4",
+            "-i a.mp4 -c:v copy -c:a copy -c:s mov_text out.mp4",
+            "-f concat -i list.txt -codec copy out.ts",
+        ] {
+            assert!(!recodes(&args(copy)), "{copy}");
+        }
+        for work in [
+            "-i a.webm out.mp4",
+            "-i a.webm -c:v libx264 -c:a copy out.mp4",
+            "-i a.mp4 -vn -c:a libmp3lame out.mp3",
+        ] {
+            assert!(recodes(&args(work)), "{work}");
+        }
+        let few = with_threads(
+            &args("-y -ss 5 -i a.webm -i b.webm -c:v libx264 out.mp4"),
+            4,
+        );
+        assert_eq!(
+            few.join(" "),
+            "-filter_threads 2 -filter_complex_threads 2 -y -ss 5 -threads 4 -i a.webm \
+             -threads 4 -i b.webm -c:v libx264 -threads 4 out.mp4"
+        );
+        let own = args("-i a.webm -threads 1 out.mp4");
+        assert_eq!(with_threads(&own, 4), own);
+    }
 
     #[test]
     fn movie_timescale_is_dropped_for_an_older_ffmpeg() {

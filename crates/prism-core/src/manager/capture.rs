@@ -9,6 +9,7 @@ use crate::model::*;
 use crate::settings::{ConflictAction, SessionSharing, Settings};
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 /// How a newly added download should begin.
@@ -27,6 +28,8 @@ pub enum StartMode {
 /// Network context of a download as captured from the browser or typed by the user.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewItem {
+    /// The id it gets in the list, when whoever adds it has shown it already.
+    pub id: Option<String>,
     pub url: String,
     pub kind: Option<ItemKind>,
     pub file_name: Option<String>,
@@ -54,6 +57,14 @@ pub struct NewItem {
     /// "Open when finished" ticked or unticked in the window (`None`: as Settings › Downloads
     /// says, #391).
     pub open_when_finished: Option<bool>,
+    /// Extract its archive once finished (`None`: as Settings › Downloads › Archives says).
+    pub extract: Option<bool>,
+    /// Never over mobile data (see [`super::holds`]).
+    pub wifi_only: Option<bool>,
+    /// The user chose mobile data for it already (see [`Core::choose_metered`]).
+    pub over_mobile: bool,
+    /// See [`CaptureDecision::untyped`].
+    pub untyped: bool,
 }
 
 pub(crate) struct PendingCapture {
@@ -66,6 +77,8 @@ pub(crate) struct PendingCapture {
     pub fallback_name: Option<String>,
     /// When its dialog opened (the same download handed over twice opens it once, #196).
     pub opened: std::time::Instant,
+    /// See [`Core::capture_at_once`].
+    pub at_once: bool,
 }
 
 /// A confirmed download whose server hasn't answered yet (see [`Core::answered_late`]).
@@ -80,12 +93,17 @@ pub(crate) enum Confirmed {
 /// instead of opening a second one (#196: two copies of the extension, or a site that starts
 /// the same download twice).
 const SAME_CAPTURE_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long the server's answer is kept open for a download that begins at once.
+const KEEP_ANSWER: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The user's answer in the "Download File" dialog.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CaptureDecision {
     pub id: String,
+    /// See [`NewItem::id`].
+    #[serde(skip)]
+    pub item_id: Option<String>,
     pub file_name: Option<String>,
     pub save_dir: Option<PathBuf>,
     pub category: Option<String>,
@@ -99,6 +117,17 @@ pub struct CaptureDecision {
     pub conflict: Option<ConflictAction>,
     /// "Open when finished", when the user changed it (#391).
     pub open_when_finished: Option<bool>,
+    /// Extract its archive once finished, when the user chose it for this download.
+    pub extract: Option<bool>,
+    /// Never over mobile data, when the user chose it.
+    pub wifi_only: Option<bool>,
+    /// See [`NewItem::over_mobile`].
+    #[serde(skip)]
+    pub over_mobile: bool,
+    /// `file_name` was chosen before anybody knew the file's type: it gets its extension, and the
+    /// file is sorted, when the server answers.
+    #[serde(skip)]
+    pub untyped: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -110,11 +139,19 @@ pub struct BatchDecision {
     pub mode: StartMode,
     /// Names typed in the window, by link address (#144).
     pub names: std::collections::HashMap<String, String>,
+    /// Never over mobile data, when the user chose it.
+    pub wifi_only: Option<bool>,
+    /// See [`NewItem::over_mobile`].
+    #[serde(skip)]
+    pub over_mobile: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct VideoDecision {
+    /// A single video: see [`NewItem::id`].
+    #[serde(skip)]
+    pub item_id: Option<String>,
     /// Video capture id (when it came from the browser), or empty for a pasted URL.
     pub capture_id: String,
     pub page_url: String,
@@ -143,6 +180,14 @@ pub struct VideoDecision {
     pub conflict: Option<ConflictAction>,
     /// A single video: "Open when finished", when the user changed it (#391).
     pub open_when_finished: Option<bool>,
+    /// Never over mobile data, when the user chose it.
+    pub wifi_only: Option<bool>,
+    /// See [`NewItem::over_mobile`].
+    #[serde(skip)]
+    pub over_mobile: bool,
+    /// A single video: the download whose place it takes ([`Core::replace_video`]).
+    #[serde(skip)]
+    pub replaces: Option<String>,
 }
 
 /// One playlist entry picked in the video dialog. A plain URL string is accepted too.
@@ -215,6 +260,44 @@ fn looks_like_torrent(bytes: &[u8]) -> bool {
     bytes.first() == Some(&b'd') && bytes.windows(6).any(|w| w == b"4:info")
 }
 
+/// Whether a server's answer is a `.torrent` file: by its type, by its name, or by how it begins,
+/// as many sites call any file "octet-stream" or even a page.
+async fn gives_torrent(found: &jobs::ProbeResult, answer: &mut prism_engine::OpenAnswer) -> bool {
+    /// The first bytes come with the answer, or the server is making the file only now.
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+    let mime = found.mime.as_deref().unwrap_or("").to_ascii_lowercase();
+    if found.size.is_some_and(|s| s > MAX_TORRENT_FILE as u64) {
+        return false;
+    }
+    if mime == "application/x-bittorrent"
+        || found.file_name.to_ascii_lowercase().ends_with(".torrent")
+    {
+        return true;
+    }
+    let media = ["video/", "audio/", "image/", "font/"];
+    !media.iter().any(|m| mime.starts_with(m)) && begins_as_torrent(answer.beginning(LIMIT).await)
+}
+
+/// A dictionary (`d`) whose first key is one a torrent can begin with ("8:announce").
+fn begins_as_torrent(bytes: &[u8]) -> bool {
+    let keys = [
+        "8:announce",
+        "13:announce-list",
+        "7:comment",
+        "10:created by",
+        "13:creation date",
+        "8:encoding",
+        "9:httpseeds",
+        "4:info",
+        "5:nodes",
+        "9:publisher",
+        "8:url-list",
+    ];
+    bytes
+        .strip_prefix(b"d")
+        .is_some_and(|b| keys.iter().any(|k| b.starts_with(k.as_bytes())))
+}
+
 /// Keeps a fetched `.torrent` file where the "Add torrent" window reads it from.
 fn save_torrent_file(name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let dir = std::env::temp_dir().join("prism-torrents");
@@ -229,7 +312,7 @@ fn save_torrent_file(name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
 }
 
 /// File name guessed from a URL before the server tells us better.
-pub(crate) fn name_from_url(url: &str) -> String {
+pub fn name_from_url(url: &str) -> String {
     let parsed = url::Url::parse(url).ok();
     let last = parsed
         .as_ref()
@@ -260,6 +343,22 @@ fn stream_kind(kind: ItemKind, mime: Option<&str>) -> Option<ItemKind> {
         "m3u8" => Some(ItemKind::Hls),
         "mpd" => Some(ItemKind::Dash),
         _ => None,
+    }
+}
+
+/// `name` of a download of this kind. A stream is saved as its video, never as the playlist its
+/// address names: `master.m3u8` → `master.mp4`.
+fn saved_name(kind: ItemKind, name: String) -> String {
+    let stream = matches!(kind, ItemKind::Hls | ItemKind::Dash);
+    match name.rsplit_once('.') {
+        Some((stem, ext))
+            if stream
+                && !stem.is_empty()
+                && ["m3u8", "m3u", "mpd"].contains(&ext.to_ascii_lowercase().as_str()) =>
+        {
+            format!("{stem}.mp4")
+        }
+        _ => name,
     }
 }
 
@@ -333,13 +432,23 @@ impl Core {
         )
     }
 
-    fn build_item(&self, n: NewItem, settings: &Settings) -> DownloadItem {
+    /// `coming`: the names of videos on their way, once somebody has asked. The ones that come
+    /// into the list together with it are there too.
+    pub(super) fn build_item(
+        &self,
+        n: NewItem,
+        settings: &Settings,
+        coming: &mut Option<HashSet<PathBuf>>,
+    ) -> DownloadItem {
         let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
+        let nobody_chose =
+            (n.file_name.is_none() || n.untyped) && n.category.is_none() && n.save_dir.is_none();
         let file_name = n
             .file_name
             .clone()
             .map(|f| super::sanitize_name(&f))
             .unwrap_or_else(|| name_from_url(&n.url));
+        let file_name = saved_name(kind, file_name);
         let category = n.category.clone().unwrap_or_else(|| {
             let st = self.0.state.lock();
             categories::classify(&st.categories, &file_name)
@@ -355,22 +464,33 @@ impl Core {
             |c| c == ConflictAction::Overwrite,
         );
         let file_name = match kind {
-            ItemKind::Video if !overwrite && save_dir.join(&file_name).exists() => {
-                prism_engine::filename::unique_path(&save_dir, &file_name, "", false)
-                    .and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()))
-                    .unwrap_or(file_name)
+            ItemKind::Video if !overwrite => {
+                let instead_of = super::replace::replaces(&n.request);
+                let coming = coming.get_or_insert_with(|| self.coming_videos(instead_of));
+                let name = self.free_video_name(&save_dir, &file_name, coming);
+                coming.insert(prism_engine::without_case(&save_dir.join(&name)));
+                name
             }
             _ => file_name,
         };
         let mut request = n.request.clone().or_else(|| {
             let mut req = jobs::request_json(&n, settings);
             // Read back by `jobs::spawn_engine` for HLS/DASH items.
-            if let (Some(v), Some(obj)) = (n.variant, req.as_object_mut()) {
+            let variant = n.variant.or_else(|| self.usual_variant(kind, settings));
+            if let (Some(v), Some(obj)) = (variant, req.as_object_mut()) {
                 obj.insert("variant".into(), serde_json::json!(v));
             }
             Some(req)
         });
         super::extract::set_open_choice(&mut request, n.open_when_finished);
+        super::extract::set_extract_choice(&mut request, n.extract);
+        super::holds::set_wifi_only(&mut request, n.wifi_only);
+        if n.over_mobile {
+            super::holds::set_metered_chosen(&mut request, self.is_abroad());
+        }
+        if overwrite {
+            super::replace::set_overwrites(&mut request);
+        }
         // A torrent link added without its torrent (a batch, quiet copied links): the torrent
         // engine reads it from the link itself (#20).
         if kind == ItemKind::Torrent
@@ -383,8 +503,8 @@ impl Core {
                 serde_json::json!(prism_torrent::TorrentSource::Url(n.url.trim().to_string())),
             );
         }
-        DownloadItem {
-            id: new_id(),
+        let mut item = DownloadItem {
+            id: n.id.clone().unwrap_or_else(new_id),
             kind,
             url: n.url.clone(),
             final_url: None,
@@ -414,12 +534,16 @@ impl Core {
             resume: None,
             media: n.media.clone(),
             pinned: false,
+        };
+        if nobody_chose {
+            super::sorting::wait_for_the_name(&mut item);
         }
+        item
     }
 
     /// Add items directly (no dialog).
     pub fn add_items(&self, entries: Vec<NewItem>, mode: StartMode) -> Result<Vec<DownloadItem>> {
-        let _rt = crate::rt::enter();
+        let _rt = self.enter();
         let settings = self.settings();
         let mut items = Vec::with_capacity(entries.len());
         let queue = match &mode {
@@ -429,8 +553,9 @@ impl Core {
         let picked: Vec<PathBuf> = entries.iter().filter_map(|n| n.save_dir.clone()).collect();
         self.remember_dirs(&picked);
         let first = self.next_position(queue.as_deref());
+        let mut coming = None;
         for (position, n) in (first..).zip(entries) {
-            let mut item = self.build_item(n, &settings);
+            let mut item = self.build_item(n, &settings, &mut coming);
             item.queue_id = queue.clone();
             item.position = position;
             items.push(item);
@@ -473,7 +598,7 @@ impl Core {
         mut probed: Option<std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>>,
         fallback_name: Option<String>,
     ) -> CaptureInfo {
-        let _rt = crate::rt::enter();
+        let _rt = self.enter();
         // A link to a model on Hugging Face opens the model window, where its files are picked
         // (#29); a link to a file's page there downloads the file instead of the page.
         if n.kind.is_none() && is_get(&n) {
@@ -531,6 +656,7 @@ impl Core {
             .map(|f| super::sanitize_name(&f))
             .or_else(|| fallback_name.clone())
             .unwrap_or_else(|| name_from_url(&n.url));
+        let file_name = saved_name(kind, file_name);
         let category = {
             let st = self.0.state.lock();
             categories::classify(&st.categories, &file_name)
@@ -552,10 +678,14 @@ impl Core {
             referer: n.referer.clone(),
             page_url: None,
             description: n.description.clone(),
-            probing: matches!(kind, ItemKind::Http | ItemKind::Ftp),
+            // A phone's question about a stream says which quality comes.
+            probing: matches!(kind, ItemKind::Http | ItemKind::Ftp)
+                || (matches!(kind, ItemKind::Hls | ItemKind::Dash) && self.on_a_phone()),
             probe_error: None,
             needs_auth: false,
             already: self.already_listed(&n.url),
+            quality: None,
+            torrent: false,
         };
         {
             let mut st = self.0.state.lock();
@@ -584,6 +714,7 @@ impl Core {
                     peek: Default::default(),
                     fallback_name,
                     opened: std::time::Instant::now(),
+                    at_once: false,
                 },
             );
         }
@@ -610,8 +741,101 @@ impl Core {
             let Some(p) = st.captures.get(id) else { return };
             (p.item.clone(), st.settings.clone())
         };
-        let result = jobs::probe(self, &n, &settings).await;
+        let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
+        if matches!(kind, ItemKind::Hls | ItemKind::Dash) {
+            let variant = n.variant.or_else(|| self.usual_variant(kind, &settings));
+            let found = jobs::probe_stream(&n, kind, variant.unwrap_or_default(), &settings).await;
+            let (result, quality) = match found {
+                Ok((found, quality)) => (Ok(found), quality),
+                Err(e) => (Err(e), None),
+            };
+            if let Some(p) = self.0.state.lock().captures.get_mut(id) {
+                p.info.quality = quality;
+            }
+            return self.apply_probe(id, result, &settings);
+        }
+        let result = match jobs::open(self, &n, &settings).await {
+            Ok((found, Some(mut answer))) => {
+                // Only a phone asks for it.
+                let torrent =
+                    self.on_a_phone() && is_get(&n) && gives_torrent(&found, &mut answer).await;
+                if let Some(p) = self.0.state.lock().captures.get_mut(id) {
+                    p.info.torrent = torrent;
+                }
+                self.keep_answer(id, answer);
+                Ok(found)
+            }
+            other => other.map(|(found, _)| found),
+        };
         self.apply_probe(id, result, &settings);
+    }
+
+    /// Whether the server answered with a `.torrent` file, whatever the link's address says
+    /// ("download.php?id=5"). [`Self::torrent_behind`] reads it. Known only on a phone, once the
+    /// capture doesn't probe any more.
+    pub fn capture_is_torrent(&self, id: &str) -> bool {
+        self.0
+            .state
+            .lock()
+            .captures
+            .get(id)
+            .is_some_and(|c| c.info.torrent)
+    }
+
+    /// The quality of a stream nobody picked one for. On a phone it is the one from Settings, as
+    /// for every video; `None`: the best there is.
+    fn usual_variant(
+        &self,
+        kind: ItemKind,
+        settings: &Settings,
+    ) -> Option<prism_engine::VariantSelection> {
+        let height = settings.video.preferred_height;
+        (matches!(kind, ItemKind::Hls | ItemKind::Dash) && height > 0 && self.on_a_phone())
+            .then_some(prism_engine::VariantSelection::MaxHeight(height))
+    }
+
+    /// The download of this capture begins at once, without a dialog: the server's answer to the
+    /// first question is the beginning of the file, and it isn't asked again.
+    pub fn capture_at_once(&self, id: &str) {
+        let mut st = self.0.state.lock();
+        if let Some(p) = st.captures.get_mut(id) {
+            p.at_once = true;
+        }
+    }
+
+    fn keep_answer(&self, id: &str, answer: prism_engine::OpenAnswer) {
+        let mut st = self.0.state.lock();
+        if !st.captures.get(id).is_some_and(|p| p.at_once) {
+            return;
+        }
+        st.answers
+            .insert(id.into(), (std::time::Instant::now(), answer));
+        drop(st);
+        // It holds a connection. A download that waits for its place asks again later.
+        let core = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(KEEP_ANSWER).await;
+            let old = {
+                let mut st = core.0.state.lock();
+                let old = |(at, _): &(std::time::Instant, _)| at.elapsed() >= KEEP_ANSWER;
+                let gone: Vec<String> = st
+                    .answers
+                    .iter()
+                    .filter(|(_, a)| old(a))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                gone.iter()
+                    .filter_map(|id| st.answers.remove(id))
+                    .collect::<Vec<_>>()
+            };
+            drop(old);
+        });
+    }
+
+    /// The answer this download may begin with.
+    pub(crate) fn take_answer(&self, id: &str) -> Option<prism_engine::OpenAnswer> {
+        let (at, answer) = self.0.state.lock().answers.remove(id)?;
+        (at.elapsed() < KEEP_ANSWER).then_some(answer)
     }
 
     /// Fills the Download File dialog with what the server said.
@@ -624,9 +848,18 @@ impl Core {
         let info = {
             let mut st = self.0.state.lock();
             let categories_list = st.categories.clone();
-            let Some(p) = st.captures.get_mut(id) else {
+            if !st.captures.contains_key(id) {
                 drop(st);
                 self.answered_late(id, result.ok());
+                return;
+            }
+            // Just being added: the download gets it too. The question stays when that fails.
+            if let Ok(answer) = &result
+                && let Some(adding @ Confirmed::Adding(_)) = st.confirmed.get_mut(id)
+            {
+                *adding = Confirmed::Adding(Some(answer.clone()));
+            }
+            let Some(p) = st.captures.get_mut(id) else {
                 return;
             };
             p.info.probing = false;
@@ -717,7 +950,7 @@ impl Core {
         let waits = {
             let st = self.0.state.lock();
             !st.jobs.contains_key(id)
-                && !st.starting.contains(id)
+                && !st.starting.contains_key(id)
                 && st.items.get(id).is_some_and(|i| {
                     matches!(i.kind, ItemKind::Http | ItemKind::Ftp)
                         && i.size.is_none()
@@ -736,7 +969,7 @@ impl Core {
 
     /// Retry the probe (e.g. after the user entered credentials in the dialog).
     pub fn reprobe_capture(&self, id: &str, username: Option<String>, password: Option<String>) {
-        let _rt = crate::rt::enter();
+        let _rt = self.enter();
         {
             let mut st = self.0.state.lock();
             let Some(p) = st.captures.get_mut(id) else {
@@ -784,6 +1017,8 @@ impl Core {
             (None, Some(p)) if !p.file_name.is_empty() => super::sanitize_name(&p.file_name),
             _ => name_from_url(&n.url),
         };
+        let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
+        let name = saved_name(kind, name);
         let category = categories::classify(&self.0.state.lock().categories, &name);
         if show && category == categories::OTHER {
             return true;
@@ -798,7 +1033,11 @@ impl Core {
     }
 
     pub fn cancel_capture(&self, id: &str) {
-        self.0.state.lock().captures.remove(id);
+        let mut st = self.0.state.lock();
+        let answer = st.answers.remove(id);
+        st.captures.remove(id);
+        drop(st);
+        drop(answer);
     }
 
     /// Accepts a pending capture with its suggested name and folder and starts it (used when
@@ -813,20 +1052,64 @@ impl Core {
         Ok(item.file_name)
     }
 
-    pub fn confirm_capture(&self, d: CaptureDecision) -> Result<DownloadItem> {
-        let pending = {
+    /// Answers a question once: a second answer finds it gone. When nothing comes of the answer
+    /// (the list can't be written, the disk is full), the question stays, and so does what the
+    /// person typed in its window.
+    fn answer<Q, T>(
+        &self,
+        id: &str,
+        question: impl FnOnce(&super::State) -> Option<Q>,
+        act: impl FnOnce(Q) -> Result<T>,
+    ) -> Option<Result<T>> {
+        let question = {
             let mut st = self.0.state.lock();
-            let pending = st
-                .captures
-                .remove(&d.id)
-                .ok_or_else(|| anyhow!("capture expired"))?;
-            if pending.info.probing {
-                st.confirmed.insert(d.id.clone(), Confirmed::Adding(None));
+            let question = question(&st)?;
+            if !st.answering.insert(id.to_string()) {
+                return None;
             }
-            pending
+            question
         };
-        let mut n = pending.item;
-        let info = pending.info;
+        let done = act(question);
+        let mut st = self.0.state.lock();
+        st.answering.remove(id);
+        let gone = done.is_ok().then(|| {
+            st.batches.remove(id);
+            st.videos.remove(id);
+            st.captures.remove(id)
+        });
+        drop(st);
+        // What was open of an archive's files is closed without the lock.
+        drop(gone);
+        Some(done)
+    }
+
+    pub fn confirm_capture(&self, d: CaptureDecision) -> Result<DownloadItem> {
+        let id = d.id.clone();
+        let question = |st: &super::State| {
+            let pending = st.captures.get(&id)?;
+            Some((pending.item.clone(), pending.info.clone()))
+        };
+        self.answer(&id, question, |(n, info)| self.add_captured(n, info, d))
+            .unwrap_or_else(|| Err(anyhow!("capture expired")))
+    }
+
+    fn add_captured(
+        &self,
+        mut n: NewItem,
+        mut info: CaptureInfo,
+        d: CaptureDecision,
+    ) -> Result<DownloadItem> {
+        if info.probing {
+            let mut st = self.0.state.lock();
+            match st.captures.get(&info.id).filter(|p| !p.info.probing) {
+                // Answered since the question was read.
+                Some(p) => info = p.info.clone(),
+                None => {
+                    let adding = Confirmed::Adding(None);
+                    st.confirmed.insert(info.id.clone(), adding);
+                }
+            }
+        }
         let save_dir = d.save_dir.clone().unwrap_or(info.save_dir.clone());
         let category = d.category.clone().unwrap_or(info.category.clone());
         if d.remember_dir {
@@ -843,9 +1126,27 @@ impl Core {
                 self.upsert_category(c.clone())?;
             }
         }
-        n.file_name = Some(d.file_name.clone().unwrap_or(info.file_name.clone()));
-        n.save_dir = Some(save_dir);
-        n.category = Some(category);
+        if let Some(id) = &d.item_id {
+            let mut st = self.0.state.lock();
+            let same = d.username.is_none() && matches!(info.kind, ItemKind::Http);
+            if let Some(answer) = st.answers.remove(&info.id).filter(|_| same) {
+                st.answers.insert(id.clone(), answer);
+            }
+        }
+        n.id = d.item_id;
+        // The server hasn't said its name, and nobody else has: the one in the question was read
+        // from the address. It isn't kept, so the file is named and sorted when the server answers.
+        let guessed = (info.probing || info.probe_error.is_some())
+            && matches!(info.kind, ItemKind::Http | ItemKind::Ftp)
+            && n.file_name.is_none()
+            && info.file_name == saved_name(info.kind, name_from_url(&n.url));
+        let nobody_chose = d.save_dir.is_none() && d.category.is_none();
+        n.untyped = d.untyped && d.file_name.is_some();
+        n.file_name = d.file_name.or((!guessed).then_some(info.file_name));
+        if n.file_name.is_some() && !n.untyped || !nobody_chose {
+            n.save_dir = Some(save_dir);
+            n.category = Some(category);
+        }
         n.size = info.size;
         if let Some(desc) = d.description {
             n.description = desc;
@@ -856,15 +1157,18 @@ impl Core {
         }
         n.conflict = d.conflict.or(Some(ConflictAction::Rename));
         n.open_when_finished = d.open_when_finished;
+        n.extract = d.extract;
+        n.wifi_only = d.wifi_only.or(n.wifi_only);
+        n.over_mobile |= d.over_mobile;
         let added = self
             .add_items(vec![n], d.mode)
             .and_then(|mut items| items.pop().ok_or_else(|| anyhow!("nothing added")));
         let answer = {
             let mut st = self.0.state.lock();
-            match (st.confirmed.remove(&d.id), &added) {
+            match (st.confirmed.remove(&info.id), &added) {
                 (Some(Confirmed::Adding(None)), Ok(item)) => {
                     let item = item.id.clone();
-                    st.confirmed.insert(d.id.clone(), Confirmed::Added(item));
+                    st.confirmed.insert(info.id.clone(), Confirmed::Added(item));
                     None
                 }
                 (Some(Confirmed::Adding(answer)), _) => answer,
@@ -919,6 +1223,8 @@ impl Core {
                         name_from_url(&e.url)
                     };
                 }
+                let name = std::mem::take(&mut e.file_name);
+                e.file_name = saved_name(ItemKind::from_url(&e.url), name);
                 if video {
                     e.category = "video".into();
                 }
@@ -976,6 +1282,8 @@ impl Core {
             url: entry.url,
             file_name: Some(entry.file_name),
             referer: entry.referer.or(page_url),
+            cookies: entry.browser.as_ref().and_then(|b| b.cookies.clone()),
+            user_agent: entry.browser.and_then(|b| b.user_agent),
             ..Default::default()
         };
         let found = jobs::probe(self, &n, &settings).await.ok()?;
@@ -991,14 +1299,40 @@ impl Core {
         Some(size)
     }
 
+    /// Asks the server for the size of a plain file in the list and keeps it there: whoever is
+    /// asked about it can hear how much it is. `None` for what [`Self::batch_link_size`] doesn't
+    /// ask about either, and when the server doesn't tell. Nothing is downloaded.
+    pub async fn learn_size(&self, id: &str) -> Option<u64> {
+        let item = self.item(id)?;
+        if item.size.is_some() {
+            return item.size;
+        }
+        if !jobs::may_ask_for_size(&item) {
+            return None;
+        }
+        let req = jobs::build_request(&item, &self.settings()).ok()?;
+        let found = self.0.engine.probe(&req).await.ok()?;
+        let mime = found.mime.as_deref();
+        // A page isn't what the download is going to be: it may be a sign-in, or just an error.
+        let page = mime.is_some_and(|m| m.starts_with("text/html"));
+        if page || stream_kind(ItemKind::Http, mime).is_some() {
+            return None;
+        }
+        let size = found.size.filter(|s| *s > 0)?;
+        self.with_item(id, |i| {
+            i.size = i.size.or(Some(size));
+            i.size
+        })?
+    }
+
     pub fn confirm_batch(&self, d: BatchDecision) -> Result<Vec<DownloadItem>> {
-        let batch = self
-            .0
-            .state
-            .lock()
-            .batches
-            .remove(&d.id)
-            .ok_or_else(|| anyhow!("batch expired"))?;
+        let id = d.id.clone();
+        let question = |st: &super::State| st.batches.get(&id).cloned();
+        self.answer(&id, question, |batch| self.add_batch(batch, d))
+            .unwrap_or_else(|| Err(anyhow!("batch expired")))
+    }
+
+    fn add_batch(&self, batch: BatchInfo, d: BatchDecision) -> Result<Vec<DownloadItem>> {
         let wanted: std::collections::HashSet<&String> = d.urls.iter().collect();
         let categories = self.0.state.lock().categories.clone();
         let settings = self.settings();
@@ -1023,7 +1357,9 @@ impl Core {
                 // single link (#264: short links name the file only in their answer).
                 let file_name = match typed {
                     Some(n) => Some(n),
-                    None if e.file_name == name_from_url(&e.url) => None,
+                    None if e.file_name == saved_name(ItemKind::from_url(&e.url), name_from_url(&e.url)) => {
+                        None
+                    }
                     None => Some(e.file_name.clone()),
                 };
                 (e, file_name, category)
@@ -1034,8 +1370,11 @@ impl Core {
                 if is_video_page(&e.url) {
                     let (choice, options) = (serde_json::Value::Null, serde_json::json!({}));
                     let url = e.url.clone();
+                    let context = e.browser.as_ref().map(|b| {
+                        serde_json::json!({"cookies": b.cookies, "userAgent": b.user_agent, "referer": e.referer})
+                    });
                     let mut n = self.video_item(
-                        &settings, url, &choice, &options, None, None, None, None, None,
+                        &settings, url, &choice, &options, context, None, None, None, None,
                     );
                     let ext = jobs::video_ext(&choice, &options, &settings);
                     if let Some(name) = file_name
@@ -1048,16 +1387,25 @@ impl Core {
                     n.conflict = Some(ConflictAction::Rename);
                     return n;
                 }
+                // Its server names it, and only then is it known what it is.
+                let unknown = file_name.is_none() && category == categories::OTHER;
                 NewItem {
                     url: e.url.clone(),
                     file_name,
                     save_dir: d.save_dir.clone(),
-                    category: Some(category),
+                    category: (!unknown).then_some(category),
                     referer: e.referer.clone().or(batch.page_url.clone()),
+                    cookies: e.browser.as_ref().and_then(|b| b.cookies.clone()),
+                    user_agent: e.browser.as_ref().and_then(|b| b.user_agent.clone()),
                     size: e.size,
                     conflict: Some(ConflictAction::Rename),
                     ..Default::default()
                 }
+            })
+            .map(|n| NewItem {
+                wifi_only: d.wifi_only,
+                over_mobile: d.over_mobile,
+                ..n
             })
             .collect();
         self.add_items(entries, d.mode)
@@ -1133,6 +1481,24 @@ impl Core {
         self.probe_video(page_url, ctx).await
     }
 
+    /// The address didn't work: what Prism keeps of the page's answer (see
+    /// [`Self::probe_video`]) is forgotten, and the page is read again the next time. For a
+    /// player that got a 403, or found out that its addresses have expired. `None`: every page,
+    /// as [`Self::network_changed`] does. An answer that is on its way still comes.
+    pub fn forget_video_page(&self, page_url: Option<&str>) {
+        {
+            let mut st = self.0.state.lock();
+            st.probes_forgotten += 1;
+            match page_url {
+                Some(url) => {
+                    st.video_probes.remove(url);
+                }
+                None => st.video_probes.clear(),
+            }
+        }
+        self.0.video.forget_page(page_url);
+    }
+
     /// Resolve formats of a video page (yt-dlp).
     pub async fn probe_video(
         &self,
@@ -1148,7 +1514,7 @@ impl Core {
     /// The name comes from the name template with what is known now (see [`known_fields`]);
     /// the job completes it once the video's page is read.
     #[allow(clippy::too_many_arguments)]
-    fn video_item(
+    pub(super) fn video_item(
         &self,
         settings: &Settings,
         url: String,
@@ -1209,12 +1575,30 @@ impl Core {
     /// (used for playlist/batch entries, where showing one dialog per entry would be
     /// impractical). The single-video "video" IPC handler goes through `capture()` instead,
     /// so the user can still rename/relocate before it starts.
-    pub fn confirm_video(&self, mut d: VideoDecision) -> Result<Vec<DownloadItem>> {
-        let pending = if d.capture_id.is_empty() {
-            None
-        } else {
-            self.0.state.lock().videos.remove(&d.capture_id)
-        };
+    pub fn confirm_video(&self, d: VideoDecision) -> Result<Vec<DownloadItem>> {
+        let id = d.capture_id.clone();
+        let mut d = Some(d);
+        let question = |st: &super::State| st.videos.get(&id).cloned();
+        let answered = self.answer(&id, question, |pending| match d.take() {
+            Some(d) => self.add_chosen_video(Some(pending), d),
+            None => Err(anyhow!("video expired")),
+        });
+        // Without a window's question (a playlist's entry, a window from before a restart).
+        match (answered, d) {
+            (Some(done), _) => done,
+            (None, Some(d)) if !self.0.state.lock().answering.contains(&id) => {
+                self.add_chosen_video(None, d)
+            }
+            // The first of two answers is just being carried out.
+            _ => Err(anyhow!("video expired")),
+        }
+    }
+
+    fn add_chosen_video(
+        &self,
+        pending: Option<VideoCapture>,
+        mut d: VideoDecision,
+    ) -> Result<Vec<DownloadItem>> {
         // Opened from the in-page button: download with that tab's session.
         if d.context.is_none()
             && let Some(VideoCapture {
@@ -1253,7 +1637,7 @@ impl Core {
                 })
                 .join(name)
         });
-        let entries: Vec<NewItem> = if playlist {
+        let mut entries: Vec<NewItem> = if playlist {
             d.entries
                 .iter()
                 .map(|e| {
@@ -1309,11 +1693,17 @@ impl Core {
             {
                 n.file_name = Some(name);
             }
+            super::replace::set_replaces(&mut n.request, d.replaces);
+            n.id = d.item_id;
             n.save_dir = d.save_dir.clone();
             n.conflict = d.conflict;
             n.open_when_finished = d.open_when_finished;
             vec![n]
         };
+        for n in &mut entries {
+            n.wifi_only = d.wifi_only;
+            n.over_mobile = d.over_mobile;
+        }
         if playlist && d.one_at_a_time && matches!(d.mode, StartMode::Now | StartMode::Later) {
             let queue = self.one_at_a_time_queue()?;
             let items = self.add_items(entries, StartMode::Queue(queue.clone()))?;
@@ -1332,16 +1722,19 @@ impl Core {
         if url.is_empty() {
             return None;
         }
+        // One video of a post is the same one under an older way of writing it, too.
+        let asked = prism_video::clips::split_clip(url);
+        let same = |u: &str| prism_video::clips::split_clip(u) == asked;
         let st = self.0.state.lock();
         st.items
             .values()
-            .filter(|i| !i.trashed && (i.url == url || i.final_url.as_deref() == Some(url)))
+            .filter(|i| !i.trashed && (same(&i.url) || i.final_url.as_deref().is_some_and(same)))
             .max_by_key(|i| i.added_at)
             .map(|i| i.id.clone())
     }
 
     /// The folders picked lately, newest first, for the save-folder menus (#212).
-    fn remember_dirs(&self, dirs: &[PathBuf]) {
+    pub(super) fn remember_dirs(&self, dirs: &[PathBuf]) {
         const KEEP: usize = 8;
         let before = self.settings().downloads.recent_dirs;
         let mut recent = before.clone();
@@ -1532,9 +1925,24 @@ impl Core {
             .iter()
             .filter(|f| files.contains(&f.index))
             .map(|f| f.size)
-            .sum::<u64>();
+            .fold(0, u64::saturating_add);
         let item = self.item(id).ok_or_else(|| anyhow!("unknown download"))?;
         let engine = self.torrent_engine().await?;
+        // A file that is picked only now can have been there before the torrent.
+        if jobs::torrent_began(&item) {
+            let own = jobs::torrent_own_files(&item).unwrap_or_else(|| before.clone());
+            let new: Vec<usize> = (files.iter().copied())
+                .filter(|f| !own.contains(f))
+                .collect();
+            let (source, flat) = (jobs::torrent_source(&item)?, jobs::torrent_flat(&item));
+            if !new.is_empty()
+                && let Some(taken) = engine
+                    .somebody_elses(&source, &meta, &item.save_dir, Some(&new), &own, flat)
+                    .await
+            {
+                return Err(anyhow!("{}", jobs::name_taken(&taken)));
+            }
+        }
         if let Some(hash) = jobs::torrent_hash(&item).filter(|h| engine.is_managed(h))
             && let Err(e) = engine.set_only_files(&hash, &files).await
         {
@@ -1564,6 +1972,16 @@ impl Core {
                             only.as_ref().is_some_and(|o| !o.contains(&(f as usize)))
                         })
                     });
+                }
+                if let Some(only) = &only {
+                    let had = r.get("hadFiles").cloned();
+                    let mut had: Vec<usize> = had
+                        .and_then(|v| serde_json::from_value(v).ok())
+                        .unwrap_or_default();
+                    had.extend(before.iter().filter(|f| !only.contains(f)));
+                    had.sort_unstable();
+                    had.dedup();
+                    r.insert("hadFiles".into(), serde_json::json!(had));
                 }
                 r.insert("onlyFiles".into(), serde_json::json!(only));
             }
@@ -1622,7 +2040,7 @@ impl Core {
     /// with the browser's cookies and referer, which the torrent engine wouldn't send; a link
     /// that doesn't give a torrent (a web page, an error) is downloaded as a plain file instead.
     fn open_torrent_link(&self, n: NewItem, source: CaptureSource, mode: Option<StartMode>) {
-        let _rt = crate::rt::enter();
+        let _rt = self.enter();
         let core = self.clone();
         tokio::spawn(async move {
             let link = n.url.trim().to_string();
@@ -1688,8 +2106,25 @@ impl Core {
         });
     }
 
-    /// Reads the `.torrent` file a link points to, with the download's headers and cookies.
+    /// The `.torrent` file behind a link, read with the download's headers and cookies. `None`:
+    /// the link gives something else, such as a page to sign in.
+    pub async fn torrent_behind(&self, n: &NewItem) -> Result<Option<Vec<u8>>> {
+        let file = self.read_torrent_link(n).await?;
+        Ok(looks_like_torrent(&file.bytes).then_some(file.bytes))
+    }
+
+    /// [`Self::torrent_behind`], where nothing but a torrent will do.
     async fn fetch_torrent_file(&self, n: &NewItem) -> Result<Vec<u8>> {
+        let file = self.read_torrent_link(n).await?;
+        anyhow::ensure!(
+            looks_like_torrent(&file.bytes),
+            "the link gave {} instead of a torrent",
+            file.mime.as_deref().unwrap_or("something else")
+        );
+        Ok(file.bytes)
+    }
+
+    async fn read_torrent_link(&self, n: &NewItem) -> Result<prism_engine::SmallFile> {
         let settings = self.settings();
         let mut req: prism_engine::DownloadRequest =
             serde_json::from_value(jobs::request_json(n, &settings))?;
@@ -1704,12 +2139,7 @@ impl Core {
         let file = tokio::time::timeout(std::time::Duration::from_secs(30), fetch)
             .await
             .map_err(|_| anyhow!("the server did not answer in time"))??;
-        anyhow::ensure!(
-            looks_like_torrent(&file.bytes),
-            "the link gave {} instead of a torrent",
-            file.mime.as_deref().unwrap_or("something else")
-        );
-        Ok(file.bytes)
+        Ok(file)
     }
 
     // ----- browser messages --------------------------------------------------------------------
@@ -1769,11 +2199,8 @@ impl Core {
         })
     }
 
-    /// Answer one browser message (protocol v1, see `extension/README.md`). Replies are
-    /// immediate: dialogs open asynchronously so a captured browser download never waits.
-    /// Whether one of these addresses is on "Never capture on these sites".
     /// Whether the browser's session may come along for a download from these addresses (#268).
-    fn session_allowed(&self, urls: &[Option<String>]) -> bool {
+    pub fn session_allowed(&self, urls: &[Option<String>]) -> bool {
         let c = self.settings().capture;
         match c.browser_session {
             SessionSharing::All => true,
@@ -1785,13 +2212,16 @@ impl Core {
         }
     }
 
-    fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
+    /// Whether one of these addresses is on "Never capture on these sites".
+    pub fn excluded_site(&self, urls: &[Option<&str>]) -> bool {
         let patterns = self.settings().capture.excluded_sites;
         urls.iter()
             .flatten()
             .any(|u| patterns.iter().any(|p| site_matches(u, p)))
     }
 
+    /// Answer one browser message (protocol v1, see `extension/README.md`). Replies are
+    /// immediate: dialogs open asynchronously so a captured browser download never waits.
     async fn handle_message(&self, mut msg: serde_json::Value) -> serde_json::Value {
         // The browser's session (#268): a site without leave keeps its cookies and sign-in
         // headers out of everything below.
@@ -2008,6 +2438,7 @@ impl Core {
                                     text: str_of("text"),
                                     category: String::new(),
                                     url,
+                                    browser: None,
                                 })
                             })
                             .collect()
@@ -2130,7 +2561,7 @@ impl Core {
                     let cached = {
                         let mut st = self.0.state.lock();
                         st.video_probes
-                            .retain(|_, (t, _)| t.elapsed() < jobs::PROBE_KEEP);
+                            .retain(|_, (t, _)| jobs::age(*t) < jobs::PROBE_KEEP);
                         st.video_probes.get(&page_url).map(|(_, p)| p.clone())
                     }
                     .map(|p| jobs::current_choices(self, p));
@@ -2586,7 +3017,7 @@ fn video_page_label(url: &str) -> String {
 }
 
 /// Is this a page on a known video site (as opposed to a direct media file)?
-pub(crate) fn is_video_page(url: &str) -> bool {
+pub fn is_video_page(url: &str) -> bool {
     let Ok(u) = url::Url::parse(url) else {
         return false;
     };
@@ -2963,6 +3394,64 @@ mod file_name_tests {
         }
     }
 
+    /// An address of a playlist gave its name to the video: an MP4 file called `master.m3u8`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stream_is_named_as_the_video_it_is_saved_as() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = crate::manager::Core::start(crate::manager::CoreOptions {
+            data_dir: tmp.path().join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        let named = |i: &DownloadItem| (i.file_name.clone(), i.category.clone());
+        let is = |name: &str| (name.to_string(), "video".to_string());
+        let link = |url: &str| NewItem {
+            url: url.into(),
+            ..Default::default()
+        };
+        let urls = [
+            "https://a.test/1/Film.M3U8?t=1",
+            "https://a.test/2/show.mpd",
+        ];
+        let added = core
+            .add_items(urls.map(link).to_vec(), StartMode::Later)
+            .unwrap();
+        assert_eq!(named(&added[0]), is("Film.mp4"));
+        assert_eq!(named(&added[1]), is("show.mp4"));
+        assert!(added[0].save_dir.ends_with("Video"));
+        // The browser hands the playlist's own name over.
+        let from_browser = NewItem {
+            file_name: Some("master.m3u8".into()),
+            ..link("https://a.test/3/master.m3u8")
+        };
+        let asked = core.capture(from_browser, CaptureSource::Browser);
+        assert_eq!((asked.file_name, asked.category), is("master.mp4"));
+        // On a computer the dialog is as it was: the stream isn't asked about.
+        assert!(!asked.probing);
+        let url = "https://a.test/4/master.m3u8";
+        let entry = BatchEntry {
+            url: url.into(),
+            ..Default::default()
+        };
+        let batch = core.open_batch(String::new(), None, vec![entry]);
+        assert_eq!(batch.entries[0].file_name, "master.mp4");
+        let many = BatchDecision {
+            id: batch.id,
+            urls: vec![url.into()],
+            mode: StartMode::Later,
+            ..Default::default()
+        };
+        assert_eq!(
+            named(&core.confirm_batch(many).unwrap()[0]),
+            is("master.mp4")
+        );
+        // Nobody else's file changes its name.
+        assert_eq!(saved_name(ItemKind::Http, "list.m3u8".into()), "list.m3u8");
+        core.shutdown().await;
+    }
+
     #[test]
     fn a_direct_stream_is_named_after_its_page_with_its_own_type() {
         let name =
@@ -3277,7 +3766,12 @@ mod file_name_tests {
             serde_json::from_value(d).unwrap()
         };
         let add = |extra| core.confirm_video(decide(extra)).unwrap();
-        let name = |extra| add(extra)[0].file_name.clone();
+        // Each alone in the list: two that aren't finished get two names.
+        let name = |extra| {
+            let item = add(extra).remove(0);
+            core.0.state.lock().items.remove(&item.id);
+            item.file_name
+        };
         // Nothing typed (or an older window): named after the title, as before.
         assert_eq!(name(json!({})), "Big Buck Bunny [aqz-KE-bpKQ].mp4");
         assert_eq!(
@@ -3306,6 +3800,9 @@ mod file_name_tests {
             part[0].request.as_ref().unwrap()["section"],
             json!({"start": 83.0, "end": 165.0})
         );
+        // The same part once more, before the first one is there: not into the same file.
+        let again = add(json!({"fileName": "intro"}));
+        assert_eq!(again[0].file_name, "intro (1).mp4");
         // Playlist entries keep their own titles.
         let list = add(json!({
             "fileName": "Bunny",
@@ -3482,6 +3979,7 @@ mod file_name_tests {
                 save_dir: Some(dl.clone()),
                 mode: StartMode::Now,
                 names: [(typed.to_string(), "Mine.mkv".to_string())].into(),
+                ..Default::default()
             })
             .unwrap();
         let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();

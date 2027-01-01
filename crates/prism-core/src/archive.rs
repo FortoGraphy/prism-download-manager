@@ -199,8 +199,24 @@ pub enum ExtractError {
     Damaged(String),
     #[error("Prism can't extract this archive: {0}")]
     Unsupported(String),
+    /// Built without the `rar` feature.
+    #[error("this version of Prism can't extract RAR archives")]
+    NoRar,
+    /// The folders in it are nested too deep, or named too long, for this system.
+    #[error("the archive has paths that are too long for this system")]
+    LongPath,
     #[error("{0}")]
-    Io(#[from] io::Error),
+    Io(io::Error),
+}
+
+impl From<io::Error> for ExtractError {
+    fn from(e: io::Error) -> Self {
+        match e.kind() {
+            // Every name was made a valid one, so it can only be the length.
+            io::ErrorKind::InvalidFilename => ExtractError::LongPath,
+            _ => ExtractError::Io(e),
+        }
+    }
 }
 
 impl ExtractError {
@@ -213,6 +229,8 @@ impl ExtractError {
             ExtractError::NoSpace { .. } => "noSpace",
             ExtractError::TooBig | ExtractError::TooManyFiles => "tooBig",
             ExtractError::Damaged(_) => "damaged",
+            ExtractError::LongPath => "longPath",
+            ExtractError::NoRar => "noRar",
             ExtractError::Io(_) => "io",
         }
     }
@@ -224,11 +242,7 @@ type Res<T> = Result<T, ExtractError>;
 /// folder beside it. An encrypted archive tries `passwords` in order.
 pub fn extract(archive: &Path, passwords: &[String]) -> Res<Extracted> {
     let not_one = || ExtractError::NotAnArchive(archive.display().to_string());
-    let detected = detect(archive).ok_or_else(not_one)?;
-    let first = match &detected.part {
-        Part::First => archive.to_path_buf(),
-        Part::Later { first } => first.clone(),
-    };
+    let (first, detected) = whole(archive)?;
     let parent = first.parent().ok_or_else(not_one)?.to_path_buf();
     let parts = parts_of(&first, &detected)?;
     let packed: u64 = parts
@@ -259,6 +273,54 @@ pub fn extract(archive: &Path, passwords: &[String]) -> Res<Extracted> {
         match job.attempt(&parent, password) {
             Err(ExtractError::WrongPassword) => continue,
             other => return other.map_err(named),
+        }
+    }
+    Err(ExtractError::NeedsPassword)
+}
+
+/// The first part of the archive a file belongs to, and what it is.
+fn whole(archive: &Path) -> Res<(PathBuf, Detected)> {
+    let detected =
+        detect(archive).ok_or_else(|| ExtractError::NotAnArchive(archive.display().to_string()))?;
+    let first = match &detected.part {
+        Part::First => archive.to_path_buf(),
+        Part::Later { first } => first.clone(),
+    };
+    Ok((first, detected))
+}
+
+/// A file in an archive, see [`contents`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inside {
+    /// Its path in the archive, folders separated by `/`.
+    pub path: String,
+    /// Unpacked size.
+    pub size: u64,
+    /// It can't be extracted without a password.
+    pub encrypted: bool,
+}
+
+/// The files in a ZIP, 7z or RAR (or the set a part belongs to), as the archive lists them:
+/// nothing is unpacked. Only a list that is encrypted itself needs one of `passwords`. A tar has
+/// no list and would have to be read whole, so it is [`ExtractError::Unsupported`] here.
+pub fn contents(archive: &Path, passwords: &[String]) -> Res<Vec<Inside>> {
+    let (first, detected) = whole(archive)?;
+    let parts = parts_of(&first, &detected)?;
+    let job = Job {
+        first: &first,
+        detected: &detected,
+        parts: &parts,
+        free: None,
+        budget: 0,
+    };
+    let given = passwords.iter().map(|p| Some(p.as_str()));
+    for password in std::iter::once(None).chain(given) {
+        match job.list(password) {
+            Err(ExtractError::WrongPassword) => continue,
+            Err(ExtractError::MissingParts(v)) if v.is_empty() => {
+                return Err(ExtractError::MissingParts(vec![next_part_name(&parts)]));
+            }
+            other => return other,
         }
     }
     Err(ExtractError::NeedsPassword)
@@ -454,6 +516,63 @@ impl Job<'_> {
         }
     }
 
+    /// The files, with one password (or none) for the list itself.
+    fn list(&self, password: Option<&str>) -> Res<Vec<Inside>> {
+        let inside = |name: &str, size, encrypted| Inside {
+            path: name.replace('\\', "/"),
+            size,
+            encrypted,
+        };
+        let few = |n: usize| match n as u64 <= MAX_ENTRIES {
+            true => Ok(()),
+            false => Err(ExtractError::TooManyFiles),
+        };
+        match self.detected.format {
+            Format::Zip => {
+                let mut zip =
+                    zip::ZipArchive::new(BufReader::new(self.source()?)).map_err(zip_error)?;
+                few(zip.len())?;
+                let mut files = Vec::new();
+                for i in 0..zip.len() {
+                    let f = zip.by_index_raw(i).map_err(zip_error)?;
+                    let name = f
+                        .name()
+                        .map(|n| n.into_owned())
+                        .unwrap_or_else(|_| String::from_utf8_lossy(f.name_raw()).into_owned());
+                    if !f.is_dir() {
+                        files.push(inside(&name, f.size(), f.encrypted()));
+                    }
+                }
+                Ok(files)
+            }
+            Format::SevenZ => {
+                let pw = password
+                    .map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::new);
+                let reader = sevenz_rust2::ArchiveReader::new_with_memory_limit(
+                    BufReader::new(self.source()?),
+                    pw,
+                    DECODER_MEMORY_KB as usize,
+                )
+                .map_err(|e| seven_z_error(e, password.is_some()))?;
+                let archive = reader.archive();
+                few(archive.files.len())?;
+                Ok((archive.files.iter().enumerate())
+                    .filter(|(_, f)| !f.is_directory && !f.is_anti_item)
+                    .map(|(i, f)| inside(&f.name, f.size, archive.is_file_encrypted(i)))
+                    .collect())
+            }
+            Format::Rar => {
+                let mut files = Vec::new();
+                rar::each(self.first, password, |name, size, encrypted| {
+                    files.push(inside(name, size, encrypted));
+                    few(files.len())
+                })?;
+                Ok(files)
+            }
+            _ => Err(ExtractError::Unsupported("a tar has no list".into())),
+        }
+    }
+
     /// Extracts with one password (or none) into a work folder that becomes the result.
     fn attempt(&self, parent: &Path, password: Option<&str>) -> Res<Extracted> {
         let work = work_folder(parent, &self.detected.stem)?;
@@ -489,16 +608,26 @@ impl Job<'_> {
             ),
             Format::TarZst => untar(ZstdFrames::new(BufReader::new(self.source()?)), &mut out),
         };
-        let done = result
+        let stem = &self.detected.stem;
+        let inner = result
             .and_then(|()| out.anything())
-            .and_then(|()| Ok(move_into_place(&work, parent, &self.detected.stem)?));
+            .map(|()| twice_named(&work, stem));
+        let done = inner.and_then(|inner| {
+            let folder = move_into_place(inner.as_ref().unwrap_or(&work), parent, stem)?;
+            Ok((folder, inner.is_some()))
+        });
         match done {
-            Ok(folder) => Ok(Extracted {
-                folder,
-                files: out.files,
-                skipped: out.skipped,
-                parts: self.parts.to_vec(),
-            }),
+            Ok((folder, left)) => {
+                if left {
+                    remove_work_folder(&work);
+                }
+                Ok(Extracted {
+                    folder,
+                    files: out.files,
+                    skipped: out.skipped,
+                    parts: self.parts.to_vec(),
+                })
+            }
             Err(e) => {
                 remove_work_folder(&work);
                 Err(e)
@@ -744,9 +873,21 @@ impl Out {
         }
     }
 
+    /// Stops where the storage is full and may drop what doesn't fit without a word (a phone's).
+    fn all_kept(&self) -> Res<()> {
+        prism_engine::nothing_lost(&self.root).map_err(|_| ExtractError::NoSpace {
+            need: self.written,
+            free: 0,
+        })
+    }
+
     /// Creates the folders of `rel` that don't exist yet. False when something that isn't a
-    /// folder is in the way.
+    /// folder is in the way. Of a path the system can't take none is made: hundreds of folders in
+    /// each other are hard to get rid of again.
     fn parents(&mut self, rel: &Path) -> Res<bool> {
+        if path_length(&self.root) + 1 + path_length(rel) >= MAX_PATH {
+            return Err(ExtractError::LongPath);
+        }
         let mut at = self.root.clone();
         for c in rel.components() {
             at.push(c);
@@ -806,6 +947,7 @@ impl Out {
         };
         let (room, too_much) = self.room();
         let mut buf = vec![0u8; 256 * 1024];
+        let mut looked_at = self.written;
         loop {
             let n = match data.read(&mut buf) {
                 Ok(0) => break,
@@ -818,12 +960,36 @@ impl Out {
                 return Err(too_much(self.written, room));
             }
             f.write_all(&buf[..n])?;
+            // In a big file also on the way: others may make room again before its end.
+            if self.written - looked_at >= 64 << 20 {
+                looked_at = self.written;
+                self.all_kept()?;
+            }
         }
         f.flush()?;
         drop(f);
+        self.all_kept()?;
         set_mode(&path, exec);
         self.files += 1;
         Ok(())
+    }
+}
+
+/// The longest path the system takes, with the zero at its end.
+const MAX_PATH: usize = if cfg!(windows) {
+    32_767
+} else if cfg!(target_vendor = "apple") {
+    1024
+} else {
+    4096
+};
+
+/// The length of a path as the system counts it.
+fn path_length(path: &Path) -> usize {
+    if cfg!(windows) {
+        path.to_string_lossy().encode_utf16().count()
+    } else {
+        path.as_os_str().len()
     }
 }
 
@@ -921,6 +1087,23 @@ fn clear_read_only(dir: &Path) {
 #[cfg(not(windows))]
 fn clear_read_only(_: &Path) {}
 
+/// `photos.zip` often has nothing but a folder `photos`. That one is the folder beside the archive then,
+/// not a second one inside it. Also for `photos (2).zip`, which is the same archive once more.
+fn twice_named(work: &Path, stem: &str) -> Option<PathBuf> {
+    let mut list = fs::read_dir(work).ok()?;
+    let (only, None) = (list.next()?.ok()?, list.next()) else {
+        return None;
+    };
+    let name = only.file_name().to_string_lossy().to_lowercase();
+    let stem = stem.to_lowercase();
+    let first = (stem.strip_suffix(')'))
+        .and_then(|s| s.rsplit_once('('))
+        .filter(|(s, n)| !s.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .map(|(s, _)| s.trim_end());
+    let same = name == stem || first == Some(&name);
+    (same && only.file_type().ok()?.is_dir()).then(|| only.path())
+}
+
 /// Renames the work folder to the archive's name. Windows: an antivirus may still be reading a
 /// file that was just written (or Explorer shows the folder), which holds the folder. When that
 /// takes too long, its contents are moved one by one; giving up here deleted the extracted files
@@ -964,6 +1147,7 @@ fn move_contents(from: &Path, to: &Path) -> io::Result<()> {
             move_contents(&path, &target)?;
         } else {
             fs::copy(&path, &target)?;
+            prism_engine::nothing_lost(&target)?;
         }
     }
     Ok(())
@@ -1093,7 +1277,30 @@ impl<R: BufRead> Read for ZstdFrames<R> {
     }
 }
 
+/// A build without the UnRAR library: a RAR stays as it is and the reason says why.
+#[cfg(not(feature = "rar"))]
+mod rar {
+    use super::*;
+
+    pub(super) fn each(
+        _: &Path,
+        _: Option<&str>,
+        _: impl FnMut(&str, u64, bool) -> Res<()>,
+    ) -> Res<()> {
+        Err(ExtractError::NoRar)
+    }
+
+    pub(super) fn encrypted(_: &Path) -> Res<bool> {
+        Err(ExtractError::NoRar)
+    }
+
+    pub(super) fn extract(_: &Path, _: &mut Out, _: Option<&str>) -> Res<()> {
+        Err(ExtractError::NoRar)
+    }
+}
+
 /// RAR through RARLAB's UnRAR library (the `unrar` crate).
+#[cfg(feature = "rar")]
 mod rar {
     use super::*;
     use unrar::error::{Code, UnrarError, When};
@@ -1121,6 +1328,40 @@ mod rar {
             (Code::UnknownFormat, _) => ExtractError::Unsupported(e.to_string()),
             _ => ExtractError::Damaged(e.to_string()),
         }
+    }
+
+    fn open<'a>(first: &'a Path, pw: Option<&'a str>) -> unrar::Archive<'a> {
+        match pw {
+            Some(p) => unrar::Archive::with_password(first, p.as_bytes()),
+            None => unrar::Archive::new(first),
+        }
+    }
+
+    /// Tells `file` the name, the unpacked size and the encryption of each file in the list.
+    pub(super) fn each(
+        first: &Path,
+        password: Option<&str>,
+        mut file: impl FnMut(&str, u64, bool) -> Res<()>,
+    ) -> Res<()> {
+        // An archive just being extracted may take minutes.
+        let Some(_one) = LOCK.try_lock_for(std::time::Duration::from_secs(5)) else {
+            return Err(ExtractError::Io(io::ErrorKind::ResourceBusy.into()));
+        };
+        let encrypted = password.is_some();
+        let list = open(first, password)
+            .open_for_listing()
+            .map_err(|e| error(e, encrypted))?;
+        for header in list {
+            let h = header.map_err(|e| error(e, encrypted))?;
+            if !h.is_directory() {
+                file(
+                    &h.filename.to_string_lossy(),
+                    h.unpacked_size,
+                    h.is_encrypted(),
+                )?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn encrypted(first: &Path) -> Res<bool> {
@@ -1162,12 +1403,6 @@ mod rar {
     pub(super) fn extract(first: &Path, out: &mut Out, password: Option<&str>) -> Res<()> {
         let _one = LOCK.lock();
         let encrypted = password.is_some();
-        fn open<'a>(first: &'a Path, pw: Option<&'a str>) -> unrar::Archive<'a> {
-            match pw {
-                Some(p) => unrar::Archive::with_password(first, p.as_bytes()),
-                None => unrar::Archive::new(first),
-            }
-        }
         // First the list (fast, nothing unpacked): sizes, and every part there.
         let mut declared = 0u64;
         let mut count = 0u64;
@@ -1251,6 +1486,7 @@ mod rar {
         if out.written > room {
             return Err(too_much(out.written, room));
         }
+        out.all_kept()?;
         // The archive's attributes: no read-only (the work folder must stay removable), and
         // on Unix no setuid.
         #[cfg(unix)]
@@ -1430,6 +1666,36 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_called_like_its_archive_is_not_there_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let inside = |name: &str, files: &[(&str, &[u8])]| {
+            let a = dir.path().join(name);
+            zip_with(&a, files);
+            let out = extract(&a, &[]).unwrap();
+            (out.folder.clone(), names(&out.folder), out.files)
+        };
+        let folder = |name: &str| dir.path().join(name);
+        let trip: &[(&str, &[u8])] = &[("Trip/a.txt", b"one"), ("Trip/sub/b.txt", b"two")];
+        let flat = vec!["a.txt".to_string(), "sub".into()];
+        assert_eq!(inside("trip.zip", trip), (folder("trip"), flat.clone(), 2));
+        // Downloaded once more, and unpacked once more.
+        assert_eq!(
+            inside("trip (2).zip", trip),
+            (folder("trip (2)"), flat.clone(), 2)
+        );
+        assert_eq!(inside("trip.zip", trip), (folder("trip (3)"), flat, 2));
+        // Another name says something, and beside other files it stays where it was.
+        assert_eq!(inside("download.zip", trip).1, ["Trip"]);
+        let more: &[(&str, &[u8])] = &[("more/a.txt", b"one"), ("read me.txt", b"two")];
+        assert_eq!(inside("more.zip", more).1, ["more", "read me.txt"]);
+        // A file of that name is a file.
+        assert_eq!(inside("lone.zip", &[("lone", b"x")]).1, ["lone"]);
+        // Inside a folder of the same name only the first one is meant.
+        assert_eq!(inside("in.zip", &[("in/in/a.txt", b"x")]).1, ["in"]);
+        assert!(!names(dir.path()).iter().any(|n| n.starts_with('.')));
+    }
+
+    #[test]
     fn entries_outside_the_folder_are_skipped_and_counted() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("evil.zip");
@@ -1527,6 +1793,21 @@ mod tests {
         assert_eq!(out.files, 2);
         assert_eq!(fs::read(out.folder.join("a.txt")).unwrap(), b"first");
         assert_eq!(fs::read_dir(&out.folder).unwrap().count(), 2);
+    }
+
+    /// Folders in folders in folders: the system takes only so long a path.
+    #[test]
+    fn a_path_too_long_for_the_system_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("deep.zip");
+        let deep = format!("{}a.txt", format!("{}/", "d".repeat(150)).repeat(250));
+        zip_with(&archive, &[("first.txt", b"1"), (&deep, b"2")]);
+        let e = extract(&archive, &[]).unwrap_err();
+        assert_eq!(e.reason(), "longPath", "{e}");
+        assert_eq!(names(dir.path()), ["deep.zip"], "nothing stays behind");
+        // The same when only the system knows its limit.
+        let e: ExtractError = io::Error::from(io::ErrorKind::InvalidFilename).into();
+        assert_eq!(e.reason(), "longPath");
     }
 
     #[test]
@@ -1667,6 +1948,70 @@ mod tests {
     }
 
     #[test]
+    fn what_is_inside_without_unpacking() {
+        let dir = fixtures(&[
+            "plain.rar",
+            "secret.rar",
+            "hidden.rar",
+            "set.part1.rar",
+            "set.part2.rar",
+            "set.part3.rar",
+        ]);
+        let of = |n: &str, passwords: &[&str]| {
+            let passwords: Vec<String> = passwords.iter().map(|p| p.to_string()).collect();
+            let mut files = contents(&dir.path().join(n), &passwords)?;
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+            Ok::<_, ExtractError>(files)
+        };
+        let file = |path: &str, size: u64, encrypted: bool| Inside {
+            path: path.into(),
+            size,
+            encrypted,
+        };
+        let needs = |r: Res<Vec<Inside>>| matches!(r, Err(ExtractError::NeedsPassword));
+
+        let plain = [file("a.txt", 3, false), file("sub/b.txt", 3, false)];
+        if cfg!(feature = "rar") {
+            assert_eq!(of("plain.rar", &[]).unwrap(), plain);
+            // Only the files are encrypted, or their list too.
+            assert_eq!(of("secret.rar", &[]).unwrap()[0], file("a.txt", 3, true));
+            assert!(needs(of("hidden.rar", &[])) && needs(of("hidden.rar", &["nope"])));
+            let hidden = of("hidden.rar", &["nope", "prism"]).unwrap();
+            assert_eq!(hidden[0], file("a.txt", 3, true));
+            // A later part leads to the whole set, where a file in several parts is one.
+            let set = of("set.part1.rar", &[]).unwrap();
+            assert_eq!(set[1], file("noise.bin", 9000, false));
+            assert_eq!((set.len(), &set), (2, &of("set.part2.rar", &[]).unwrap()));
+        }
+
+        let src = dir.path().join("src");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("a.txt"), b"one").unwrap();
+        fs::write(src.join("sub").join("b.txt"), b"two").unwrap();
+        sevenz_rust2::compress_to_path(&src, dir.path().join("p.7z")).unwrap();
+        assert_eq!(of("p.7z", &[]).unwrap(), plain);
+        let locked = dir.path().join("l.7z");
+        sevenz_rust2::compress_to_path_encrypted(&src, &locked, "pass".into()).unwrap();
+        assert!(needs(of("l.7z", &["nope"])));
+        let named = [file("a.txt", 3, true), file("sub/b.txt", 3, true)];
+        assert_eq!(of("l.7z", &["nope", "pass"]).unwrap(), named);
+
+        let zip = dir.path().join("z.zip");
+        zip_with(&zip, &[("sub/b.txt", b"two"), ("a.txt", b"one")]);
+        assert_eq!(of("z.zip", &[]).unwrap(), plain);
+
+        fs::write(dir.path().join("t.tar"), tar_with(&[("a.txt", b"one")])).unwrap();
+        assert!(matches!(
+            of("t.tar", &[]),
+            Err(ExtractError::Unsupported(_))
+        ));
+        fs::write(dir.path().join("bad.7z"), b"not one").unwrap();
+        assert!(of("bad.7z", &[]).is_err());
+        // Nothing was unpacked.
+        assert!(!dir.path().join("plain").exists() && !dir.path().join("p").exists());
+    }
+
+    #[test]
     fn a_seven_z_in_pieces_waits_for_the_last_one() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("src");
@@ -1739,6 +2084,33 @@ mod tests {
         assert_eq!(fs::read(out.folder.join("a.txt")).unwrap(), b"hidden");
     }
 
+    /// Without the library a RAR says so, whatever its kind, and stays where it is.
+    #[cfg(not(feature = "rar"))]
+    #[test]
+    fn a_rar_stays_when_it_cannot_be_unpacked() {
+        let all = [
+            "hidden.rar",
+            "plain.rar",
+            "secret.rar",
+            "set.part1.rar",
+            "set.part2.rar",
+            "set.part3.rar",
+        ];
+        let dir = fixtures(&all);
+        for name in all {
+            let a = dir.path().join(name);
+            for passwords in [&[][..], &["prism".to_string()]] {
+                let e = extract(&a, passwords).unwrap_err();
+                assert_eq!(e.reason(), "noRar", "{name}");
+                let e = contents(&a, passwords).unwrap_err();
+                assert_eq!(e.reason(), "noRar", "{name}");
+            }
+            assert_eq!(fs::read(&a).unwrap(), fs::read(fixture(name)).unwrap());
+        }
+        assert_eq!(names(dir.path()), all);
+    }
+
+    #[cfg(feature = "rar")]
     #[test]
     fn rar5_with_folders() {
         let dir = fixtures(&["plain.rar"]);
@@ -1752,6 +2124,7 @@ mod tests {
         assert_eq!((out.files, out.skipped), (2, 0));
     }
 
+    #[cfg(feature = "rar")]
     #[test]
     fn rar_passwords_for_files_and_for_the_list() {
         // secret.rar: the files are encrypted; hidden.rar: their names too. Password "prism".
@@ -1782,6 +2155,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "rar")]
     #[test]
     fn a_rar_in_parts_needs_all_of_them() {
         use sha2::Digest;
@@ -1801,6 +2175,35 @@ mod tests {
         );
         assert_eq!(fs::read(out.folder.join("a.txt")).unwrap(), b"one");
         assert_eq!(out.parts.len(), 3);
+    }
+
+    /// A phone's full storage keeps only a part of what is unpacked, and says that it has it all.
+    /// The archive may be deleted after a success, so this must not be one.
+    #[test]
+    fn nothing_is_extracted_onto_a_full_drive() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.zip");
+        let mut w = zip::ZipWriter::new(File::create(&a).unwrap());
+        w.start_file("big.bin", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        w.write_all(&vec![7u8; 1 << 20]).unwrap();
+        w.finish().unwrap();
+        for n in ["set.part1.rar", "set.part2.rar", "set.part3.rar"] {
+            fs::copy(fixture(n), dir.path().join(n)).unwrap();
+        }
+        let before = names(dir.path());
+        prism_engine::pretend::full(dir.path(), true);
+        for archive in ["a.zip", "set.part1.rar"] {
+            if archive.ends_with(".rar") && !cfg!(feature = "rar") {
+                continue;
+            }
+            let lost = extract(&dir.path().join(archive), &[]).unwrap_err();
+            assert_eq!(lost.reason(), "noSpace", "{archive}: {lost}");
+        }
+        assert_eq!(names(dir.path()), before);
+        prism_engine::pretend::full(dir.path(), false);
+        let out = extract(&a, &[]).unwrap();
+        assert_eq!(fs::read(out.folder.join("big.bin")).unwrap().len(), 1 << 20);
     }
 
     #[test]

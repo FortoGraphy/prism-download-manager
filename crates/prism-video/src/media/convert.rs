@@ -6,12 +6,15 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use super::h264::{H264, Look, ToTheEnd, Way, kbps_for};
 use super::{
     MediaInfo, MediaKind, MediaProblem, ProgressFn, base_args, discard, finish_output, path_arg,
     run_mapped, s, temp_output,
 };
 use crate::error::{Result, VideoError};
+use crate::extras::stopped_at_start;
 use crate::ffmpeg::mov_flags;
+use crate::progress::PICTURE_AT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -79,6 +82,14 @@ impl Target {
 /// GIFs are for short clips: longer videos aren't offered as one.
 pub const GIF_MAX_SECONDS: f64 = 60.0;
 
+/// Pictures in a second and the long side of a GIF.
+fn gif_look(quality: Quality) -> (u32, u32) {
+    match quality {
+        Quality::High => (15, 640),
+        Quality::Standard => (12, 480),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Quality {
@@ -115,6 +126,11 @@ pub fn targets_for(info: &MediaInfo) -> Vec<Target> {
         .collect()
 }
 
+/// Whether the song's cover goes into the new file.
+fn takes_cover(target: Target, info: &MediaInfo) -> bool {
+    info.has_cover && matches!(target, Target::Mp3 | Target::M4a | Target::Flac)
+}
+
 /// The video stream can go into an MP4 / WebM unchanged.
 fn copies_into(target: Target, info: &MediaInfo) -> bool {
     let v = info.video_codec.as_deref().unwrap_or("");
@@ -146,6 +162,9 @@ pub(crate) fn fit_short_side(max: u32) -> String {
     format!("scale=w='if(gte(iw,ih),-2,min({max},iw))':h='if(gte(iw,ih),min({max},ih),-2)'")
 }
 
+/// Even sizes, which every video codec needs.
+pub(crate) const EVEN: &str = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+
 /// Transparent parts become white (JPEG has no transparency): over white is
 /// `255 - (255 - c) · alpha`, i.e. negate, premultiply, negate.
 pub(crate) const FLATTEN_ON_WHITE: &str = "format=rgba,negate,premultiply=inplace=1,negate";
@@ -156,6 +175,17 @@ pub fn convert_args(
     target: Target,
     quality: Quality,
     out: &Path,
+) -> Result<Vec<String>> {
+    convert_args_with(info, target, quality, out, Way::default())
+}
+
+/// [`convert_args`] with H.264 made this way.
+pub fn convert_args_with(
+    info: &MediaInfo,
+    target: Target,
+    quality: Quality,
+    out: &Path,
+    way: Way,
 ) -> Result<Vec<String>> {
     let high = quality == Quality::High;
     let mut a = base_args();
@@ -171,8 +201,7 @@ pub fn convert_args(
             return Err(VideoError::Media(MediaProblem::NoAudio));
         }
         a.extend([s("-map"), s("0:a:0")]);
-        let cover = info.has_cover && matches!(target, Target::Mp3 | Target::M4a | Target::Flac);
-        if cover {
+        if takes_cover(target, info) {
             a.extend([
                 s("-map"),
                 s("0:v:0"),
@@ -282,21 +311,34 @@ pub fn convert_args(
             }
             Target::Mp4 => {
                 a.extend([s("-map"), s("0:v:0"), s("-map"), s("0:a:0?")]);
-                vf(&mut a, vec![s("scale=trunc(iw/2)*2:trunc(ih/2)*2")]);
-                let (preset, crf) = if high {
-                    ("medium", "20")
+                let size = info.width.zip(info.height);
+                vf(
+                    &mut a,
+                    vec![match way.longest.filter(|_| way.too_big(size)) {
+                        Some(max) => fit_long_side(max),
+                        None => s(EVEN),
+                    }],
+                );
+                if way.is_x264() {
+                    let (preset, crf) = if high {
+                        ("medium", "20")
+                    } else {
+                        ("fast", "23")
+                    };
+                    a.extend([
+                        s("-c:v"),
+                        s("libx264"),
+                        s("-preset"),
+                        s(preset),
+                        s("-crf"),
+                        s(crf),
+                    ]);
+                    a.extend([s("-pix_fmt"), s("yuv420p")]);
                 } else {
-                    ("fast", "23")
-                };
-                a.extend([
-                    s("-c:v"),
-                    s("libx264"),
-                    s("-preset"),
-                    s(preset),
-                    s("-crf"),
-                    s(crf),
-                ]);
-                a.extend([s("-pix_fmt"), s("yuv420p")]);
+                    let look = if high { Look::High } else { Look::Standard };
+                    let kbps = kbps_for(look, way.fitted(size), info.fps, info);
+                    a.extend(way.args("v", kbps, info.fps));
+                }
                 if info.audio_codec.as_deref() == Some("aac") {
                     a.extend([s("-c:a"), s("copy")]);
                 } else {
@@ -308,7 +350,7 @@ pub fn convert_args(
             }
             Target::Webm => {
                 a.extend([s("-map"), s("0:v:0"), s("-map"), s("0:a:0?")]);
-                vf(&mut a, vec![s("scale=trunc(iw/2)*2:trunc(ih/2)*2")]);
+                vf(&mut a, vec![s(EVEN)]);
                 let (crf, speed) = if high { ("28", "3") } else { ("32", "5") };
                 a.extend([
                     s("-c:v"),
@@ -331,7 +373,7 @@ pub fn convert_args(
                 if info.duration.is_some_and(|d| d > GIF_MAX_SECONDS) {
                     return Err(VideoError::Media(MediaProblem::TooLong));
                 }
-                let (fps, size) = if high { (15, 640) } else { (12, 480) };
+                let (fps, size) = gif_look(quality);
                 let graph = format!(
                     "[0:v:0]fps={fps},{}:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4[out]",
                     fit_long_side(size)
@@ -347,9 +389,142 @@ pub fn convert_args(
     Ok(a)
 }
 
+/// The part a GIF is made of: really in the video, and at most [`GIF_MAX_SECONDS`] long.
+pub fn gif_part(info: &MediaInfo, start: f64, end: f64) -> Result<(f64, f64)> {
+    if info.kind != MediaKind::Video {
+        return Err(VideoError::Media(MediaProblem::NothingThere));
+    }
+    let (start, end) = super::cut::part_of(info, start, end)?;
+    // A finger's or a float's hair over a minute is a minute.
+    if end - start > GIF_MAX_SECONDS + 0.5 {
+        return Err(VideoError::Media(MediaProblem::TooLong));
+    }
+    Ok((start, end.min(start + GIF_MAX_SECONDS)))
+}
+
+/// How much of the work the colours of a GIF are: measured, they take a little longer than the GIF.
+const COLOURS: f64 = 0.6;
+
+/// ffmpeg's arguments for the colours of a GIF, and for the GIF with them. In two rounds, so
+/// that the pictures of a whole minute never wait in the memory of a phone. `tells`: the first
+/// one says how far it is. Its picture of the colours comes only at the end, so two pictures a
+/// second go nowhere beside it, a point of each, and ffmpeg writes down when they do. Pure.
+fn gif_args(
+    info: &MediaInfo,
+    (start, end): (f64, f64),
+    quality: Quality,
+    colours: &Path,
+    out: &Path,
+    tells: bool,
+) -> [Vec<String>; 2] {
+    let (fps, size) = gif_look(quality);
+    let picture = format!("fps={fps},{}:flags=lanczos", fit_long_side(size));
+    let part = || {
+        let mut a = base_args();
+        a.extend([s("-ss"), format!("{start:.3}")]);
+        a.extend([s("-t"), format!("{:.3}", end - start)]);
+        a.extend([s("-i"), path_arg(&info.path)]);
+        a
+    };
+    let mut first = part();
+    if tells {
+        first.extend([
+            s("-filter_complex"),
+            format!(
+                "[0:v:0]{picture},split[a][b];[a]fps=2,crop=2:2:0:0[t];[b]palettegen=stats_mode=diff[p]"
+            ),
+        ]);
+        first.extend(["-map", "[t]", "-c:v", "png"].map(s));
+        first.extend(["-stats_enc_post:v:0", "pipe:1", "-stats_enc_post_fmt:v:0"].map(s));
+        first.extend([format!("{PICTURE_AT}={{t}}"), s("-f"), s("null"), s("-")]);
+        first.extend(["-map", "[p]"].map(s));
+    } else {
+        first.extend(["-map", "0:v:0", "-vf"].map(s));
+        first.push(format!("{picture},palettegen=stats_mode=diff"));
+    }
+    first.extend([
+        s("-frames:v"),
+        s("1"),
+        s("-update"),
+        s("1"),
+        s("-f"),
+        s("image2"),
+        path_arg(colours),
+    ]);
+    let mut second = part();
+    second.extend([s("-i"), path_arg(colours)]);
+    second.extend([
+        s("-filter_complex"),
+        format!("[0:v:0]{picture}[b];[b][1:v:0]paletteuse=dither=bayer:bayer_scale=4[out]"),
+        s("-map"),
+        s("[out]"),
+    ]);
+    second.extend([s("-loop"), s("0"), s("-an"), s("-sn"), s("-dn")]);
+    second.extend([s("-f"), s("gif"), path_arg(out)]);
+    [first, second]
+}
+
+/// A GIF of the part from `start` to `end` seconds, written to `out` (through a temp file next
+/// to it); returns where it went.
+pub(crate) async fn gif(
+    ffmpeg: &Path,
+    info: &MediaInfo,
+    (start, end): (f64, f64),
+    quality: Quality,
+    out: &Path,
+    progress: ProgressFn<'_>,
+    cancel: &CancellationToken,
+) -> Result<std::path::PathBuf> {
+    let part = gif_part(info, start, end)?;
+    let tmp = temp_output(out);
+    let colours = tempfile::Builder::new()
+        .prefix("prism-gif-")
+        .suffix(".png")
+        .tempfile_in(crate::probe::temp_dir())?
+        .into_temp_path();
+    let args = |tells| gif_args(info, part, quality, &colours, &tmp, tells);
+    let [first, second] = args(true);
+    let length = Some(part.1 - part.0);
+    let empty = |p: &Path| !std::fs::metadata(p).is_ok_and(|m| m.len() > 0);
+    let made = async {
+        let run = async |a: &[String], span| {
+            run_mapped(ffmpeg, a, length, span, false, progress, cancel).await
+        };
+        // An ffmpeg before 6.0 can't say how far it is, and whatever else goes wrong with that:
+        // the GIF matters more than its bar.
+        let told = run(&first, (0.0, COLOURS)).await;
+        let failed = matches!(&told, Err(VideoError::ToolFailed { .. }));
+        if failed || (told.is_ok() && empty(&colours)) {
+            tracing::warn!("no colours from the run that says how far it is: {told:?}");
+            run(&args(false)[0], (0.0, COLOURS)).await?;
+        } else {
+            told?;
+        }
+        // Not a picture in that part (the sound goes on longer): ffmpeg is content with nothing.
+        if empty(&colours) {
+            return Err(VideoError::Media(MediaProblem::NothingThere));
+        }
+        run(&second, (COLOURS, 1.0)).await?;
+        if empty(&tmp) {
+            return Err(VideoError::Media(MediaProblem::NothingThere));
+        }
+        Ok(())
+    };
+    match made.await {
+        Ok(()) => finish_output(&tmp, out).await,
+        Err(e) => {
+            discard(&tmp).await;
+            Err(e)
+        }
+    }
+}
+
 /// Convert into `out` (through a temp file next to it); returns where the result went.
+/// `ffprobe` checks what a phone's encoder made.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn convert(
     ffmpeg: &Path,
+    ffprobe: Option<&Path>,
     info: &MediaInfo,
     target: Target,
     quality: Quality,
@@ -358,28 +533,61 @@ pub(crate) async fn convert(
     cancel: &CancellationToken,
 ) -> Result<std::path::PathBuf> {
     let tmp = temp_output(out);
-    let mut args = convert_args(info, target, quality, &tmp)?;
-    if target == Target::Ogg
-        && super::encoders(ffmpeg)
-            .await
-            .is_some_and(|list| !super::has_encoder(&list, "libvorbis"))
-    {
-        use_builtin_vorbis(&mut args);
-    }
     let duration = if target.is_image() {
         None
     } else {
         info.duration
     };
-    let res = run_mapped(ffmpeg, &args, duration, (0.0, 1.0), false, progress, cancel).await;
-    match res {
-        Ok(()) if tmp.is_file() => finish_output(&tmp, out).await,
-        Ok(()) => Err(super::ffmpeg_failed("ffmpeg wrote no file")),
-        Err(e) => {
-            discard(&tmp).await;
-            Err(e)
+    let ways = if target == Target::Mp4 && !copies_into(target, info) {
+        H264::of(super::encoders(ffmpeg).await.as_deref()).ways()
+    } else {
+        vec![Way::default()]
+    };
+    let phone = ways.iter().any(|w| !w.is_x264());
+    let mut end = ToTheEnd::new(ffprobe.filter(|_| phone), &info.path, None).await;
+    for way in ways {
+        let mut args = convert_args_with(info, target, quality, &tmp, way)?;
+        if target == Target::Ogg
+            && super::encoders(ffmpeg)
+                .await
+                .is_some_and(|list| !super::has_encoder(&list, "libvorbis"))
+        {
+            use_builtin_vorbis(&mut args);
         }
+        let mut res =
+            run_mapped(ffmpeg, &args, duration, (0.0, 1.0), false, progress, cancel).await;
+        if let Err(e) = &res
+            && takes_cover(target, info)
+            && stopped_at_start(e, &[&info.path], &tmp)
+        {
+            // A cover that is damaged, or that this format can't have.
+            tracing::warn!("converting the song without its cover: {e}");
+            let bare = MediaInfo {
+                has_cover: false,
+                ..info.clone()
+            };
+            args = convert_args_with(&bare, target, quality, &tmp, way)?;
+            res = run_mapped(ffmpeg, &args, duration, (0.0, 1.0), false, progress, cancel).await;
+        }
+        return match res {
+            Ok(()) if !end.reached(way, &tmp).await => {
+                discard(&tmp).await;
+                continue;
+            }
+            Ok(()) if tmp.is_file() => finish_output(&tmp, out).await,
+            Ok(()) => Err(super::ffmpeg_failed("ffmpeg wrote no file")),
+            Err(e) => {
+                discard(&tmp).await;
+                if way.refused(&e) {
+                    tracing::warn!("{way:?} didn't make the video: {e}");
+                    continue;
+                }
+                Err(e)
+            }
+        };
     }
+    // Every encoder this phone has was asked.
+    Err(VideoError::Media(MediaProblem::Encoder))
 }
 
 /// An ffmpeg without libvorbis (Homebrew's, since 2026) still has its own Vorbis encoder: marked
@@ -413,6 +621,40 @@ mod tests {
                 "-c:a", "vorbis", "-strict", "-2", "-ac", "2", "-q:a", "5", "-f", "ogg"
             ]
         );
+    }
+
+    #[test]
+    fn mp4_with_a_phones_encoder() {
+        let out = Path::new("/d/out.mp4");
+        let ways = H264::MediaCodec.ways();
+        let args = |info: &MediaInfo, q, way| {
+            convert_args_with(info, Target::Mp4, q, out, way)
+                .unwrap()
+                .join(" ")
+        };
+        let mut v = video("hevc", Some("aac"));
+        v.video_kbps = Some(20_000);
+        v.fps = Some(30.0);
+        // Only the encoder's part differs from what a computer does.
+        assert_eq!(
+            args(&v, Quality::Standard, ways[0]),
+            "-hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1 -i /d/in.mkv \
+             -map 0:v:0 -map 0:a:0? -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 \
+             -c:v h264_mediacodec -profile:v high -b:v 6500k -g:v 120 -fpsmax:v 60 -pix_fmt:v nv12 \
+             -c:a copy -movie_timescale 1000 -movflags +faststart -f mp4 -sn -dn /d/out.mp4"
+        );
+        assert!(args(&v, Quality::High, ways[0]).contains("-b:v 10500k"));
+        // 4K on a chip that takes only Full HD: smaller, with a Full HD bitrate.
+        (v.width, v.height) = (Some(2160), Some(3840));
+        let a = args(&v, Quality::Standard, ways[1]);
+        assert!(a.contains(&format!("-vf {} ", fit_long_side(1920))), "{a}");
+        assert!(a.contains("-b:v 6500k"), "{a}");
+        // An odd small picture (a GIF) goes to an even size.
+        let a = args(&video("gif", None), Quality::Standard, ways[2]);
+        assert!(a.contains("trunc(iw/2)*2") && a.contains("c2.android.avc.encoder"));
+        // A video that fits already is still only copied.
+        let a = args(&video("h264", Some("aac")), Quality::Standard, ways[0]);
+        assert!(a.contains("-c copy") && !a.contains("mediacodec"));
     }
 
     fn video(codec: &str, audio: Option<&str>) -> MediaInfo {
@@ -550,6 +792,53 @@ mod tests {
             convert_args(&long, Target::Gif, Quality::Standard, Path::new("o.gif")),
             Err(VideoError::Media(MediaProblem::TooLong))
         ));
+    }
+
+    #[test]
+    fn a_gif_of_a_part() {
+        let mut film = video("h264", Some("aac"));
+        film.duration = Some(3.0 * 3600.0);
+        assert_eq!(gif_part(&film, 245.0, 252.0).unwrap(), (245.0, 252.0));
+        // To the very end, a hair over a minute, and more than that.
+        let (start, end) = gif_part(&film, 10_795.0, 10_900.0).unwrap();
+        assert_eq!((start, end), (10_795.0, 10_800.0));
+        assert_eq!(gif_part(&film, 5.2, 65.300_01).unwrap(), (5.2, 65.2));
+        let problem = |i: &MediaInfo, a, b| match gif_part(i, a, b) {
+            Err(VideoError::Media(p)) => p,
+            r => panic!("{r:?}"),
+        };
+        assert_eq!(problem(&film, 0.0, 61.0), MediaProblem::TooLong);
+        for (a, b) in [(7.0, 7.0), (9.0, 3.0), (-1.0, 3.0), (11_000.0, 11_005.0)] {
+            assert_eq!(problem(&film, a, b), MediaProblem::NothingThere);
+        }
+        assert_eq!(problem(&film, f64::NAN, 3.0), MediaProblem::NothingThere);
+        let mut song = film.clone();
+        song.kind = MediaKind::Audio;
+        assert_eq!(problem(&song, 0.0, 3.0), MediaProblem::NothingThere);
+        // How long isn't known: the part is taken as it was asked for.
+        film.duration = None;
+        assert_eq!(gif_part(&film, 0.0, 10.0).unwrap(), (0.0, 10.0));
+
+        let (colours, out) = (Path::new("p.png"), Path::new("o.gif"));
+        let args = |tells| gif_args(&film, (245.0, 252.5), Quality::High, colours, out, tells);
+        let [first, second] = args(true);
+        let [silent, same] = args(false);
+        assert_eq!(second, same);
+        for a in [&first, &silent, &second] {
+            assert!(has(a, &["-ss", "245.000", "-t", "7.500", "-i"]), "{a:?}");
+        }
+        assert!(silent.iter().any(|x| x.starts_with("fps=15,scale=")
+            && x.ends_with(":flags=lanczos,palettegen=stats_mode=diff")));
+        assert!(first.iter().any(|x| x.starts_with("[0:v:0]fps=15,scale=")
+            && x.ends_with("[b]palettegen=stats_mode=diff[p]")));
+        for a in [&first, &silent] {
+            assert_eq!(a.last().unwrap(), "p.png");
+        }
+        assert!(second.iter().any(|x| x.starts_with("[0:v:0]fps=15,scale=")
+            && x.ends_with("[b];[b][1:v:0]paletteuse=dither=bayer:bayer_scale=4[out]")));
+        assert!(has(&second, &["-f", "gif", "o.gif"]));
+        // Nothing waits in memory for the end of the part.
+        assert!(!second.iter().any(|x| x.contains("split")));
     }
 
     #[test]

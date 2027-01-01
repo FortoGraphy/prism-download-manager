@@ -1,0 +1,368 @@
+What build.sh made for the Android app, and from what.
+
+Programs and libraries (all unchanged but for the patches in patches/, licences in licences/):
+
+ffmpeg-9.1.tar.xz                              LGPL-2.1-or-later        https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+    sha256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+lame-3.100.tar.gz                              LGPL-2.0-or-later        https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+    sha256 ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
+dav1d-1.5.5.tar.xz                             BSD-2-Clause             https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
+    sha256 ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
+libvpx-1.17.0.tar.gz                           BSD-3-Clause             https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz
+    sha256 1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a
+opus-1.6.1.tar.gz                              BSD-3-Clause             https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+    sha256 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+libwebp-1.6.0.tar.gz                           BSD-3-Clause             https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+    sha256 e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+quickjs-0.18.0.tar.gz                          MIT                      https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz
+    sha256 28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
+Python-3.14.11.tar.xz                          PSF-2.0                  https://www.python.org/ftp/python/3.14.11/Python-3.14.11.tar.xz (only used to compile the modules)
+    sha256 700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335
+python-3.14.11-aarch64-linux-android.tar.gz    PSF-2.0                  https://www.python.org/ftp/python/3.14.11/python-3.14.11-aarch64-linux-android.tar.gz
+    sha256 7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4
+yt_dlp-2026.12.12-py3-none-any.whl             Unlicense                https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl
+    sha256 76b13e5485f34841bf10807be1103bb9d8e0551c0aef9aedbfd0e8eb69d9d974
+yt_dlp_ejs-0.9.0-py3-none-any.whl              Unlicense+MIT+ISC        https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-0.9.0-py3-none-any.whl
+    sha256 26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b
+certifi-2026.11.20-py3-none-any.whl            MPL-2.0                  https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+    sha256 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+requests-2.34.2-py3-none-any.whl               Apache-2.0               https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl
+    sha256 2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+urllib3-2.8.0-py3-none-any.whl                 MIT                      https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
+    sha256 0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
+idna-3.21-py3-none-any.whl                     BSD-3-Clause             https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl
+    sha256 387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+charset_normalizer-3.5.3-py3-none-any.whl      MIT                      https://files.pythonhosted.org/packages/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl
+    sha256 96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132
+websockets-17.4-py3-none-any.whl               BSD-3-Clause             https://files.pythonhosted.org/packages/eb/27/9db924cb0dbf22eade78d98fbae77790f9bf6bc729e6ab29aef9d68e4156/websockets-17.4-py3-none-any.whl
+    sha256 c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9
+pycryptodomex-3.24.2.tar.gz                    BSD-2-Clause+Unlicense   https://files.pythonhosted.org/packages/f3/c2/f5855412372e47d635599a97c00cfcf9fc40accac9436a11bf9ded19f859/pycryptodomex-3.24.2.tar.gz
+    sha256 e4dbc29e2575365d15e272f769329106277649aea081e2119cf43d66950f8f8f
+brotli-1.2.1.tar.gz                            MIT                      https://files.pythonhosted.org/packages/cf/81/1546c983678a9b4e77cb4718eaedd1b2caf24a6cdbf1eb8775938d22aff7/brotli-1.2.1.tar.gz
+    sha256 02b2f7b5a83485efe448a44ddf7983def05c3bb1dcf917d4f7154070260e13de
+
+Inside of Python's official build for Android:
+    OpenSSL 3.5.10 (Apache-2.0), libffi (MIT), bzip2 (bzip2-1.0.6), liblzma from XZ Utils (0BSD),
+    mpdecimal (BSD-2-Clause), Expat (MIT), HACL* (MIT)
+
+Built with the Android NDK 29.0.14206865, for Android 10 (API 29) and newer.
+
+FFmpeg is a separate program and separate libraries (libffmpeg.so, libffprobe.so, libav*.so,
+libsw*.so) under the LGPL 2.1 or later, without any GPL, version 3 or non-free part. Its
+configuration for arm64-v8a (x86_64: --arch=x86_64 and --x86asmexe=nasm):
+
+    --prefix=/
+    --target-os=android
+    --arch=aarch64
+    --enable-cross-compile
+    --cc=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang
+    --cxx=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++
+    --ar=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+    --ranlib=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib
+    --nm=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm
+    --strip=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+    --pkg-config=pkg-config
+    --pkg-config-flags=--static
+    --enable-shared
+    --disable-static
+    --enable-pic
+    --disable-everything
+    --disable-autodetect
+    --disable-doc
+    --disable-debug
+    --disable-ffplay
+    --disable-avdevice
+    --disable-network
+    --disable-iconv
+    --enable-ffmpeg
+    --enable-ffprobe
+    --enable-avfilter
+    --enable-swscale
+    --enable-swresample
+    --enable-pthreads
+    --enable-zlib
+    --enable-jni
+    --enable-mediacodec
+    --enable-encoder=h264_mediacodec
+    --enable-libmp3lame
+    --enable-encoder=libmp3lame
+    --enable-libopus
+    --enable-encoder=libopus
+    --enable-libwebp
+    --enable-encoder=libwebp
+    --enable-libdav1d
+    --enable-decoder=libdav1d
+    --enable-libvpx
+    --enable-encoder=libvpx_vp9
+    --enable-encoder=aac
+    --enable-encoder=flac
+    --enable-encoder=vorbis
+    --enable-encoder=pcm_s16le
+    --enable-encoder=mjpeg
+    --enable-encoder=png
+    --enable-encoder=gif
+    --enable-encoder=movtext
+    --enable-encoder=webvtt
+    --enable-encoder=srt
+    --enable-encoder=subrip
+    --enable-encoder=ass
+    --enable-encoder=ssa
+    --enable-decoder=h264
+    --enable-decoder=hevc
+    --enable-decoder=vp8
+    --enable-decoder=vp9
+    --enable-decoder=mpeg4
+    --enable-decoder=h263
+    --enable-decoder=mpeg1video
+    --enable-decoder=mpeg2video
+    --enable-decoder=msmpeg4v1
+    --enable-decoder=msmpeg4v2
+    --enable-decoder=msmpeg4v3
+    --enable-decoder=wmv1
+    --enable-decoder=wmv2
+    --enable-decoder=wmv3
+    --enable-decoder=vc1
+    --enable-decoder=flv
+    --enable-decoder=vp6
+    --enable-decoder=vp6a
+    --enable-decoder=vp6f
+    --enable-decoder=theora
+    --enable-decoder=prores
+    --enable-decoder=mjpeg
+    --enable-decoder=png
+    --enable-decoder=apng
+    --enable-decoder=gif
+    --enable-decoder=webp
+    --enable-decoder=webp_anim
+    --enable-decoder=bmp
+    --enable-decoder=tiff
+    --enable-decoder=aac
+    --enable-decoder=aac_latm
+    --enable-decoder=opus
+    --enable-decoder=vorbis
+    --enable-decoder=mp3
+    --enable-decoder=mp3float
+    --enable-decoder=mp2
+    --enable-decoder=mp2float
+    --enable-decoder=flac
+    --enable-decoder=alac
+    --enable-decoder=ac3
+    --enable-decoder=eac3
+    --enable-decoder=dca
+    --enable-decoder=truehd
+    --enable-decoder=mlp
+    --enable-decoder=wmav1
+    --enable-decoder=wmav2
+    --enable-decoder=wmapro
+    --enable-decoder=wmalossless
+    --enable-decoder=ape
+    --enable-decoder=wavpack
+    --enable-decoder=amrnb
+    --enable-decoder=amrwb
+    --enable-decoder=nellymoser
+    --enable-decoder=speex
+    --enable-decoder=adpcm_ms
+    --enable-decoder=adpcm_ima_wav
+    --enable-decoder=adpcm_ima_qt
+    --enable-decoder=adpcm_swf
+    --enable-decoder=pcm_u8
+    --enable-decoder=pcm_s8
+    --enable-decoder=pcm_s16le
+    --enable-decoder=pcm_s16be
+    --enable-decoder=pcm_s24le
+    --enable-decoder=pcm_s24be
+    --enable-decoder=pcm_s32le
+    --enable-decoder=pcm_s32be
+    --enable-decoder=pcm_f32le
+    --enable-decoder=pcm_f32be
+    --enable-decoder=pcm_f64le
+    --enable-decoder=pcm_f64be
+    --enable-decoder=pcm_alaw
+    --enable-decoder=pcm_mulaw
+    --enable-decoder=pcm_bluray
+    --enable-decoder=pcm_dvd
+    --enable-decoder=srt
+    --enable-decoder=subrip
+    --enable-decoder=webvtt
+    --enable-decoder=movtext
+    --enable-decoder=ass
+    --enable-decoder=ssa
+    --enable-decoder=text
+    --enable-demuxer=mov
+    --enable-demuxer=matroska
+    --enable-demuxer=mpegts
+    --enable-demuxer=hls
+    --enable-demuxer=mpegps
+    --enable-demuxer=mpegvideo
+    --enable-demuxer=avi
+    --enable-demuxer=asf
+    --enable-demuxer=flv
+    --enable-demuxer=ogg
+    --enable-demuxer=mp3
+    --enable-demuxer=aac
+    --enable-demuxer=ac3
+    --enable-demuxer=eac3
+    --enable-demuxer=dts
+    --enable-demuxer=flac
+    --enable-demuxer=wav
+    --enable-demuxer=w64
+    --enable-demuxer=aiff
+    --enable-demuxer=caf
+    --enable-demuxer=ape
+    --enable-demuxer=wv
+    --enable-demuxer=amr
+    --enable-demuxer=gif
+    --enable-demuxer=apng
+    --enable-demuxer=image2
+    --enable-demuxer=image2pipe
+    --enable-demuxer=image_jpeg_pipe
+    --enable-demuxer=image_png_pipe
+    --enable-demuxer=image_webp_pipe
+    --enable-demuxer=webp_anim
+    --enable-demuxer=image_bmp_pipe
+    --enable-demuxer=image_tiff_pipe
+    --enable-demuxer=image_gif_pipe
+    --enable-demuxer=srt
+    --enable-demuxer=webvtt
+    --enable-demuxer=ass
+    --enable-demuxer=ffmetadata
+    --enable-demuxer=concat
+    --enable-muxer=mp4
+    --enable-muxer=mov
+    --enable-muxer=ipod
+    --enable-muxer=matroska
+    --enable-muxer=matroska_audio
+    --enable-muxer=webm
+    --enable-muxer=mpegts
+    --enable-muxer=ogg
+    --enable-muxer=oga
+    --enable-muxer=opus
+    --enable-muxer=mp3
+    --enable-muxer=flac
+    --enable-muxer=wav
+    --enable-muxer=adts
+    --enable-muxer=gif
+    --enable-muxer=webp
+    --enable-muxer=image2
+    --enable-muxer=srt
+    --enable-muxer=webvtt
+    --enable-muxer=ass
+    --enable-muxer=ffmetadata
+    --enable-muxer=null
+    --enable-parser=h264
+    --enable-parser=hevc
+    --enable-parser=vp8
+    --enable-parser=vp9
+    --enable-parser=av1
+    --enable-parser=mpeg4video
+    --enable-parser=mpegvideo
+    --enable-parser=h263
+    --enable-parser=vc1
+    --enable-parser=aac
+    --enable-parser=aac_latm
+    --enable-parser=ac3
+    --enable-parser=dca
+    --enable-parser=mlp
+    --enable-parser=mpegaudio
+    --enable-parser=opus
+    --enable-parser=vorbis
+    --enable-parser=flac
+    --enable-parser=amr
+    --enable-parser=mjpeg
+    --enable-parser=png
+    --enable-parser=webp
+    --enable-parser=bmp
+    --enable-parser=gif
+    --enable-bsf=aac_adtstoasc
+    --enable-bsf=h264_mp4toannexb
+    --enable-bsf=hevc_mp4toannexb
+    --enable-bsf=h264_metadata
+    --enable-bsf=hevc_metadata
+    --enable-bsf=extract_extradata
+    --enable-bsf=dump_extradata
+    --enable-bsf=remove_extradata
+    --enable-bsf=mpeg4_unpack_bframes
+    --enable-bsf=vp9_superframe
+    --enable-bsf=vp9_superframe_split
+    --enable-bsf=av1_frame_merge
+    --enable-bsf=av1_frame_split
+    --enable-bsf=mjpeg2jpeg
+    --enable-bsf=mov2textsub
+    --enable-bsf=text2movsub
+    --enable-bsf=pcm_rechunk
+    --enable-bsf=setts
+    --enable-bsf=null
+    --enable-filter=scale
+    --enable-filter=format
+    --enable-filter=fps
+    --enable-filter=null
+    --enable-filter=trim
+    --enable-filter=crop
+    --enable-filter=transpose
+    --enable-filter=hflip
+    --enable-filter=vflip
+    --enable-filter=rotate
+    --enable-filter=aformat
+    --enable-filter=aresample
+    --enable-filter=anull
+    --enable-filter=atrim
+    --enable-filter=split
+    --enable-filter=palettegen
+    --enable-filter=paletteuse
+    --enable-filter=lut
+    --enable-filter=negate
+    --enable-filter=premultiply
+    --enable-filter=xstack
+    --enable-protocol=file
+    --enable-protocol=pipe
+    --enable-protocol=fd
+    --enable-protocol=crypto
+    --enable-protocol=data
+    --enable-encoder=hevc_mediacodec
+    --extra-cflags=-I$PREFIX/include -ffile-prefix-map=$BUILD=. -ffile-prefix-map=$PREFIX=.
+    --extra-ldflags=-L$PREFIX/lib -Wl,-z,max-page-size=16384 -Wl,--build-id=none
+    --extra-ldexeflags=@$BUILD/ffmpeg-origin.txt
+
+    License of this build, as FFmpeg says it: LGPL version 2.1 or later
+
+Files:
+
+arm64-v8a (54733360 bytes; the Python modules libpy-*.so together)
+    sha256 of all, in the order of their names: 292e05be5780271bd33077d54cee447d681235037b8828ecb744359dd64f735d
+       9057680  libavcodec.so
+        290016  libavfilter.so
+       1160336  libavformat.so
+        713096  libavutil.so
+       4547000  libcrypto_python.so
+        392312  libffmpeg.so
+        185088  libffprobe.so
+      15039984  libpyapp.so
+        946816  libpycrypto.so
+       7987656  libpystd.so
+       5915176  libpython3.14.so
+       1083848  libqjs.so
+        965640  libssl_python.so
+        101440  libswresample.so
+       1220504  libswscale.so
+          7952  libytdlp.so
+       5118816  libpy-*.so
+
+x86_64 (59521008 bytes; the Python modules libpy-*.so together)
+    sha256 of all, in the order of their names: 69fa0aad35a6233ecaf6488697b765bc02b83c3f42e6652259d8189c607310e7
+      12890296  libavcodec.so
+        333968  libavfilter.so
+       1223256  libavformat.so
+        857352  libavutil.so
+       4643072  libcrypto_python.so
+        415944  libffmpeg.so
+        194544  libffprobe.so
+      15039888  libpyapp.so
+        975064  libpycrypto.so
+       7987128  libpystd.so
+       5802864  libpython3.14.so
+       1156304  libqjs.so
+       1013232  libssl_python.so
+        144000  libswresample.so
+       1683208  libswscale.so
+          8200  libytdlp.so
+       5152688  libpy-*.so

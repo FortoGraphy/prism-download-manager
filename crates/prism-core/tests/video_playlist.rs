@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use prism_core::events::CoreEvent;
 use prism_core::manager::{Core, CoreOptions, ONE_AT_A_TIME_QUEUE, VideoDecision};
+use prism_core::model::Status;
 use serde_json::json;
 
 const PLAYLIST: &str = "https://www.youtube.com/playlist?list=PLtest";
@@ -102,6 +103,37 @@ async fn playlists_get_their_own_folder_when_asked() {
         )
         .unwrap();
     assert_eq!(single[0].save_dir, tmp.path().join("dl"));
+}
+
+/// A whole channel at once: every video has its own name, and the list doesn't wait for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_very_long_playlist_is_added_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let add = |many: usize| {
+        let one = |n: usize| json!({"url": A, "title": "The same", "index": n + 1});
+        let began = std::time::Instant::now();
+        let all = (0..many).map(one).collect();
+        let items = core.confirm_video(decision(all, json!({}))).unwrap();
+        println!("{many} videos: {:?}", began.elapsed());
+        items
+    };
+    let mut all = names(&add(20));
+    all.extend(names(&add(20)));
+    let different: std::collections::HashSet<_> = all.iter().collect();
+    assert_eq!(different.len(), 40, "{all:?}");
+    let one = |n: usize| {
+        let url = format!("https://www.youtube.com/watch?v={n:011}");
+        json!({"url": url, "title": "The same", "index": n + 1})
+    };
+    for many in [1000, 4000] {
+        let began = std::time::Instant::now();
+        let all = (0..many).map(one).collect();
+        let items = core.confirm_video(decision(all, json!({}))).unwrap();
+        println!("{many} videos: {:?}", began.elapsed());
+        assert_eq!(items.len(), many);
+    }
+    core.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -343,6 +375,111 @@ async fn the_quality_list_is_for_the_container_set_in_settings() {
     );
 }
 
+/// A post with several videos is one address: every video in it becomes a download, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_video_of_a_post_is_downloaded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_with_fake_tools(tmp.path(), "youtube_bbb.json").await;
+    let page = "https://www.instagram.com/p/BQ0eAlwhDrw/";
+    let video = |n: usize| {
+        json!({
+            "id": format!("v{n}"), "title": "Video by instagram", "webpage_url": page,
+            "extractor": "Instagram", "duration": 5.0,
+            // Nothing listens there: this is about the list, not about the files.
+            "formats": [{
+                "format_id": "0", "url": format!("http://127.0.0.1:9/{n}.mp4"), "ext": "mp4",
+                "protocol": "http", "vcodec": "avc1.64001e", "acodec": "mp4a.40.2",
+                "width": 640, "height": 640,
+            }],
+        })
+    };
+    let post = json!({
+        "_type": "playlist", "id": "BQ0eAlwhDrw", "title": "Post by instagram",
+        "webpage_url": page, "entries": [video(1), video(2), video(3)],
+    });
+    std::fs::write(tmp.path().join("bin/probe.json"), post.to_string()).unwrap();
+    // Another video without a name has "Video.mp4".
+    std::fs::create_dir_all(tmp.path().join("dl")).unwrap();
+    std::fs::write(tmp.path().join("dl/Video.mp4"), b"another").unwrap();
+    let id = "11111111-2222-4333-8444-555555555555";
+    core.confirm_video(VideoDecision {
+        item_id: Some(id.into()),
+        page_url: page.into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let list = || core.bootstrap().items;
+    let until = async |what: &str, ok: &dyn Fn() -> bool| {
+        for _ in 0..600 {
+            if ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("{what}");
+    };
+    until("the other videos didn't come", &|| list().len() == 3).await;
+    let first = list().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!(first.url, page);
+    let mut pages: Vec<String> = list()
+        .iter()
+        .map(|i| {
+            i.request.as_ref().unwrap()["pageUrl"]
+                .as_str()
+                .unwrap()
+                .into()
+        })
+        .collect();
+    pages.sort();
+    assert_eq!(
+        pages,
+        [1, 2, 3].map(|n| prism_video::post::address(page, n))
+    );
+    // Each has the same name and number in the list and on the disk.
+    let named = |i: &prism_core::model::DownloadItem| {
+        let title = i.media.as_ref().unwrap().title.clone().unwrap_or_default();
+        (title, i.file_name.clone())
+    };
+    until("the first one has no name", &|| {
+        list()
+            .iter()
+            .all(|i| i.media.as_ref().unwrap().title.is_some())
+    })
+    .await;
+    let mut names: Vec<_> = list().iter().map(named).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [1, 2, 3].map(|n| {
+            let name = format!("Video by instagram ({n})");
+            (name.clone(), format!("{name}.mp4"))
+        })
+    );
+    // The page was read once for all of them.
+    let asked = || std::fs::read_to_string(tmp.path().join("bin/args.txt")).unwrap_or_default();
+    let read = |args: &String| args.lines().filter(|l| l.contains("-J")).count();
+    until("they didn't start", &|| {
+        list().iter().all(|i| i.status != Status::Connecting)
+    })
+    .await;
+    assert_eq!(read(&asked()), 1, "{}", asked());
+    // None of them was turned away as a playlist, and a second try doesn't add them again.
+    for i in list() {
+        let error = i.error.clone().unwrap_or_default();
+        assert!(!error.contains("playlist"), "{error}");
+    }
+    core.pause_items(&[id.to_string()]);
+    until("it didn't stop", &|| {
+        list()
+            .iter()
+            .any(|i| i.id == id && i.status == Status::Paused)
+    })
+    .await;
+    core.start_items(&[id.to_string()]);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(list().len(), 3);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_playlist_video_without_a_title_is_named_once_its_page_is_read() {
     let tmp = tempfile::tempdir().unwrap();
@@ -383,6 +520,55 @@ async fn a_playlist_video_without_a_title_is_named_once_its_page_is_read() {
     );
     assert_eq!(media.playlist_index, Some(3));
     core.pause_items(&[id]);
+}
+
+/// On a phone a video waits for the connection like any download, also while its page is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_video_waits_for_the_connection() {
+    use prism_core::manager::{HoldReason, Network};
+    use prism_core::model::Status;
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_with_fake_tools(tmp.path(), "youtube_bbb.json").await;
+    let asked = || {
+        let args = std::fs::read_to_string(tmp.path().join("bin/args.txt"));
+        args.unwrap_or_default().lines().count()
+    };
+    let until = async |what: &str, ok: &dyn Fn() -> bool| {
+        let begun = std::time::Instant::now();
+        while !ok() {
+            assert!(begun.elapsed() < Duration::from_secs(20), "{what}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        begun.elapsed()
+    };
+    let id = core
+        .confirm_video(decision(
+            json!([{"url": BBB, "title": "Bunny", "index": 1}]),
+            json!({"mode": {"type": "now"}}),
+        ))
+        .unwrap()[0]
+        .id
+        .clone();
+    until("yt-dlp didn't start", &|| asked() == 1).await;
+    let network = |online| Network {
+        online,
+        metered: false,
+    };
+    core.set_network(network(false));
+    let rests = |status| {
+        let d = core.item_details(&id).unwrap();
+        d.progress.is_none() && d.item.status == status
+    };
+    let took = until("still running", &|| rests(Status::Queued)).await;
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    assert_eq!(core.holds()[&id].reason, HoldReason::Offline);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(asked(), 1, "nothing runs");
+    core.set_network(network(true));
+    until("didn't go on", &|| asked() == 2).await;
+    core.pause_items(std::slice::from_ref(&id));
+    until("not paused", &|| rests(Status::Paused)).await;
+    core.shutdown().await;
 }
 
 const BBB: &str = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
@@ -617,5 +803,166 @@ async fn the_name_template_gets_the_pages_fields_when_the_download_starts() {
     let all = std::fs::read_to_string(&args_file).unwrap_or_default();
     assert!(!all.contains("Blender - Bunny"), "{all}");
     assert_eq!(core.item(&ids[1]).unwrap().file_name, "Bunny, my way.mp4");
+    core.shutdown().await;
+}
+
+/// While a resumed video reads its page again and asks the server, it is as far as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resumed_video_does_not_go_back_to_zero() {
+    use prism_core::model::Status;
+    use prism_testserver::{ServerConfig, TestServer};
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_with_fake_tools(tmp.path(), "generic_direct.json").await;
+    let bin = tmp.path().join("bin");
+    let probe = std::fs::read_to_string(bin.join("probe.json")).unwrap();
+    let mut probe: serde_json::Value = serde_json::from_str(&probe).unwrap();
+    let url = json!(server.url("/file/v.mp4?size=8000000&seed=8&throttle=150000&ttfb_ms=300"));
+    probe["url"] = url.clone();
+    probe["formats"][0]["url"] = url;
+    std::fs::write(bin.join("probe.json"), probe.to_string()).unwrap();
+    let id = core
+        .confirm_video(decision(
+            json!([{"url": "https://site.example/watch", "title": "Bunny", "index": 1}]),
+            json!({"mode": {"type": "now"}, "choice": null}),
+        ))
+        .unwrap()[0]
+        .id
+        .clone();
+    let ids = std::slice::from_ref(&id);
+    let item = || core.item(&id).unwrap();
+    let wait = Duration::from_millis(20);
+    let begun = std::time::Instant::now();
+    let until = async |what: &str, ok: &dyn Fn() -> bool| {
+        while !ok() {
+            assert!(begun.elapsed() < Duration::from_secs(60), "{what}");
+            tokio::time::sleep(wait).await;
+        }
+    };
+    until("nothing downloaded", &|| item().downloaded > 2_000_000).await;
+    core.pause_items(ids);
+    until("not paused", &|| item().status == Status::Paused).await;
+    let had = item().downloaded;
+    // Paused again before anything new came.
+    core.start_items(ids);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        (item().status, item().downloaded),
+        (Status::Connecting, had)
+    );
+    core.pause_items(ids);
+    until("not paused", &|| item().status == Status::Paused).await;
+    assert_eq!(item().downloaded, had);
+    core.start_items(ids);
+    let least = std::cell::Cell::new(u64::MAX);
+    until("nothing more came", &|| {
+        let done = core.item_details(&id).unwrap().progress;
+        least.set(least.get().min(done.map_or(u64::MAX, |p| p.downloaded)));
+        item().downloaded > had + 500_000
+    })
+    .await;
+    assert!(least.get() >= had, "{} after {had}", least.get());
+    core.pause_items(ids);
+    core.shutdown().await;
+}
+
+/// An ffmpeg that fails, but only once the file `go` is next to it.
+fn failing_ffmpeg(dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let exe = dir.join("ffmpeg.cmd");
+        std::fs::write(
+            &exe,
+            "@echo off\r\n:wait\r\nif exist \"%~dp0go\" exit /b 1\r\n\
+             ping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
+        )
+        .unwrap();
+        exe
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = dir.join("ffmpeg-fails");
+        std::fs::write(
+            &exe,
+            "#!/bin/sh\nwhile [ ! -e \"$(dirname \"$0\")/go\" ]; do sleep 1; done\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+}
+
+/// Putting a video together goes on without a connection. When it fails, yt-dlp would download
+/// the video all over: not over mobile data that isn't allowed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_video_that_cannot_be_put_together_keeps_to_the_rules() {
+    use prism_core::manager::{HoldReason, Network};
+    use prism_core::model::Status;
+    use prism_testserver::{ServerConfig, TestServer};
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_with_fake_tools(tmp.path(), "generic_direct.json").await;
+    let bin = tmp.path().join("bin");
+    let probe = std::fs::read_to_string(bin.join("probe.json")).unwrap();
+    let mut probe: serde_json::Value = serde_json::from_str(&probe).unwrap();
+    let url = json!(server.url("/file/v.mp4?size=300000&seed=8"));
+    probe["url"] = url.clone();
+    probe["formats"][0]["url"] = url;
+    std::fs::write(bin.join("probe.json"), probe.to_string()).unwrap();
+    core.update_settings(&json!({"video": {"ffmpegPath": failing_ffmpeg(&bin)}}))
+        .unwrap();
+    let network = |metered| Network {
+        online: true,
+        metered,
+    };
+    core.set_metered_allowed(false);
+    core.set_network(network(false));
+    let asked = || {
+        let args = std::fs::read_to_string(bin.join("args.txt"));
+        args.unwrap_or_default().lines().count()
+    };
+    let until = async |what: &str, ok: &dyn Fn() -> bool| {
+        let begun = std::time::Instant::now();
+        while !ok() {
+            assert!(begun.elapsed() < Duration::from_secs(30), "{what}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let id = core
+        .confirm_video(decision(
+            json!([{"url": "https://site.example/watch", "title": "Bunny", "index": 1}]),
+            json!({"mode": {"type": "now"}, "choice": null}),
+        ))
+        .unwrap()[0]
+        .id
+        .clone();
+    let details = || core.item_details(&id).unwrap();
+    until("not put together", &|| {
+        let progress = details().progress;
+        progress.is_some_and(|p| p.status == Status::Processing)
+    })
+    .await;
+    // All of it is here: no share of it, and nothing of "connecting".
+    let p = details().progress.unwrap();
+    assert_eq!((p.downloaded, p.size, p.speed), (300_000, Some(300_000), 0));
+    core.set_network(network(true));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(details().progress.is_some(), "it needs no connection");
+    assert_eq!(asked(), 1, "for the page");
+    std::fs::write(bin.join("go"), b"").unwrap();
+    until("still running", &|| {
+        let d = details();
+        d.progress.is_none() && d.item.status == Status::Queued
+    })
+    .await;
+    assert_eq!(core.holds()[&id].reason, HoldReason::Wifi);
+    assert_eq!(asked(), 1, "yt-dlp downloads over mobile data");
+    // On Wi-Fi it asks for the page again, finds what it has, and then does its best.
+    server.reset_stats();
+    core.set_network(network(false));
+    until("yt-dlp was not asked", &|| asked() >= 3).await;
+    assert_eq!(server.stats().total_requests(), 0, "downloaded again");
+    core.pause_items(std::slice::from_ref(&id));
     core.shutdown().await;
 }

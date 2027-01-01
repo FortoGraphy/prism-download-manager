@@ -8,8 +8,36 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub(crate) fn build(id: &Identity) -> anyhow::Result<reqwest::Client> {
+    anybody(id, builder())
+}
+
+/// The one for sending to `dev`. A device known by its certificate: nothing goes to anybody else
+/// at its address.
+pub(crate) fn to(id: &Identity, dev: &Device) -> anyhow::Result<reqwest::Client> {
+    to_with(id, dev, builder())
+}
+
+/// The same with a new connection for every request: after a break of the network the ones it
+/// already had may be dead too, and nobody says so.
+pub(crate) fn to_anew(id: &Identity, dev: &Device) -> anyhow::Result<reqwest::Client> {
+    to_with(id, dev, builder().pool_max_idle_per_host(0))
+}
+
+fn to_with(
+    id: &Identity,
+    dev: &Device,
+    with: reqwest::ClientBuilder,
+) -> anyhow::Result<reqwest::Client> {
+    if dev.https && dev.verified {
+        pinned(id, &dev.fingerprint, with)
+    } else {
+        anybody(id, with)
+    }
+}
+
+fn anybody(id: &Identity, with: reqwest::ClientBuilder) -> anyhow::Result<reqwest::Client> {
     let identity = reqwest::Identity::from_pem(id.pem_bundle().as_bytes())?;
-    Ok(builder()
+    Ok(with
         // Every device has its own self-signed certificate; who it is is checked by fingerprint.
         .danger_accept_invalid_certs(true)
         .identity(identity)
@@ -25,13 +53,22 @@ fn builder() -> reqwest::ClientBuilder {
         .connect_timeout(Duration::from_secs(4))
         .pool_idle_timeout(Duration::from_secs(20))
         .tcp_nodelay(true)
+        // The network is gone and nobody says so: without this an answer would be waited for
+        // forever.
+        .tcp_keepalive(Duration::from_secs(15))
+        .tcp_keepalive_interval(Duration::from_secs(5))
+        .tcp_keepalive_retries(4)
         .user_agent(concat!("Prism/", env!("CARGO_PKG_VERSION")))
 }
 
 /// A client that talks to one device only, the one with this fingerprint: anybody else's
 /// connection ends before a single byte of a request (texts and file names travel in the first
 /// one, GHSA-65fm-7m56-7r96).
-pub(crate) fn pinned(id: &Identity, fingerprint: &str) -> anyhow::Result<reqwest::Client> {
+fn pinned(
+    id: &Identity,
+    fingerprint: &str,
+    with: reqwest::ClientBuilder,
+) -> anyhow::Result<reqwest::Client> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cert = rustls::pki_types::CertificateDer::from(id.cert_der.clone());
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(id.key_der.clone().into());
@@ -43,11 +80,11 @@ pub(crate) fn pinned(id: &Identity, fingerprint: &str) -> anyhow::Result<reqwest
             provider,
         }))
         .with_client_auth_cert(vec![cert], key)?;
-    Ok(builder().tls_backend_preconfigured(tls).build()?)
+    Ok(with.tls_backend_preconfigured(tls).build()?)
 }
 
 /// What [`OnlyThis`] says about another certificate, and the code the app shows for it.
-const IDENTITY_CHANGED: &str = "identityChanged";
+pub(crate) const IDENTITY_CHANGED: &str = "identityChanged";
 
 /// Accepts the one certificate with this fingerprint, proven by its key.
 #[derive(Debug)]
@@ -141,6 +178,20 @@ fn server_fingerprint(r: &reqwest::Response) -> Option<String> {
         .map(fingerprint)
 }
 
+/// Whether the device is there but nobody listens on its port.
+pub(crate) fn refused(e: &reqwest::Error) -> bool {
+    let mut next: Option<&dyn std::error::Error> = Some(e);
+    while let Some(e) = next {
+        if let Some(e) = e.downcast_ref::<std::io::Error>()
+            && e.kind() == std::io::ErrorKind::ConnectionRefused
+        {
+            return true;
+        }
+        next = e.source();
+    }
+    false
+}
+
 /// A code for what went wrong on the way.
 pub(crate) fn net_error(e: &reqwest::Error) -> String {
     if another_device(e) {
@@ -152,6 +203,27 @@ pub(crate) fn net_error(e: &reqwest::Error) -> String {
     } else {
         "connectionLost".into()
     }
+}
+
+/// A device's answer, read no further than `limit`: a hostile one never ends.
+async fn answer<T: serde::de::DeserializeOwned>(
+    mut r: reqwest::Response,
+    limit: usize,
+) -> Option<T> {
+    let mut got = Vec::new();
+    while let Some(chunk) = r.chunk().await.ok()? {
+        if got.len() + chunk.len() > limit {
+            return None;
+        }
+        got.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&got).ok()
+}
+
+/// What a device says about an answer that isn't a yes.
+pub(crate) async fn message(r: reqwest::Response) -> Option<String> {
+    let said: serde_json::Value = answer(r, 4096).await?;
+    Some(said.get("message")?.as_str()?.to_string())
 }
 
 /// Introduces us to a device and learns who it is (and, over HTTPS, its proven fingerprint).
@@ -173,10 +245,7 @@ pub(crate) async fn register(
         return Err("notCompatible".into());
     }
     let fp = server_fingerprint(&r);
-    let info = r
-        .json::<DeviceInfo>()
-        .await
-        .map_err(|_| "notCompatible".to_string())?;
+    let info = answer(r, INTRODUCTION_MAX).await.ok_or("notCompatible")?;
     Ok((info, fp))
 }
 
@@ -199,7 +268,7 @@ pub(crate) async fn probe(
         return None;
     }
     let fp = server_fingerprint(&r);
-    Some((r.json::<DeviceInfo>().await.ok()?, fp))
+    Some((answer(r, INTRODUCTION_MAX).await?, fp))
 }
 
 pub(crate) enum Prepared {
@@ -240,9 +309,10 @@ pub(crate) async fn prepare(
         return Prepared::Failed(IDENTITY_CHANGED.into());
     }
     match r.status().as_u16() {
-        200 => match r.json::<PrepareUploadResponse>().await {
-            Ok(p) => Prepared::Accepted(p),
-            Err(_) => Prepared::Failed("notCompatible".into()),
+        // An id and a token for each file.
+        200 => match answer(r, INTRODUCTION_MAX + 1024 * req.files.len()).await {
+            Some(p) => Prepared::Accepted(p),
+            None => Prepared::Failed("notCompatible".into()),
         },
         204 => Prepared::Finished,
         401 => Prepared::PinRequired,
@@ -254,14 +324,20 @@ pub(crate) async fn prepare(
 }
 
 /// Tells the device the session is over (no session yet: the question we asked is withdrawn).
+/// `unsent`: nobody cancelled, the files left just can't be sent. Only another Prism knows the
+/// difference.
 pub(crate) async fn cancel(
     client: &reqwest::Client,
     dev: &Device,
     session: Option<&str>,
+    unsent: bool,
 ) -> Result<(), String> {
     let mut b = client.post(url(dev, &format!("{API}/cancel")));
     if let Some(s) = session {
         b = b.query(&[("sessionId", s)]);
+    }
+    if unsent {
+        b = b.query(&[("unsent", "true")]);
     }
     b.timeout(Duration::from_secs(3))
         .send()

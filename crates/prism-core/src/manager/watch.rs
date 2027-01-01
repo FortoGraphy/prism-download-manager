@@ -16,6 +16,7 @@ const MAX_SIZE: u64 = 32 << 20;
 impl Core {
     pub(super) fn start_torrent_watch(&self) {
         let weak = Arc::downgrade(&self.0);
+        let wake = self.0.wake.clone();
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(EVERY).await;
@@ -25,6 +26,9 @@ impl Core {
                 let core = Core(inner);
                 let folder = core.settings().connection.torrent_watch;
                 if folder.trim().is_empty() {
+                    drop(core);
+                    // Until the settings change.
+                    wake.watch.notified().await;
                     continue;
                 }
                 let taken = tokio::task::spawn_blocking(move || {
@@ -122,7 +126,13 @@ mod tests {
         old(&p("film.torrent"), b"d4:infod4:name1:aee");
         old(&p("page.torrent"), b"<html>sign in</html>");
         old(&p("notes.txt"), b"d4:infoe");
-        std::fs::write(p("fresh.torrent"), b"d4:infod4:name1:bee").unwrap();
+        // Written right now, however long the test takes.
+        old(&p("fresh.torrent"), b"d4:infod4:name1:bee");
+        let fresh = std::fs::File::options()
+            .write(true)
+            .open(p("fresh.torrent"));
+        let soon = SystemTime::now() + Duration::from_secs(600);
+        fresh.unwrap().set_modified(soon).unwrap();
 
         let got = take_new_torrents(dir.path());
         assert_eq!(got.len(), 1);

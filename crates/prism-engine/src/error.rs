@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+/// How many more times a site with an invalid certificate is asked. Not none: Windows fetches a
+/// root it doesn't know yet on demand, and a server can have several machines.
+const CERTIFICATE_RETRIES: u32 = 2;
+
 /// Every error the engine reports. Cloneable and serializable so it can be stored and forwarded
 /// to the UI; [`EngineError::user_message`] gives a human-readable sentence.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
@@ -44,7 +48,7 @@ pub enum EngineError {
     /// An operation needed byte ranges, but the server does not support them.
     #[error("the server does not support resuming (byte ranges)")]
     RangeNotSupported,
-    /// The server requires (different) credentials.
+    /// The server requires (different) credentials. Not the proxy: that is `Http` with status 407.
     #[error("authentication required")]
     AuthRequired,
     /// The (signed/temporary) download link is no longer valid; refresh the address.
@@ -145,11 +149,33 @@ impl EngineError {
         }
     }
 
+    /// The site's certificate isn't valid, so nobody can say whose answer it would be. Trying
+    /// again hardly ever helps.
+    pub fn is_certificate(&self) -> bool {
+        // How rustls words it, whatever carries it (HTTP, a proxy, FTP).
+        matches!(self, EngineError::Network { message } | EngineError::Ftp { message }
+            if message.contains("invalid peer certificate"))
+    }
+
+    /// How many times to try again after this error, before the site has given anything, when
+    /// `max` is right for a temporary one. A download that already runs keeps to `max`: there a
+    /// wrong certificate is most likely a Wi-Fi that wants its user to sign in first.
+    pub(crate) fn first_retries(&self, max: u32) -> u32 {
+        if self.is_certificate() {
+            max.min(CERTIFICATE_RETRIES)
+        } else {
+            max
+        }
+    }
+
     /// A short sentence suitable for showing to end users.
     pub fn user_message(&self) -> String {
         match self {
             EngineError::Http { status: 401 } | EngineError::AuthRequired => {
                 "The server requires a user name and password (or the given ones were rejected).".into()
+            }
+            EngineError::Http { status: 407 } => {
+                "Your proxy requires a user name and password, or the given ones were rejected (HTTP 407).".into()
             }
             EngineError::Http { status: 403 } => "Access to the file was denied by the server (HTTP 403).".into(),
             EngineError::Http { status: 404 } => "The file was not found on the server (HTTP 404).".into(),
@@ -271,6 +297,23 @@ mod tests {
             }
             .is_transient()
         );
+    }
+
+    #[test]
+    fn a_wrong_certificate_is_tried_again_only_a_little() {
+        let rustls = rustls::Error::from(rustls::CertificateError::Expired);
+        for e in [
+            EngineError::network(format!("client error (Connect): {rustls}")),
+            EngineError::Ftp {
+                message: format!("TLS: {rustls}"),
+            },
+        ] {
+            assert!(e.is_certificate(), "{e}");
+            assert_eq!((e.first_retries(20), e.first_retries(1)), (2, 1));
+        }
+        let other = EngineError::network("connection reset");
+        assert!(!other.is_certificate());
+        assert_eq!(other.first_retries(20), 20);
     }
 
     #[test]

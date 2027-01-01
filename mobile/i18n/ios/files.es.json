@@ -1,0 +1,15 @@
+{
+  "Move": "Mover",
+  "Save in Photos": "Guardar en Fotos",
+  "Folders": "Carpetas",
+  "All files": "Todos los archivos",
+  "Show all files ({count})": "Mostrar todos los archivos ({count})",
+  "Prism takes {size} · {free} free": "Prism ocupa {size} · {free} libres",
+  "Create GIF": "Crear GIF",
+  "Start of the part": "Inicio de la parte",
+  "End of the part": "Fin de la parte",
+  "{from} – {to} · {length}": "{from} – {to} · {length}",
+  "A GIF is a minute at most": "Un GIF dura un minuto como máximo",
+  "Making a GIF": "Creando un GIF",
+  "From the first 10 seconds": "De los primeros 10 segundos"
+}

@@ -3,7 +3,9 @@ mod common;
 use common::{fixture, video};
 use prism_video::choices::{AudioCodec, VideoCodec, compute_choices, human_size};
 use prism_video::model::parse_probe_json;
-use prism_video::{AudioFormat, ChoiceKind, Container, FormatKind, Probe};
+use prism_video::{
+    AudioFormat, ChoiceKind, Container, FormatKind, Probe, VideoInfo, VideoOptions, VideoService,
+};
 
 #[test]
 fn parses_real_youtube_fixture() {
@@ -303,6 +305,36 @@ fn flat_playlist_fixture() {
     assert!(p.entries[0].thumbnail.as_deref().unwrap().contains("hq720"));
 }
 
+/// A channel answers with three lists: its videos, its streams and its shorts.
+#[test]
+fn a_channel_is_what_is_in_its_lists() {
+    let entry = |id: &str| {
+        format!(
+            r#"{{"_type": "url", "id": "{id}", "url": "https://www.youtube.com/watch?v={id}", "title": "{id}"}}"#
+        )
+    };
+    let list = |name: &str, entries: &[String]| {
+        format!(
+            r#"{{"_type": "playlist", "title": "{name}", "webpage_url": "https://www.youtube.com/@a/{name}", "entries": [{}]}}"#,
+            entries.join(",")
+        )
+    };
+    let json = list(
+        "channel",
+        &[
+            list("videos", &[entry("one"), entry("two")]),
+            list("shorts", &[entry("three")]),
+        ],
+    );
+    let Probe::Playlist(p) = parse_probe_json(&json).unwrap() else {
+        panic!("expected playlist")
+    };
+    let ids: Vec<_> = p.entries.iter().filter_map(|e| e.id.as_deref()).collect();
+    assert_eq!(ids, ["one", "two", "three"]);
+    assert_eq!(p.title.as_deref(), Some("channel"));
+    assert_eq!(p.entries[2].url, "https://www.youtube.com/watch?v=three");
+}
+
 #[test]
 fn tolerant_parsing() {
     let json = r#"{"id": 123, "title": null, "duration": "12.5", "formats": [
@@ -433,4 +465,44 @@ fn a_dubbed_videos_sound_can_be_picked() {
     // A language that isn't there any more changes nothing.
     keep_audio_language(&mut v.formats, "fr");
     assert_eq!(audio_languages(&v.formats).len(), 2);
+}
+
+/// YouTube names the sound for six speakers in one answer and not in the next (Big Buck Bunny:
+/// 30.8 MB offered, 10.3 MB downloaded). A phone offers the same sizes either way.
+#[test]
+fn a_phone_offers_the_size_it_downloads() {
+    let service = |phone| {
+        let options = VideoOptions {
+            phone,
+            ..Default::default()
+        };
+        VideoService::new(std::env::temp_dir().join("prism-choices-test"), options)
+    };
+    let with = video("youtube_bbb.json");
+    let mut without = with.clone();
+    without.formats.retain(|f| f.audio_channels != Some(6));
+    assert!(without.formats.len() < with.formats.len());
+    let sizes = |phone: bool, v: &VideoInfo| -> Vec<(String, Option<u64>)> {
+        (service(phone).choices(v, Container::Mp4).into_iter())
+            .map(|c| (c.id, c.est_size))
+            .collect()
+    };
+    assert_eq!(sizes(true, &with), sizes(true, &without));
+    let m4a = |phone| {
+        let all = service(phone).choices(&with, Container::Mp4);
+        all.into_iter().find(|c| c.id == "a-m4a").unwrap()
+    };
+    assert_eq!(m4a(true).audio_format_id.as_deref(), Some("140"));
+    assert_eq!(m4a(true).est_size, Some(10_271_496));
+    // A computer may well have six speakers.
+    assert_eq!(m4a(false).audio_format_id.as_deref(), Some("258"));
+    // Nothing but the sound for six: it stays.
+    let mut only = with.clone();
+    only.formats
+        .retain(|f| f.has_video() || f.audio_channels == Some(6));
+    let all = service(true).choices(&only, Container::Mp4);
+    assert!(
+        all.iter()
+            .any(|c| c.audio_format_id.as_deref() == Some("258"))
+    );
 }

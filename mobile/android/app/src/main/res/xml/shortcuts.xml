@@ -1,0 +1,12 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="add" android:enabled="true" android:icon="@drawable/ic_add_url" android:shortcutShortLabel="@string/shortcut_add">
+        <intent android:action="app.prism.mobile.SCREEN" android:targetPackage="app.prism.mobile" android:targetClass="app.prism.mobile.MainActivity">
+            <extra android:name="app.prism.mobile.SCREEN" android:value="add"/>
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="browser" android:enabled="true" android:icon="@drawable/ic_globe" android:shortcutShortLabel="@string/shortcut_browser">
+        <intent android:action="app.prism.mobile.SCREEN" android:targetPackage="app.prism.mobile" android:targetClass="app.prism.mobile.MainActivity">
+            <extra android:name="app.prism.mobile.SCREEN" android:value="browser"/>
+        </intent>
+    </shortcut>
+</shortcuts>

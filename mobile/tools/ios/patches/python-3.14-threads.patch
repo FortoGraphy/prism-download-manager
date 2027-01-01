@@ -1,0 +1,89 @@
+Prism: other threads get their turn while C code of Python works for long, and it can be stopped.
+
+PyErr_CheckSignals() is what such code calls every now and then, but it only does something in the
+main thread. Here yt-dlp reads pages of any site in many threads of one app: a page made for it
+keeps a regular expression busy for hours, with the lock that all other threads need.
+
+--- a/Include/pyerrors.h
++++ b/Include/pyerrors.h
+@@ -235,6 +235,9 @@
+ 
+ /* In signalmodule.c */
+ PyAPI_FUNC(int) PyErr_CheckSignals(void);
++/* Prism: PyErr_CheckSignals() calls it in every thread but the main one. It gives 0, or -1 with an
++   exception that ends what the thread is doing. */
++PyAPI_DATA(int) (*PrismPython_Check)(void);
+ PyAPI_FUNC(void) PyErr_SetInterrupt(void);
+ #if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= 0x030A0000
+ PyAPI_FUNC(int) PyErr_SetInterruptEx(int signum);
+--- a/Modules/_sre/sre_lib.h
++++ b/Modules/_sre/sre_lib.h
+@@ -605,11 +605,17 @@
+ 
+ #define _MAYBE_CHECK_SIGNALS                                       \
+     do {                                                           \
+-        if ((0 == (++sigcount & 0xfff)) && PyErr_CheckSignals()) { \
+-            RETURN_ERROR(SRE_ERROR_INTERRUPTED);                   \
++        if (++sigcount > 0xfff) {                                  \
++            sigcount = 0;                                          \
++            if (PyErr_CheckSignals()) {                            \
++                RETURN_ERROR(SRE_ERROR_INTERRUPTED);               \
++            }                                                      \
+         }                                                          \
+     } while (0)
+ 
++/* Prism: one step may go through megabytes of text, so the length counts too. */
++#define COUNT_LENGTH(n) (sigcount += (unsigned int)((n) >> 4))
++
+ #ifdef Py_DEBUG
+ # define MAYBE_CHECK_SIGNALS                                       \
+     do {                                                           \
+@@ -960,6 +966,7 @@
+             RETURN_ON_ERROR(ret);
+             DATA_LOOKUP_AT(SRE(match_context), ctx, ctx_pos);
+             ctx->count = ret;
++            COUNT_LENGTH(ret);
+             ptr += ctx->count;
+ 
+             /* when we arrive here, count contains the number of
+@@ -1067,6 +1074,7 @@
+                     RETURN_FAILURE;
+                 /* advance past minimum matches of repeat */
+                 ctx->count = ret;
++                COUNT_LENGTH(ret);
+                 ptr += ctx->count;
+             }
+ 
+@@ -1140,6 +1148,7 @@
+             RETURN_ON_ERROR(ret);
+             DATA_LOOKUP_AT(SRE(match_context), ctx, ctx_pos);
+             ctx->count = ret;
++            COUNT_LENGTH(ret);
+             ptr += ctx->count;
+ 
+             /* when we arrive here, count contains the number of
+--- a/Modules/signalmodule.c
++++ b/Modules/signalmodule.c
+@@ -1768,6 +1768,8 @@
+ 
+ 
+ /* Declared in pyerrors.h */
++int (*PrismPython_Check)(void) = NULL;
++
+ int
+ PyErr_CheckSignals(void)
+ {
+@@ -1789,7 +1791,12 @@
+ #endif
+ 
+     if (!_Py_ThreadCanHandleSignals(tstate->interp)) {
+-        return 0;
++        /* Prism: C code that works for long, like a search in a hostile text, would
++           keep all other threads waiting, and nothing could stop it. */
++        if (_Py_eval_breaker_bit_is_set(tstate, _PY_GIL_DROP_REQUEST_BIT)) {
++            PyEval_RestoreThread(PyEval_SaveThread());
++        }
++        return PrismPython_Check ? PrismPython_Check() : 0;
+     }
+ 
+     return _PyErr_CheckSignalsTstate(tstate);

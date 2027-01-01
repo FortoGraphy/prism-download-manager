@@ -15,10 +15,18 @@ pub const MULTICAST_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 167);
 pub const PROTOCOL_VERSION: &str = "2.1";
 /// Shown under the name on other devices.
 pub const DEVICE_MODEL: &str = "Prism";
-/// Version of Prism's own additions.
-pub const PRISM_EXTENSION: u32 = 1;
+/// Version of Prism's own additions. 1 (released up to 1.4.4): big files in parts. 2: a file whose
+/// connection broke is sent again ([`DeviceInfo::sends_again`]).
+pub const PRISM_EXTENSION: u32 = 2;
 
 pub const API: &str = "/api/localsend/v2";
+
+/// Files in one transfer, at most.
+pub const MAX_FILES: usize = 50_000;
+/// A longer text comes as a file.
+pub const MESSAGE_MAX: usize = 64 * 1024;
+/// What a device says about itself takes a few hundred bytes; more isn't read.
+pub const INTRODUCTION_MAX: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -102,6 +110,12 @@ impl DeviceInfo {
     pub fn wants_answer(&self) -> bool {
         self.announce.or(self.announcement).unwrap_or(false)
     }
+
+    /// Whether a file whose connection broke comes again. Other apps never do that, and the first
+    /// Prisms only with a part of a big file.
+    pub fn sends_again(&self) -> bool {
+        self.prism.as_ref().is_some_and(|p| p.version >= 2)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -141,18 +155,52 @@ impl FileDto {
 #[serde(rename_all = "camelCase")]
 pub struct PrepareUploadRequest {
     pub info: DeviceInfo,
+    #[serde(deserialize_with = "offered")]
     pub files: BTreeMap<String, FileDto>,
 }
 
+/// More files than anybody sends: a list of empty names takes ten times its length in memory.
+const OFFERED_MAX: usize = 2 * MAX_FILES;
+/// Real ids have 36 characters. They go to the screens with every question.
+const ID_MAX: usize = 512;
+
+fn offered<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, FileDto>, D::Error> {
+    struct Files;
+    impl<'de> serde::de::Visitor<'de> for Files {
+        type Value = BTreeMap<String, FileDto>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("files by their id")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut files = BTreeMap::new();
+            while let Some((id, file)) = map.next_entry::<String, FileDto>()? {
+                if id.len() > ID_MAX {
+                    return Err(serde::de::Error::custom("too long an id"));
+                }
+                files.insert(id, file);
+                if files.len() > OFFERED_MAX {
+                    return Err(serde::de::Error::custom("too many files"));
+                }
+            }
+            Ok(files)
+        }
+    }
+    d.deserialize_map(Files)
+}
+
 impl PrepareUploadRequest {
-    /// A single text with its content in `preview`: shown as a message, no transfer needed.
+    /// A single text with its content in `preview`: shown as a message, no transfer needed. A very
+    /// long one isn't: it's offered like any other file.
     pub fn message(&self) -> Option<&str> {
         if self.files.len() != 1 {
             return None;
         }
         let f = self.files.values().next()?;
         let text = f.preview.as_deref()?;
-        (f.is_text() && text.len() as u64 >= f.size).then_some(text)
+        (f.is_text() && text.len() as u64 >= f.size && text.len() <= MESSAGE_MAX).then_some(text)
     }
 }
 
@@ -213,6 +261,36 @@ mod tests {
         // A shortened preview of a longer text is a file, not a message.
         req.files.get_mut("1").unwrap().size = 50;
         assert_eq!(req.message(), None);
+        // Neither is a whole book.
+        let f = req.files.get_mut("1").unwrap();
+        f.preview = Some("a".repeat(MESSAGE_MAX));
+        assert!(req.message().is_some());
+        let f = req.files.get_mut("1").unwrap();
+        f.preview = Some("a".repeat(MESSAGE_MAX + 1));
+        assert_eq!(req.message(), None);
+    }
+
+    #[test]
+    fn a_list_has_an_end() {
+        let list = |n: usize| {
+            let files: Vec<String> = (0..n)
+                .map(|i| format!(r#""{i}":{{"id":"","fileName":"","size":0,"fileType":""}}"#))
+                .collect();
+            let json = format!(
+                r#"{{"info":{{"alias":"A"}},"files":{{{}}}}}"#,
+                files.join(",")
+            );
+            serde_json::from_str::<PrepareUploadRequest>(&json).map(|r| r.files.len())
+        };
+        assert_eq!(list(MAX_FILES).unwrap(), MAX_FILES);
+        assert!(list(OFFERED_MAX + 1).is_err());
+        let id = |len: usize| {
+            let file = r#"{"id":"","fileName":"a","size":0,"fileType":""}"#;
+            let id = "i".repeat(len);
+            let json = format!(r#"{{"info":{{"alias":"A"}},"files":{{"{id}":{file}}}}}"#);
+            serde_json::from_str::<PrepareUploadRequest>(&json).is_ok()
+        };
+        assert!(id(ID_MAX) && !id(ID_MAX + 1));
     }
 
     #[test]

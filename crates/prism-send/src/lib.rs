@@ -7,6 +7,7 @@
 mod client;
 mod discovery;
 pub mod fsutil;
+mod history;
 pub mod identity;
 pub mod model;
 pub mod names;
@@ -16,7 +17,10 @@ pub mod proto;
 mod server;
 mod service;
 #[cfg(test)]
+extern crate self as prism_send; // for examples/common, which the tests use
+#[cfg(test)]
 mod tests;
+mod unfinished;
 
 pub use model::*;
-pub use service::{SendConfig, SendItem, SendService};
+pub use service::{Events, SendConfig, SendItem, SendService};

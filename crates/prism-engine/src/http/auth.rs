@@ -128,7 +128,7 @@ impl AuthState {
     }
 }
 
-fn basic(user: &str, pass: &str) -> String {
+pub(crate) fn basic(user: &str, pass: &str) -> String {
     format!("Basic {}", B64.encode(format!("{user}:{pass}")))
 }
 

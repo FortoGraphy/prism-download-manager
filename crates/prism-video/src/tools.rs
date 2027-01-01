@@ -1,6 +1,8 @@
 //! Locating, installing (SHA-256 verified) and updating yt-dlp, ffmpeg/ffprobe and deno.
 //!
 //! Resolution order per tool: custom path → managed copy in `tools_dir` → system `PATH` → missing.
+//! On a phone ([`VideoOptions::phone`]) only the custom path counts: the tools come with the app
+//! and are never installed or updated.
 //!
 //! Sources:
 //! * yt-dlp — GitHub releases of `yt-dlp/yt-dlp` (stable) or `yt-dlp/yt-dlp-nightly-builds`
@@ -208,6 +210,14 @@ pub fn which(exe_name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// The name of QuickJS's program.
+pub(crate) const QUICKJS: &str = "qjs";
+
+/// Whether `path` is QuickJS (in Deno's place).
+pub(crate) fn is_quickjs(path: &Path) -> bool {
+    path.file_stem().is_some_and(|s| s == QUICKJS)
+}
+
 fn custom_path(tool: Tool, opts: &VideoOptions) -> Option<PathBuf> {
     let p = match tool {
         Tool::YtDlp => opts.ytdlp_path.clone(),
@@ -219,7 +229,11 @@ fn custom_path(tool: Tool, opts: &VideoOptions) -> Option<PathBuf> {
                 p.with_file_name(Tool::Ffprobe.exe_name())
             }
         }),
-        Tool::Deno => opts.deno_path.clone(),
+        // A phone app has QuickJS in Deno's place, next to its yt-dlp.
+        Tool::Deno => opts.deno_path.clone().or_else(|| {
+            let ytdlp = opts.ytdlp_path.as_ref().filter(|_| opts.phone)?;
+            Some(ytdlp.with_file_name(format!("{QUICKJS}{}", std::env::consts::EXE_SUFFIX)))
+        }),
     }?;
     if p.as_os_str().is_empty() {
         return None;
@@ -231,6 +245,16 @@ fn custom_path(tool: Tool, opts: &VideoOptions) -> Option<PathBuf> {
     })
 }
 
+/// A phone app carries its tools inside and never downloads anything that runs.
+pub(crate) fn may_install(phone: bool) -> Result<()> {
+    if phone || crate::model::PHONE {
+        return Err(VideoError::Unsupported(
+            "the tools come with the app and can't be downloaded".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Resolve a tool without running it.
 pub(crate) fn resolve(
     tool: Tool,
@@ -239,13 +263,21 @@ pub(crate) fn resolve(
 ) -> (Option<PathBuf>, ToolSource, Option<String>) {
     let mut message = None;
     if let Some(p) = custom_path(tool, opts) {
-        if p.is_file() {
+        if p.is_file() || prism_engine::toolhost::is_in_app(&p) {
             return (Some(p), ToolSource::Custom, None);
+        }
+        if opts.phone {
+            let message = format!("missing from the app: {}", p.display());
+            return (None, ToolSource::Missing, Some(message));
         }
         message = Some(format!(
             "custom path {} not found; using fallback",
             p.display()
         ));
+    }
+    if opts.phone {
+        let message = "missing from the app".to_string();
+        return (None, ToolSource::Missing, Some(message));
     }
     let managed = managed_path(tools_dir, tool);
     if managed.is_file() {
@@ -286,48 +318,154 @@ pub fn parse_version(tool: Tool, stdout: &str) -> Option<String> {
             }
             Some(first.to_string())
         }
-        // "deno 2.9.7 (stable, release, x86_64-pc-windows-msvc)"
-        Tool::Deno => first.split_whitespace().nth(1).map(str::to_string),
+        // "deno 2.9.7 (stable, release, x86_64-pc-windows-msvc)", or "QuickJS-ng version 0.18.0"
+        Tool::Deno => first
+            .split_whitespace()
+            .skip(1)
+            .find(|w| *w != "version")
+            .map(str::to_string),
     }
 }
 
 /// Cache of `(path) -> (mtime, len, version)` so repeated status queries don't spawn processes.
 type VersionKey = (Option<SystemTime>, u64, String);
 
+/// What tells one build of a tool from another. A tool inside the app never changes while it runs.
+fn file_key(path: &Path) -> Option<(Option<SystemTime>, u64)> {
+    if prism_engine::toolhost::is_in_app(path) {
+        return Some((None, 0));
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok(), meta.len()))
+}
+
 #[derive(Default)]
-pub(crate) struct VersionCache(std::sync::Mutex<HashMap<PathBuf, VersionKey>>);
+pub(crate) struct VersionCache(
+    std::sync::Mutex<HashMap<PathBuf, VersionKey>>,
+    Option<SavedVersions>,
+);
+
+/// The versions of a phone app's tools, kept between its starts: asking yt-dlp takes seconds
+/// there, and the answer only changes when the app is updated.
+struct SavedVersions(PathBuf);
+
+/// Held while [`SavedVersions`] reads or writes its file, and while a new service tidies up the
+/// tools folder: it would take the half-written file for a leftover, and of two services that
+/// save at once the second would write the file without what the first one added.
+static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn saving() -> std::sync::MutexGuard<'static, ()> {
+    SAVING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl SavedVersions {
+    /// What tells this copy of a tool from another version's: where it really is (Android's
+    /// library folder has a new name after every update, and its files no useful date), its date
+    /// and its size. For a tool inside the app, those of the app's own program.
+    fn id(path: &Path) -> Option<String> {
+        let real = if prism_engine::toolhost::is_in_app(path) {
+            std::env::current_exe().ok()?
+        } else {
+            path.to_path_buf()
+        };
+        let real = std::fs::canonicalize(real).ok()?;
+        let meta = std::fs::metadata(&real).ok()?;
+        let changed = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis());
+        Some(format!("{}|{changed}|{}", real.display(), meta.len()))
+    }
+
+    /// Tool → (id, version).
+    fn read(&self) -> HashMap<String, (String, String)> {
+        std::fs::read(&self.0)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn get(&self, tool: Tool, path: &Path) -> Option<String> {
+        let id = Self::id(path)?;
+        let _one = saving();
+        let (saved, version) = self.read().remove(tool.name())?;
+        (saved == id).then_some(version)
+    }
+
+    fn set(&self, tool: Tool, path: &Path, version: &str) {
+        let Some(id) = Self::id(path) else { return };
+        let _one = saving();
+        let mut all = self.read();
+        all.insert(tool.name().into(), (id, version.into()));
+        let write = || {
+            let dir = self.0.parent()?;
+            std::fs::create_dir_all(dir).ok()?;
+            let tmp = temp_path(dir, "versions");
+            std::fs::write(&tmp, serde_json::to_vec(&all).ok()?).ok()?;
+            std::fs::rename(&tmp, &self.0).ok()
+        };
+        if write().is_none() {
+            tracing::debug!("the tools' versions weren't saved");
+        }
+    }
+}
 
 impl VersionCache {
+    /// For a phone app: the versions are also kept in `tools_dir` for its next start.
+    pub fn saved_in(tools_dir: &Path) -> VersionCache {
+        VersionCache(
+            Default::default(),
+            Some(SavedVersions(tools_dir.join("versions.json"))),
+        )
+    }
+
+    fn remember(&self, path: &Path, key: (Option<SystemTime>, u64), version: &str) {
+        if let Ok(mut map) = self.0.lock() {
+            map.insert(path.to_path_buf(), (key.0, key.1, version.to_string()));
+        }
+    }
+
     /// The version found earlier for this file, if it hasn't changed since.
     pub fn known(&self, path: &Path) -> Option<String> {
-        let meta = std::fs::metadata(path).ok()?;
-        let key = (meta.modified().ok(), meta.len());
+        let key = file_key(path)?;
         let map = self.0.lock().ok()?;
         let (m, l, v) = map.get(path)?;
         ((*m, *l) == key).then(|| v.clone())
     }
 
     pub async fn version(&self, tool: Tool, path: &Path) -> Option<String> {
-        let meta = std::fs::metadata(path).ok()?;
-        let key = (meta.modified().ok(), meta.len());
+        let key = file_key(path)?;
         if let Some((m, l, v)) = self.0.lock().ok()?.get(path)
             && (*m, *l) == key
         {
             return Some(v.clone());
         }
+        if let Some(v) = self.1.as_ref().and_then(|s| s.get(tool, path)) {
+            self.remember(path, key, &v);
+            return Some(v);
+        }
+        let quickjs = tool == Tool::Deno && is_quickjs(path);
+        if quickjs && prism_engine::toolhost::is_in_app(path) {
+            // A part of yt-dlp there, not a tool that can be asked.
+            return None;
+        }
         let flag = match tool {
             Tool::Ffmpeg | Tool::Ffprobe => "-version",
+            // It says its version above its help, and ends with an error code.
+            Tool::Deno if quickjs => "--help",
             _ => "--version",
         };
         let out = process::run_capture(tool, path, [flag], Duration::from_secs(60))
             .await
             .ok()?;
-        if !out.status.success() {
+        if !out.status.success() && !quickjs {
             return None;
         }
         let v = parse_version(tool, &String::from_utf8_lossy(&out.stdout))?;
-        if let Ok(mut map) = self.0.lock() {
-            map.insert(path.to_path_buf(), (key.0, key.1, v.clone()));
+        self.remember(path, key, &v);
+        if let Some(saved) = &self.1 {
+            saved.set(tool, path, &v);
         }
         Some(v)
     }
@@ -769,6 +907,7 @@ pub(crate) fn atomic_replace(tmp: &Path, dest: &Path) -> std::io::Result<()> {
 /// Remove leftovers (`.old-*` from replaced executables, stale `.part` files and folders,
 /// yt-dlp builds no longer in use).
 pub(crate) fn cleanup_tools_dir(dir: &Path) {
+    let _one = saving();
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -956,6 +1095,7 @@ pub(crate) async fn install_ytdlp(
     channel: UpdateChannel,
     progress: ProgressFn<'_>,
 ) -> Result<PathBuf> {
+    may_install(false)?;
     progress(ToolProgress {
         tool: Tool::YtDlp,
         phase: ToolPhase::Resolving,
@@ -973,6 +1113,7 @@ pub(crate) async fn install_ytdlp_release(
     rel: &YtDlpRelease,
     progress: ProgressFn<'_>,
 ) -> Result<PathBuf> {
+    may_install(false)?;
     if let Some(a) = &rel.unpacked {
         tracing::info!(tag = %rel.tag, url = %a.url, "installing yt-dlp (unpacked build)");
         match install_ytdlp_unpacked(http, tools_dir, &rel.tag, a, progress).await {
@@ -1211,6 +1352,7 @@ pub(crate) async fn install_deno(
     tools_dir: &Path,
     progress: ProgressFn<'_>,
 ) -> Result<PathBuf> {
+    may_install(false)?;
     let asset = deno_asset()
         .ok_or_else(|| VideoError::Unsupported("no deno build for this platform".into()))?;
     progress(ToolProgress {
@@ -1325,6 +1467,7 @@ pub(crate) async fn install_ffmpeg(
     tools_dir: &Path,
     progress: ProgressFn<'_>,
 ) -> Result<()> {
+    may_install(false)?;
     let wanted = vec![Tool::Ffmpeg.exe_name(), Tool::Ffprobe.exe_name()];
     progress(ToolProgress {
         tool: Tool::Ffmpeg,
@@ -1560,7 +1703,7 @@ mod tests {
         assert_eq!(managed_path(&tools, Tool::YtDlp), exe2);
         assert_eq!(std::fs::read(&exe2).unwrap(), b"exe-2");
         assert!(!tools.join("yt-dlp-2026.10.10.233141").exists());
-        let (path, source, _) = resolve(Tool::YtDlp, &tools, &VideoOptions::default());
+        let (path, source, _) = resolve(Tool::YtDlp, &tools, &on_a_computer());
         assert_eq!((path.unwrap(), source), (exe2.clone(), ToolSource::Managed));
 
         // The same tag again (reinstall) gets a fresh folder instead of touching the one in use.
@@ -1656,6 +1799,48 @@ mod tests {
         assert!(!tools.join("yt-dlp-0.9").exists() && !tools.join("yt-dlp-0.8").exists());
     }
 
+    /// Services with the same folder: each one finds what any of them saved, also when another
+    /// one just starts and tidies the folder up.
+    #[test]
+    fn saved_versions_survive_other_services() {
+        let (dir, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let program = |tool: Tool| app.path().join(tool.name());
+        for tool in Tool::ALL {
+            std::fs::write(program(tool), "x").unwrap();
+        }
+        let file = dir.path().join("versions.json");
+        for round in 0..40 {
+            let _ = std::fs::remove_file(&file);
+            let together = std::sync::Barrier::new(Tool::ALL.len() + 2);
+            std::thread::scope(|s| {
+                for tool in Tool::ALL {
+                    let (together, file, path) = (&together, file.clone(), program(tool));
+                    s.spawn(move || {
+                        together.wait();
+                        SavedVersions(file).set(tool, &path, "1.2");
+                    });
+                }
+                for _ in 0..2 {
+                    s.spawn(|| {
+                        together.wait();
+                        for _ in 0..20 {
+                            cleanup_tools_dir(dir.path());
+                        }
+                    });
+                }
+            });
+            for tool in Tool::ALL {
+                let known = SavedVersions(file.clone()).get(tool, &program(tool));
+                assert_eq!(known.as_deref(), Some("1.2"), "{tool} in round {round}");
+            }
+        }
+        // What a crash left is still tidied up.
+        let left = temp_path(dir.path(), "versions");
+        std::fs::write(&left, "{").unwrap();
+        cleanup_tools_dir(dir.path());
+        assert!(!left.exists() && file.exists());
+    }
+
     #[test]
     fn unpacked_asset_exists_where_the_single_file_does() {
         assert_eq!(ytdlp_unpacked_asset().is_some(), ytdlp_asset().is_some());
@@ -1673,10 +1858,18 @@ mod tests {
         assert!(!tmp.exists());
     }
 
+    /// The default options, also when the tests run on a phone.
+    fn on_a_computer() -> VideoOptions {
+        VideoOptions {
+            phone: false,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn resolution_order() {
         let dir = tempfile::tempdir().unwrap();
-        let opts = VideoOptions::default();
+        let opts = on_a_computer();
         // Nothing managed: falls through to PATH or Missing.
         let (_, src, _) = resolve(Tool::Deno, dir.path(), &opts);
         assert!(matches!(src, ToolSource::System | ToolSource::Missing));
@@ -1692,7 +1885,7 @@ mod tests {
         std::fs::write(custom.join(Tool::Ffprobe.exe_name()), b"x").unwrap();
         let o = VideoOptions {
             ffmpeg_path: Some(custom.clone()),
-            ..Default::default()
+            ..on_a_computer()
         };
         assert_eq!(resolve(Tool::Ffmpeg, dir.path(), &o).1, ToolSource::Custom);
         let (p, src, _) = resolve(Tool::Ffprobe, dir.path(), &o);
@@ -1701,7 +1894,7 @@ mod tests {
         // A bad custom path falls back but says so.
         let o = VideoOptions {
             deno_path: Some(dir.path().join("nope.exe")),
-            ..Default::default()
+            ..on_a_computer()
         };
         let (_, src, msg) = resolve(Tool::Deno, dir.path(), &o);
         assert_eq!(src, ToolSource::Managed);

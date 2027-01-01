@@ -1,0 +1,34 @@
+{
+  "The last {count} lines of {size}": {
+    "one": "The last line of {size}",
+    "other": "The last {count} lines of {size}"
+  },
+  "{count} files will wait for their turn": {
+    "one": "{count} file will wait for its turn",
+    "other": "{count} files will wait for their turn"
+  },
+  "{count} subscriptions": {
+    "one": "{count} subscription",
+    "other": "{count} subscriptions"
+  },
+  "{count} playlists": {
+    "one": "{count} playlist",
+    "other": "{count} playlists"
+  },
+  "{count} watched videos": {
+    "one": "{count} watched video",
+    "other": "{count} watched videos"
+  },
+  "{count} saved": {
+    "one": "{count} saved",
+    "other": "{count} saved"
+  },
+  "Names and pictures are coming.": "Names and pictures are still loading.",
+  "Works in the background now": "Working in the background now",
+  "Write the colour like #6461f2.": "Type the colour like #6461f2.",
+  "Write the speed like 500k, 2M or 1.5 MB/s.": "Type the speed like 500k, 2M or 1.5 MB/s.",
+  "and {count} more": {
+    "one": "and {count} more",
+    "other": "and {count} more"
+  }
+}

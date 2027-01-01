@@ -140,7 +140,7 @@ impl RemoteFile {
             200 => Err(FetchError::fatal(EngineError::RangeNotSupported)),
             // Past the end: the file is shorter than expected.
             416 => Err(FetchError::fatal(EngineError::ValidatorMismatch)),
-            401 | 407 => Err(FetchError::fatal(EngineError::AuthRequired)),
+            401 => Err(FetchError::fatal(EngineError::AuthRequired)),
             408 | 429 | 500..=599 => Err(FetchError {
                 kind: FailKind::Transient,
                 error: EngineError::Http { status },
@@ -195,7 +195,7 @@ impl RemoteStream<'_> {
             self.stream = None;
             if failure.kind == FailKind::Fatal
                 || !failure.error.is_transient()
-                || self.retries >= RETRIES
+                || self.retries >= failure.error.first_retries(RETRIES)
             {
                 return Err(failure.error);
             }

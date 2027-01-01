@@ -1,0 +1,16 @@
+{
+  "{device} paused the download": "El {device} pausó la descarga",
+  "Open Prism and it goes on.": "Abre Prism y continuará.",
+  "Open Prism and it tries again.": "Abre Prism y volverá a intentarlo.",
+  "When you are online again, open Prism and it goes on.": "Cuando vuelvas a tener conexión, abre Prism y la descarga continuará.",
+  "When you are on Wi-Fi, open Prism and it goes on.": "Cuando tengas Wi-Fi, abre Prism y la descarga continuará.",
+  "When it is charging, open Prism and it goes on.": "Cuando se esté cargando, abre Prism y la descarga continuará.",
+  "Nothing is coming any more": "Ya no llegan datos",
+  "The system goes on with the download": "El sistema sigue con la descarga",
+  "It may wait for Wi-Fi and a charger. Open Prism and it goes on at once.": "Puede que espere a tener Wi-Fi y cargador. Abre Prism y continuará al momento.",
+  "Prism is working": "Prism está trabajando",
+  "The download stood still while you were away. Now it goes on.": "La descarga estuvo parada mientras no estabas. Ahora continúa.",
+  "Nothing was coming, so the download stopped. Prism is trying again.": "No llegaban datos, así que la descarga se detuvo. Prism lo está intentando de nuevo.",
+  "Tell me next time": "Avisarme la próxima vez",
+  "Prism can keep going with the screen off. It plays silence for that and uses more battery.": "Prism puede seguir con la pantalla apagada. Para eso reproduce silencio y gasta más batería."
+}

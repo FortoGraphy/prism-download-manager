@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCz75RVbH8q2jdBJ4SnwuZZQ"/>
+ <id>yt:channel:z75RVbH8q2jdBJ4SnwuZZQ</id>
+ <yt:channelId>z75RVbH8q2jdBJ4SnwuZZQ</yt:channelId>
+ <title>Blender Studio</title>
+ <link rel="alternate" href="https://www.youtube.com/channel/UCz75RVbH8q2jdBJ4SnwuZZQ"/>
+ <author>
+  <name>Blender Studio</name>
+  <uri>https://www.youtube.com/channel/UCz75RVbH8q2jdBJ4SnwuZZQ</uri>
+ </author>
+ <published>2013-11-23T11:46:53+00:00</published>
+ <entry>
+  <id>yt:video:SZ3PLC6Q8Ao</id>
+  <yt:videoId>SZ3PLC6Q8Ao</yt:videoId>
+  <yt:channelId>UCz75RVbH8q2jdBJ4SnwuZZQ</yt:channelId>
+  <title>Cowboi: Production Progress Report</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/SZ3PLC6Q8Ao"/>
+  <author>
+   <name>Blender Studio</name>
+   <uri>https://www.youtube.com/channel/UCz75RVbH8q2jdBJ4SnwuZZQ</uri>
+  </author>
+  <published>2026-12-21T15:42:34+00:00</published>
+  <updated>2026-12-22T09:31:25+00:00</updated>
+  <media:group>
+   <media:title>Cowboi: Production Progress Report</media:title>
+   <media:content url="https://www.youtube.com/v/SZ3PLC6Q8Ao?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/SZ3PLC6Q8Ao/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Production of 'Cowboi', the 18th Blender Open Movie, is in full swing! 🤠 For a detailed behind-the-scenes look, check ou</media:description>
+   <media:community>
+    <media:starRating count="333" average="5.00" min="1" max="5"/>
+    <media:statistics views="6738"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:cQCznrRC9L0</id>
+  <yt:videoId>cQCznrRC9L0</yt:videoId>
+  <yt:channelId>UCz75RVbH8q2jdBJ4SnwuZZQ</yt:channelId>
+  <title>Training Galore &amp; DOGWALK XR - Blender Studio Log 33</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=cQCznrRC9L0"/>
+  <author>
+   <name>Blender Studio</name>
+   <uri>https://www.youtube.com/channel/UCz75RVbH8q2jdBJ4SnwuZZQ</uri>
+  </author>
+  <published>2026-11-23T14:20:51+00:00</published>
+  <updated>2026-11-26T22:12:34+00:00</updated>
+  <media:group>
+   <media:title>Training Galore &amp; DOGWALK XR - Blender Studio Log 33</media:title>
+   <media:content url="https://www.youtube.com/v/cQCznrRC9L0?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/cQCznrRC9L0/hqdefault.jpg" width="480" height="360"/>
+   <media:description>As announced in our post-OVEGROWN schedule, Blender Studio team spend last two months working on a variety of interestin</media:description>
+   <media:community>
+    <media:starRating count="400" average="5.00" min="1" max="5"/>
+    <media:statistics views="17084"/>
+   </media:community>
+  </media:group>
+ </entry>
+</feed>

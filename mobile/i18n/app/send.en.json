@@ -1,0 +1,8 @@
+{
+  "Send {count} files": {
+    "one": "Send {count} file",
+    "other": "Send {count} files"
+  },
+  "Open Prism Send on the other device. Without Prism it can use the free LocalSend app. Both need the same Wi-Fi.": "Open Prism Send on the other device. If it doesn't have Prism, it can use the free LocalSend app. Both need to be on the same Wi-Fi.",
+  "Point the camera at the code on the other device: Prism Send, QR code.": "Point the camera at the code on the other device. To show it there, open Prism Send and tap QR code."
+}

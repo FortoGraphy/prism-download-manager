@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Prism Send: files and text to nearby devices on the same network, over HTTPS, speaking the open LocalSend protocol (v2)."
 
 [dependencies]
+prism-engine = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = ["io"] }
 futures-util = { workspace = true }

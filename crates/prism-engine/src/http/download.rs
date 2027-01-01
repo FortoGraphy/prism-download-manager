@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedReceiver;
 use url::Url;
@@ -14,8 +14,8 @@ use super::auth::AuthState;
 use super::client::ClientSpec;
 use super::fetcher::{HttpFactory, HttpFetcher, ProbeMode};
 use super::{HttpCtx, Sources, Validators, base_headers, strong_etag};
-use crate::backoff::Backoff;
-use crate::engine::EngineInner;
+use crate::backoff::{Backoff, Silence};
+use crate::engine::{EngineInner, OpenAnswer, network_change};
 use crate::error::EngineError;
 use crate::hostlimits::HostPermit;
 use crate::job::{Command, JobShared, ProgressSource, StopReason};
@@ -27,11 +27,12 @@ use crate::segmented::supervisor::{self, Params, UrlChanger};
 use crate::segmented::table::SegmentTable;
 use crate::segmented::writer::Writer;
 use crate::segmented::{ChunkStream, FailKind, InitialStream, SegCtx};
+use crate::space::SpaceClaim;
 use crate::storage;
 use crate::transfer::{self, Paths, Prepared, end_job};
 
 /// Bytes compared on disk when resuming without validators.
-const OVERLAP_CHECK: u64 = 64 * 1024;
+pub(crate) const OVERLAP_CHECK: u64 = 64 * 1024;
 
 /// `host[:port]` key for connection accounting.
 pub(crate) fn host_key(url: &Url) -> String {
@@ -81,33 +82,62 @@ pub(crate) fn build_ctx(
         ignored_ranges: Default::default(),
         may_restart_in_one_piece: Default::default(),
         own_name: Default::default(),
+        slow_to_answer: Default::default(),
         encoding: Default::default(),
     }))
 }
 
-/// Runs `op` with retries for transient failures (used for the first request).
+/// Longest wait before the first request is tried again, whatever the server's `Retry-After`
+/// says: the download keeps its place from the others meanwhile.
+const FIRST_MAX_WAIT: Duration = Duration::from_secs(300);
+
+/// Runs `op` of `fetcher` with retries for transient failures (used for the first request). When
+/// the network changes it asks again at once, over a new connection. `silence`: how long a server
+/// that says nothing at all is asked (see [`crate::EngineConfig::answer_limit`]).
 macro_rules! with_retries {
-    ($job:expr, $max:expr, $op:expr) => {{
+    ($engine:expr, $job:expr, $max:expr, $silence:expr, $fetcher:ident.$op:ident($($arg:expr),*)) => {{
         let mut backoff = Backoff::default();
+        let mut silence = Silence::default();
         let mut attempt = 0u32;
+        let mut network = $engine.network.subscribe();
         loop {
+            let began = Instant::now();
             let r = tokio::select! {
-                r = $op => r,
+                r = $fetcher.$op($($arg),*) => r,
                 _ = $job.stop.cancelled() => break Err(stopped_error($job)),
+                _ = network_change(&mut network) => {
+                    $fetcher.reconnect();
+                    silence.reset();
+                    continue;
+                }
             };
             match r {
-                Ok(v) => break Ok(v),
-                Err(e) if e.kind != FailKind::Fatal && e.error.is_transient() && attempt < $max => {
+                Ok(v) => {
+                    $fetcher.answered_after(began.elapsed());
+                    break Ok(v);
+                }
+                Err(e) if silence.is_too_long(began, &e.error, $silence) => break Err(e.error),
+                Err(e)
+                    if e.kind != FailKind::Fatal
+                        && e.error.is_transient()
+                        && attempt < e.error.first_retries($max) =>
+                {
                     attempt += 1;
-                    let delay = e.retry_after.unwrap_or_else(|| backoff.next_delay());
-                    $job.emit(DownloadEvent::Retrying {
-                        reason: e.error.to_string(),
-                        attempt,
-                        delay,
-                    });
+                    if e.error == EngineError::Timeout {
+                        $fetcher.wait_longer();
+                    }
+                    let delay = e
+                        .retry_after
+                        .map_or_else(|| backoff.next_delay(), |d| d.min(FIRST_MAX_WAIT));
+                    let _next = $job.tries_again(e.error.to_string(), attempt, delay);
                     tokio::select! {
                         _ = tokio::time::sleep(delay) => {}
                         _ = $job.stop.cancelled() => break Err(stopped_error($job)),
+                        _ = network_change(&mut network) => {
+                            $fetcher.reconnect();
+                            silence.reset();
+                            attempt = 0;
+                        }
                     }
                 }
                 Err(e) => break Err(e.error),
@@ -143,7 +173,7 @@ async fn check_url(
     if status != 206 {
         return Err(match status {
             200 => EngineError::RangeNotSupported,
-            401 | 407 => EngineError::AuthRequired,
+            401 => EngineError::AuthRequired,
             s => EngineError::Http { status: s },
         });
     }
@@ -215,6 +245,7 @@ pub(crate) async fn run(
     job: Arc<JobShared>,
     req: DownloadRequest,
     resume: Option<ResumeState>,
+    mut answer: Option<OpenAnswer>,
     extra_limiters: Vec<Arc<RateLimiter>>,
     mut cmd_rx: UnboundedReceiver<Command>,
 ) -> (Result<Completed, EngineError>, Option<ResumeState>) {
@@ -224,7 +255,16 @@ pub(crate) async fn run(
     let mut resume = resume;
     let mut one_piece: Option<PathBuf> = None;
     loop {
-        let mut setup = match setup(&engine, &job, &req, resume.take(), one_piece.clone()).await {
+        let mut setup = match setup(
+            &engine,
+            &job,
+            &req,
+            resume.take(),
+            answer.take(),
+            one_piece.clone(),
+        )
+        .await
+        {
             Ok(s) => s,
             Err(e) => return (Err(e), None),
         };
@@ -328,12 +368,14 @@ async fn transfer_once(
         active_workers: AtomicUsize::new(0),
         target: AtomicUsize::new(requested),
         source_generation: setup.ctx.source_generation.clone(),
+        network: engine.network.clone(),
         min_request,
         max_request,
         read_timeout: cfg.read_timeout,
         max_retries: req.max_retries.unwrap_or(cfg.max_retries),
         race: ranged && !short_lived,
         few_requests: AtomicBool::new(short_lived),
+        one_request: super::one_request_only(&req.url),
         noted_failures: AtomicU32::new(0),
         recovering: Default::default(),
         stalled: Default::default(),
@@ -374,15 +416,18 @@ struct Setup {
     prepared_paths: Paths,
     /// Bytes the table had when the transfer started.
     downloaded_before: u64,
+    /// The disk space the other downloads leave it.
+    _space: Option<SpaceClaim>,
 }
 
 /// `one_piece`: the second start of a new download (#336), under the same name, as one request
-/// without a range.
+/// without a range. `answer`: what the server said a moment ago, for a new download.
 async fn setup(
     engine: &Arc<EngineInner>,
     job: &Arc<JobShared>,
     req: &DownloadRequest,
     resume: Option<ResumeState>,
+    answer: Option<OpenAnswer>,
     one_piece: Option<PathBuf>,
 ) -> Result<Setup, EngineError> {
     let cfg = engine.config();
@@ -401,6 +446,7 @@ async fn setup(
         }
         Some(r) if r.kind == ResumeKind::Http && r.resumable => match r.verify_against_disk() {
             Ok(()) => Some(r),
+            Err(e @ EngineError::Io { .. }) => return Err(e),
             Err(e) => {
                 job.emit(DownloadEvent::Restarted {
                     reason: e.to_string(),
@@ -424,13 +470,19 @@ async fn setup(
         Some(r) => (r.url.clone(), r.final_url.clone()),
         None => (req.url.clone(), None),
     };
-    let ctx = build_ctx(engine, req, url.clone(), final_url)?;
+    let answer = answer.filter(|_| resume.is_none() && fixed_path.is_none());
+    let (ctx, mut fetcher, opened) = match answer {
+        Some(a) => (a.ctx, a.fetcher, Some(a.probe)),
+        None => {
+            let ctx = build_ctx(engine, req, url.clone(), final_url)?;
+            (ctx.clone(), HttpFetcher::new(ctx, 0), None)
+        }
+    };
     let host = host_key(&url);
     let permit = tokio::select! {
         p = engine.host_limits.acquire(&host) => p,
         _ = job.stop.cancelled() => return Err(stopped_error(job)),
     };
-    let mut fetcher = HttpFetcher::new(ctx.clone(), 0);
     let (min_request, _) = engine.request_sizes(req.max_request_size);
     match resume {
         Some(state) => {
@@ -452,14 +504,23 @@ async fn setup(
             // A link that expires within minutes is read in one request from the start (#199).
             let short_lived = super::one_request_only(&req.url) || single;
             let first_chunk = (!short_lived).then_some(min_request);
-            let probe = with_retries!(job, max_retries, fetcher.probe(first_chunk, use_ranges))
+            let probe = match opened {
+                Some(probe) => probe,
+                None => with_retries!(
+                    engine,
+                    job,
+                    max_retries,
+                    Some(cfg.answer_limit),
+                    fetcher.probe(first_chunk, use_ranges)
+                )
                 .map_err(|e| match e {
                     // Refused at once: it ran out before the download started.
                     EngineError::Http { status: 403 | 410 } if short_lived => {
                         EngineError::LinkExpired
                     }
                     e => e,
-                })?;
+                })?,
+            };
             let (total, ranged) = match probe.mode {
                 ProbeMode::Ranged { total } => (Some(total), true),
                 ProbeMode::Single { size } => (size, false),
@@ -478,10 +539,12 @@ async fn setup(
                 !crate::parts::is_taken(&part, job.id)
             });
             let prepared = transfer::prepare_destination(
+                engine,
                 &req.destination,
                 &probe.info.file_name,
                 &cfg.temp_suffix,
                 total.filter(|_| ranged),
+                total,
                 fixed_path.as_deref(),
             )?;
             record_meta(job, &ctx, &probe.info, total, ranged, &prepared);
@@ -489,8 +552,10 @@ async fn setup(
                 final_path,
                 part_path,
                 file,
+                space,
             } = prepared;
             let table = Arc::new(SegmentTable::new(total, cfg.min_split_size, ranged));
+            track_space(space.as_ref(), &table);
             let writer = spawn_writer(engine, file, &table)?;
             job.set_source(ProgressSource::Segmented {
                 table: table.clone(),
@@ -525,8 +590,17 @@ async fn setup(
                     final_path,
                 },
                 downloaded_before: 0,
+                _space: space,
             })
         }
+    }
+}
+
+/// The claimed space shrinks as the file fills.
+pub(crate) fn track_space(space: Option<&SpaceClaim>, table: &Arc<SegmentTable>) {
+    if let Some(space) = space {
+        let table = table.clone();
+        space.track(move || table.remaining().unwrap_or(0));
     }
 }
 
@@ -541,6 +615,7 @@ fn spawn_writer(
         engine.budget.clone(),
         engine.budget_total(),
         engine.config().write_buffer,
+        engine.config().writer_rest,
     )
     .map_err(|e| EngineError::Io {
         message: format!("cannot start writer thread: {e}"),
@@ -613,15 +688,19 @@ async fn setup_resume(
         engine.config().min_split_size,
     ));
     // Free space for what is still missing and not reserved yet (#207).
-    if let Some(dir) = state.part_path.parent() {
-        let needed = storage::space_needed(&file, total, table.remaining().unwrap_or(0));
-        storage::check_free_space(dir, needed)?;
-    }
+    let space = match state.part_path.parent() {
+        Some(dir) => {
+            let needed = storage::space_needed(&file, total, table.remaining().unwrap_or(0));
+            engine.take_space(dir, needed)?
+        }
+        None => None,
+    };
+    track_space(space.as_ref(), &table);
     let if_range = strong_etag(state.etag.as_deref())
         .map(str::to_string)
         .or_else(|| state.last_modified.clone());
     if if_range.is_none() {
-        verify_overlap(job, &mut fetcher, &file, &table, max_retries).await?;
+        verify_overlap(engine, job, &mut fetcher, &file, &table, max_retries).await?;
     }
     let first = match table.first_pending() {
         None => None,
@@ -633,8 +712,10 @@ async fn setup_resume(
             let req_end = end.min(pos + min_request);
             table.set_request_end(seg, 0, req_end);
             let (stream, mut info) = with_retries!(
+                engine,
                 job,
                 max_retries,
+                None,
                 fetcher.open_validated(pos, Some(req_end), if_range.as_deref())
             )?;
             if let Some(name) = state.final_path.file_name() {
@@ -670,12 +751,14 @@ async fn setup_resume(
             final_path: state.final_path,
         },
         downloaded_before: 0,
+        _space: space,
     })
 }
 
 /// Without validators, re-downloads up to 64 KiB just before a resume point and compares it
 /// with the bytes on disk.
 async fn verify_overlap(
+    engine: &EngineInner,
     job: &Arc<JobShared>,
     fetcher: &mut HttpFetcher,
     file: &std::fs::File,
@@ -695,8 +778,10 @@ async fn verify_overlap(
     let len = (pos - start).min(OVERLAP_CHECK);
     let from = pos - len;
     let (mut stream, _) = with_retries!(
+        engine,
         job,
         max_retries,
+        None,
         fetcher.open_validated(from, Some(pos), None)
     )?;
     let mut remote = Vec::with_capacity(len as usize);

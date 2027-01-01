@@ -294,6 +294,10 @@ pub fn parse_clock(s: &str) -> Option<u64> {
     Some(total)
 }
 
+/// What a run says of each picture it looked at (`picture_at=12.5`, seconds), when it writes its
+/// only result at the end and `-progress` is silent until then: see the colours of a GIF.
+pub(crate) const PICTURE_AT: &str = "picture_at";
+
 /// Incremental parser for ffmpeg `-progress pipe:1` output.
 #[derive(Debug, Default, Clone)]
 pub struct FfmpegProgress {
@@ -329,6 +333,14 @@ impl FfmpegProgress {
             "total_size" => {
                 if let Ok(n) = v.parse::<u64>() {
                     self.total_size = Some(n);
+                }
+            }
+            PICTURE_AT => {
+                if let Ok(t) = v.parse::<f64>()
+                    && t.is_finite()
+                {
+                    self.out_time = self.out_time.max(t);
+                    return true;
                 }
             }
             "speed" => self.speed = v.trim_end_matches('x').parse().ok(),

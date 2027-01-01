@@ -1,4 +1,4 @@
-//! The Tools' jobs: convert, make smaller and pack into a ZIP (the work itself is in
+//! The Tools' jobs: convert, make smaller, cut a part out and pack into a ZIP (the work itself is in
 //! `prism_video::media`).
 //!
 //! Jobs belong to the core, so they keep running when the Tools window closes, and every open
@@ -45,6 +45,20 @@ pub enum MediaRequest {
     Zip {
         paths: Vec<PathBuf>,
     },
+    /// A GIF of a part of a video, in seconds.
+    Gif {
+        path: PathBuf,
+        start: f64,
+        end: f64,
+        #[serde(default)]
+        quality: Quality,
+    },
+    /// A part of a video or a song, in seconds, as a new file.
+    Cut {
+        path: PathBuf,
+        start: f64,
+        end: f64,
+    },
 }
 
 /// What one job does.
@@ -55,9 +69,24 @@ pub enum MediaRequest {
     rename_all_fields = "camelCase"
 )]
 pub enum MediaOp {
-    Convert { target: Target, quality: Quality },
-    Shrink { target_bytes: u64, label: String },
+    Convert {
+        target: Target,
+        quality: Quality,
+    },
+    Shrink {
+        target_bytes: u64,
+        label: String,
+    },
     Zip,
+    Cut {
+        start: f64,
+        end: f64,
+    },
+    Gif {
+        start: f64,
+        end: f64,
+        quality: Quality,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +126,8 @@ pub struct MediaJob {
     pub progress: Option<f64>,
     /// A second, smaller try (it came out over the limit).
     pub retrying: bool,
+    /// Which try this is, from 1: a result over the limit is made again, smaller.
+    pub attempt: u32,
     pub problem: Option<MediaProblem>,
     /// ffmpeg's own words, for the log and a tooltip.
     pub detail: Option<String>,
@@ -190,7 +221,7 @@ impl Core {
                     Err(e) => {
                         let mut i = MediaInfo::other(&p, file_size(&p));
                         i.kind = media::kind_by_name(&p);
-                        i.problem = Some(MediaProblem::of(&e, &i.ext));
+                        i.problem = Some(MediaProblem::with(&e, &p));
                         i
                     }
                 }
@@ -214,7 +245,7 @@ impl Core {
 
     /// Start jobs for a request; they run in the background.
     pub fn media_start(&self, req: MediaRequest) -> Result<Vec<MediaJob>> {
-        let _rt = crate::rt::enter();
+        let _rt = self.enter();
         let (paths, ops): (Vec<Vec<PathBuf>>, MediaOp) = match req {
             MediaRequest::Convert {
                 paths,
@@ -241,6 +272,22 @@ impl Core {
                 )
             }
             MediaRequest::Zip { paths } => (vec![paths], MediaOp::Zip),
+            MediaRequest::Cut { path, start, end } => {
+                (vec![vec![path]], MediaOp::Cut { start, end })
+            }
+            MediaRequest::Gif {
+                path,
+                start,
+                end,
+                quality,
+            } => (
+                vec![vec![path]],
+                MediaOp::Gif {
+                    start,
+                    end,
+                    quality,
+                },
+            ),
         };
         if paths.iter().all(|p| p.is_empty()) {
             return Err(anyhow!("no files"));
@@ -266,6 +313,7 @@ impl Core {
                 state: JobState::Queued,
                 progress: None,
                 retrying: false,
+                attempt: 1,
                 problem: None,
                 detail: None,
                 after: None,
@@ -306,6 +354,13 @@ impl Core {
         jobs.clone()
     }
 
+    /// Remove one finished job from the list; one that still runs stays.
+    pub fn media_dismiss(&self, id: &str) -> Vec<MediaJob> {
+        let mut jobs = self.media().jobs.lock();
+        jobs.retain(|j| j.id != id || !j.state.finished());
+        jobs.clone()
+    }
+
     fn update_job(&self, id: &str, f: impl FnOnce(&mut MediaJob)) -> Option<MediaJob> {
         let job = {
             let mut jobs = self.media().jobs.lock();
@@ -335,11 +390,7 @@ impl Core {
             }
         };
         self.media().cancels.lock().remove(&id);
-        let ext = job
-            .inputs
-            .first()
-            .map(|p| media::extension(p))
-            .unwrap_or_default();
+        let input = job.inputs.first().cloned().unwrap_or_default();
         let finished = self.update_job(&id, |j| {
             j.finished_at = Some(now_ms());
             j.retrying = false;
@@ -357,7 +408,7 @@ impl Core {
                 Err(e) => {
                     j.state = JobState::Failed;
                     j.progress = None;
-                    j.problem = Some(MediaProblem::of(&e, &ext));
+                    j.problem = Some(MediaProblem::with(&e, &input));
                     j.detail = Some(e.to_string());
                 }
             }
@@ -437,6 +488,14 @@ impl Core {
                 }
                 media::output_path(&input, &plan.ext, Some(label))
             }
+            MediaOp::Cut { start, end } => {
+                let (start, end) = media::cut::part_of(&info, *start, *end)?;
+                media::cut::cut_path(&info, start, end)
+            }
+            MediaOp::Gif { start, end, .. } => {
+                let (start, end) = media::convert::gif_part(&info, *start, *end)?;
+                media::cut::gif_path(&info, start, end)
+            }
             MediaOp::Zip => unreachable!("ZIPs don't run ffmpeg"),
         };
         let out = self.reserve_output(wanted);
@@ -462,6 +521,28 @@ impl Core {
                 .media_shrink(&info, *target_bytes, &out, &progress, cancel)
                 .await
                 .map(|o| (o.path, o.size)),
+            MediaOp::Cut { start, end } => self
+                .0
+                .video
+                .media_cut(&info, (*start, *end), &out, &progress, cancel)
+                .await
+                .map(|p| {
+                    let size = file_size(&p);
+                    (p, size)
+                }),
+            MediaOp::Gif {
+                start,
+                end,
+                quality,
+            } => self
+                .0
+                .video
+                .media_gif(&info, (*start, *end), *quality, &out, &progress, cancel)
+                .await
+                .map(|p| {
+                    let size = file_size(&p);
+                    (p, size)
+                }),
             MediaOp::Zip => unreachable!(),
         };
         if res.is_err() {
@@ -514,6 +595,11 @@ impl Core {
             drop(l);
             core.update_job(&id, |j| {
                 if j.state == JobState::Running {
+                    // A new try starts over, so its progress falls back.
+                    let back = p.fraction.unwrap_or(1.0) + 0.2 < j.progress.unwrap_or(0.0);
+                    if p.retrying && (!j.retrying || back) {
+                        j.attempt += 1;
+                    }
                     j.progress = p.fraction;
                     j.retrying = p.retrying;
                 }
@@ -600,6 +686,7 @@ mod tests {
             state,
             progress: None,
             retrying: false,
+            attempt: 1,
             problem: None,
             detail: None,
             before: 0,

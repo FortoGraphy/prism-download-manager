@@ -98,6 +98,10 @@ pub struct Destination {
     /// File name; `None` = derive from `Content-Disposition`, the URL and the MIME type.
     #[serde(default)]
     pub file_name: Option<String>,
+    /// `file_name` was given before anybody knew the file's type: it gets the extension of the name
+    /// the server says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untyped: bool,
     /// Conflict handling.
     #[serde(default)]
     pub conflict: ConflictPolicy,
@@ -225,6 +229,7 @@ impl DownloadRequest {
             destination: Destination {
                 dir: dir.into(),
                 file_name: None,
+                untyped: false,
                 conflict: ConflictPolicy::Rename,
             },
             connections: 0,
@@ -331,6 +336,7 @@ impl MediaRequest {
             destination: Destination {
                 dir: dir.into(),
                 file_name: None,
+                untyped: false,
                 conflict: ConflictPolicy::Rename,
             },
             connections: 0,

@@ -3,6 +3,8 @@
 //! listed, picked and tried again like any video page's.
 
 const MARK: &str = "prism-clip=";
+/// As the first beta of the phone app wrote it.
+const FIRST_MARK: &str = "prism-video=";
 
 /// The address of the `n`th video (from 1, as yt-dlp counts) of the post at `page`.
 pub fn clip_address(page: &str, n: u32) -> String {
@@ -14,7 +16,10 @@ pub fn clip_address(page: &str, n: u32) -> String {
 /// The post's own address, and which of its videos is meant.
 pub fn split_clip(url: &str) -> (&str, Option<u32>) {
     let whole = (url, None);
-    let Some(at) = url.rfind(MARK) else {
+    let found = [MARK, FIRST_MARK]
+        .iter()
+        .find_map(|m| url.rfind(m).map(|at| (at, m.len())));
+    let Some((at, mark)) = found else {
         return whole;
     };
     let page = &url[..at];
@@ -24,7 +29,7 @@ pub fn split_clip(url: &str) -> (&str, Option<u32>) {
     else {
         return whole;
     };
-    match url[at + MARK.len()..].parse() {
+    match url[at + mark..].parse() {
         Ok(n) if n > 0 => (page, Some(n)),
         _ => whole,
     }
@@ -45,6 +50,10 @@ mod tests {
         assert_eq!(
             clip_address(&clip_address(POST, 2), 3),
             clip_address(POST, 3)
+        );
+        assert_eq!(
+            split_clip(&format!("{POST}#prism-video=2")),
+            (POST, Some(2))
         );
         let own = "https://e.com/a#!/b";
         assert_eq!(split_clip(&clip_address(own, 12)), (own, Some(12)));
