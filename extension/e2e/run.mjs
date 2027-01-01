@@ -198,6 +198,43 @@ try {
     return `${latency} ms click→app`;
   });
 
+  for (const accept of [true, false, null]) {
+    await step(`browser refresh ${accept ? 'hands off the replacement' : accept === null ? 'keeps an unrelated download' : 'keeps a declined download'}`, async () => {
+      const session = mock.refresh(`${site.origin}/?refresh=${accept}`, accept);
+      const refreshTab = await context.newPage();
+      try {
+        const cdp = await context.newCDPSession(refreshTab);
+        await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
+        await refreshTab.goto(session.landing).catch((error) => {
+          if (!String(error).includes('net::ERR_ABORTED')) throw error;
+        });
+        await refreshTab.waitForURL(`${site.origin}/?refresh=${accept}`);
+        const url = `${site.origin}/files/test.zip?refresh=${accept}`;
+        await refreshTab.locator('#zip').evaluate((link, href) => { link.href = href; }, url);
+        const since = Date.now();
+        await refreshTab.click('#zip');
+        const { msg } = await mock.waitFor((m) => m.type === 'refreshDownload' && m.token === session.token, 8000, { since });
+        assert.equal(msg.url, url);
+        assert.equal(msg.pageUrl, `${site.origin}/?refresh=${accept}`);
+        assert.ok(!mock.messages.some((m) => m.receivedAt >= since && m.msg.type === 'download' && m.msg.url === url));
+        const search = () => sw.evaluate((url) => chrome.downloads.search({ url }), url);
+        if (accept) {
+          await until(async () => (await search()).length === 0, 8000, 'replacement erased from browser downloads');
+        } else {
+          await until(async () => (await search()).some((item) => item.state === 'complete'), 10000, 'declined browser download completed');
+          await sw.evaluate(async (url) => {
+            for (const item of await chrome.downloads.search({ url })) {
+              await chrome.downloads.removeFile(item.id);
+              await chrome.downloads.erase({ id: item.id });
+            }
+          }, url);
+        }
+      } finally {
+        await refreshTab.close();
+      }
+    });
+  }
+
   await step('(1b) Alt+click (bypass key) lets the browser keep the download', async () => {
     const since = Date.now();
     await page.click('#sel-link', { modifiers: ['Alt'] });

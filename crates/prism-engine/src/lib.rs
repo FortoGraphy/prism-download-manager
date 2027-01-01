@@ -53,7 +53,7 @@ pub mod util;
 pub mod zone;
 
 pub use config::EngineConfig;
-pub use engine::Engine;
+pub use engine::{Engine, PreparedRefresh, ReservedRefresh};
 pub use error::EngineError;
 pub use hostlimits::HostLimit;
 pub use http::one_request_only;

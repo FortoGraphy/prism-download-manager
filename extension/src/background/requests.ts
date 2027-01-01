@@ -19,6 +19,8 @@ export interface RequestInfo {
   origin?: string;
   cookie?: string;
   ts: number;
+  startedAt?: number;
+  ambiguous?: boolean;
 }
 
 const TTL_MS = 60_000;
@@ -30,6 +32,11 @@ const byUrl = new Map<string, RequestInfo>();
 export const TRACKED_TYPES = ['main_frame', 'sub_frame', 'media', 'xmlhttprequest', 'other', 'object'] as chrome.webRequest.ResourceType[];
 
 function remember(info: RequestInfo): void {
+  const previous = byUrl.get(info.url);
+  if (previous && info.ts - previous.ts <= TTL_MS && (previous.requestId !== info.requestId || previous.ambiguous)) {
+    byUrl.set(info.url, { ...info, ambiguous: true });
+    return;
+  }
   byUrl.delete(info.url);
   byUrl.set(info.url, info);
   if (byUrl.size > MAX_BY_URL) {
@@ -66,6 +73,7 @@ export function initRequestTracking(): void {
         origin: header(d.requestHeaders, 'origin'),
         cookie: header(d.requestHeaders, 'cookie'),
         ts: Date.now(),
+        startedAt: prev?.startedAt ?? Date.now(),
         ...(prev ? { originalUrl: prev.originalUrl ?? prev.url } : {}),
       };
       byId.set(d.requestId, info);
@@ -92,4 +100,14 @@ export function requestByUrl(url: string | undefined): RequestInfo | undefined {
   if (!url) return undefined;
   const r = byUrl.get(url);
   return r && Date.now() - r.ts <= TTL_MS ? r : undefined;
+}
+
+/** A fresh, unambiguous original URL can identify the request through a reused redirect target. */
+export function requestForDownload(url: string, finalUrl: string | undefined): RequestInfo | undefined {
+  const original = requestByUrl(url);
+  const final = requestByUrl(finalUrl);
+  if (final?.ambiguous && original && !original.ambiguous && original.requestId === final.requestId) {
+    return { ...final, ambiguous: false };
+  }
+  return final ?? original;
 }

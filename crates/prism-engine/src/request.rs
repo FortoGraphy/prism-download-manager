@@ -202,6 +202,9 @@ pub struct DownloadRequest {
     /// video around a part of it). The server must answer range requests.
     #[serde(default)]
     pub window: Option<(u64, u64)>,
+    /// A verified browser replacement may continue only with the original strong validator.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict_resume: bool,
     /// Give the finished file the Mark of the Web (Windows: where it came from, for SmartScreen
     /// and Office). Settings › Security can turn it off (#348).
     #[serde(default = "default_true")]
@@ -235,6 +238,7 @@ impl DownloadRequest {
             max_request_size: None,
             expect_file: false,
             window: None,
+            strict_resume: false,
             use_server_timestamp: false,
             mark_of_the_web: true,
         }

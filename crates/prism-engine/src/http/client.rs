@@ -36,6 +36,7 @@ pub(crate) struct ClientSpec {
     pub tls: rustls::ClientConfig,
     /// Idle connections kept per host (1 for a segment worker's dedicated client).
     pub pool_max_idle: usize,
+    pub no_redirect: bool,
 }
 
 fn proxy_url(
@@ -86,7 +87,11 @@ pub(crate) fn build_client(spec: &ClientSpec) -> Result<reqwest::Client, EngineE
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
         .tcp_keepalive(Duration::from_secs(30))
-        .redirect(Policy::limited(MAX_REDIRECTS))
+        .redirect(if spec.no_redirect {
+            Policy::none()
+        } else {
+            Policy::limited(MAX_REDIRECTS)
+        })
         .referer(false)
         .user_agent(spec.user_agent.clone());
     b = match spec.http {
@@ -189,6 +194,7 @@ mod tests {
                     user_agent: "t".into(),
                     tls: tls.clone(),
                     pool_max_idle: 1,
+                    no_redirect: false,
                 };
                 build_client(&spec).unwrap();
             }

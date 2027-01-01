@@ -561,6 +561,31 @@ pub async fn redownload(core: State<'_, Core>, id: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
+pub async fn begin_address_refresh(
+    app: tauri::AppHandle,
+    core: State<'_, Core>,
+    id: String,
+) -> CmdResult<String> {
+    use tauri_plugin_opener::OpenerExt;
+    let (token, landing) = core.begin_address_refresh(&id).map_err(err)?;
+    if let Err(error) = app.opener().open_url(landing, None::<&str>) {
+        core.cancel_address_refresh(&token);
+        return Err(err(error));
+    }
+    Ok(token)
+}
+
+#[tauri::command]
+pub fn address_refresh_status(core: State<'_, Core>, token: String) -> &'static str {
+    core.address_refresh_status(&token)
+}
+
+#[tauri::command]
+pub fn cancel_address_refresh(core: State<'_, Core>, token: String) -> bool {
+    core.cancel_address_refresh(&token)
+}
+
+#[tauri::command]
 pub async fn update_item(
     core: State<'_, Core>,
     id: String,
