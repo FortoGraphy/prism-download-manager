@@ -2023,10 +2023,20 @@ impl Core {
     /// A download's file is in its place: the antivirus looks at it, then the download is
     /// completed and what follows is done (statistics, sounds, extracting, opening).
     pub(super) async fn finish_item(&self, id: &str, path: PathBuf, size: u64) {
+        // Downloaded again meanwhile (or waiting for that): this file is gone, and what happens
+        // to the download is another job's to say. In the trash it still is what it was.
+        let begun = self.item(id).map(|i| i.last_try_at);
+        let still = |i: &DownloadItem| {
+            Some(i.last_try_at) == begun && (i.status == Status::Processing || i.trashed)
+        };
         let path = self.sort_named(id, path).await;
         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        self.with_item(id, |i| {
-            i.status = Status::Processing;
+        let ours = self.with_item(id, |i| {
+            // Looked at in one step with the change: "Download again" that has cleared it and is
+            // about to start it would find it finished, and never start.
+            if !still(i) {
+                return false;
+            }
             if let Some(name) = file_name {
                 i.file_name = name;
             }
@@ -2037,17 +2047,16 @@ impl Core {
             i.downloaded = size;
             i.resume = None;
             replace::has_its_file(i);
+            true
         });
-        // Downloaded again meanwhile (or waiting for that): this file is gone, and what happens
-        // to the download is another job's to say. In the trash it still is what it was.
-        let begun = self.item(id).map(|i| i.last_try_at);
+        if ours == Some(false) {
+            return;
+        }
         let again = || {
             let st = self.0.state.lock();
             st.jobs.contains_key(id)
                 || st.starting.contains_key(id)
-                || st.items.get(id).is_some_and(|i| {
-                    Some(i.last_try_at) != begun || (i.status != Status::Processing && !i.trashed)
-                })
+                || st.items.get(id).is_some_and(|i| !still(i))
         };
         let av = self.settings().antivirus;
         // A torrent without a folder of its own: its files are scanned and marked one by one,
@@ -2105,6 +2114,9 @@ impl Core {
             _ => None,
         };
         let item = self.with_item(id, |i| {
+            if !still(i) {
+                return None;
+            }
             if let Some(remux) = &converted {
                 if let Some(name) = path.file_name() {
                     i.file_name = name.to_string_lossy().into_owned();
@@ -2129,9 +2141,9 @@ impl Core {
                     let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
                 }
             }
-            i.clone()
+            Some(i.clone())
         });
-        if let Some(item) = item {
+        if let Some(item) = item.flatten() {
             if item.kind == ItemKind::Torrent {
                 self.after_torrent(&item).await;
             }
@@ -3192,6 +3204,34 @@ mod tests {
                 .len(),
             800_000
         );
+        core.shutdown().await;
+    }
+
+    /// "Download again" has just cleared the download and is about to start it when the end of the
+    /// first one is written down. It said "being checked" then, so the second one never started,
+    /// and in the end the download was finished without a file.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_end_of_a_download_leaves_one_that_is_about_to_start_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let off = serde_json::json!({"antivirus": {"enabled": false}});
+        let core = core_for(dir.path(), off).await;
+        // Without a connection nobody starts the one that waits.
+        core.set_network(Network {
+            online: false,
+            metered: false,
+        });
+        let (id, path) = finished_file(&core, dir.path());
+        for status in [Status::Idle, Status::Queued] {
+            core.with_item(&id, |i| i.status = status);
+            core.finish_item(&id, path.clone(), 5).await;
+            let i = core.item(&id).unwrap();
+            assert_eq!((i.status, i.downloaded), (status, 0));
+        }
+        // Nobody asked for it again: it is finished.
+        core.with_item(&id, |i| i.status = Status::Processing);
+        core.finish_item(&id, path, 5).await;
+        let i = core.item(&id).unwrap();
+        assert_eq!((i.status, i.downloaded), (Status::Completed, 5));
         core.shutdown().await;
     }
 
