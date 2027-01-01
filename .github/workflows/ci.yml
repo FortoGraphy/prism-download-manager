@@ -56,6 +56,8 @@ jobs:
           npm run build --prefix extension
       - name: Sidecar (debug)
         run: node scripts/build-sidecar.mjs --debug
+      - name: App unit tests
+        run: cargo test -p prism-app
       - name: Clippy (whole workspace incl. app shell)
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: App typecheck + tests
