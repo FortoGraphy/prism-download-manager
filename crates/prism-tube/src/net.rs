@@ -264,12 +264,9 @@ mod tests {
         let url = server(Vec::new()).await;
         let limit = Duration::from_millis(300);
         assert_eq!(get_within(url, limit).await, Err(TubeError::Timeout));
-        // Taken and not listening: a port given back could be somebody else's by now.
-        let taken = tokio::net::TcpSocket::new_v4().unwrap();
-        taken.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let url: Url = format!("http://{}/", taken.local_addr().unwrap())
-            .parse()
-            .unwrap();
+        // Nobody listens there. (A port given back could be somebody else's by now, and macOS
+        // doesn't answer at all for one that is taken and not listening.)
+        let url: Url = "http://127.0.0.1:9/".parse().unwrap();
         assert_eq!(get(url).await, Err(TubeError::Offline));
     }
 

@@ -3007,7 +3007,7 @@ fn a_yes_in_a_tunnel_is_one_for_where_the_phone_was() {
     on.app.end();
 }
 
-/// An older yes lets through what is big, not a file of 20 GB that nobody knew the size of: its
+/// An older yes lets through what is big, not a file of 3 GB that nobody knew the size of: its
 /// server is asked first, and when it says it only as the download runs, that is stopped.
 #[test]
 fn an_older_yes_is_none_to_a_huge_file_of_unknown_size() {
@@ -3020,11 +3020,11 @@ fn an_older_yes_is_none_to_a_huge_file_of_unknown_size() {
     assert_eq!(on.need(None), MobileDataNeed::Nothing);
     let tight_lipped = phone
         .server
-        .url("/file/film.bin?size=20G&ttfb_ms=6800&throttle=100K");
+        .url("/file/film.bin?size=3G&ttfb_ms=6800&throttle=100K");
     let nobody_knows = phone.server.url("/file/stream.bin?size=900K&chunked=1");
     let added = on.list(vec![
-        on.url("one", "4G"),
-        on.url("two", "4G"),
+        on.url("one", "1200M"),
+        on.url("two", "1200M"),
         on.url("three", "400M"),
         nobody_knows,
         tight_lipped,
@@ -3046,7 +3046,13 @@ fn an_older_yes_is_none_to_a_huge_file_of_unknown_size() {
     // The user's own answer to these holds, however big they are.
     let all = [one, two, tight_lipped].map(|i| i.to_string());
     on.app.prism.answer_mobile_data(all.to_vec(), true);
-    until("all run", || all.iter().all(|i| on.runs(i)));
+    // (All of them have to fit on the disk together, so none is bigger than it needs to be.)
+    let limit = Instant::now() + Duration::from_secs(40);
+    while !all.iter().all(|i| on.runs(i)) {
+        let now = all.each_ref().map(|i| on.app.item(i));
+        assert!(Instant::now() < limit, "{now:?}");
+        std::thread::sleep(Duration::from_millis(40));
+    }
     std::thread::sleep(Duration::from_secs(8));
     assert!(all.iter().all(|i| on.runs(i)) && on.open().is_none());
     on.app.end();

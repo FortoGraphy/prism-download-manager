@@ -4093,7 +4093,8 @@ mod tests {
             let now = row(&prism, id).expect("it isn't in the list");
             assert!(prism.core.item(id).is_none(), "{now:?}");
         }
-        assert_eq!(prism.snapshot().shares, vec![]);
+        // One may be just being read again, and Windows takes its time to say that nobody is there.
+        within(20, "a card stays", || prism.snapshot().shares.is_empty());
         for (_, e) in told.0.lock().iter() {
             let bad = matches!(e, Event::Share { .. } | Event::ItemsRemoved { .. });
             assert!(!bad, "{e:?}");

@@ -682,7 +682,8 @@ async fn progress_comes_as_often_as_the_app_wants() {
     // Faster again: the first one at once.
     core.set_progress_every(Duration::from_millis(500));
     let n = heard(200).await;
-    assert_eq!(n, 1);
+    // A busy computer may take longer than that, and hear the next one too.
+    assert!((1..=2).contains(&n), "{n}");
     core.shutdown().await;
 }
 

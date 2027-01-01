@@ -500,7 +500,8 @@ async fn server_connection_limit_is_detected() {
             _ => None,
         });
         let limit = limit.unwrap_or_else(|| panic!("{mode:?}: no limit detected"));
-        assert!((1..=4).contains(&limit), "{mode:?}: limit {limit}");
+        // A connection that worked and is being asked for again counts too (#550).
+        assert!((1..=5).contains(&limit), "{mode:?}: limit {limit}");
         let learned = eng.host_limits();
         assert_eq!(learned.len(), 1);
         assert!(learned[0].connections <= 5, "{learned:?}");
