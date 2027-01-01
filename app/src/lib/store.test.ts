@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { setAsleep } from "./asleep";
-import { handleEvent, useApp } from "./store";
+import { handleEvent, useApp, visibleItems } from "./store";
 import type { DownloadItem, Progress, Status } from "./types";
 
 const item = (status: Status): DownloadItem => ({
@@ -22,6 +22,29 @@ const item = (status: Status): DownloadItem => ({
   mirrors: [],
 });
 const progress = (downloaded: number): Progress => ({ id: "a", status: "downloading", downloaded, size: 1000, speed: 5000, connections: 8 });
+
+describe("numbered downloads (#584)", () => {
+  const parts = ["part10.zip", "part2.zip", "part1.zip"].map((fileName, position) => ({
+    ...item("idle"), id: fileName, fileName, queueId: "q", position,
+  }));
+  const items = Object.fromEntries(parts.map((part) => [part.id, part]));
+  const names = ["part1.zip", "part2.zip", "part10.zip"];
+
+  it("compares numbers in file names in both directions", () => {
+    for (const dir of [1, -1] as const) {
+      const sorted = visibleItems({ ...useApp.getState(), items, sort: { key: "name", dir } });
+      expect(sorted.map((i) => i.fileName)).toEqual(dir === 1 ? names : [...names].reverse());
+    }
+  });
+
+  it("breaks ties by name without changing newest-first or manual queue order", () => {
+    const state = { ...useApp.getState(), items, sort: { key: "added", dir: -1 } as const };
+    expect(visibleItems(state).map((i) => i.fileName)).toEqual(names);
+    const newer = { ...parts[0], addedAt: 1 };
+    expect(visibleItems({ ...state, items: { ...items, [newer.id]: newer } })[0]).toBe(newer);
+    expect(visibleItems({ ...state, view: { kind: "queue", id: "q" } })).toEqual(parts);
+  });
+});
 
 describe("live progress (#41)", () => {
   beforeEach(() => useApp.setState({ items: { a: item("downloading") }, progress: {} }));

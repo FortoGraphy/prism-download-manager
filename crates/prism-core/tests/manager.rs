@@ -970,6 +970,26 @@ async fn removing_an_unfinished_download_removes_its_partial_file() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn batch_has_one_added_time_and_keeps_input_positions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let entries = (1..=100)
+        .rev()
+        .map(|n| NewItem {
+            url: format!("https://example.com/part{n}.zip"),
+            ..Default::default()
+        })
+        .collect();
+    let items = core.add_items(entries, StartMode::Later).unwrap();
+    assert_eq!(items.len(), 100);
+    for (i, item) in items.iter().enumerate() {
+        assert_eq!(item.added_at, items[0].added_at);
+        assert_eq!(item.position, items[0].position + i as i64);
+        assert_eq!(item.file_name, format!("part{}.zip", 100 - i));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn batch_pattern_expands() {
     let tmp = tempfile::tempdir().unwrap();
     let core = core_in(tmp.path()).await;

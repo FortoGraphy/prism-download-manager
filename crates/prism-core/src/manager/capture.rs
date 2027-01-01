@@ -333,7 +333,7 @@ impl Core {
         )
     }
 
-    fn build_item(&self, n: NewItem, settings: &Settings) -> DownloadItem {
+    fn build_item(&self, n: NewItem, settings: &Settings, added_at: Timestamp) -> DownloadItem {
         let kind = n.kind.unwrap_or_else(|| ItemKind::from_url(&n.url));
         let file_name = n
             .file_name
@@ -398,7 +398,7 @@ impl Core {
             queue_id: None,
             description: n.description.clone(),
             referer: n.referer.clone(),
-            added_at: now_ms(),
+            added_at,
             last_try_at: None,
             finished_at: None,
             // yt-dlp's ffmpeg doesn't continue a cut: a paused part of a video starts over.
@@ -429,8 +429,10 @@ impl Core {
         let picked: Vec<PathBuf> = entries.iter().filter_map(|n| n.save_dir.clone()).collect();
         self.remember_dirs(&picked);
         let first = self.next_position(queue.as_deref());
+        // Keep a single batch together when the list is sorted by time added.
+        let added_at = now_ms();
         for (position, n) in (first..).zip(entries) {
-            let mut item = self.build_item(n, &settings);
+            let mut item = self.build_item(n, &settings, added_at);
             item.queue_id = queue.clone();
             item.position = position;
             items.push(item);
