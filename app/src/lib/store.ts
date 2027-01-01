@@ -349,6 +349,8 @@ export function playSound(kind: string, completeSound?: string) {
   });
 }
 
+const compareNames = new Intl.Collator(undefined, { numeric: true, sensitivity: "accent" }).compare;
+
 /** Items visible in the current view, filtered by search and sorted. */
 export function visibleItems(st: AppState): DownloadItem[] {
   const { view, search, sort } = st;
@@ -382,8 +384,6 @@ export function visibleItems(st: AppState): DownloadItem[] {
   const prog = st.progress;
   const val = (i: DownloadItem): number | string => {
     switch (sort.key) {
-      case "name":
-        return i.fileName.toLowerCase();
       case "size":
         return i.size ?? -1;
       case "status":
@@ -409,6 +409,9 @@ export function visibleItems(st: AppState): DownloadItem[] {
   const byQueue = view.kind === "queue" && sort.key === "added";
   return filtered.sort((a, b) => {
     if (byQueue) return a.position - b.position;
+    if (sort.key === "name") return compareNames(a.fileName, b.fileName) * sort.dir || a.position - b.position;
+    // Newest-first reverses batches, not the links within a batch.
+    if (sort.key === "added" && a.addedAt === b.addedAt) return a.position - b.position;
     const va = val(a);
     const vb = val(b);
     return (va < vb ? -1 : va > vb ? 1 : 0) * sort.dir;

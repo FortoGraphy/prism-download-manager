@@ -137,7 +137,7 @@ impl Core {
             .values()
             .filter(|i| i.kind == ItemKind::Http && !i.trashed && i.status != Status::Completed)
             .filter(|i| i.url == url || i.final_url.as_deref() == Some(url))
-            .max_by_key(|i| i.added_at)
+            .max_by_key(|i| (i.added_at, i.position))
             .cloned()
     }
 
@@ -155,7 +155,7 @@ impl Core {
         if let Some(dir) = new.save_dir.clone() {
             self.remember_dirs(&[dir]);
         }
-        let mut item = self.build_item(new, settings, &mut None);
+        let mut item = self.build_item(new, settings, now_ms(), &mut None);
         item.position = self.next_position(None);
         item
     }

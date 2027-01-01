@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { setAsleep } from "./asleep";
-import { handleEvent, useApp } from "./store";
+import { handleEvent, useApp, visibleItems } from "./store";
 import type { DownloadItem, Progress, Status } from "./types";
 
 const item = (status: Status): DownloadItem => ({
@@ -22,6 +22,37 @@ const item = (status: Status): DownloadItem => ({
   mirrors: [],
 });
 const progress = (downloaded: number): Progress => ({ id: "a", status: "downloading", downloaded, size: 1000, speed: 5000, connections: 8 });
+
+describe("numbered downloads (#584)", () => {
+  const parts = ["part10.zip", "part2.zip", "part1.zip"].map((fileName, position) => ({
+    ...item("idle"), id: fileName, fileName, queueId: "q", position,
+  }));
+  // Reloading from the backend can return a different iteration order.
+  const items = Object.fromEntries([parts[1], parts[2], parts[0]].map((part) => [part.id, part]));
+  const names = ["part1.zip", "part2.zip", "part10.zip"];
+
+  it("compares numbers in file names in both directions", () => {
+    for (const dir of [1, -1] as const) {
+      const sorted = visibleItems({ ...useApp.getState(), items, sort: { key: "name", dir } });
+      expect(sorted.map((i) => i.fileName)).toEqual(dir === 1 ? names : [...names].reverse());
+    }
+  });
+
+  it("keeps the submitted order for equal timestamps, regardless of sort direction", () => {
+    const state = { ...useApp.getState(), items, sort: { key: "added", dir: -1 } as const };
+    expect(visibleItems(state)).toEqual(parts);
+    expect(visibleItems({ ...state, sort: { key: "added", dir: 1 } })).toEqual(parts);
+    const newer = { ...parts[2], addedAt: 1 };
+    expect(visibleItems({ ...state, items: { ...items, [newer.id]: newer } })[0]).toBe(newer);
+    expect(visibleItems({ ...state, items: { ...items, [newer.id]: newer }, view: { kind: "queue", id: "q" } })[0]).toBe(parts[0]);
+  });
+
+  it("keeps the input order when numbers differ only in zero padding", () => {
+    const padded = ["01.rar", "1.rar", "001.rar"].map((fileName, position) => ({ ...parts[position], fileName }));
+    const shuffled = Object.fromEntries([...padded].reverse().map((part) => [part.id, part]));
+    expect(visibleItems({ ...useApp.getState(), items: shuffled, sort: { key: "name", dir: 1 } })).toEqual(padded);
+  });
+});
 
 describe("live progress (#41)", () => {
   beforeEach(() => useApp.setState({ items: { a: item("downloading") }, progress: {} }));

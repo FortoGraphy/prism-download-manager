@@ -20,6 +20,27 @@ fn finished(core: &Core, id: &str) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fetched_file_completes_the_last_matching_link_in_a_batch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let url = "https://example.com/report.pdf";
+    let entries = (1..=8)
+        .map(|n| NewItem {
+            save_dir: Some(tmp.path().join(format!("copy-{n}"))),
+            ..link(url.into())
+        })
+        .collect();
+    let items = core.add_items(entries, StartMode::Later).unwrap();
+    let last = items.last().unwrap();
+    assert_eq!(core.already_listed(url).as_ref(), Some(&last.id));
+    let file = fetched(tmp.path(), b"report");
+    let item = core.adopt_file(link(url.into()), &file).await.unwrap();
+    assert_eq!(item.id, last.id);
+    assert_eq!(item.path(), last.path());
+    assert!(!finished(&core, &items[0].id));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_fetched_file_joins_the_list_like_a_finished_download() {
     let server = TestServer::start(ServerConfig::default()).await.unwrap();
     let tmp = tempfile::tempdir().unwrap();

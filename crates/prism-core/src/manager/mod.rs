@@ -650,7 +650,7 @@ impl Core {
     pub fn bootstrap(&self) -> Bootstrap {
         let st = self.0.state.lock();
         let mut items: Vec<DownloadItem> = st.items.values().cloned().collect();
-        items.sort_by_key(|i| i.added_at);
+        items.sort_by_key(|i| (i.added_at, i.position));
         Bootstrap {
             version: crate::APP_VERSION.into(),
             items,
@@ -666,7 +666,7 @@ impl Core {
     /// Every download of the list, the oldest first.
     pub fn bootstrap_items(&self) -> Vec<DownloadItem> {
         let mut items: Vec<DownloadItem> = self.0.state.lock().items.values().cloned().collect();
-        items.sort_by_key(|i| i.added_at);
+        items.sort_by_key(|i| (i.added_at, i.position));
         items
     }
 
@@ -1592,13 +1592,11 @@ impl Core {
     /// The download in the list (not in the trash) that has this torrent.
     pub fn listed_torrent(&self, info_hash: &str) -> Option<String> {
         let st = self.0.state.lock();
-        let mut same: Vec<&DownloadItem> = st
-            .items
+        st.items
             .values()
             .filter(|i| has_torrent(i, info_hash))
-            .collect();
-        same.sort_by_key(|i| std::cmp::Reverse(i.added_at));
-        same.first().map(|i| i.id.clone())
+            .max_by_key(|i| (i.added_at, i.position))
+            .map(|i| i.id.clone())
     }
 
     pub fn restore_items(&self, ids: &[String]) {
@@ -2393,7 +2391,7 @@ impl Core {
     pub fn export_list(&self) -> Result<String> {
         let st = self.0.state.lock();
         let mut items: Vec<&DownloadItem> = st.items.values().filter(|i| !i.trashed).collect();
-        items.sort_by_key(|i| i.added_at);
+        items.sort_by_key(|i| (i.added_at, i.position));
         let list: Vec<serde_json::Value> = items
             .iter()
             .map(|i| {
@@ -2414,7 +2412,7 @@ impl Core {
     pub fn export_links(&self) -> String {
         let st = self.0.state.lock();
         let mut items: Vec<&DownloadItem> = st.items.values().filter(|i| !i.trashed).collect();
-        items.sort_by_key(|i| i.added_at);
+        items.sort_by_key(|i| (i.added_at, i.position));
         let mut seen = HashSet::new();
         let mut out = String::new();
         for i in items {
