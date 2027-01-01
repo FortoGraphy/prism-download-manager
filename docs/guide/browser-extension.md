@@ -94,7 +94,14 @@ them can be installed at a time.
 
 ## Privacy
 
-The extension sends a download's address, the page it came from, the browser's user agent
-and that site's cookies **only to the Prism app on your own computer** (through native
-messaging — no network, no servers, no analytics). This is what lets downloads that need
-your login continue in Prism.
+The extension passes download addresses, page information and the browser user agent
+to the local Prism app through native messaging. Addresses may contain private tokens.
+
+**Share site cookies with Prism** is off by default, including after an upgrade.
+To use it, open the extension options, enable the switch and save. This allows session
+cookies for automatic captures, redirects, manual downloads and video menus. Some
+downloads that require sign-in may fail without it. Turn it off and save to stop sharing
+on subsequent requests. Previously transferred data is not erased.
+
+This preference is local to the extension. It does not change the browser permissions
+requested by the extension or the desktop app's separate video cookie settings.

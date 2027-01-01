@@ -90,7 +90,7 @@ npm run build --prefix extension && (cd app && npm run tauri:build)
   manifests written by the app on every start.
 * **AppImage:** the app copies the host to `~/.local/share/prism/bin/` (the AppImage mount
   path changes every run) and registers per-user manifests.
-* **Autostart** is a setting (on by default) handled by the app itself.
+* **Autostart** is a setting (off by default for new profiles) handled by the app itself.
 
 ## Continuous integration
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CAPTURE_COOKIES_KEY } from '../src/shared/settings';
 import { storeCookiesToAdd } from '../src/shared/cookies';
 
 // What cookies.getAll returns for https://bank.example/statement.pdf.
@@ -6,15 +7,41 @@ const stored = [
   { name: 'session', value: 's1', path: '/', sameSite: 'strict' },
   { name: 'prefs', value: 'p1', path: '/', sameSite: 'lax' },
 ];
+let consent: unknown = true;
+let reads = 0;
+async function getPrefs() {
+  if (consent instanceof Error) throw consent;
+  return { [CAPTURE_COOKIES_KEY]: consent };
+}
 (globalThis as unknown as { chrome: unknown }).chrome = {
   runtime: { getManifest: () => ({ version: '0.0.0' }) },
-  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: () => {} } },
-  cookies: { getAll: async () => stored, getAllCookieStores: async () => [] },
+  storage: { local: { get: getPrefs, set: async () => {} }, onChanged: { addListener: () => {} } },
+  cookies: { getAll: async () => { reads++; return stored; }, getAllCookieStores: async () => [] },
 };
 
 const { cookieHeaderFor } = await import('../src/background/context');
 
 const url = 'https://bank.example/statement.pdf';
+
+describe('extension cookie consent', () => {
+  it('discards sent headers and skips cookie reads unless explicitly enabled', async () => {
+    const before = reads;
+    try {
+      for (consent of [undefined, false, 'true', new Error('storage unavailable')]) {
+        for (const target of [url, 'https://cdn.example/file']) {
+          expect(await cookieHeaderFor(target, false, 'session=s1', { initiator: url })).toBe('');
+        }
+      }
+      expect(reads).toBe(before);
+      consent = false;
+      expect(await cookieHeaderFor(url, false)).toBe('');
+      expect(await cookieHeaderFor(url, true, 'session=s1')).toBe('');
+      expect(reads).toBe(before);
+    } finally {
+      consent = true;
+    }
+  });
+});
 
 // Reported privately by @pepopepopepo: a page on another site could start a download that Prism
 // then fetched with the target's SameSite=Strict cookies, which the browser had withheld.

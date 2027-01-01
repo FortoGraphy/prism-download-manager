@@ -16,16 +16,25 @@ Download the latest version from the **[Releases page](https://github.com/FortoG
 Every release also contains `SHA256SUMS.txt`, and from 1.2.8 on each file has a build
 provenance attestation: see [Verify a download](../../SECURITY.md#verify-a-download).
 
-After installing the app, **install the browser extension** — that is what lets Prism catch
-downloads and videos from your browser: [browser-extension.md](browser-extension.md).
+The [browser extension](browser-extension.md) is optional. Install it if you want
+Prism to capture downloads and videos from your browser.
+
+Launch at login is off for new profiles. You can enable it in Settings → General.
+
+## Before opening the installer
+
+[Verify the download](../../SECURITY.md#verify-a-download) or use the [verification script](verify-release.md). This checks where the build
+came from. It cannot establish that the software is safe. If verification fails or
+your antivirus flags a file, stop. Leave quarantined files in quarantine and report
+the version, operating system and detection name without personal data.
 
 ---
 
 ## Windows
 
-1. Run `Prism_<version>_x64-setup.exe`.
-2. Windows SmartScreen may say *"Windows protected your PC"* because the installer is not
-   code-signed with a paid certificate. Click **More info → Run anyway**.
+1. Check that you have the expected installer for your system.
+2. Run `Prism_<version>_x64-setup.exe`. The installer is unsigned. If Windows SmartScreen
+   warns you about it, cancel the installation and review the warning before proceeding.
 3. Prism starts and shows a short welcome tour. It sits in the system tray (bottom-right)
    while it works.
 
@@ -41,17 +50,8 @@ the `data` folder next to it.
 ## macOS
 
 1. Open the `.dmg` and drag **Prism** into **Applications**.
-2. The app is not notarized by Apple (that needs a paid developer account), so macOS blocks
-   it the first time — it may refuse to open, say it *"is damaged"*, or close it after a few
-   seconds. Allow it once, either way:
-   * **Terminal (simplest):**
-     ```bash
-     xattr -dr com.apple.quarantine /Applications/Prism.app
-     ```
-   * or open Prism once, then **System Settings → Privacy & Security** → scroll down →
-     **Open Anyway** next to "Prism was blocked" → confirm with your password.
-
-   Updates installed from inside Prism (it offers them by itself) don't need this again.
+2. Prism is not notarized by Apple. If macOS blocks the app, stop and review the
+   warning. Keep quarantine protection enabled.
 3. Optional but recommended for video downloads: `brew install ffmpeg` (Prism can also fetch a
    verified ffmpeg build by itself — Settings → Video & streams → Check tools).
 

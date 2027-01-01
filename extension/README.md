@@ -40,9 +40,10 @@ of them can win, so disable them while using Prism.
   request was a GET (POST downloads stay), the page/URL isn't excluded, the extension *or* MIME type
   is in the lists and the size (when known) ≥ the minimum. The extension forwards URL, final URL,
   Referer (the header the browser really sent, via `webRequest.onSendHeaders` + `extraHeaders`),
-  page URL, file name, size, MIME, the `Cookie` header (sent header merged with
+  page URL, file name, size, MIME, only with local opt-in in Options, the `Cookie` header (sent header merged with
   `cookies.getAll({url})` from the right — incl. incognito — store), Origin, user agent and the
-  incognito flag. On acceptance the browser download is cancelled and erased before any Save-As
+  incognito flag. With sharing off (default), the extension sends no cookies for automatic
+  captures, redirects, manual downloads or video menus. Downloads requiring sign-in may fail. On acceptance the browser download is cancelled and erased before any Save-As
   dialog. **Fail open:** if the host/app is unreachable or the app declines, the browser keeps the
   download and the toolbar shows a red `!` badge.
   **Firefox** has no `onDeterminingFilename`, and a download it started can't be held or resumed

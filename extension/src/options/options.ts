@@ -3,7 +3,7 @@ import { api, sendInternal } from '../shared/api';
 import { MOVABLE_KEY, POSITIONS_KEY, type SavedSpots, normalizeSpots, withoutSites } from '../shared/button-position';
 import { prismMark } from '../shared/icons';
 import type { CaptureSettings } from '../shared/protocol';
-import { DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
+import { CAPTURE_COOKIES_KEY, DEFAULT_SETTINGS, STATE_KEY, type StoredState, normalizeState } from '../shared/settings';
 
 localizeDocument();
 
@@ -53,14 +53,29 @@ function read(): Partial<CaptureSettings> {
   };
 }
 
+const sharing = $<HTMLInputElement>('captureCookies');
+let consentEdited = false;
+sharing.addEventListener('change', () => { consentEdited = true; });
+
 async function load(): Promise<void> {
-  const r = await api.storage.local.get(STATE_KEY);
+  const r = await api.storage.local.get([STATE_KEY, CAPTURE_COOKIES_KEY]);
+  if (!consentEdited) sharing.checked = r[CAPTURE_COOKIES_KEY] === true;
   const st = normalizeState(r[STATE_KEY]);
   fill(st.settings, st);
 }
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (consentEdited) {
+    const share = sharing.checked;
+    try {
+      await api.storage.local.set({ [CAPTURE_COOKIES_KEY]: share });
+      if (sharing.checked === share) consentEdited = false;
+    } catch {
+      setStatus(t('couldNotSave'), 'bad');
+      return;
+    }
+  }
   const r = await sendInternal<{ ok: boolean; state?: StoredState; error?: string }>({ kind: 'saveSettings', settings: read() });
   if (r?.ok && r.state) {
     fill(r.state.settings, r.state);
@@ -69,6 +84,8 @@ form.addEventListener('submit', async (e) => {
 });
 
 $('reset').addEventListener('click', () => {
+  sharing.checked = false;
+  consentEdited = true;
   fill(DEFAULT_SETTINGS);
   setStatus(t('defaultsRestored'));
 });
@@ -143,6 +160,8 @@ removeBtn.addEventListener('click', async () => {
 });
 
 api.storage.onChanged.addListener((changes, area) => {
+  const consent = changes[CAPTURE_COOKIES_KEY];
+  if (area === 'local' && consent && !consentEdited) sharing.checked = consent.newValue === true;
   if (area === 'local' && (changes[MOVABLE_KEY] || changes[POSITIONS_KEY])) void loadMovable();
 });
 

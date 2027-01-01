@@ -4,6 +4,7 @@
  * Referer are visible). The downloads API exposes no request headers, so
  * capture and media sniffing look requests up here.
  */
+import { CAPTURE_COOKIES_KEY } from '../shared/settings';
 import { IS_FIREFOX, api } from '../shared/api';
 
 export interface RequestInfo {
@@ -47,6 +48,23 @@ function header(headers: chrome.webRequest.HttpHeader[] | undefined, name: strin
 }
 
 export function initRequestTracking(): void {
+  // Listeners must be synchronous. Retain no cookies while storage is loading.
+  let share = false;
+  let changed = false;
+  api.storage.onChanged.addListener((changes, area) => {
+    const pref = changes[CAPTURE_COOKIES_KEY];
+    if (area !== 'local' || !pref) return;
+    changed = true;
+    share = pref.newValue === true;
+    if (!share) {
+      for (const info of byId.values()) delete info.cookie;
+      for (const info of byUrl.values()) delete info.cookie;
+    }
+  });
+  void api.storage.local.get(CAPTURE_COOKIES_KEY).then((prefs) => {
+    if (!changed) share = prefs[CAPTURE_COOKIES_KEY] === true;
+  }).catch(() => { /* Keep the default. */ });
+
   const filter: chrome.webRequest.RequestFilter = { urls: ['<all_urls>'], types: TRACKED_TYPES };
   const spec: string[] = ['requestHeaders'];
   const extra = (api.webRequest as unknown as { OnSendHeadersOptions?: { EXTRA_HEADERS?: string } }).OnSendHeadersOptions?.EXTRA_HEADERS;
@@ -64,7 +82,7 @@ export function initRequestTracking(): void {
         type: d.type,
         referer: header(d.requestHeaders, 'referer'),
         origin: header(d.requestHeaders, 'origin'),
-        cookie: header(d.requestHeaders, 'cookie'),
+        cookie: share ? header(d.requestHeaders, 'cookie') : undefined,
         ts: Date.now(),
         ...(prev ? { originalUrl: prev.originalUrl ?? prev.url } : {}),
       };

@@ -120,6 +120,12 @@
   "syncFromPrism": {
     "message": "Sync from Prism"
   },
+  "captureCookies": {
+    "message": "Share site cookies with Prism"
+  },
+  "captureCookiesHint": {
+    "message": "Allow the extension to send session cookies for automatic downloads, redirects, manual actions and video menus. Some downloads may require this to sign in."
+  },
   "captureHint": {
     "message": "Hand matching browser downloads to Prism."
   },

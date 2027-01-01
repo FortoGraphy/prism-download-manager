@@ -120,6 +120,12 @@
   "syncFromPrism": {
     "message": "Prism から同期"
   },
+  "captureCookies": {
+    "message": "サイトの Cookie を Prism と共有"
+  },
+  "captureCookiesHint": {
+    "message": "自動ダウンロード、リダイレクト、手動操作、動画メニューでセッション Cookie の送信を許可します。ログインが必要な場合に使います。"
+  },
   "captureHint": {
     "message": "条件に合うブラウザーのダウンロードを Prism に送ります。"
   },
