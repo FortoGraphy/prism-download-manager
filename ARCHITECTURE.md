@@ -139,7 +139,7 @@ Full Rust docs live in the crate (`cargo doc -p prism-engine`).
 | `queue` / `scheduler` | Multiple queues with concurrency, speed limit, ordering; schedules (start/stop time, weekdays, once/daily); post-queue actions (exit, sleep, hibernate, shutdown, lock, command, sound). |
 | `categories` | Built-in + custom categories, extension rules, per-category save folders. |
 | `settings` | Typed settings with defaults; import/export JSON. |
-| `ipc` | Loopback HTTP server (axum) for the native host; writes `ipc.json` (port + token) to the app data dir. |
+| `ipc` | Loopback HTTP server (axum) for the native host; writes `ipc/ipc.json` (port + token) to the app data dir. |
 | `video` | yt-dlp/ffmpeg locate/download/verify/update; `yt-dlp -J` format resolution; accelerated download path (engine for HTTP formats + ffmpeg mux/embeds) and yt-dlp fallback path. |
 | `torrent` | librqbit session for magnet/.torrent. |
 | `grabber` | Site crawler (depth, same-domain, filters, login), project persistence. |

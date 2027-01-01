@@ -777,7 +777,7 @@ mod platform {
 
     /// The stable helper path placed in Prism's data dir for Flatpak browsers. The app writes
     /// this wrapper during setup (see `app/src-tauri/src/integration.rs`), and flatpak grants
-    /// the sandbox read-only access to `<data>/bin` and `<data>/ipc.json`.
+    /// the sandbox read-only access to `<data>/bin` and `<data>/ipc`.
     pub(super) fn flatpak_host(loc: &Locations) -> Option<PathBuf> {
         if let Some(home) = &loc.home {
             return Some(home.join(".local/share/prism/bin/prism-native-host-flatpak"));

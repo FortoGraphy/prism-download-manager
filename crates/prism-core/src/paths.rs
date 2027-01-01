@@ -1,9 +1,9 @@
 //! Well-known locations of Prism's per-user data.
 //!
-//! The layout must stay in sync with `prism-native-host`, which reads `ipc.json`
-//! from the same directory to find the running app.
+//! The layout must stay in sync with `prism-native-host`, which reads `ipc/ipc.json`
+//! from the same data directory to find the running app.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Environment variable that overrides the data directory (tests, portable mode).
 pub const DATA_DIR_ENV: &str = "PRISM_DATA_DIR";
@@ -40,8 +40,22 @@ pub fn database_path() -> PathBuf {
     data_dir().join("prism.db")
 }
 
+/// Folder holding `ipc.json`, so a Flatpak browser can be granted read-only access to the
+/// folder and see replacements of the file (a shared file keeps its old inode).
+pub fn ipc_dir_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("ipc")
+}
+
+pub fn ipc_dir() -> PathBuf {
+    ipc_dir_in(&data_dir())
+}
+
+pub fn ipc_file_in(data_dir: &Path) -> PathBuf {
+    ipc_dir_in(data_dir).join("ipc.json")
+}
+
 pub fn ipc_file() -> PathBuf {
-    data_dir().join("ipc.json")
+    ipc_file_in(&data_dir())
 }
 
 pub fn logs_dir() -> PathBuf {
@@ -63,7 +77,20 @@ pub fn default_download_dir() -> PathBuf {
 
 pub fn ensure_dirs() -> std::io::Result<()> {
     std::fs::create_dir_all(data_dir())?;
+    std::fs::create_dir_all(ipc_dir())?;
     std::fs::create_dir_all(logs_dir())?;
     std::fs::create_dir_all(tools_dir())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipc_file_lives_in_its_own_folder() {
+        let data = Path::new("/data/prism");
+        assert_eq!(ipc_dir_in(data), data.join("ipc"));
+        assert_eq!(ipc_file_in(data), data.join("ipc").join("ipc.json"));
+    }
 }

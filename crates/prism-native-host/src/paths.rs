@@ -15,7 +15,7 @@
 //!
 //! Files inside the data dir:
 //!
-//! * `ipc.json` — written by the app: `{"port": u16, "token": "hex", "pid": u32, "version": "x.y.z",
+//! * `ipc/ipc.json` — written by the app: `{"port": u16, "token": "hex", "pid": u32, "version": "x.y.z",
 //!   "challenge": bool}` (see `ipc::IpcInfo`)
 //! * `logs/native-host.log` (+ `.1`) — host log (rotated at 1 MiB)
 //! * `native-messaging/` — host manifests written by [`crate::registration`] (Windows)
@@ -102,9 +102,11 @@ pub fn data_dir() -> Option<PathBuf> {
     )
 }
 
-/// `<data dir>/ipc.json`.
+/// `<data dir>/ipc/ipc.json`. The `ipc` folder is dedicated to this file (a short-lived
+/// `.tmp` appears during an atomic update); Flatpak browsers are granted read-only access to
+/// the folder because replacing a shared file is not visible in an existing sandbox mount.
 pub fn ipc_file() -> Option<PathBuf> {
-    data_dir().map(|d| d.join(IPC_FILE_NAME))
+    data_dir().map(|d| d.join("ipc").join(IPC_FILE_NAME))
 }
 
 /// `<data dir>/logs`.
