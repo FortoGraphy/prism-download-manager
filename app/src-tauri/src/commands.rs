@@ -995,6 +995,17 @@ pub async fn repair_integration(core: State<'_, Core>) -> CmdResult<serde_json::
         .map_err(err)
 }
 
+/// Explicitly allows one Flatpak Chromium browser to launch Prism's helper (#452).
+#[tauri::command]
+pub async fn setup_flatpak_browser(
+    core: State<'_, Core>,
+    browser: String,
+) -> CmdResult<serde_json::Value> {
+    crate::integration::setup_flatpak(&browser)
+        .map(|s| with_extension_state(s, &core))
+        .map_err(err)
+}
+
 fn with_extension_state(mut status: serde_json::Value, core: &Core) -> serde_json::Value {
     let seen = core.extension_last_seen();
     status["lastSeen"] = serde_json::json!(seen);

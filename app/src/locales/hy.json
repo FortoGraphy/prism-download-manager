@@ -1662,5 +1662,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism-ն օգտագործում է {path}-ում գտնվող yt-dlp-ն և չի թարմացնում այն",
   "All downloads with their state, or only their links": "Բոլոր ներբեռնումներն իրենց վիճակով կամ միայն հղումները",
   "Everything (JSON)": "Ամեն ինչ (JSON)",
-  "Only the links (TXT)": "Միայն հղումները (TXT)"
+  "Only the links (TXT)": "Միայն հղումները (TXT)",
+  "Set up Flatpak": "Կարգավորել Flatpak-ը",
+  "Setting up…": "Կարգավորվում է…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "Տվեք {browser}-ին Prism-ի օգնականի միայն կարդալու հասանելիություն՝ միանալու համար։",
+  "Flatpak browser set up. Restart it to finish.": "Flatpak դիտարկիչը կարգավորված է։ Վերագործարկեք այն ավարտելու համար։",
+  "Could not set up the Flatpak browser": "Չհաջողվեց կարգավորել Flatpak դիտարկիչը"
 }

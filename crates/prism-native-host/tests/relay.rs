@@ -173,11 +173,18 @@ fn missing_app(dir: &Path) -> PathBuf {
     dir.join("no-such-prism-app.exe")
 }
 
+/// Writes the app's discovery file where the host reads it (`<data>/ipc/ipc.json`).
+fn write_ipc(dir: &Path, body: impl AsRef<[u8]>) {
+    let file = dir.join("ipc").join("ipc.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, body).unwrap();
+}
+
 #[test]
 fn relays_messages_long_lived_port() {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("ipc.json"), ipc_json(mock.port)).unwrap();
+    write_ipc(dir.path(), ipc_json(mock.port));
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -297,7 +304,7 @@ fn one_shot_and_app_not_running() {
 
     // stale ipc.json pointing at a closed port, noLaunch
     // Port 1: one the system just freed could go to another test's server meanwhile.
-    std::fs::write(dir.path().join("ipc.json"), ipc_json(1)).unwrap();
+    write_ipc(dir.path(), ipc_json(1));
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -318,7 +325,7 @@ fn one_shot_and_app_not_running() {
 fn answers_for(args: &[&str], extra_ids: Option<&str>) -> bool {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("ipc.json"), ipc_json(mock.port)).unwrap();
+    write_ipc(dir.path(), ipc_json(mock.port));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_prism-native-host"));
     cmd.args(args)
         .env("PRISM_DATA_DIR", dir.path())
@@ -389,7 +396,7 @@ fn wrong_token_is_unauthorized() {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
     let bad = json!({"port": mock.port, "token": "nope", "pid": 1, "version": "x"}).to_string();
-    std::fs::write(dir.path().join("ipc.json"), bad).unwrap();
+    write_ipc(dir.path(), bad);
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -412,7 +419,7 @@ fn launches_app_when_missing() {
         let p = dir.path().join("fake-prism.cmd");
         std::fs::write(
             &p,
-            "@echo off\r\necho %*> \"%~dp0launched-args.txt\"\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0ipc.json\" >nul\r\n",
+            "@echo off\r\necho %*> \"%~dp0launched-args.txt\"\r\nif not exist \"%~dp0ipc\" mkdir \"%~dp0ipc\"\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0ipc\\ipc.json\" >nul\r\n",
         )
         .unwrap();
         p
@@ -421,7 +428,7 @@ fn launches_app_when_missing() {
     let app = {
         use std::os::unix::fs::PermissionsExt;
         let p = dir.path().join("fake-prism.sh");
-        std::fs::write(&p, "#!/bin/sh\nd=$(dirname \"$0\")\necho \"$@\" > \"$d/launched-args.txt\"\ncp \"$d/ipc.ready\" \"$d/ipc.json\"\n").unwrap();
+        std::fs::write(&p, "#!/bin/sh\nd=$(dirname \"$0\")\necho \"$@\" > \"$d/launched-args.txt\"\nmkdir -p \"$d/ipc\"\ncp \"$d/ipc.ready\" \"$d/ipc/ipc.json\"\n").unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p
     };
@@ -454,11 +461,7 @@ fn launches_app_when_missing() {
 fn a_program_on_a_stale_port_gets_nothing() {
     let impostor = start_server(false);
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("ipc.json"),
-        ipc_json_challenge(impostor.port),
-    )
-    .unwrap();
+    write_ipc(dir.path(), ipc_json_challenge(impostor.port));
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -485,7 +488,7 @@ fn a_program_on_a_stale_port_gets_nothing() {
 fn an_app_that_proves_itself_gets_the_messages() {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("ipc.json"), ipc_json_challenge(mock.port)).unwrap();
+    write_ipc(dir.path(), ipc_json_challenge(mock.port));
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -521,7 +524,7 @@ fn a_launched_app_that_proves_itself_is_used() {
         let p = dir.path().join("fake-prism.cmd");
         std::fs::write(
             &p,
-            "@echo off\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0ipc.json\" >nul\r\n",
+            "@echo off\r\nif not exist \"%~dp0ipc\" mkdir \"%~dp0ipc\"\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0ipc\\ipc.json\" >nul\r\n",
         )
         .unwrap();
         p
@@ -532,7 +535,7 @@ fn a_launched_app_that_proves_itself_is_used() {
         let p = dir.path().join("fake-prism.sh");
         std::fs::write(
             &p,
-            "#!/bin/sh\nd=$(dirname \"$0\")\ncp \"$d/ipc.ready\" \"$d/ipc.json\"\n",
+            "#!/bin/sh\nd=$(dirname \"$0\")\nmkdir -p \"$d/ipc\"\ncp \"$d/ipc.ready\" \"$d/ipc/ipc.json\"\n",
         )
         .unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();

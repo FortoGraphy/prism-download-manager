@@ -74,12 +74,30 @@ grab downloads before Prism sees them.
 | Symptom | Fix |
 |---|---|
 | Popup says **Not connected** / *Prism isn't reachable* | Start Prism (it lives in the tray), then click **Retry** in the popup. Still failing → Prism → Settings → Browser integration → **Repair**, then restart the browser. |
+| Extension stays disconnected right after updating Prism | Restart the browser once so it launches the updated helper, then click **Retry**. |
 | *Failed to start native messaging host* (Windows) while Prism runs and Browser integration is green | The browser couldn't start Prism's helper. Update Prism: since 1.2.6 the helper no longer needs the Visual C++ Redistributable. Still failing → Windows lacks the `ComSpec` variable, which Chrome needs to start any helper: run `setx ComSpec "%SystemRoot%\system32\cmd.exe"` in a terminal, then quit the browser completely and start it again. Chrome started with `--enable-logging --v=1` writes the reason to its log (search for `launch_context_win`). |
 | Downloads still go to the browser | Make sure *Capture downloads* is on in the popup; check the file type is in Settings → File types (e.g. images are not captured by default); `blob:` downloads (some web apps) can't be handed over. |
 | No **Download video** button | Hover the video; check *Show video button* in the extension options; reload the page after installing. |
 | The store says Prism is already added, but it's the old copy | Remove the copy you added by hand (see *Added Prism by hand before?*), then add it from the store. |
 | "Extension ID" mismatch in Browser integration | You loaded a modified copy — use the store version; its ID is `mmcdeiglkbfbicdjboocmhehodogilfl`. |
-| Linux Flatpak/Snap browsers | Flatpak browsers can't run native helpers (browser limitation). Snap Firefox asks for permission once. Use a deb/rpm browser for full integration. |
+| Linux Flatpak Chromium browsers | Prism → **Settings → Browser integration** → **Set up Flatpak** next to Brave/Chrome/Chromium/Edge/Vivaldi/Opera. This gives that Flatpak app read-only access to `~/.local/share/prism/bin` and `~/.local/share/prism/ipc`, and installs its manifest inside the Flatpak config. Restart the browser when it says to. |
+| Linux Snap browsers | Snap Chromium browsers can't run native helpers; install the browser's .deb/.rpm package. Snap Firefox asks for permission once and works through the WebExtensions portal. |
+
+## Flatpak browsers (Brave, Chrome, Chromium, Edge, Vivaldi, Opera)
+
+Chromium-based Flatpak browsers run in a sandbox and cannot start a helper outside it until
+you allow that. Prism can set this up for you without loosening the rest of the sandbox:
+
+1. Open Prism → **Settings → Browser integration**.
+2. Next to the Flatpak browser, click **Set up Flatpak**.
+3. Quit the browser completely and open it again.
+
+This writes the browser's manifest inside `~/.var/app/<app-id>/config/...` and runs
+`flatpak override --user` for that app only, granting read-only access to Prism's helper
+directory (`~/.local/share/prism/bin`) and its `ipc` folder, dedicated to `ipc.json`.
+Prism never runs this automatically; it only happens when you click the button. Keep Prism
+running in the tray: the sandboxed browser can start its helper, but cannot start Prism
+itself.
 
 ## Adding it by hand instead
 

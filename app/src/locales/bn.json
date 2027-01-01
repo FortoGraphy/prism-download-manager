@@ -1662,5 +1662,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path}-এর yt-dlp ব্যবহার করে এবং এটি আপডেট করে না",
   "All downloads with their state, or only their links": "অবস্থাসহ সব ডাউনলোড, অথবা শুধু লিংকগুলো",
   "Everything (JSON)": "সবকিছু (JSON)",
-  "Only the links (TXT)": "শুধু লিংকগুলো (TXT)"
+  "Only the links (TXT)": "শুধু লিংকগুলো (TXT)",
+  "Set up Flatpak": "Flatpak সেট করুন",
+  "Setting up…": "সেট করা হচ্ছে…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "{browser} কে সংযোগ করতে Prism-এর হেল্পারে শুধু পড়ার অনুমতি দিন।",
+  "Flatpak browser set up. Restart it to finish.": "Flatpak ব্রাউজার সেট হয়েছে। শেষ করতে এটি রিস্টার্ট করুন।",
+  "Could not set up the Flatpak browser": "Flatpak ব্রাউজার সেট করা যায়নি"
 }

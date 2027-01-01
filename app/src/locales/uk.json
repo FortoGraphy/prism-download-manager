@@ -1710,5 +1710,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism використовує yt-dlp з {path} і не оновлює його",
   "All downloads with their state, or only their links": "Усі завантаження з їхнім станом або лише посилання",
   "Everything (JSON)": "Усе (JSON)",
-  "Only the links (TXT)": "Лише посилання (TXT)"
+  "Only the links (TXT)": "Лише посилання (TXT)",
+  "Set up Flatpak": "Налаштувати Flatpak",
+  "Setting up…": "Налаштування…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "Надайте {browser} доступ лише для читання до помічника Prism, щоб він міг підключитися.",
+  "Flatpak browser set up. Restart it to finish.": "Браузер Flatpak налаштовано. Перезапустіть його, щоб завершити.",
+  "Could not set up the Flatpak browser": "Не вдалося налаштувати браузер Flatpak"
 }

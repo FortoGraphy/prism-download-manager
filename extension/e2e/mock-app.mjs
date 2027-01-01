@@ -94,8 +94,8 @@ export async function startMockApp(dataDir) {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
-  mkdirSync(dataDir, { recursive: true });
-  const ipcFile = join(dataDir, 'ipc.json');
+  mkdirSync(join(dataDir, 'ipc'), { recursive: true });
+  const ipcFile = join(dataDir, 'ipc', 'ipc.json');
   writeFileSync(ipcFile, JSON.stringify({ port, token, pid: process.pid, version: '0.0.0-mock' }));
   return {
     port,

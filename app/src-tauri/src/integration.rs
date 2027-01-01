@@ -1,7 +1,8 @@
 //! Browser integration: native messaging host registration and status.
 
 use prism_native_host::registration::{self, Browser, Locations, RegisterOptions};
-use std::path::{Component, PathBuf, Prefix};
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Manager};
 
 /// The host executable shipped next to the app binary.
@@ -30,14 +31,7 @@ pub fn host_path() -> PathBuf {
         let data = prism_core::paths::data_dir();
         let stable = data.join("bin").join("prism-native-host");
         let copy = || -> std::io::Result<()> {
-            std::fs::create_dir_all(data.join("bin"))?;
-            let needs_copy = std::fs::metadata(&stable).map(|m| m.len()).ok()
-                != std::fs::metadata(&bundled).map(|m| m.len()).ok();
-            if needs_copy {
-                let tmp = stable.with_extension("tmp");
-                std::fs::copy(&bundled, &tmp)?;
-                std::fs::rename(&tmp, &stable)?;
-            }
+            copy_if_changed(&bundled, &stable)?;
             std::fs::write(data.join("app-path"), appimage.to_string_lossy().as_bytes())
         };
         match copy() {
@@ -52,6 +46,149 @@ pub fn host_path() -> PathBuf {
 /// `exists()` can't follow, so it counts when the link itself is present.
 fn host_present(host: &std::path::Path) -> bool {
     host.exists() || std::fs::symlink_metadata(host).is_ok()
+}
+
+/// Copies `src` over `dst` when the bytes differ. A size-only check misses an update that
+/// rebuilt the host with the same length but different content.
+fn copy_if_changed(src: &Path, dst: &Path) -> std::io::Result<()> {
+    static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+    let same_len = match (std::fs::metadata(src), std::fs::metadata(dst)) {
+        (Ok(src), Ok(dst)) => src.len() == dst.len(),
+        _ => false,
+    };
+    if same_len
+        && let (Ok(old), Ok(new)) = (std::fs::read(dst), std::fs::read(src))
+        && old == new
+    {
+        return Ok(());
+    }
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = dst.with_extension(format!(
+        "tmp.{}.{}",
+        std::process::id(),
+        NEXT_TMP.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = std::fs::copy(src, &tmp).and_then(|_| std::fs::rename(&tmp, dst));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Copies the bundled native host to a stable location inside Prism's data dir, where a
+/// sandboxed browser can execute it after the user grants read-only access.
+fn ensure_flatpak_helper() -> Result<PathBuf, String> {
+    let data = prism_core::paths::data_dir();
+    let bundled = bundled_host_path();
+    if !host_present(&bundled) {
+        return Err(format!("Native host not found at {}", bundled.display()));
+    }
+    let bin = data.join("bin");
+    std::fs::create_dir_all(&bin)
+        .map_err(|e| format!("Could not create {}: {e}", bin.display()))?;
+    let host = bin.join("prism-native-host");
+    copy_if_changed(&bundled, &host).map_err(|e| format!("Could not copy native host: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755));
+    }
+    // The host resolves its IPC file from PRISM_DATA_DIR. Inside Flatpak XDG_DATA_HOME points
+    // into the sandbox, so the manifest launches this wrapper with the real data dir.
+    let wrapper = bin.join("prism-native-host-flatpak");
+    let quote = |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
+    let script = format!(
+        "#!/bin/sh\n# Prism's browser helper inside a Flatpak sandbox.\nexport PRISM_DATA_DIR={}\nexec {} \"$@\"\n",
+        quote(&data),
+        quote(&host),
+    );
+    let changed = std::fs::read_to_string(&wrapper).ok().as_deref() != Some(script.as_str());
+    if changed {
+        std::fs::write(&wrapper, script)
+            .map_err(|e| format!("Could not write Flatpak helper: {e}"))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(wrapper)
+}
+
+/// Flatpak override arguments granting helper and IPC-folder access, and revoking the legacy
+/// single-file `ipc.json` grant from earlier builds.
+#[cfg(target_os = "linux")]
+fn flatpak_override_args(app_id: &str, data: &Path) -> Vec<String> {
+    vec![
+        "override".into(),
+        "--user".into(),
+        format!("--filesystem={}:ro", data.join("bin").display()),
+        format!(
+            "--filesystem={}:ro",
+            prism_core::paths::ipc_dir_in(data).display()
+        ),
+        format!("--nofilesystem={}", data.join("ipc.json").display()),
+        app_id.into(),
+    ]
+}
+
+/// Grants one Flatpak browser read-only access to Prism's helper and the folder holding
+/// `ipc.json`. Run only from the explicit "Set up Flatpak" action in Settings, never on startup.
+#[cfg(target_os = "linux")]
+fn allow_flatpak_browser(app_id: &str) -> Result<(), String> {
+    let data = prism_core::paths::data_dir();
+    let ipc = prism_core::paths::ipc_dir_in(&data);
+    std::fs::create_dir_all(&ipc)
+        .map_err(|e| format!("Could not create {}: {e}", ipc.display()))?;
+    let out = std::process::Command::new("flatpak")
+        .args(flatpak_override_args(app_id, &data))
+        .output()
+        .map_err(|e| format!("Could not run flatpak: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("flatpak override failed: {}", err.trim()));
+    }
+    let _ = std::fs::remove_file(data.join("ipc.json"));
+    Ok(())
+}
+
+/// Sets up Prism's helper for a Chromium-based browser installed only as a Flatpak (#452).
+/// Requires an explicit user action because it adds a narrow read-only permission to the
+/// browser's Flatpak sandbox.
+pub fn setup_flatpak(browser: &str) -> Result<serde_json::Value, String> {
+    let b: Browser = browser.parse().map_err(|e: String| e)?;
+    if !cfg!(target_os = "linux") {
+        return Err("Flatpak browsers are supported on Linux only".into());
+    }
+    let Some(app_id) = registration::flatpak_app_id(b) else {
+        return Err(format!(
+            "{} is not available as a Flatpak browser",
+            b.display_name()
+        ));
+    };
+    let host = host_path();
+    if !host_present(&host) {
+        return Err(format!("Native host not found at {}", host.display()));
+    }
+    let loc = locations();
+    let current = registration::status(&[b], &host, &loc).remove(0);
+    if !current.flatpak {
+        return Err(format!(
+            "{} is not running as a Flatpak-only browser",
+            b.display_name()
+        ));
+    }
+    let wrapper = ensure_flatpak_helper()?;
+    #[cfg(target_os = "linux")]
+    allow_flatpak_browser(app_id)?;
+    let opts = RegisterOptions {
+        locations: loc,
+        ..RegisterOptions::new(&host)
+    };
+    registration::register_flatpak(b, &wrapper, &opts).map_err(|e| e.to_string())?;
+    Ok(status())
 }
 
 /// Where registration writes and checks. A Store install keeps the browsers' manifests in its
@@ -73,7 +210,13 @@ pub fn register() -> Result<serde_json::Value, String> {
         locations: locations(),
         ..RegisterOptions::new(&host)
     };
-    registration::register(&opts).map_err(|e| e.to_string())?;
+    let statuses = registration::register(&opts).map_err(|e| e.to_string())?;
+    // Keep the Flatpak helper copy in step with app updates without changing any permissions.
+    if statuses.iter().any(|s| s.flatpak && s.supported)
+        && let Err(e) = ensure_flatpak_helper()
+    {
+        tracing::warn!("could not refresh the Flatpak native host: {e}");
+    }
     Ok(status())
 }
 
@@ -333,7 +476,7 @@ fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()>
 
 #[cfg(test)]
 mod tests {
-    use super::{EXTENSION_STORE_URL, FIREFOX_ADDON_URL, store_url, sync_dir};
+    use super::{EXTENSION_STORE_URL, FIREFOX_ADDON_URL, copy_if_changed, store_url, sync_dir};
     use std::fs;
     use std::path::Path;
 
@@ -363,6 +506,53 @@ mod tests {
                 PathBuf::from(expected)
             );
         }
+    }
+
+    #[test]
+    fn copy_if_changed_replaces_same_size_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dir/dst");
+        fs::write(&src, b"aaaa").unwrap();
+        copy_if_changed(&src, &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"aaaa");
+
+        fs::write(&src, b"bbbb").unwrap();
+        copy_if_changed(&src, &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"bbbb");
+        assert_eq!(fs::read_dir(dst.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_if_changed_skips_identical_content() {
+        use std::os::unix::fs::MetadataExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dst = tmp.path().join("dst");
+        fs::write(&src, b"same").unwrap();
+        copy_if_changed(&src, &dst).unwrap();
+        let inode = fs::metadata(&dst).unwrap().ino();
+        copy_if_changed(&src, &dst).unwrap();
+        assert_eq!(fs::metadata(&dst).unwrap().ino(), inode);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn flatpak_override_shares_ipc_folder() {
+        use super::flatpak_override_args;
+
+        let data = Path::new("/home/u/.local/share/prism");
+        let args = flatpak_override_args("com.brave.Browser", data);
+        assert_eq!(args[..2], ["override", "--user"]);
+        assert!(args.contains(&format!("--filesystem={}:ro", data.join("bin").display())));
+        assert!(args.contains(&format!("--filesystem={}:ro", data.join("ipc").display())));
+        assert!(args.contains(&format!(
+            "--nofilesystem={}",
+            data.join("ipc.json").display()
+        )));
+        assert_eq!(args.last().map(String::as_str), Some("com.brave.Browser"));
     }
 
     #[test]

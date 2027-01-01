@@ -18,7 +18,7 @@ import json, sqlite3, subprocess, time, os
 # First start creates the database; then patch settings.
 p = subprocess.Popen(["prism", "--background"], env=dict(os.environ))
 for _ in range(100):
-    if os.path.exists("$PRISM_DATA_DIR/ipc.json"): break
+    if os.path.exists("$PRISM_DATA_DIR/ipc/ipc.json"): break
     time.sleep(0.1)
 p.terminate(); p.wait(timeout=10)
 db = sqlite3.connect("$PRISM_DATA_DIR/prism.db")
@@ -26,7 +26,7 @@ s = {"general": {"showCaptureDialog": False, "showCompletionDialog": False}, "do
 db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('settings', ?)", (json.dumps(s),))
 db.commit()
 PY
-rm -f "$PRISM_DATA_DIR/ipc.json"
+rm -f "$PRISM_DATA_DIR/ipc/ipc.json"
 
 python3 - <<'PY'
 import hashlib, json, os, struct, subprocess, time, urllib.request

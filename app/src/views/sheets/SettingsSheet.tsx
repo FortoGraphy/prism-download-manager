@@ -1263,25 +1263,58 @@ export function useIntegration() {
       toast(t("Browser integration repaired"), { kind: "success" });
     }
   };
-  return { status, dir, busy, repair };
+  const [flatpakBusy, setFlatpakBusy] = useState<string | null>(null);
+  const setupFlatpak = async (browser: string) => {
+    setFlatpakBusy(browser);
+    const r = await attempt(api.setupFlatpakBrowser(browser), t("Could not set up the Flatpak browser"));
+    setFlatpakBusy(null);
+    if (r) {
+      setStatus(r);
+      toast(t("Flatpak browser set up. Restart it to finish."), { kind: "success" });
+      return true;
+    }
+    return false;
+  };
+  return { status, dir, busy, repair, flatpakBusy, setupFlatpak };
 }
 
-export function IntegrationList({ status }: { status: IntegrationStatus | null }) {
+export function IntegrationList({
+  status,
+  flatpakBusy,
+  onSetupFlatpak,
+}: {
+  status: IntegrationStatus | null;
+  flatpakBusy?: string | null;
+  onSetupFlatpak?: (browser: string) => void;
+}) {
   if (!status) return <p className="hint">{t("Checking…")}</p>;
   return (
     <div className="card">
       {status.browsers.map((b) => {
         const ok = b.registered && b.pointsToThisHost;
-        // A Flatpak or Snap browser is sandboxed: it can't start Prism's helper at all (#170).
+        // Snap browsers stay sandboxed (#170); a Flatpak browser can be allowed explicitly (#452).
         if (b.installed && b.supported === false) {
+          const flatpak = !!b.flatpak || !!b.note?.startsWith("Flatpak browser");
           return (
             <div className="srow" key={b.browser}>
               <Icon name="browser" size={18} className="text-tertiary" />
               <div className="srow__txt">
                 <div className="srow__t1">{b.name ?? b.browser}</div>
-                <div className="srow__t2">{b.note?.startsWith("Snap") ? t("The Snap version can't reach Prism. Install the browser's .deb or .rpm package.") : t("The Flatpak version can't reach Prism. Install the browser's .deb or .rpm package.")}</div>
+                <div className="srow__t2">
+                  {b.note?.startsWith("Snap")
+                    ? t("The Snap version can't reach Prism. Install the browser's .deb or .rpm package.")
+                    : flatpak
+                      ? t("Give {browser} read-only access to Prism's helper so it can connect.", { browser: b.name ?? b.browser })
+                      : t("The Flatpak version can't reach Prism. Install the browser's .deb or .rpm package.")}
+                </div>
               </div>
-              <span className="badge">{t("Not supported")}</span>
+              {flatpak && onSetupFlatpak ? (
+                <button type="button" className="btn btn--sm" disabled={flatpakBusy === b.browser} onClick={() => onSetupFlatpak(b.browser)}>
+                  {flatpakBusy === b.browser ? t("Setting up…") : t("Set up Flatpak")}
+                </button>
+              ) : (
+                <span className="badge">{t("Not supported")}</span>
+              )}
             </div>
           );
         }
@@ -1306,7 +1339,7 @@ export function IntegrationList({ status }: { status: IntegrationStatus | null }
 }
 
 function BrowserIntegration() {
-  const { status: loaded, busy, repair } = useIntegration();
+  const { status: loaded, busy, repair, flatpakBusy, setupFlatpak } = useIntegration();
   const live = useExtensionStatus();
   // The banner, the guide and the browsers all show the status polled every 2 s (#291): the
   // banner used to keep what it read when the page opened.
@@ -1316,6 +1349,9 @@ function BrowserIntegration() {
   const repairNow = async () => {
     await repair();
     live.refresh();
+  };
+  const setupFlatpakNow = async (browser: string) => {
+    if (await setupFlatpak(browser)) live.refresh();
   };
   return (
     <>
@@ -1356,7 +1392,7 @@ function BrowserIntegration() {
       </div>
       <div className="group">
         <div className="group__t">{t("Browsers")}</div>
-        <IntegrationList status={status} />
+        <IntegrationList status={status} flatpakBusy={flatpakBusy} onSetupFlatpak={(browser) => void setupFlatpakNow(browser)} />
       </div>
     </>
   );

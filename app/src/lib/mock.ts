@@ -1041,6 +1041,20 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
     await sleep(500);
     return commands.integration_status({});
   },
+  setup_flatpak_browser: async () => {
+    await sleep(500);
+    const status = commands.integration_status({}) as {
+      browsers: Array<{ browser: string; supported: boolean; registered: boolean; pointsToThisHost: boolean; flatpak?: boolean }>;
+    };
+    const browser = status.browsers.find((b) => b.browser === "brave");
+    if (browser) {
+      browser.supported = true;
+      browser.registered = true;
+      browser.pointsToThisHost = true;
+      browser.flatpak = false;
+    }
+    return status;
+  },
   check_update: () => (demoParam("update") ? { version: "1.0.3", current: "1.0.2", notes: "Faster, friendlier, fewer bugs.", canInstall: true } : null),
   install_update: async () => {
     for (let i = 1; i <= 20; i++) {

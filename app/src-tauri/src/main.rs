@@ -365,6 +365,7 @@ fn main() {
             commands::update_ytdlp,
             commands::integration_status,
             commands::repair_integration,
+            commands::setup_flatpak_browser,
             commands::extension_dir,
             commands::extension_folder,
             commands::open_browser,
@@ -1024,7 +1025,7 @@ fn maybe_open_progress_window(
 ) {
     if item.status.is_active() {
         if settings.general.show_progress_window
-            && !(settings.general.progress_window_in_background_only && main_in_view(app))
+            && (!settings.general.progress_window_in_background_only || !main_in_view(app))
             && !in_model_queue(item)
             && !opened_progress.contains(&item.id)
             && windows::count(app, "progress") < MAX_DOWNLOAD_WINDOWS

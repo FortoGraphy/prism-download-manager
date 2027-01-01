@@ -1638,5 +1638,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism dùng yt-dlp tại {path} và không cập nhật nó",
   "All downloads with their state, or only their links": "Tất cả lượt tải xuống kèm trạng thái, hoặc chỉ các liên kết",
   "Everything (JSON)": "Tất cả (JSON)",
-  "Only the links (TXT)": "Chỉ các liên kết (TXT)"
+  "Only the links (TXT)": "Chỉ các liên kết (TXT)",
+  "Set up Flatpak": "Thiết lập Flatpak",
+  "Setting up…": "Đang thiết lập…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "Cấp cho {browser} quyền chỉ đọc tới trình trợ giúp của Prism để kết nối.",
+  "Flatpak browser set up. Restart it to finish.": "Đã thiết lập trình duyệt Flatpak. Khởi động lại để hoàn tất.",
+  "Could not set up the Flatpak browser": "Không thể thiết lập trình duyệt Flatpak"
 }
