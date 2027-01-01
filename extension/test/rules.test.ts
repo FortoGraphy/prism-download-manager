@@ -24,6 +24,9 @@ describe('file names and extensions', () => {
     expect(fileExtension('https://x.com/dl/file.iso?token=1#frag')).toBe('ISO');
     expect(fileExtension('https://x.com/download?id=5')).toBe('');
     expect(fileExtension('.bashrc')).toBe('');
+    expect(fileExtension('model.safetensors')).toBe('SAFETENSORS');
+    expect(fileExtension('https://x.com/a.unitypackage')).toBe('UNITYPACKAGE');
+    expect(fileExtension('v1.averyveryverylongname')).toBe('');
     expect(fileExtension('noext')).toBe('');
     expect(fileExtension(undefined)).toBe('');
   });
