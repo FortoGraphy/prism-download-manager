@@ -2,6 +2,7 @@ import { checkForUpdates } from "../UpdateBanner";
 import { SIDEBAR_SECTIONS } from "../Sidebar";
 import { TOOLBAR_TOOLS } from "../Toolbar";
 import { BrowserConnect, useExtensionStatus } from "../BrowserConnect";
+import { SafariRow, safariState } from "../SafariIntegration";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListField, NumberField, RateField, Row, Segmented, Select, Slider, Switch, TextField } from "../../components/Controls";
 import { ColorPicker } from "../../components/ColorPicker";
@@ -1268,8 +1269,10 @@ export function useIntegration() {
 
 export function IntegrationList({ status }: { status: IntegrationStatus | null }) {
   if (!status) return <p className="hint">{t("Checking…")}</p>;
+  const safari = safariState(status);
   return (
     <div className="card">
+      {safari && <SafariRow state={safari} />}
       {status.browsers.map((b) => {
         const ok = b.registered && b.pointsToThisHost;
         // A Flatpak or Snap browser is sandboxed: it can't start Prism's helper at all (#170).
@@ -1311,6 +1314,7 @@ function BrowserIntegration() {
   // The banner, the guide and the browsers all show the status polled every 2 s (#291): the
   // banner used to keep what it read when the page opened.
   const status = live.status ?? loaded;
+  const safari = safariState(status);
   // The repaired status comes back from the repair; read the live one again right away so it
   // doesn't show the old one until the next tick.
   const repairNow = async () => {
@@ -1331,7 +1335,11 @@ function BrowserIntegration() {
                 : t("Extension not seen recently")}
           </b>
           <div className="t-small">
-            {status?.extensionOutdated
+            {safari ? (
+              <span title={status?.lastSeen ? formatDate(status.lastSeen) : undefined}>
+                {t("Last contact from any browser")} · {status?.lastSeen ? formatAgo(status.lastSeen) : t("Unknown")}
+              </span>
+            ) : status?.extensionOutdated
               ? status.extensionInstallType === "development"
                 ? t("This one was added by hand and doesn't update by itself. Prism's extension is now in the Chrome Web Store: remove this one and add it from the store (steps below).")
                 : t("Browsers don't reload an unpacked extension's files by themselves. Click ↻ Reload next to Prism on the extensions page, or restart the browser; if it stays old, remove it and load it again from the folder below.")
@@ -1351,7 +1359,7 @@ function BrowserIntegration() {
         </button>
       </div>
       <div className="group">
-        <div className="group__t">{t("Install the extension")}</div>
+        <div className="group__t">{safari ? t("Connect your browser") : t("Install the extension")}</div>
         <BrowserConnect status={status} connected={live.connected} hideOwnStatus />
       </div>
       <div className="group">

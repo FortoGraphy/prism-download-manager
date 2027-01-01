@@ -1708,5 +1708,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism používá yt-dlp z {path} a neaktualizuje ho",
   "All downloads with their state, or only their links": "Všechna stahování i s jejich stavem, nebo jen odkazy",
   "Everything (JSON)": "Všechno (JSON)",
-  "Only the links (TXT)": "Jen odkazy (TXT)"
+  "Only the links (TXT)": "Jen odkazy (TXT)",
+  "Safari Settings": "Nastavení Safari",
+  "Safari → Settings → Extensions": "Safari → Nastavení → Rozšíření",
+  "Prism for Safari is enabled": "Rozšíření Prism for Safari je zapnuté",
+  "Turn on Prism for Safari": "Zapněte Prism for Safari",
+  "Check the extension in Safari": "Zkontrolujte rozšíření v Safari",
+  "Reinstall Prism to restore its browser helper.": "Přeinstalujte Prism, abyste obnovili pomocný program pro prohlížeč.",
+  "Right-click a direct file link and choose “{button}”.": "Klikněte pravým tlačítkem na přímý odkaz na soubor a vyberte „{button}“.",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "Pro automatické stahování povolte přístup k webům, v nabídce Prism na nástrojové liště zapněte „{toggle}“ a znovu načtěte stránku.",
+  "Couldn't open Safari settings": "Nastavení Safari se nepodařilo otevřít",
+  "Last contact from any browser": "Poslední spojení z libovolného prohlížeče"
 }

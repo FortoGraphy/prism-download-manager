@@ -12,6 +12,7 @@ name = "prism"
 path = "src/main.rs"
 
 [build-dependencies]
+cc = "1"
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]

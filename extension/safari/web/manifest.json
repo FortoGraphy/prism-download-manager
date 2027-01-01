@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Prism for Safari",
+  "version": "1.0.0",
+  "description": "Send direct links and media to Prism Download Manager on this Mac.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_icon": "icons/toolbar.svg",
+    "default_title": "Prism for Safari",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["activeTab", "contextMenus", "nativeMessaging", "storage"],
+  "background": {
+    "scripts": ["url.js", "native.js", "background.js"],
+    "persistent": false
+  },
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["url.js", "capture.js"],
+    "run_at": "document_start"
+  }]
+}

@@ -1660,5 +1660,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Το Prism χρησιμοποιεί το yt-dlp στο {path} και δεν το ενημερώνει",
   "All downloads with their state, or only their links": "Όλες οι λήψεις με την κατάστασή τους ή μόνο οι σύνδεσμοί τους",
   "Everything (JSON)": "Όλα (JSON)",
-  "Only the links (TXT)": "Μόνο οι σύνδεσμοι (TXT)"
+  "Only the links (TXT)": "Μόνο οι σύνδεσμοι (TXT)",
+  "Safari Settings": "Ρυθμίσεις Safari",
+  "Safari → Settings → Extensions": "Safari → Ρυθμίσεις → Επεκτάσεις",
+  "Prism for Safari is enabled": "Η επέκταση Prism for Safari είναι ενεργή",
+  "Turn on Prism for Safari": "Ενεργοποιήστε το Prism for Safari",
+  "Check the extension in Safari": "Ελέγξτε την επέκταση στο Safari",
+  "Reinstall Prism to restore its browser helper.": "Εγκαταστήστε ξανά το Prism για να επαναφέρετε το βοηθητικό πρόγραμμα του προγράμματος περιήγησης.",
+  "Right-click a direct file link and choose “{button}”.": "Κάντε δεξί κλικ σε έναν απευθείας σύνδεσμο αρχείου και επιλέξτε «{button}».",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "Για αυτόματες λήψεις, επιτρέψτε την πρόσβαση σε ιστότοπους, ενεργοποιήστε την επιλογή «{toggle}» στο μενού του Prism στη γραμμή εργαλείων και φορτώστε ξανά τη σελίδα.",
+  "Couldn't open Safari settings": "Δεν ήταν δυνατό το άνοιγμα των ρυθμίσεων του Safari",
+  "Last contact from any browser": "Τελευταία επικοινωνία από οποιοδήποτε πρόγραμμα περιήγησης"
 }

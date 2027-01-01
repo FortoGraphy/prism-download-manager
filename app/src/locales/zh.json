@@ -1636,5 +1636,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism 使用位于 {path} 的 yt-dlp，不会更新它",
   "All downloads with their state, or only their links": "所有下载及其状态，或仅链接",
   "Everything (JSON)": "全部 (JSON)",
-  "Only the links (TXT)": "仅链接 (TXT)"
+  "Only the links (TXT)": "仅链接 (TXT)",
+  "Safari Settings": "Safari 浏览器设置",
+  "Safari → Settings → Extensions": "Safari 浏览器 → 设置 → 扩展",
+  "Prism for Safari is enabled": "已启用 Prism for Safari",
+  "Turn on Prism for Safari": "启用 Prism for Safari",
+  "Check the extension in Safari": "在 Safari 浏览器中检查扩展",
+  "Reinstall Prism to restore its browser helper.": "请重新安装 Prism 以恢复浏览器辅助程序。",
+  "Right-click a direct file link and choose “{button}”.": "右键点按文件的直接链接，然后选择“{button}”。",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "如需自动下载，请允许访问网站，在工具栏的 Prism 菜单中打开“{toggle}”，然后重新载入页面。",
+  "Couldn't open Safari settings": "无法打开 Safari 浏览器设置",
+  "Last contact from any browser": "所有浏览器中的最近一次连接"
 }

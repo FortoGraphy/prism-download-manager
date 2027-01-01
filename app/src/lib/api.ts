@@ -342,6 +342,7 @@ export const api = {
   ensureTools: () => invoke<ToolStatus>("ensure_tools"),
   updateYtdlp: () => invoke<{ status: "upToDate" | "updated" | "notManaged"; path?: string | null }>("update_ytdlp"),
   integrationStatus: () => invoke<IntegrationStatus>("integration_status"),
+  openSafariSettings: () => invoke<void>("open_safari_settings"),
   repairIntegration: () => invoke<IntegrationStatus>("repair_integration"),
   extensionDir: () => invoke<string | null>("extension_dir"),
 
@@ -411,6 +412,8 @@ export interface IntegrationStatus {
   extensionId?: string;
   firefoxExtensionId?: string;
   browsers: BrowserIntegration[];
+  /** Present only when the macOS app embeds Prism for Safari. */
+  safari?: "enabled" | "disabled" | "unknown" | null;
   extensionConnected?: boolean;
   lastSeen?: number | null;
   /** Version the extension reported; older than `appVersion` = the browser runs old files. */
