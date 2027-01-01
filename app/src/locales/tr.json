@@ -1660,5 +1660,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path} konumundaki yt-dlp'yi kullanıyor ve onu güncellemiyor",
   "All downloads with their state, or only their links": "Tüm indirmeler durumlarıyla ya da yalnızca bağlantıları",
   "Everything (JSON)": "Her şey (JSON)",
-  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)"
+  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)",
+  "Set up Flatpak": "Flatpak'ı ayarla",
+  "Setting up…": "Ayarlanıyor…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "{browser} tarayıcısına bağlanabilmesi için Prism yardımcısına salt okunur erişim ver.",
+  "Flatpak browser set up. Restart it to finish.": "Flatpak tarayıcısı ayarlandı. Tamamlamak için yeniden başlat.",
+  "Could not set up the Flatpak browser": "Flatpak tarayıcısı ayarlanamadı"
 }

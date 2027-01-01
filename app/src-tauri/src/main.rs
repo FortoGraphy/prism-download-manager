@@ -364,6 +364,7 @@ fn main() {
             commands::update_ytdlp,
             commands::integration_status,
             commands::repair_integration,
+            commands::setup_flatpak_browser,
             commands::extension_dir,
             commands::extension_folder,
             commands::open_browser,

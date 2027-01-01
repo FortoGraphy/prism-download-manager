@@ -1660,5 +1660,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Το Prism χρησιμοποιεί το yt-dlp στο {path} και δεν το ενημερώνει",
   "All downloads with their state, or only their links": "Όλες οι λήψεις με την κατάστασή τους ή μόνο οι σύνδεσμοί τους",
   "Everything (JSON)": "Όλα (JSON)",
-  "Only the links (TXT)": "Μόνο οι σύνδεσμοι (TXT)"
+  "Only the links (TXT)": "Μόνο οι σύνδεσμοι (TXT)",
+  "Set up Flatpak": "Ρύθμιση Flatpak",
+  "Setting up…": "Γίνεται ρύθμιση…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "Δώστε στο {browser} πρόσβαση μόνο για ανάγνωση στον βοηθό του Prism για να συνδεθεί.",
+  "Flatpak browser set up. Restart it to finish.": "Ο browser Flatpak ρυθμίστηκε. Κάντε επανεκκίνηση για να ολοκληρωθεί.",
+  "Could not set up the Flatpak browser": "Δεν ήταν δυνατή η ρύθμιση του browser Flatpak"
 }

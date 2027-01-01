@@ -1636,5 +1636,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism memakai yt-dlp di {path} dan tidak memperbaruinya",
   "All downloads with their state, or only their links": "Semua unduhan beserta statusnya, atau hanya tautannya",
   "Everything (JSON)": "Semuanya (JSON)",
-  "Only the links (TXT)": "Hanya tautan (TXT)"
+  "Only the links (TXT)": "Hanya tautan (TXT)",
+  "Set up Flatpak": "Siapkan Flatpak",
+  "Setting up…": "Menyiapkan…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "Beri {browser} akses baca-saja ke helper Prism agar bisa terhubung.",
+  "Flatpak browser set up. Restart it to finish.": "Browser Flatpak siap. Mulai ulang untuk menyelesaikan.",
+  "Could not set up the Flatpak browser": "Tidak dapat menyiapkan browser Flatpak"
 }

@@ -343,6 +343,7 @@ export const api = {
   updateYtdlp: () => invoke<{ status: "upToDate" | "updated" | "notManaged"; path?: string | null }>("update_ytdlp"),
   integrationStatus: () => invoke<IntegrationStatus>("integration_status"),
   repairIntegration: () => invoke<IntegrationStatus>("repair_integration"),
+  setupFlatpakBrowser: (browser: string) => invoke<IntegrationStatus>("setup_flatpak_browser", { browser }),
   extensionDir: () => invoke<string | null>("extension_dir"),
 
   openDetails: (id: string) => invoke<void>("open_details", { id }),
@@ -390,6 +391,8 @@ export interface BrowserIntegration {
   /** Display name ("Microsoft Edge"); `browser` is the id. */
   name?: string;
   supported?: boolean;
+  /** Installed only as a Flatpak (Linux); `setupFlatpakBrowser` grants its read-only helper access. */
+  flatpak?: boolean;
   note?: string | null;
   installed: boolean;
   registered: boolean;

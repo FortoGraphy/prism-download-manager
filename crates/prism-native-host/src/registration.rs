@@ -199,8 +199,10 @@ pub struct BrowserStatus {
     pub name: String,
     /// The browser (its profile dir) was detected for this user.
     pub installed: bool,
-    /// `false` for setups native messaging can't reach (e.g. Flatpak browsers).
+    /// `false` for setups native messaging can't reach (e.g. sandboxed browsers).
     pub supported: bool,
+    /// The browser is installed only as a Flatpak (Linux).
+    pub flatpak: bool,
     /// A valid `dev.prism.host` manifest is registered for this browser.
     pub registered: bool,
     pub manifest_path: Option<PathBuf>,
@@ -217,6 +219,8 @@ pub struct BrowserStatus {
 pub enum RegistrationError {
     #[error("cannot determine the {0} directory")]
     NoDir(&'static str),
+    #[error("{0:?} is not available as a Flatpak browser")]
+    NoFlatpak(Browser),
     #[error("{path}: {source}")]
     Io {
         path: PathBuf,
@@ -519,6 +523,7 @@ mod platform {
             name: b.display_name().into(),
             installed: installed(b),
             supported: true,
+            flatpak: false,
             registered: false,
             manifest_path: None,
             points_to_this_host: false,
@@ -625,36 +630,10 @@ mod platform {
             })
         } else {
             let config = config_home(loc, &home);
-            let nmh = |p: &str| config.join(p).join("NativeMessagingHosts");
+            if let Some(dirs) = chromium_config_dirs(b, &config) {
+                return Ok(dirs);
+            }
             Ok(match b {
-                // Chrome channels: stable, beta, dev (`google-chrome-unstable`) and canary
-                // (Chromium's docs/user_data_dir.md).
-                Browser::Chrome => channel_dirs(vec![
-                    config.join("google-chrome"),
-                    config.join("google-chrome-beta"),
-                    config.join("google-chrome-unstable"),
-                    config.join("google-chrome-canary"),
-                ]),
-                Browser::ChromeForTesting => (
-                    config.join("google-chrome-for-testing"),
-                    vec![nmh("google-chrome-for-testing")],
-                ),
-                Browser::Chromium => (config.join("chromium"), vec![nmh("chromium")]),
-                Browser::Edge => (config.join("microsoft-edge"), vec![nmh("microsoft-edge")]),
-                Browser::Brave => brave(&config),
-                Browser::Vivaldi => (config.join("vivaldi"), vec![nmh("vivaldi")]),
-                // Some Opera builds read Chrome's directory: write both.
-                Browser::Opera => (
-                    config.join("opera"),
-                    vec![nmh("opera"), nmh("google-chrome")],
-                ),
-                // Helium's config dir (helium-linux change-chromium-branding.patch).
-                Browser::Helium => (
-                    config.join("net.imput.helium"),
-                    vec![nmh("net.imput.helium")],
-                ),
-                // ~/.config/thorium, as the report in #219 found (and its workaround used).
-                Browser::Thorium => (config.join("thorium"), vec![nmh("thorium")]),
                 Browser::Firefox => (
                     home.join(".mozilla/firefox"),
                     vec![home.join(".mozilla/native-messaging-hosts")],
@@ -674,8 +653,49 @@ mod platform {
                         home.join(".mozilla/native-messaging-hosts"),
                     ],
                 ),
+                _ => (
+                    config.join("chromium"),
+                    vec![config.join("chromium/NativeMessagingHosts")],
+                ),
             })
         }
+    }
+
+    /// Profile and manifest directories for Chromium-based browsers under one config root.
+    /// Used both for host installs (`~/.config`) and inside Flatpak homes (`~/.var/app/<id>/config`).
+    fn chromium_config_dirs(b: Browser, config: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
+        let nmh = |p: &str| config.join(p).join("NativeMessagingHosts");
+        Some(match b {
+            // Chrome channels: stable, beta, dev (`google-chrome-unstable`) and canary
+            // (Chromium's docs/user_data_dir.md).
+            Browser::Chrome => channel_dirs(vec![
+                config.join("google-chrome"),
+                config.join("google-chrome-beta"),
+                config.join("google-chrome-unstable"),
+                config.join("google-chrome-canary"),
+            ]),
+            Browser::ChromeForTesting => (
+                config.join("google-chrome-for-testing"),
+                vec![nmh("google-chrome-for-testing")],
+            ),
+            Browser::Chromium => (config.join("chromium"), vec![nmh("chromium")]),
+            Browser::Edge => (config.join("microsoft-edge"), vec![nmh("microsoft-edge")]),
+            Browser::Brave => brave(config),
+            Browser::Vivaldi => (config.join("vivaldi"), vec![nmh("vivaldi")]),
+            // Some Opera builds read Chrome's directory: write both.
+            Browser::Opera => (
+                config.join("opera"),
+                vec![nmh("opera"), nmh("google-chrome")],
+            ),
+            // Helium's config dir (helium-linux change-chromium-branding.patch).
+            Browser::Helium => (
+                config.join("net.imput.helium"),
+                vec![nmh("net.imput.helium")],
+            ),
+            // ~/.config/thorium, as the report in #219 found (and its workaround used).
+            Browser::Thorium => (config.join("thorium"), vec![nmh("thorium")]),
+            _ => return None,
+        })
     }
 
     /// Profile and per-channel directories for Brave and Brave Origin (stable, Beta, Dev, Nightly).
@@ -729,7 +749,7 @@ mod platform {
     }
 
     /// Flatpak app id, used to detect sandboxed installs we can't serve.
-    fn flatpak_id(b: Browser) -> Option<&'static str> {
+    pub(super) fn flatpak_id(b: Browser) -> Option<&'static str> {
         if cfg!(target_os = "macos") {
             return None;
         }
@@ -745,6 +765,24 @@ mod platform {
             Browser::Waterfox => "net.waterfox.waterfox",
             Browser::ChromeForTesting | Browser::Helium | Browser::Thorium => return None,
         })
+    }
+
+    /// Manifest directories inside a Chromium-based browser's Flatpak config directory.
+    fn flatpak_dirs(b: Browser, id: &str, home: &Path) -> Vec<PathBuf> {
+        let config = home.join(".var/app").join(id).join("config");
+        chromium_config_dirs(b, &config)
+            .map(|(_, dirs)| dirs)
+            .unwrap_or_default()
+    }
+
+    /// The stable helper path placed in Prism's data dir for Flatpak browsers. The app writes
+    /// this wrapper during setup (see `app/src-tauri/src/integration.rs`), and flatpak grants
+    /// the sandbox read-only access to `<data>/bin` and `<data>/ipc.json`.
+    pub(super) fn flatpak_host(loc: &Locations) -> Option<PathBuf> {
+        if let Some(home) = &loc.home {
+            return Some(home.join(".local/share/prism/bin/prism-native-host-flatpak"));
+        }
+        paths::data_dir().map(|d| d.join("bin").join("prism-native-host-flatpak"))
     }
 
     /// Whether the browser is there only as a Flatpak. Its folder in `~/.config` can be left from a
@@ -793,6 +831,31 @@ mod platform {
         format!("{HOST_NAME}.json")
     }
 
+    /// Writes the manifest for a Flatpak-only Chromium browser inside its sandbox config dir.
+    pub(super) fn register_flatpak_one(
+        b: Browser,
+        host: &Path,
+        opts: &RegisterOptions,
+    ) -> Result<(), RegistrationError> {
+        let Some(id) = flatpak_id(b) else {
+            return Err(RegistrationError::NoFlatpak(b));
+        };
+        let home = home(&opts.locations)?;
+        let dirs = flatpak_dirs(b, id, &home);
+        if dirs.is_empty() {
+            return Err(RegistrationError::NoDir("Flatpak browser config"));
+        }
+        let manifest_opts = RegisterOptions {
+            host_path: host.to_path_buf(),
+            ..opts.clone()
+        };
+        let bytes = manifest_bytes(&manifest_for(b, &manifest_opts));
+        for d in dirs {
+            write_if_changed(&d.join(manifest_name()), &bytes)?;
+        }
+        Ok(())
+    }
+
     pub fn register_one(b: Browser, opts: &RegisterOptions) -> Result<(), RegistrationError> {
         let (_, nmh_dirs) = dirs(b, &opts.locations)?;
         let bytes = manifest_bytes(&manifest_for(b, opts));
@@ -830,6 +893,7 @@ mod platform {
             name: b.display_name().into(),
             installed: false,
             supported: true,
+            flatpak: false,
             registered: false,
             manifest_path: None,
             points_to_this_host: false,
@@ -870,10 +934,52 @@ mod platform {
             && (!st.installed || only_flatpak(b, id, loc, &h))
         {
             st.installed = true;
+            st.flatpak = true;
             st.supported = false;
-            st.note = Some(format!(
-                "Flatpak browser ({id}): native messaging is not supported inside the Flatpak sandbox"
-            ));
+            st.registered = false;
+            st.manifest_path = None;
+            st.points_to_this_host = false;
+            st.allowed.clear();
+            let fp_dirs = flatpak_dirs(b, id, &h);
+            st.location = fp_dirs
+                .first()
+                .map(|d| d.to_string_lossy().into_owned())
+                .unwrap_or_else(|| {
+                    h.join(".var/app")
+                        .join(id)
+                        .join("config")
+                        .to_string_lossy()
+                        .into_owned()
+                });
+            let flatpak_host = flatpak_host(loc);
+            for d in &fp_dirs {
+                let f = d.join(manifest_name());
+                let info = read_manifest(&f);
+                if f.exists() && st.manifest_path.is_none() {
+                    st.manifest_path = Some(f.clone());
+                }
+                if info.valid {
+                    st.registered = true;
+                    st.manifest_path = Some(f);
+                    st.location = d.to_string_lossy().into_owned();
+                    st.points_to_this_host = info.host_path.as_deref().is_some_and(|p| {
+                        same_path(p, host)
+                            || flatpak_host.as_deref().is_some_and(|fp| same_path(p, fp))
+                    });
+                    st.allowed = info.allowed;
+                    break;
+                }
+            }
+            if st.registered && st.points_to_this_host {
+                st.supported = true;
+                st.note = Some(format!(
+                    "Flatpak browser ({id}): allowed to launch Prism's Flatpak helper"
+                ));
+            } else {
+                st.note = Some(format!(
+                    "Flatpak browser ({id}): needs one-time read-only access to Prism's helper"
+                ));
+            }
         }
         if let (Some(name), Ok(h)) = (snap_name(b), home(loc))
             && !st.installed
@@ -913,15 +1019,70 @@ pub fn register(opts: &RegisterOptions) -> Result<Vec<BrowserStatus>, Registrati
     let explicit = !opts.browsers.is_empty();
     let list = selected(&opts.browsers);
     for b in &list {
-        if !cfg!(windows) && !explicit {
-            let st = platform::status_one(*b, &opts.host_path, &opts.locations);
-            if !st.installed || !st.supported {
-                continue;
-            }
+        #[cfg(windows)]
+        {
+            let _ = explicit;
+            platform::register_one(*b, opts)?;
+            continue;
         }
-        platform::register_one(*b, opts)?;
+        #[cfg(not(windows))]
+        {
+            if !explicit {
+                let st = platform::status_one(*b, &opts.host_path, &opts.locations);
+                if !st.installed {
+                    continue;
+                }
+                if st.flatpak {
+                    // A Flatpak browser only gets its manifest after the user explicitly allows it
+                    // (setup_flatpak in the app). Keep an existing setup fresh on later starts.
+                    if st.supported
+                        && !cfg!(target_os = "macos")
+                        && let Some(host) = platform::flatpak_host(&opts.locations)
+                    {
+                        platform::register_flatpak_one(*b, &host, opts)?;
+                    }
+                    continue;
+                }
+                if !st.supported {
+                    continue;
+                }
+            }
+            platform::register_one(*b, opts)?;
+        }
     }
     Ok(status(&list, &opts.host_path, &opts.locations))
+}
+
+/// Flatpak app id for a Chromium-based browser on Linux.
+pub fn flatpak_app_id(b: Browser) -> Option<&'static str> {
+    #[cfg(target_os = "linux")]
+    {
+        platform::flatpak_id(b)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = b;
+        None
+    }
+}
+
+/// Registers a Flatpak-only browser inside its sandbox config directory. `host` is the helper
+/// wrapper the sandboxed browser can launch (the caller must grant the matching Flatpak
+/// filesystem permission first).
+pub fn register_flatpak(
+    b: Browser,
+    host: &Path,
+    opts: &RegisterOptions,
+) -> Result<(), RegistrationError> {
+    #[cfg(target_os = "linux")]
+    {
+        platform::register_flatpak_one(b, host, opts)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (b, host, opts);
+        Err(RegistrationError::NoFlatpak(b))
+    }
 }
 
 /// Removes the registration for `browsers` (empty = all).
@@ -995,6 +1156,71 @@ mod tests {
         fs::create_dir_all(home.join("bin")).unwrap();
         fs::write(home.join("bin/vivaldi-stable"), "").unwrap();
         assert_eq!(vivaldi(), (true, true));
+    }
+
+    /// A Chromium browser installed only as a Flatpak can be set up explicitly: its manifest
+    /// lives inside the sandbox config and points at Prism's stable Flatpak helper.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn flatpak_browser_with_helper_manifest_is_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let loc = Locations {
+            home: Some(home.clone()),
+            ..Default::default()
+        };
+        let host = home.join("usr/bin/prism-native-host");
+        fs::create_dir_all(host.parent().unwrap()).unwrap();
+        fs::write(&host, b"").unwrap();
+        let profile = home.join(".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser");
+        used(&profile);
+
+        let before = status(&[Browser::Brave], &host, &loc).remove(0);
+        assert!(before.installed && before.flatpak, "{before:?}");
+        assert!(!before.supported && !before.registered, "{before:?}");
+        assert!(
+            before
+                .note
+                .as_deref()
+                .unwrap_or("")
+                .starts_with("Flatpak browser")
+        );
+
+        let wrapper = home.join(".local/share/prism/bin/prism-native-host-flatpak");
+        let mut opts = RegisterOptions::new(&host);
+        opts.locations = loc.clone();
+        register_flatpak(Browser::Brave, &wrapper, &opts).unwrap();
+
+        let manifest = profile.join("NativeMessagingHosts/dev.prism.host.json");
+        let value: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+        assert_eq!(value["path"], wrapper.to_string_lossy().as_ref());
+
+        let after = status(&[Browser::Brave], &host, &loc).remove(0);
+        assert!(after.installed && after.flatpak, "{after:?}");
+        assert!(
+            after.supported && after.registered && after.points_to_this_host,
+            "{after:?}"
+        );
+        assert_eq!(
+            after.location,
+            profile.join("NativeMessagingHosts").to_string_lossy()
+        );
+
+        // A later normal register() refreshes the Flatpak manifest, not ~/.config/brave.
+        fs::remove_file(&manifest).unwrap();
+        fs::remove_dir_all(&profile).unwrap();
+        used(&profile);
+        // Recreate the manifest so status marks the setup as configured.
+        register_flatpak(Browser::Brave, &wrapper, &opts).unwrap();
+        register(&opts).unwrap();
+        assert!(manifest.exists());
+        assert!(!home.join(".config/BraveSoftware").exists());
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn flatpak_app_id_is_linux_only() {
+        assert_eq!(flatpak_app_id(Browser::Brave), None);
     }
 
     #[test]

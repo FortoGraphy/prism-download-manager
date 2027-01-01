@@ -1636,5 +1636,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism 使用位于 {path} 的 yt-dlp，不会更新它",
   "All downloads with their state, or only their links": "所有下载及其状态，或仅链接",
   "Everything (JSON)": "全部 (JSON)",
-  "Only the links (TXT)": "仅链接 (TXT)"
+  "Only the links (TXT)": "仅链接 (TXT)",
+  "Set up Flatpak": "设置 Flatpak",
+  "Setting up…": "正在设置…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "授予 {browser} 对 Prism 助手程序的只读访问权限以便连接。",
+  "Flatpak browser set up. Restart it to finish.": "Flatpak 浏览器已设置。请重启以完成。",
+  "Could not set up the Flatpak browser": "无法设置 Flatpak 浏览器"
 }

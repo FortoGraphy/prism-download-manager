@@ -54,6 +54,110 @@ fn host_present(host: &std::path::Path) -> bool {
     host.exists() || std::fs::symlink_metadata(host).is_ok()
 }
 
+/// Copies the bundled native host to a stable location inside Prism's data dir, where a
+/// sandboxed browser can execute it after the user grants read-only access.
+fn ensure_flatpak_helper() -> Result<PathBuf, String> {
+    let data = prism_core::paths::data_dir();
+    let bundled = bundled_host_path();
+    if !host_present(&bundled) {
+        return Err(format!("Native host not found at {}", bundled.display()));
+    }
+    let bin = data.join("bin");
+    std::fs::create_dir_all(&bin)
+        .map_err(|e| format!("Could not create {}: {e}", bin.display()))?;
+    let host = bin.join("prism-native-host");
+    let needs_copy = std::fs::metadata(&host).map(|m| m.len()).ok()
+        != std::fs::metadata(&bundled).map(|m| m.len()).ok();
+    if needs_copy {
+        let tmp = host.with_extension("tmp");
+        std::fs::copy(&bundled, &tmp).map_err(|e| format!("Could not copy native host: {e}"))?;
+        std::fs::rename(&tmp, &host).map_err(|e| format!("Could not install native host: {e}"))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755));
+    }
+    // The host resolves its IPC file from PRISM_DATA_DIR. Inside Flatpak XDG_DATA_HOME points
+    // into the sandbox, so the manifest launches this wrapper with the real data dir.
+    let wrapper = bin.join("prism-native-host-flatpak");
+    let quote = |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
+    let script = format!(
+        "#!/bin/sh\n# Prism's browser helper inside a Flatpak sandbox.\nexport PRISM_DATA_DIR={}\nexec {} \"$@\"\n",
+        quote(&data),
+        quote(&host),
+    );
+    let changed = std::fs::read_to_string(&wrapper).ok().as_deref() != Some(script.as_str());
+    if changed {
+        std::fs::write(&wrapper, script)
+            .map_err(|e| format!("Could not write Flatpak helper: {e}"))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(wrapper)
+}
+
+/// Grants one Flatpak browser read-only access to Prism's helper and `ipc.json`. Run only from
+/// the explicit "Set up Flatpak" action in Settings, never on startup.
+#[cfg(target_os = "linux")]
+fn allow_flatpak_browser(app_id: &str) -> Result<(), String> {
+    let data = prism_core::paths::data_dir();
+    let bin = data.join("bin");
+    let ipc = data.join("ipc.json");
+    let out = std::process::Command::new("flatpak")
+        .args(["override", "--user"])
+        .arg(format!("--filesystem={}:ro", bin.display()))
+        .arg(format!("--filesystem={}:ro", ipc.display()))
+        .arg(app_id)
+        .output()
+        .map_err(|e| format!("Could not run flatpak: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("flatpak override failed: {}", err.trim()));
+    }
+    Ok(())
+}
+
+/// Sets up Prism's helper for a Chromium-based browser installed only as a Flatpak (#452).
+/// Requires an explicit user action because it adds a narrow read-only permission to the
+/// browser's Flatpak sandbox.
+pub fn setup_flatpak(browser: &str) -> Result<serde_json::Value, String> {
+    let b: Browser = browser.parse().map_err(|e: String| e)?;
+    if !cfg!(target_os = "linux") {
+        return Err("Flatpak browsers are supported on Linux only".into());
+    }
+    let Some(app_id) = registration::flatpak_app_id(b) else {
+        return Err(format!(
+            "{} is not available as a Flatpak browser",
+            b.display_name()
+        ));
+    };
+    let host = host_path();
+    if !host_present(&host) {
+        return Err(format!("Native host not found at {}", host.display()));
+    }
+    let loc = locations();
+    let current = registration::status(&[b], &host, &loc).remove(0);
+    if !current.flatpak {
+        return Err(format!(
+            "{} is not running as a Flatpak-only browser",
+            b.display_name()
+        ));
+    }
+    let wrapper = ensure_flatpak_helper()?;
+    #[cfg(target_os = "linux")]
+    allow_flatpak_browser(app_id)?;
+    let opts = RegisterOptions {
+        locations: loc,
+        ..RegisterOptions::new(&host)
+    };
+    registration::register_flatpak(b, &wrapper, &opts).map_err(|e| e.to_string())?;
+    Ok(status())
+}
+
 /// Where registration writes and checks. A Store install keeps the browsers' manifests in its
 /// LocalCache folder (see `packaged::native_messaging_dir`); other builds use the defaults.
 fn locations() -> Locations {
@@ -73,7 +177,13 @@ pub fn register() -> Result<serde_json::Value, String> {
         locations: locations(),
         ..RegisterOptions::new(&host)
     };
-    registration::register(&opts).map_err(|e| e.to_string())?;
+    let statuses = registration::register(&opts).map_err(|e| e.to_string())?;
+    // Keep the Flatpak helper copy in step with app updates without changing any permissions.
+    if statuses.iter().any(|s| s.flatpak && s.supported)
+        && let Err(e) = ensure_flatpak_helper()
+    {
+        tracing::warn!("could not refresh the Flatpak native host: {e}");
+    }
     Ok(status())
 }
 

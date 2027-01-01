@@ -1684,5 +1684,10 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism usa lo yt-dlp in {path} e non lo aggiorna",
   "All downloads with their state, or only their links": "Tutti i download con il loro stato, o solo i loro link",
   "Everything (JSON)": "Tutto (JSON)",
-  "Only the links (TXT)": "Solo i link (TXT)"
+  "Only the links (TXT)": "Solo i link (TXT)",
+  "Set up Flatpak": "Configura Flatpak",
+  "Setting up…": "Configurazione…",
+  "Give {browser} read-only access to Prism's helper so it can connect.": "Consenti a {browser} l'accesso in sola lettura all'helper di Prism per connettersi.",
+  "Flatpak browser set up. Restart it to finish.": "Browser Flatpak configurato. Riavvialo per completare.",
+  "Could not set up the Flatpak browser": "Impossibile configurare il browser Flatpak"
 }
