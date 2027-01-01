@@ -1215,6 +1215,9 @@ impl Core {
         self.drop_job(id, false);
         self.forget_torrent(&item, false).await;
         self.with_item(id, |i| {
+            if let Some(r) = i.request.as_mut().and_then(|r| r.as_object_mut()) {
+                r.insert("rechecking".into(), serde_json::json!(true));
+            }
             i.downloaded = 0;
             i.status = Status::Idle;
             i.error = None;

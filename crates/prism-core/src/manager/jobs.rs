@@ -1912,6 +1912,12 @@ impl TorrentJob {
     }
 
     fn progress(&self, item: &DownloadItem) -> Progress {
+        let rechecking = item
+            .request
+            .as_ref()
+            .and_then(|r| r.get("rechecking"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
         let last = self.last.lock().clone();
         match last {
             Some(p) => Progress {
@@ -1926,6 +1932,9 @@ impl TorrentJob {
                 eta_secs: p.eta_secs,
                 connections: p.peers,
                 detail: Some(match p.state {
+                    prism_torrent::TorrentState::Initializing if rechecking => {
+                        "Verifying files".to_string()
+                    }
                     prism_torrent::TorrentState::Initializing => {
                         "Checking existing data".to_string()
                     }
@@ -1938,7 +1947,11 @@ impl TorrentJob {
                 status: Status::Connecting,
                 downloaded: item.downloaded,
                 size: item.size,
-                detail: Some("Fetching metadata".into()),
+                detail: Some(if rechecking {
+                    "Verifying files".into()
+                } else {
+                    "Fetching metadata".into()
+                }),
                 ..Default::default()
             },
         }

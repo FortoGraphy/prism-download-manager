@@ -429,3 +429,35 @@ async fn a_torrent_whose_names_are_taken_gets_its_own_folder() {
     assert!(!jobs::torrent_flat(&s.core.item(&single).unwrap()));
     s.core.shutdown().await;
 }
+
+/// Damaging one piece of a finished torrent and running Verify & repair keeps all intact pieces
+/// and only asks for the damaged piece again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recheck_torrent_only_redownloads_damaged_piece() {
+    let s = Setup::new().await;
+    let data = contents(7, 4 * PIECE);
+    let src = torrent("four.bin", &[("", data.clone())]);
+    s.write("four.bin", &data);
+    let id = s.add(&src, "four.bin", None);
+    s.completed(&id).await;
+
+    // Damage a single byte in piece 1 (leaving pieces 0, 2, and 3 intact).
+    let mut damaged = data.clone();
+    damaged[PIECE] ^= 0xff;
+    s.write("four.bin", &damaged);
+
+    s.core.recheck_torrent(&id).await.unwrap();
+    s.until("recheck found 3 intact pieces", |c| {
+        let Some(d) = c.item_details(&id) else {
+            return false;
+        };
+        let Some(p) = d.progress else {
+            return false;
+        };
+        p.status == Status::Downloading && p.downloaded == (3 * PIECE) as u64
+    })
+    .await;
+
+    assert_eq!(received(&s.core, &id), (3 * PIECE) as u64);
+    s.core.shutdown().await;
+}
