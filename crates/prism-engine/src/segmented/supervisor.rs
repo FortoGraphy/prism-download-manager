@@ -92,6 +92,7 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
     let mut next_id: WorkerId = 0;
     let mut requested = params.requested.clamp(1, params.cap);
     let mut learned = ctx.host_limits.limit(&ctx.host);
+    let known = ctx.host_limits.learned_for(&ctx.host);
     let mut ramp = params.initial.clamp(1, requested);
     let mut hold_until: Option<Instant> = None;
     let mut probe_backoff = PROBE_UP_FIRST;
@@ -136,6 +137,11 @@ pub(crate) async fn supervise<FF: FetcherFactory>(
         }
         if workers.is_empty() {
             if let Some(e) = fatal {
+                if e == EngineError::LinkExpired {
+                    // The link's age refused those connections, not a limit of the server: the
+                    // next link would be held to a single one.
+                    ctx.host_limits.set(&ctx.host, known);
+                }
                 return Err(e);
             }
             if done {

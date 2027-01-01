@@ -399,7 +399,10 @@ async fn handle(
                 .entry(path.clone())
                 .or_insert_with(Instant::now);
             if first.elapsed() > ttl {
-                return status(StatusCode::GONE, "link expired");
+                return status(
+                    StatusCode::from_u16(opts.ttl_status).unwrap_or(StatusCode::GONE),
+                    "link expired",
+                );
             }
             file_route(&state, &conn, &req, rest, &query, &uri).await
         }

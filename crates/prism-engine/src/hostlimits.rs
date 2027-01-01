@@ -142,6 +142,13 @@ impl HostLimits {
         self.changed.notify_waiters();
     }
 
+    /// The unexpired learned limit of `host`.
+    pub(crate) fn learned_for(&self, host: &str) -> Option<usize> {
+        let ttl = self.ttl();
+        let (n, at) = self.lock().get(host)?.learned?;
+        (at.elapsed() < ttl).then_some(n)
+    }
+
     /// All unexpired learned limits.
     pub(crate) fn learned(&self) -> Vec<HostLimit> {
         let g = self.lock();
