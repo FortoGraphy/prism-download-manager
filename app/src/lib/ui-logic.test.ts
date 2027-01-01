@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { fitColumns, gridTemplate, minRowWidth, moveColumn, resizeEdge, resolveColumns, toggleColumn } from "./columns";
-import { bytesToBase64, categoryForFiles, extractUrls, fileVisual, isTorrentLink, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView, toggledSpeedLimit } from "./present";
+import { bytesToBase64, categoryForFiles, connectionsUnknown, extractUrls, fileVisual, isTorrentLink, linksInHtml, looksLikeUrl, matchesFilter, middleTruncate, progressOf, statusView, toggledSpeedLimit } from "./present";
 import { Ring, smoothPath } from "./ring";
 import { hexDecode, hexEncode, parseRoute } from "./route";
 import { clickSelect, dragSelect, moveSelect } from "./selection";
 import { buildTree, nodeState } from "./tree";
-import type { DownloadItem } from "./types";
+import type { DownloadItem, SegmentInfo } from "./types";
 
 const item = (over: Partial<DownloadItem> = {}): DownloadItem => ({
   id: "a",
@@ -25,6 +25,17 @@ const item = (over: Partial<DownloadItem> = {}): DownloadItem => ({
   position: 0,
   mirrors: [],
   ...over,
+});
+
+describe("connectionsUnknown", () => {
+  it("only for a running video whose connections nobody reports (#484)", () => {
+    const seg = { start: 0, end: 10, pos: 5, state: "active", speed: 1 } as SegmentInfo;
+    expect(connectionsUnknown("video", "downloading", [])).toBe(true);
+    expect(connectionsUnknown("video", "downloading", [seg])).toBe(false);
+    expect(connectionsUnknown("video", "downloading", undefined)).toBe(false);
+    expect(connectionsUnknown("video", "paused", [])).toBe(false);
+    expect(connectionsUnknown("http", "downloading", [])).toBe(false);
+  });
 });
 
 describe("route", () => {
@@ -177,6 +188,11 @@ describe("present", () => {
     expect(isTorrentLink("https://x.org/a.torrent?dl=1")).toBe(true);
     expect(isTorrentLink("magnet:?xt=urn:btih:1")).toBe(true);
     expect(extractUrls("# comment\nhttps://a.com/x.zip\r\nnot a url https://a.com/x.zip ftp://h/f")).toEqual(["https://a.com/x.zip", "ftp://h/f"]);
+    // A selection dragged from a page (#576).
+    const page = `<html><body><!--StartFragment--><p><a class="x" href="https://a.com/1.zip?a=1&amp;b=2">One</a>, <A target=_blank HREF='magnet:?xt=urn:btih:1'>two</A>
+      <a href=https://a.com/3.zip>3</a><a href="#top">Up</a><a href="javascript:alert(1)">!</a><a data-href="https://a.com/no.zip">no</a><a href="https://a.com/1.zip?a=1&amp;b=2">again</a></p>`;
+    expect(linksInHtml(page)).toEqual(["https://a.com/1.zip?a=1&b=2", "magnet:?xt=urn:btih:1", "https://a.com/3.zip"]);
+    expect(linksInHtml("")).toEqual([]);
   });
   it("base64 and truncation", () => {
     expect(bytesToBase64(new Uint8Array([77, 97, 110]))).toBe("TWFu");

@@ -1,15 +1,19 @@
 //! A connection worker: repeatedly takes work from the segment table, streams it through the
 //! rate limiters into the writer, and handles retries, stalls, races and retirement.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
+
+use bytes::Bytes;
 
 use super::table::{AcquireKind, Assignment, UNKNOWN_END, WorkerId};
 use super::{ChunkStream, FailKind, FetchError, InitialStream, RangeFetcher, SegCtx, WorkerExit};
 use crate::backoff::Backoff;
 use crate::error::EngineError;
 use crate::hostlimits::HostPermit;
+use crate::job::JobShared;
 use crate::limiter::{acquire_all, any_limited};
 use crate::progress::DownloadEvent;
 
@@ -19,6 +23,24 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 const REQUEST_SECONDS: f64 = 2.0;
 /// A request only doubles when it ran at least this much faster than the previous one.
 const SPEED_RISING: f64 = 1.1;
+/// Lost connections of one download that go to the log.
+const NOTED_FAILURES: u32 = 12;
+/// How often in a row a connection that worked before may be refused when it asks again before
+/// that counts as the server's limit: it often still counts the one that was just lost (#550).
+const REFUSED_AGAIN: u32 = 4;
+/// Connections that go silent before the download asks with few long requests, as after a 429.
+const STALLS_FOR_FEW_REQUESTS: u32 = 3;
+/// This much of an answer to a range request counts only once more of it came, or all of it
+/// (#570): a server can send a message ("too many connections") under the headers of the file,
+/// and going on behind it left the message in the finished file.
+const SHORT_ANSWER: u64 = 64 * 1024;
+/// An answer that broke off, and came again just the same, is such a message when it's no longer
+/// than this. A line that always breaks off gets further than that, and its answers go on with
+/// the same bytes.
+const MESSAGE: usize = 8 * 1024;
+/// A connection that worked waits this long at most when the server names a time. For longer its
+/// part goes to another connection.
+const SHORT_WAIT: Duration = Duration::from_secs(5);
 
 enum Pump {
     /// The assignment is finished (or was shrunk/raced away below the cursor).
@@ -47,6 +69,60 @@ struct Worker<F: RangeFetcher> {
     ever_streamed: bool,
     /// Consecutive connection failures before the first byte was ever received.
     early_failures: u32,
+    /// Refusals in a row since this worker last received data.
+    refused: u32,
+    /// Counted in [`SegCtx::recovering`].
+    recovering: bool,
+    /// Where the last answer that broke off within [`SHORT_ANSWER`] began, and its first bytes.
+    /// The second one from there counts, unless it's a message (see [`is_message`]): a
+    /// line that drops every answer this early must still get somewhere.
+    broke_off: Option<(u64, Vec<u8>)>,
+}
+
+/// The start of an answer, read before any of it counts.
+struct Head {
+    chunks: VecDeque<Bytes>,
+    /// What broke the answer off behind these chunks.
+    error: Option<FetchError>,
+    /// Bytes of `chunks` in [`JobShared::held`].
+    held: u64,
+    job: Arc<JobShared>,
+}
+
+impl Head {
+    fn push(&mut self, chunk: Bytes) {
+        self.held += chunk.len() as u64;
+        self.job
+            .held
+            .fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        self.chunks.push_back(chunk);
+    }
+
+    fn first_bytes(&self, max: usize) -> Vec<u8> {
+        self.chunks.iter().flatten().take(max).copied().collect()
+    }
+
+    fn pop(&mut self) -> Option<Bytes> {
+        let chunk = self.chunks.pop_front()?;
+        self.held -= chunk.len() as u64;
+        self.job
+            .held
+            .fetch_sub(chunk.len() as u64, Ordering::Relaxed);
+        Some(chunk)
+    }
+}
+
+/// Whether two answers from the same place that both broke off were a server's message rather
+/// than the file: just the same short text twice, or texts that differ where the file can't.
+fn is_message(before: &[u8], now: &[u8]) -> bool {
+    let both = before.len().min(now.len());
+    before[..both] != now[..both] || (before.len() == now.len() && now.len() <= MESSAGE)
+}
+
+impl Drop for Head {
+    fn drop(&mut self) {
+        self.job.held.fetch_sub(self.held, Ordering::Relaxed);
+    }
 }
 
 /// Runs a worker to completion. The caller has already incremented `ctx.active_workers`.
@@ -82,9 +158,13 @@ pub(crate) async fn run_worker<F: RangeFetcher>(
         progressed: false,
         ever_streamed: false,
         early_failures: 0,
+        refused: 0,
+        recovering: false,
+        broke_off: None,
     };
     let exit = w.run(initial).await;
     w.set_connected(false);
+    w.set_recovering(false);
     if !matches!(exit, WorkerExit::Retired) {
         ctx.active_workers.fetch_sub(1, Ordering::AcqRel);
     }
@@ -99,10 +179,32 @@ impl<F: RangeFetcher> Worker<F> {
         self.connected = connected;
         self.permit.set_connected(connected);
         if connected {
+            self.set_recovering(false);
             self.ctx.connected.fetch_add(1, Ordering::AcqRel);
             self.ctx.connected_notify.notify_one();
         } else {
             self.ctx.connected.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    fn set_recovering(&mut self, recovering: bool) {
+        if self.recovering == recovering {
+            return;
+        }
+        self.recovering = recovering;
+        if recovering {
+            self.ctx.recovering.fetch_add(1, Ordering::AcqRel);
+        } else {
+            self.ctx.recovering.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    /// The diagnostics should say why a download goes slowly or stands (#550), in a few lines.
+    fn note_failure(&self, what: &str, attempt: u32, error: &EngineError) {
+        let ctx = &self.ctx;
+        if ctx.noted_failures.fetch_add(1, Ordering::Relaxed) < NOTED_FAILURES {
+            let connected = ctx.connected.load(Ordering::Acquire);
+            tracing::info!(host = %ctx.host, connected, attempt, error = %error, "{what}");
         }
     }
 
@@ -258,6 +360,15 @@ impl<F: RangeFetcher> Worker<F> {
         if matches!(e.error, EngineError::Http { status: 429 | 503 }) {
             ctx.few_requests.store(true, Ordering::Relaxed);
         }
+        // Servers that let connections go silent under many short requests serve one long request
+        // per connection at full speed (#550).
+        if self.progressed
+            && matches!(e.error, EngineError::Timeout)
+            && ctx.stalled.fetch_add(1, Ordering::Relaxed) + 1 >= STALLS_FOR_FEW_REQUESTS
+        {
+            ctx.few_requests.store(true, Ordering::Relaxed);
+        }
+        let mut refused = false;
         match e.kind {
             FailKind::Fatal => {
                 self.release(Some(a), false);
@@ -271,7 +382,18 @@ impl<F: RangeFetcher> Worker<F> {
                 // A reset/refusal is only a limit signal for a connection that never worked and
                 // failed twice in a row; dropped connections are ordinary transient errors.
                 let limit_signal = match e.kind {
-                    FailKind::Refused => true,
+                    // A connection that worked was within the server's limit; right after it was
+                    // lost the server may still count it, so ask again a few times first. A link
+                    // that ran out (403) doesn't come back by itself, and with a long time to
+                    // wait another connection takes over.
+                    FailKind::Refused => {
+                        refused = true;
+                        self.refused += 1;
+                        !self.ever_streamed
+                            || !e.error.is_transient()
+                            || self.refused >= REFUSED_AGAIN
+                            || e.retry_after.is_some_and(|d| d > SHORT_WAIT)
+                    }
                     _ => {
                         self.early_failures += 1;
                         !self.ever_streamed && self.early_failures >= 2
@@ -279,6 +401,8 @@ impl<F: RangeFetcher> Worker<F> {
                 };
                 if limit_signal && others > 0 {
                     self.set_connected(false);
+                    self.set_recovering(false);
+                    self.note_failure("connection refused", self.refused, &e.error);
                     self.release(Some(a), false);
                     return Some(WorkerExit::Refused {
                         retry_after: e.retry_after,
@@ -293,9 +417,10 @@ impl<F: RangeFetcher> Worker<F> {
             _ => {}
         }
         self.set_connected(false);
+        self.set_recovering(self.ever_streamed);
         // After progress, the first retry is immediate (a dropped connection is simply
         // re-opened); only consecutive failures without progress back off.
-        let immediate = self.progressed;
+        let immediate = self.progressed && !refused;
         if self.progressed {
             *failures = 0;
             backoff.reset();
@@ -327,6 +452,7 @@ impl<F: RangeFetcher> Worker<F> {
             delay,
         });
         tracing::debug!(worker = self.id, attempt = *failures, ?delay, error = %e.error, "retrying");
+        self.note_failure("connection lost, asking again", *failures, &e.error);
         ctx.table.set_retrying(a.seg, true);
         let stopped = tokio::select! {
             _ = tokio::time::sleep(delay) => false,
@@ -340,6 +466,73 @@ impl<F: RangeFetcher> Worker<F> {
         None
     }
 
+    /// Reads the start of an answer to a range request; see [`SHORT_ANSWER`].
+    async fn read_head(
+        &mut self,
+        stream: &mut F::Stream,
+        from: u64,
+        req_end: Option<u64>,
+        generation: u64,
+    ) -> Result<Head, FetchError> {
+        let ctx = self.ctx.clone();
+        let mut head = Head {
+            chunks: VecDeque::new(),
+            error: None,
+            held: 0,
+            job: ctx.job.clone(),
+        };
+        let Some(end) = req_end.filter(|_| self.fetcher.bounded() && ctx.table_resumable()) else {
+            return Ok(head);
+        };
+        let wanted = end.saturating_sub(from).min(SHORT_ANSWER + 1);
+        // A stop or a new address ends it early: the caller looks for both before it uses a chunk.
+        while head.held < wanted && ctx.source_generation.load(Ordering::Acquire) == generation {
+            let next = tokio::select! {
+                biased;
+                _ = ctx.stop.cancelled() => break,
+                r = tokio::time::timeout(ctx.read_timeout, stream.next_chunk()) => r,
+            };
+            let error = match next {
+                Ok(Ok(Some(c))) => {
+                    tokio::select! {
+                        biased;
+                        _ = ctx.stop.cancelled() => break,
+                        _ = acquire_all(&ctx.limiters, c.len() as u64) => {}
+                    }
+                    head.push(c);
+                    continue;
+                }
+                // The server itself ended it: never a part of the file.
+                Ok(Ok(None)) => {
+                    return Err(FetchError::transient(EngineError::network(
+                        "connection closed before the requested range was complete",
+                    )));
+                }
+                Ok(Err(e)) => e,
+                Err(_) => FetchError::transient(EngineError::Timeout),
+            };
+            if head.held > 0 {
+                let got = head.first_bytes(MESSAGE + 1);
+                let before = self.broke_off.take().filter(|(at, _)| *at == from);
+                let message = before.as_ref().is_some_and(|(_, b)| is_message(b, &got));
+                if before.is_none() {
+                    // A connection that worked: asked again at once, like any other that dropped.
+                    self.progressed = true;
+                    self.ever_streamed = true;
+                    self.early_failures = 0;
+                    self.refused = 0;
+                }
+                if before.is_none() || message {
+                    while head.pop().is_some() {}
+                }
+                self.broke_off = Some((from, got));
+            }
+            head.error = Some(error);
+            break;
+        }
+        Ok(head)
+    }
+
     async fn pump(
         &mut self,
         mut stream: F::Stream,
@@ -351,11 +544,25 @@ impl<F: RangeFetcher> Worker<F> {
         let ctx = self.ctx.clone();
         let started = Instant::now();
         let start_cursor = *cursor;
+        let mut head = self
+            .read_head(&mut stream, start_cursor, req_end, generation)
+            .await?;
         loop {
-            let next = tokio::select! {
-                biased;
-                _ = ctx.stop.cancelled() => return Ok(Pump::Stopped),
-                r = tokio::time::timeout(ctx.read_timeout, stream.next_chunk()) => r,
+            if ctx.stop.is_cancelled() {
+                return Ok(Pump::Stopped);
+            }
+            let from_head = head.pop();
+            let paced = from_head.is_some();
+            let next = if let Some(c) = from_head {
+                Ok(Ok(Some(c)))
+            } else if let Some(e) = head.error.take() {
+                return Err(e);
+            } else {
+                tokio::select! {
+                    biased;
+                    _ = ctx.stop.cancelled() => return Ok(Pump::Stopped),
+                    r = tokio::time::timeout(ctx.read_timeout, stream.next_chunk()) => r,
+                }
             };
             let chunk = match next {
                 Err(_) => return Err(FetchError::transient(EngineError::Timeout)),
@@ -388,10 +595,12 @@ impl<F: RangeFetcher> Worker<F> {
                 return Ok(Pump::Reopen);
             }
             let len = chunk.len() as u64;
-            tokio::select! {
-                biased;
-                _ = ctx.stop.cancelled() => return Ok(Pump::Stopped),
-                _ = acquire_all(&ctx.limiters, len) => {}
+            if !paced {
+                tokio::select! {
+                    biased;
+                    _ = ctx.stop.cancelled() => return Ok(Pump::Stopped),
+                    _ = acquire_all(&ctx.limiters, len) => {}
+                }
             }
             let permit = tokio::select! {
                 biased;
@@ -417,6 +626,7 @@ impl<F: RangeFetcher> Worker<F> {
                 self.progressed = true;
                 self.ever_streamed = true;
                 self.early_failures = 0;
+                self.refused = 0;
             }
             if adv.stop {
                 if self.fetcher.bounded() && req_end.is_some_and(|re| *cursor >= re) {

@@ -44,6 +44,7 @@ export const ICONS: Readonly<Record<IconName, readonly IconNode[]>> = {
   "download": [["path", {"d": "M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"}], ["path", {"d": "M4.5 15.5V18A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-2.5"}]],
   "download-again": [["path", {"d": "M20 12a8 8 0 1 1-2.34-5.66"}], ["path", {"d": "M20.25 3.75V8H16"}], ["path", {"d": "M12 8.25v7"}], ["path", {"d": "M9 12.5l3 3 3-3"}]],
   "drag-handle": [["circle", {"cx": 9, "cy": 6, "r": 1.3, "fill": "currentColor", "stroke": "none"}], ["circle", {"cx": 15, "cy": 6, "r": 1.3, "fill": "currentColor", "stroke": "none"}], ["circle", {"cx": 9, "cy": 12, "r": 1.3, "fill": "currentColor", "stroke": "none"}], ["circle", {"cx": 15, "cy": 12, "r": 1.3, "fill": "currentColor", "stroke": "none"}], ["circle", {"cx": 9, "cy": 18, "r": 1.3, "fill": "currentColor", "stroke": "none"}], ["circle", {"cx": 15, "cy": 18, "r": 1.3, "fill": "currentColor", "stroke": "none"}]],
+  "exit": [["path", {"d": "M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10"}], ["path", {"d": "M15 8l4 4-4 4"}], ["path", {"d": "M19 12H9.5"}]],
   "export": [["path", {"d": "M10 4.5H6.5A2.5 2.5 0 0 0 4 7v10a2.5 2.5 0 0 0 2.5 2.5H10"}], ["path", {"d": "M9 12h11M16 8l4 4-4 4"}]],
   "external": [["path", {"d": "M14 4.5h5.5V10M19.5 4.5L11 13"}], ["path", {"d": "M18 14v3.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4 17.5v-9A2.5 2.5 0 0 1 6.5 6H10"}]],
   "eye": [["path", {"d": "M2.75 12C4.6 8 8 5.75 12 5.75S19.4 8 21.25 12C19.4 16 16 18.25 12 18.25S4.6 16 2.75 12z"}], ["circle", {"cx": 12, "cy": 12, "r": 3}]],

@@ -11,6 +11,7 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::error::EngineError;
 
@@ -260,6 +261,54 @@ pub(crate) fn space_needed(file: &File, total: u64, remaining: u64) -> u64 {
     remaining
 }
 
+/// How long a finished file waits for another program that is reading it.
+const IN_USE_PATIENCE: Duration = Duration::from_secs(20);
+
+/// Does something with a file that another program may be holding right now: on Windows an
+/// antivirus or an indexer opens a file as soon as it is written, and until it's done the file
+/// can't get its name ("being used by another process"). Waits and tries again. Blocks, so not
+/// on an async thread.
+pub fn when_free<T>(op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    when_free_within(IN_USE_PATIENCE, op)
+}
+
+/// Gives the finished file `from` its name, waiting as [`when_free`] does. `name` picks a free
+/// one and is asked again when that was taken in the meantime: no file is ever replaced.
+pub fn name_when_free(
+    from: &Path,
+    mut name: impl FnMut() -> Option<std::path::PathBuf>,
+) -> io::Result<std::path::PathBuf> {
+    when_free(|| {
+        for _ in 0..100 {
+            let Some(to) = name() else { break };
+            if rename_no_replace(from, &to)? {
+                return Ok(to);
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    })
+}
+
+fn when_free_within<T>(patience: Duration, mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let started = Instant::now();
+    let mut pause = Duration::from_millis(50);
+    loop {
+        match op() {
+            Err(e) if in_use(&e) && started.elapsed() < patience => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_secs(1));
+            }
+            done => return done,
+        }
+    }
+}
+
+/// The error of a file that another program holds: ERROR_SHARING_VIOLATION (32) or
+/// ERROR_LOCK_VIOLATION (33).
+fn in_use(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
+}
+
 /// Moves `from` to `to`, replacing `to` if it exists (atomic on the same volume).
 pub(crate) fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
@@ -335,6 +384,62 @@ pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An antivirus reading the finished file: no sharing for delete, so no renaming either.
+    #[cfg(windows)]
+    fn hold(p: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(p)
+            .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_reads_gets_its_name_a_moment_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a.prismpart"), dir.path().join("a.bin"));
+        std::fs::write(&from, b"data").unwrap();
+        let held = hold(&from);
+        assert!(in_use(&rename_no_replace(&from, &to).unwrap_err()));
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            drop(held);
+        });
+        assert!(when_free(|| rename_no_replace(&from, &to)).unwrap());
+        reader.join().unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"data");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_stays_in_use_is_given_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a.prismpart"), dir.path().join("a.bin"));
+        std::fs::write(&from, b"data").unwrap();
+        let _held = hold(&from);
+        let started = Instant::now();
+        let e = when_free_within(Duration::from_millis(300), || rename_no_replace(&from, &to))
+            .unwrap_err();
+        assert!(in_use(&e));
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        assert!(from.exists() && !to.exists());
+    }
+
+    #[test]
+    fn any_other_error_comes_back_at_once() {
+        let started = Instant::now();
+        let mut tries = 0;
+        let r: io::Result<()> = when_free(|| {
+            tries += 1;
+            Err(io::Error::from(io::ErrorKind::NotFound))
+        });
+        assert!(r.is_err());
+        assert_eq!(tries, 1);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
 
     #[test]
     fn create_write_read_rename() {

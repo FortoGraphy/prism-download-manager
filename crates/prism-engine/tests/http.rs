@@ -485,6 +485,136 @@ async fn server_connection_limit_is_detected() {
     }
 }
 
+/// A server that takes `max` connections at once and still counts a lost one for `lingers`. All
+/// connections but two go silent together once `stall_at` bytes were sent, as when a network
+/// drops. Returns its address and how many it refused.
+async fn stalling_server(
+    size: u64,
+    seed: u64,
+    max: usize,
+    stall_at: u64,
+    lingers: Duration,
+) -> (
+    std::net::SocketAddr,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let counted = Arc::new(AtomicUsize::new(0));
+    let refused = Arc::new(AtomicUsize::new(0));
+    let sent = Arc::new(AtomicU64::new(0));
+    let refusals = refused.clone();
+    tokio::spawn(async move {
+        let mut index = 0;
+        while let Ok((mut c, _)) = listener.accept().await {
+            index += 1;
+            let (counted, refused, sent, no) =
+                (counted.clone(), refused.clone(), sent.clone(), index);
+            tokio::spawn(async move {
+                let over = counted.fetch_add(1, SeqCst) >= max;
+                let stalls = no > 2 && no <= max;
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                'open: loop {
+                    let head = loop {
+                        if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&buf[..p]).to_ascii_lowercase();
+                            buf.drain(..p + 4);
+                            break head;
+                        }
+                        match c.read(&mut chunk).await {
+                            Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
+                            _ => break 'open,
+                        }
+                    };
+                    if over {
+                        refused.fetch_add(1, SeqCst);
+                        let _ = c
+                            .write_all(b"HTTP/1.1 503 Busy\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                            .await;
+                        break;
+                    }
+                    let (a, b) = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("range: bytes="))
+                        .and_then(|r| r.split_once('-'))
+                        .map_or((0, size - 1), |(a, b)| {
+                            (a.parse().unwrap(), b.trim().parse().unwrap_or(size - 1))
+                        });
+                    let headers = format!(
+                        "HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\ncontent-range: bytes {a}-{b}/{size}\r\naccept-ranges: bytes\r\netag: \"s\"\r\n\r\n",
+                        b + 1 - a
+                    );
+                    if c.write_all(headers.as_bytes()).await.is_err() {
+                        break;
+                    }
+                    let mut at = a;
+                    while at <= b {
+                        if stalls && sent.load(SeqCst) >= stall_at {
+                            // Silent until the other side gives up.
+                            while matches!(c.read(&mut chunk).await, Ok(n) if n > 0) {}
+                            break 'open;
+                        }
+                        let end = (at + 32 * 1024).min(b + 1);
+                        if c.write_all(&expected_bytes(seed, at..end)).await.is_err() {
+                            break 'open;
+                        }
+                        sent.fetch_add(end - at, SeqCst);
+                        at = end;
+                        // About 3 MiB/s.
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                }
+                if !over {
+                    tokio::time::sleep(lingers).await;
+                }
+                counted.fetch_sub(1, SeqCst);
+            });
+        }
+    });
+    (addr, refusals)
+}
+
+/// Most connections go silent at once and the server still counts them when they are asked for
+/// again: that is no limit of the server, and the download gets all of them back (#550: 12 of 32
+/// were left for good, at a tenth of the speed).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lost_connections_are_no_server_limit() {
+    let size = 96 * MIB;
+    let (addr, refusals) =
+        stalling_server(size, 57, 12, 12 * MIB, Duration::from_millis(900)).await;
+    let eng = prism_engine::Engine::new(prism_engine::EngineConfig {
+        read_timeout: Duration::from_millis(800),
+        ..Default::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = eng.start(
+        request(&format!("http://{addr}/s.bin"), dir.path(), 12),
+        None,
+        vec![],
+    );
+    let events = collect_events(&h);
+    let done = wait(&h, 120).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(57, size));
+    assert!(
+        refusals.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        "the server refused nobody, the test tests nothing"
+    );
+    let lowest = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            DownloadEvent::ServerLimitDetected { connections } => Some(*connections),
+            _ => None,
+        })
+        .min();
+    assert!(lowest.is_none_or(|l| l >= 10), "limit {lowest:?} of 12");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn random_connection_drops_are_survived() {
     let srv = default_server().await;
@@ -1751,4 +1881,129 @@ async fn a_made_up_status_in_the_middle_is_asked_again() {
     server.abort();
     assert_eq!(std::fs::read(&done.path).unwrap(), *body);
     assert!(refused.load(Ordering::Relaxed) >= 2);
+}
+
+/// #463: the made-up code comes from the address the link redirected to, and that address never
+/// works again; the link itself redirects to a new one. The download asks the link again, as
+/// Resume does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_made_up_status_sends_the_download_back_to_its_own_link() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const SIZE: u64 = 3 << 20;
+    const CUT: u64 = 1 << 20;
+    let body: Arc<Vec<u8>> = Arc::new((0..SIZE).map(|i| (i % 251) as u8).collect());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let tickets = Arc::new(AtomicUsize::new(0));
+    let refused = Arc::new(AtomicUsize::new(0));
+    let (data, given, count) = (body.clone(), tickets.clone(), refused.clone());
+    let server = tokio::spawn(async move {
+        // Every address works for one request.
+        let mut used = std::collections::HashSet::new();
+        while let Ok((mut s, _)) = listener.accept().await {
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && s.read_exact(&mut b).await.is_ok() {
+                head.push(b[0]);
+            }
+            let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+            let path = head.split(' ').nth(1).unwrap_or_default().to_string();
+            if path == "/link" {
+                let n = given.fetch_add(1, Ordering::Relaxed);
+                let answer = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{addr}/ticket{n}/big.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = s.write_all(answer.as_bytes()).await;
+                continue;
+            }
+            if !used.insert(path) {
+                count.fetch_add(1, Ordering::Relaxed);
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 468 Whatever\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+                continue;
+            }
+            let (from, to) = head
+                .lines()
+                .find_map(|l| l.strip_prefix("range: bytes="))
+                .and_then(|r| r.trim().split_once('-'))
+                .map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap_or(SIZE - 1)))
+                .unwrap_or((0, SIZE - 1));
+            let to: u64 = to.min(SIZE - 1);
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{SIZE}\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                to - from + 1
+            );
+            let _ = s.write_all(head.as_bytes()).await;
+            let end = (to + 1).min(from + CUT);
+            let _ = s.write_all(&data[from as usize..end as usize]).await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = engine().start(
+        request(&format!("http://{addr}/link"), dir.path(), 1),
+        None,
+        vec![],
+    );
+    let done = wait(&h, 60).await.unwrap();
+    server.abort();
+    assert_eq!(std::fs::read(&done.path).unwrap(), *body);
+    assert!(refused.load(Ordering::Relaxed) >= 1);
+    assert!(tickets.load(Ordering::Relaxed) >= 2);
+}
+
+#[tokio::test]
+async fn forbidden_range_falls_back_to_full_get() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = request(
+        &srv.url("/full-only/a.bin?size=65536&seed=11"),
+        dir.path(),
+        8,
+    );
+    let engine = engine();
+    assert!(!engine.probe(&req).await.unwrap().resumable);
+    let h = engine.start(req, None, vec![]);
+    let done = wait(&h, 15).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(11, 65536));
+    let requests = srv.stats().requests;
+    assert_eq!(requests.len(), 4);
+    for pair in requests.as_chunks::<2>().0 {
+        assert!(pair[0].range.is_some());
+        assert!(pair[1].range.is_none());
+    }
+}
+
+#[tokio::test]
+async fn forbidden_full_get_still_fails() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = request(&srv.url("/status/403"), dir.path(), 8);
+    assert!(matches!(
+        engine().probe(&req).await,
+        Err(EngineError::Http { status: 403 })
+    ));
+    // In parts, whole, and both again asking the way Chrome does.
+    assert_eq!(srv.stats().requests.len(), 4);
+}
+
+/// #575: a server that refuses `Accept-Encoding: identity` and nothing else.
+#[tokio::test]
+async fn a_server_that_wants_a_browsers_encoding_gets_it() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = request(
+        &srv.url("/browser-encoding/a.bin?size=2000000&seed=12"),
+        dir.path(),
+        8,
+    );
+    let engine = engine();
+    assert!(engine.probe(&req).await.unwrap().resumable);
+    let h = engine.start(req, None, vec![]);
+    let done = wait(&h, 15).await.unwrap();
+    assert_eq!(sha256_file(&done.path), expected_sha256(12, 2_000_000));
 }

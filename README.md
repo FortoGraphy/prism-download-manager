@@ -20,6 +20,12 @@
 </p>
 
 <p align="center">
+  <a href="https://www.star-history.com/fortography/prism-download-manager#trending"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=trending&theme=dark"><img alt="GitHub Trending: best rank #7 in Rust, 20 December 2026" src="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=trending" height="52"></picture></a>
+  &nbsp;
+  <a href="https://www.star-history.com/fortography/prism-download-manager"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=rank&theme=dark"><img alt="GitHub global rank by stars" src="https://api.star-history.com/badge?repo=FortoGraphy/prism-download-manager&type=rank" height="52"></picture></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/FortoGraphy/prism-download-manager/releases/latest"><b>⬇&nbsp;Download</b></a> ·
   <a href="https://prismdl.site/"><b>Website</b></a> ·
   <a href="https://prismdl.site/demo/"><b>🖱&nbsp;Try&nbsp;the&nbsp;live&nbsp;demo</b></a> ·
@@ -68,7 +74,7 @@ others, get help with downloads, videos and torrents, and hear about new version
 | 🦾 **For AI agents** | An MCP server and a command line: Claude, Cursor, VS Code and other agents (or your scripts) can download files, videos and magnet links with Prism, follow them and wait until they finish. Off until you turn it on ([guide](docs/guide/agents-and-command-line.md)). |
 | 🤖 **AI models** | Download models from [Hugging Face](https://huggingface.co) by name, link or search. Prism picks the files you need (one GGUF version, the weights in one format), downloads them over many connections and checks each against its SHA-256. Gated models, mirrors like hf-mirror.com and LM Studio's folder work too. |
 | 🗂 **Organised** | Categories, queues with schedules and speed limits, "shut down when done", site grabber, batch downloads, clipboard monitor. |
-| 🌍 **Your language** | English, Bengali (বাংলা), Czech, German, Greek, Spanish, French, Armenian (Հայերեն), Italian, Indonesian, Japanese, Polish, Brazilian Portuguese, Turkish, Vietnamese, Simplified and Traditional Chinese, Arabic and Persian. Prism follows your system's language, or pick one in Settings. |
+| 🌍 **Your language** | English, Bengali (বাংলা), Czech, German, Greek, Spanish, French, Armenian (Հայերեն), Italian, Indonesian, Japanese, Polish, Brazilian Portuguese, Turkish, Ukrainian (Українська), Vietnamese, Simplified and Traditional Chinese, Arabic and Persian. Prism follows your system's language, or pick one in Settings. |
 | 🎨 **Gorgeous** | Liquid-glass design, dark & light themes, six accent colours, a mini window — and fast with thousands of downloads. |
 
 <p align="center">
@@ -84,9 +90,9 @@ Grab the file for your system from the **[latest release](https://github.com/For
 | **Windows** 10 / 11 | `Prism_<version>_x64-setup.exe` — recommended, no admin rights needed<br>`…_x64_en-US.msi` for all users · `…-windows-x64-portable.zip` for USB sticks |
 | **macOS** 11+ Apple Silicon | `Prism_<version>_aarch64.dmg` |
 | **macOS** 11+ Intel | `Prism_<version>_x64.dmg` |
-| **Ubuntu / Debian / Mint** | `Prism_<version>_amd64.deb` |
-| **Fedora / openSUSE** | `Prism-<version>-1.x86_64.rpm` |
-| **Any Linux** | `Prism_<version>_amd64.AppImage` |
+| **Ubuntu / Debian / Mint** | `Prism_<version>_amd64.deb` · ARM64: `…_arm64.deb` |
+| **Fedora / openSUSE** | `Prism-<version>-1.x86_64.rpm` · ARM64: `….aarch64.rpm` |
+| **Any Linux** | `Prism_<version>_amd64.AppImage` · ARM64: `…_aarch64.AppImage` |
 
 > **First start:** the installers are not code-signed (certificates cost money).
 > Windows: *More info → Run anyway*. macOS: run `xattr -dr com.apple.quarantine /Applications/Prism.app`

@@ -48,13 +48,152 @@ fn lookup(lang: &str, key: &str) -> Option<&'static str> {
         "hy" => 17,
         "pl" => 18,
         "zh-TW" => 19,
+        "uk" => 20,
         _ => return None,
     };
     Some(row[column])
 }
 
-/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali, Armenian, Polish, Traditional Chinese.
-const TEXTS: &[[&str; 20]] = &[
+/// English, Czech, German, Spanish, French, Italian, Indonesian, Arabic, Turkish, Simplified Chinese, Russian, Vietnamese, Portuguese (Brazil), Japanese, Greek, Persian, Bengali, Armenian, Polish, Traditional Chinese, Ukrainian.
+const TEXTS: &[[&str; 21]] = &[
+    [
+        "MP4 skipped. Original kept",
+        "MP4 se nevytvořilo. Původní soubor zůstal",
+        "MP4 übersprungen. Original behalten",
+        "MP4 omitido. Se conserva el original",
+        "MP4 non créé. Original conservé",
+        "MP4 non creato. Originale conservato",
+        "MP4 dilewati. File asli disimpan",
+        "لم يُنشأ ملف MP4. بقي الملف الأصلي",
+        "MP4 oluşturulmadı. Özgün dosya korundu",
+        "未生成 MP4，已保留原文件",
+        "MP4 не создан. Исходный файл сохранён",
+        "Đã bỏ qua MP4. Giữ lại tệp gốc",
+        "MP4 não criado. Original mantido",
+        "MP4 は作成されませんでした。元のファイルは残っています",
+        "Το MP4 παραλείφθηκε. Το αρχικό αρχείο διατηρήθηκε",
+        "فایل MP4 ساخته نشد. فایل اصلی حفظ شد",
+        "MP4 তৈরি হয়নি। মূল ফাইল রাখা হয়েছে",
+        "MP4-ը չստեղծվեց։ Բնօրինակը պահպանվել է",
+        "Nie utworzono MP4. Oryginał zachowano",
+        "未產生 MP4，已保留原始檔案",
+        "MP4 не створено. Оригінал збережено",
+    ],
+    [
+        "MP4 saved. Could not remove original",
+        "MP4 je uložené. Původní soubor se nepodařilo odstranit",
+        "MP4 gespeichert. Original konnte nicht entfernt werden",
+        "MP4 guardado. No se pudo eliminar el original",
+        "MP4 enregistré. Impossible de supprimer l’original",
+        "MP4 salvato. Impossibile rimuovere l’originale",
+        "MP4 tersimpan. File asli tidak dapat dihapus",
+        "حُفظ ملف MP4. تعذّر حذف الملف الأصلي",
+        "MP4 kaydedildi. Özgün dosya silinemedi",
+        "MP4 已保存，但无法删除原文件",
+        "MP4 сохранён. Не удалось удалить исходный файл",
+        "Đã lưu MP4. Không thể xóa tệp gốc",
+        "MP4 salvo. Não foi possível remover o original",
+        "MP4 を保存しました。元のファイルは削除できませんでした",
+        "Το MP4 αποθηκεύτηκε. Δεν ήταν δυνατή η κατάργηση του αρχικού",
+        "فایل MP4 ذخیره شد. حذف فایل اصلی ممکن نشد",
+        "MP4 সংরক্ষিত হয়েছে। মূল ফাইল সরানো যায়নি",
+        "MP4-ը պահվեց։ Չհաջողվեց հեռացնել բնօրինակը",
+        "Zapisano MP4. Nie udało się usunąć oryginału",
+        "MP4 已儲存，但無法移除原始檔案",
+        "MP4 збережено. Не вдалося видалити оригінал",
+    ],
+    [
+        "Open Prism to cancel it.",
+        "Zrušíte to v okně Prismu.",
+        "Öffnen Sie Prism, um es abzubrechen.",
+        "Abre Prism para cancelarlo.",
+        "Ouvrez Prism pour annuler.",
+        "Apri Prism per annullare.",
+        "Buka Prism untuk membatalkannya.",
+        "افتح Prism للإلغاء.",
+        "İptal etmek için Prism'i açın.",
+        "打开 Prism 即可取消。",
+        "Откройте Prism, чтобы отменить.",
+        "Mở Prism để hủy.",
+        "Abra o Prism para cancelar.",
+        "キャンセルするには Prism を開いてください。",
+        "Ανοίξτε το Prism για ακύρωση.",
+        "برای لغو، Prism را باز کنید.",
+        "বাতিল করতে Prism খুলুন।",
+        "Բացեք Prism-ը՝ չեղարկելու համար։",
+        "Otwórz Prism, aby anulować.",
+        "開啟 Prism 即可取消。",
+        "Відкрийте Prism, щоб скасувати.",
+    ],
+    [
+        "The computer will sleep in {secs} s",
+        "Počítač přejde do režimu spánku za {secs} s",
+        "Der Computer wechselt in {secs} s in den Energiesparmodus",
+        "El equipo se suspenderá en {secs} s",
+        "L’ordinateur va se mettre en veille dans {secs} s",
+        "Il computer andrà in sospensione tra {secs} s",
+        "Komputer akan tidur dalam {secs} detik",
+        "سيدخل الكمبيوتر في وضع السكون خلال {secs} ث",
+        "Bilgisayar {secs} sn içinde uyku moduna geçecek",
+        "电脑将在 {secs} 秒后进入睡眠",
+        "Компьютер перейдёт в спящий режим через {secs} с",
+        "Máy tính sẽ chuyển sang chế độ ngủ sau {secs} giây",
+        "O computador será suspenso em {secs} s",
+        "{secs} 秒後にコンピューターをスリープします",
+        "Ο υπολογιστής θα τεθεί σε αναστολή λειτουργίας σε {secs} δευτ.",
+        "رایانه تا {secs} ثانیه دیگر به حالت خواب می‌رود",
+        "{secs} সেকেন্ড পর কম্পিউটার স্লিপ মোডে যাবে",
+        "Համակարգիչը կանցնի քնի կերպի {secs} վրկ հետո",
+        "Komputer przejdzie w stan uśpienia za {secs} s",
+        "電腦將在 {secs} 秒後進入睡眠",
+        "Комп’ютер перейде в режим сну через {secs} с",
+    ],
+    [
+        "The computer will hibernate in {secs} s",
+        "Počítač přejde do hibernace za {secs} s",
+        "Der Computer wechselt in {secs} s in den Ruhezustand",
+        "El equipo hibernará en {secs} s",
+        "L’ordinateur va passer en veille prolongée dans {secs} s",
+        "Il computer andrà in ibernazione tra {secs} s",
+        "Komputer akan hibernasi dalam {secs} detik",
+        "سيدخل الكمبيوتر في وضع الإسبات خلال {secs} ث",
+        "Bilgisayar {secs} sn içinde hazırda bekletilecek",
+        "电脑将在 {secs} 秒后休眠",
+        "Компьютер перейдёт в гибернацию через {secs} с",
+        "Máy tính sẽ ngủ đông sau {secs} giây",
+        "O computador vai hibernar em {secs} s",
+        "{secs} 秒後にコンピューターを休止状態にします",
+        "Ο υπολογιστής θα τεθεί σε αδρανοποίηση σε {secs} δευτ.",
+        "رایانه تا {secs} ثانیه دیگر به حالت خواب زمستانی می‌رود",
+        "{secs} সেকেন্ড পর কম্পিউটার হাইবারনেট করবে",
+        "Համակարգիչը կանցնի ձմեռման կերպի {secs} վրկ հետո",
+        "Komputer przejdzie w stan hibernacji za {secs} s",
+        "電腦將在 {secs} 秒後休眠",
+        "Комп’ютер перейде в режим глибокого сну через {secs} с",
+    ],
+    [
+        "The computer will shut down in {secs} s",
+        "Počítač se vypne za {secs} s",
+        "Der Computer wird in {secs} s heruntergefahren",
+        "El equipo se apagará en {secs} s",
+        "L’ordinateur va s’éteindre dans {secs} s",
+        "Il computer si spegnerà tra {secs} s",
+        "Komputer akan dimatikan dalam {secs} detik",
+        "سيُوقَف تشغيل الكمبيوتر خلال {secs} ث",
+        "Bilgisayar {secs} sn içinde kapanacak",
+        "电脑将在 {secs} 秒后关机",
+        "Компьютер выключится через {secs} с",
+        "Máy tính sẽ tắt sau {secs} giây",
+        "O computador será desligado em {secs} s",
+        "{secs} 秒後にコンピューターをシャットダウンします",
+        "Ο υπολογιστής θα τερματιστεί σε {secs} δευτ.",
+        "رایانه تا {secs} ثانیه دیگر خاموش می‌شود",
+        "{secs} সেকেন্ড পর কম্পিউটার বন্ধ হবে",
+        "Համակարգիչը կանջատվի {secs} վրկ հետո",
+        "Komputer wyłączy się za {secs} s",
+        "電腦將在 {secs} 秒後關機",
+        "Комп’ютер вимкнеться через {secs} с",
+    ],
     [
         "Open Prism",
         "Otevřít Prism",
@@ -76,6 +215,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Բացել Prism-ը",
         "Otwórz Prism",
         "開啟 Prism",
+        "Відкрити Prism",
     ],
     [
         "Add URL…",
@@ -98,6 +238,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ավելացնել URL…",
         "Dodaj adres URL…",
         "新增 URL…",
+        "Додати URL-адресу…",
     ],
     [
         "Pause all",
@@ -120,6 +261,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Դադարեցնել բոլորը",
         "Wstrzymaj wszystkie",
         "全部暫停",
+        "Призупинити все",
     ],
     [
         "Resume all",
@@ -142,6 +284,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Շարունակել բոլորը",
         "Wznów wszystkie",
         "全部繼續",
+        "Відновити все",
     ],
     [
         "Speed limiter",
@@ -164,6 +307,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Արագության սահմանափակիչ",
         "Ogranicznik prędkości",
         "限速",
+        "Обмеження швидкості",
     ],
     [
         "Mini window",
@@ -186,6 +330,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոքր պատուհան",
         "Miniokno",
         "迷你視窗",
+        "Міні-вікно",
     ],
     [
         "Drop zone",
@@ -208,6 +353,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Քաշելու գոտի",
         "Strefa upuszczania",
         "拖放區",
+        "Зона перетягування",
     ],
     [
         "Hide tray icon",
@@ -230,6 +376,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Թաքցնել ծանուցումների տարածքի պատկերակը",
         "Ukryj ikonę w zasobniku",
         "隱藏托盤圖示",
+        "Приховати значок",
     ],
     [
         "Hide menu bar icon",
@@ -252,6 +399,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Թաքցնել ընտրացանկի տողի պատկերակը",
         "Ukryj ikonę na pasku menu",
         "隱藏選單欄圖示",
+        "Приховати значок у рядку меню",
     ],
     [
         "Quit Prism",
@@ -274,6 +422,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փակել Prism-ը",
         "Zakończ Prism",
         "退出 Prism",
+        "Завершити роботу Prism",
     ],
     [
         "Prism — idle",
@@ -296,6 +445,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Prism — սպասման մեջ",
         "Prism — bezczynny",
         "Prism — 空閒",
+        "Prism — немає завантажень",
     ],
     [
         "Prism — {count} downloading · {speed}",
@@ -318,6 +468,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Prism — ներբեռնվում է՝ {count} · {speed}",
         "Prism — w trakcie: {count} · {speed}",
         "Prism — {count} 個正在下載 · {speed}",
+        "Prism — завантажується: {count} · {speed}",
     ],
     [
         "Download added",
@@ -340,6 +491,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնումն ավելացվեց",
         "Dodano pobieranie",
         "已新增下載",
+        "Додано завантаження",
     ],
     [
         "Download complete",
@@ -362,6 +514,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնումն ավարտվեց",
         "Pobieranie ukończone",
         "下載完成",
+        "Завантаження завершено",
     ],
     [
         "Download failed",
@@ -384,6 +537,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնումը ձախողվեց",
         "Pobieranie nie powiodło się",
         "下載失敗",
+        "Завантаження не вдалося",
     ],
     [
         "Queue finished",
@@ -406,6 +560,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Հերթն ավարտվեց",
         "Kolejka zakończona",
         "佇列已完成",
+        "Черга завершена",
     ],
     [
         "{name} has no more downloads.",
@@ -428,6 +583,7 @@ const TEXTS: &[[&str; 20]] = &[
         "«{name}» հերթում այլևս ներբեռնումներ չկան։",
         "{name}: nie ma już nic do pobrania.",
         "佇列“{name}”中已沒有待下載的專案。",
+        "У черзі «{name}» більше немає завантажень.",
     ],
     [
         "Added to the list",
@@ -450,6 +606,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ավելացվեց ցանկին",
         "Dodano do listy",
         "已新增到列表",
+        "Додано до списку",
     ],
     [
         "Downloading in the browser",
@@ -472,6 +629,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Ներբեռնվում է դիտարկիչում",
         "Pobiera przeglądarka",
         "正在瀏覽器中下載",
+        "Завантажується у браузері",
     ],
     [
         "{host} lets only a web browser download this file, so the browser is downloading it.",
@@ -494,6 +652,7 @@ const TEXTS: &[[&str; 20]] = &[
         "{host} կայքը թույլ է տալիս այս ֆայլը ներբեռնել միայն վեբ դիտարկիչով, ուստի այն ներբեռնում է դիտարկիչը։",
         "{host} pozwala pobrać ten plik tylko przeglądarce, więc pobiera go przeglądarka.",
         "{host} 只允許網頁瀏覽器下載此檔案，因此改由瀏覽器下載。",
+        "{host} дозволяє завантажувати цей файл лише браузеру, тому його завантажує браузер.",
     ],
     [
         "Conversion finished",
@@ -516,6 +675,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոխարկումն ավարտվեց",
         "Konwersja zakończona",
         "轉換完成",
+        "Конвертацію завершено",
     ],
     [
         "Smaller file ready",
@@ -538,6 +698,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոքրացված ֆայլը պատրաստ է",
         "Mniejszy plik jest gotowy",
         "縮小後的檔案已就緒",
+        "Менший файл готовий",
     ],
     [
         "ZIP file ready",
@@ -560,6 +721,7 @@ const TEXTS: &[[&str; 20]] = &[
         "ZIP ֆայլը պատրաստ է",
         "Plik ZIP jest gotowy",
         "ZIP 檔案已就緒",
+        "ZIP-файл готовий",
     ],
     [
         "Conversion failed",
@@ -582,6 +744,7 @@ const TEXTS: &[[&str; 20]] = &[
         "Փոխարկումը ձախողվեց",
         "Konwersja nie powiodła się",
         "轉換失敗",
+        "Не вдалося конвертувати",
     ],
 ];
 
@@ -677,6 +840,8 @@ mod tests {
         );
         set_language("zh-TW");
         assert_eq!(tr("Pause all", &[]), "全部暫停");
+        set_language("uk");
+        assert_eq!(tr("Pause all", &[]), "Призупинити все");
         set_language("en");
         assert_eq!(tr("Pause all", &[]), "Pause all");
         set_language("ja");

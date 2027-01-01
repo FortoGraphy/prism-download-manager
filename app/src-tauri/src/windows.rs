@@ -512,7 +512,71 @@ fn add_shadow(window: &WebviewWindow) {
     }
 }
 
+/// What each open window shows (its kind and route), to make it again (see `open_again`).
+#[cfg(windows)]
+static SHOWN: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(windows)]
+fn remember_route(app: &AppHandle, kind: &str, label: &str, route: &str) {
+    let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    shown.retain(|(l, ..)| l != label && app.get_webview_window(l).is_some());
+    shown.push((label.into(), kind.into(), route.into()));
+}
+
+/// The web view behind a window ended for good (WebView2's browser process crashed or was ended):
+/// nothing can be loaded into the empty window any more, so it is made again. A main window that
+/// waits in the tray is only closed; opening Prism makes a new one. `just_made`: it may not have
+/// been shown yet, so being hidden says nothing.
+#[cfg(windows)]
+pub fn open_again(app: &AppHandle, label: &str, just_made: bool) {
+    static AGAIN: std::sync::LazyLock<crate::drawing::Limiter> =
+        std::sync::LazyLock::new(|| crate::drawing::Limiter::new(3, Duration::from_secs(300)));
+    if crate::QUITTING.load(Ordering::SeqCst) || AGAIN.again(label).is_none() {
+        return;
+    }
+    let (app, label) = (app.clone(), label.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        let Some(w) = app.get_webview_window(&label) else {
+            return;
+        };
+        let visible = w.is_visible().unwrap_or(false);
+        tracing::info!("making window {label} again");
+        if label == "main" {
+            remember_main(&w);
+            let _ = w.destroy();
+            if visible || (just_made && main_starts_visible(&app)) {
+                MAIN_WANTED.store(true, Ordering::SeqCst);
+                create_main(&app, true);
+            }
+            return;
+        }
+        let route = {
+            let shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+            shown.iter().find(|(l, ..)| *l == label).cloned()
+        };
+        let _ = w.destroy();
+        let Some((_, kind, route)) = route.filter(|_| visible || just_made) else {
+            return;
+        };
+        for _ in 0..60 {
+            if app.get_webview_window(&label).is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let Some(_opening) = claim(&app, &kind, std::slice::from_ref(&label)) else {
+            return;
+        };
+        if let Err(e) = create(&app, &kind, &label, &route) {
+            tracing::warn!("could not make window {label} again: {e}");
+        }
+    });
+}
+
 fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Result<()> {
+    #[cfg(windows)]
+    remember_route(app, kind, label, route);
     let sp = spec(kind);
     // Interface size (#86): the page is zoomed, so the window is bigger by as much.
     let zoom = zoom();
@@ -724,6 +788,21 @@ const RELEASE_HIDDEN_MAIN_AFTER: Duration = Duration::from_secs(60);
 /// Set once the user opens the main window, so a newly created one shows itself after its first
 /// paint (see `commands::main_window_starts_visible`).
 pub static MAIN_WANTED: AtomicBool = AtomicBool::new(false);
+
+/// The main window is created hidden and the page shows it after its first paint, unless Prism
+/// started in the background (autostart) or "Start minimized" is on: then it stays in the tray
+/// until the user opens it. A main window created again (after it was closed in the tray, see
+/// `release_main_later`) is one the user asked for.
+pub fn main_starts_visible(app: &AppHandle) -> bool {
+    let background = crate::STARTED_IN_BACKGROUND.load(Ordering::Relaxed);
+    MAIN_WANTED.load(Ordering::SeqCst)
+        || app
+            .state::<Core>()
+            .settings()
+            .general
+            .starts_with_main_window(background)
+}
+
 /// A new main window is on its way; another "Open Prism" meanwhile has nothing to do.
 static CREATING_MAIN: AtomicBool = AtomicBool::new(false);
 /// Counts trips to the tray and reopenings: only the latest trip's timer may close the window.

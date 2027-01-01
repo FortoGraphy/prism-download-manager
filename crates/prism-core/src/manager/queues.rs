@@ -9,6 +9,14 @@ use anyhow::{Result, anyhow};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The one-time action after every download is done (#467).
+#[derive(Debug, Default)]
+pub(crate) struct WhenDone {
+    pub action: PostAction,
+    /// The last download that ended finished or failed (it wasn't paused or deleted).
+    pub finished: bool,
+}
+
 /// Seconds the user gets to cancel a shutdown/sleep/hibernate after a queue finishes.
 const POST_ACTION_GRACE_SECS: u32 = 30;
 
@@ -405,6 +413,7 @@ impl Core {
         }
         self.admit();
         self.detect_finished_queues();
+        self.check_all_done();
     }
 
     fn detect_finished_queues(&self) {
@@ -454,6 +463,68 @@ impl Core {
         }
     }
 
+    /// "When everything is done" (#467): sleep, hibernate, shut down or exit once, after the
+    /// downloads that are running and waiting now. `None` turns it off. Never stored: Prism
+    /// starts without it.
+    pub fn set_when_done(&self, action: PostAction) {
+        let action = match action {
+            PostAction::Exit | PostAction::Sleep | PostAction::Hibernate | PostAction::Shutdown => {
+                action
+            }
+            _ => PostAction::None,
+        };
+        *self.0.when_done.lock() = WhenDone {
+            action: action.clone(),
+            finished: false,
+        };
+        self.emit(CoreEvent::WhenDoneChanged(action));
+    }
+
+    pub fn when_done(&self) -> PostAction {
+        self.0.when_done.lock().action.clone()
+    }
+
+    /// A download ended while "When everything is done" waits. Only finishing (or failing) counts:
+    /// pausing the last one by hand must not shut the computer down.
+    pub(crate) fn note_ended(&self, finished: bool) {
+        let mut w = self.0.when_done.lock();
+        if w.action != PostAction::None {
+            w.finished = finished;
+        }
+    }
+
+    fn check_all_done(&self) {
+        {
+            let w = self.0.when_done.lock();
+            if w.action == PostAction::None || !w.finished {
+                return;
+            }
+        }
+        let busy = {
+            let st = self.0.state.lock();
+            !st.jobs.is_empty()
+                || !st.starting.is_empty()
+                || st.items.values().any(|i| {
+                    !i.trashed
+                        && (i.status.is_active()
+                            || i.status == Status::Queued
+                            || super::extract::is_extracting(i))
+                })
+        };
+        if busy || self.0.media.is_running() {
+            return;
+        }
+        let action = std::mem::take(&mut *self.0.when_done.lock()).action;
+        tracing::info!(
+            ?action,
+            "everything is done: running the action that was asked for"
+        );
+        self.emit(CoreEvent::WhenDoneChanged(PostAction::None));
+        // One countdown at a time: a queue's own action may have just started one.
+        self.cancel_post_action();
+        self.run_post_action(action);
+    }
+
     /// Run a post-queue action. Power actions wait for a grace period the user can cancel.
     pub fn run_post_action(&self, action: PostAction) {
         let _rt = crate::rt::enter();
@@ -470,23 +541,41 @@ impl Core {
             PostAction::Exit => self.emit(CoreEvent::ExitRequested),
             power => {
                 let token = tokio_util::sync::CancellationToken::new();
-                *self.0.post_action_cancel.lock() = Some(token.clone());
-                self.emit(CoreEvent::PostActionPending {
-                    action: power.clone(),
-                    seconds: POST_ACTION_GRACE_SECS,
-                });
+                {
+                    // The banner shows one countdown. Replace its timer and publish the
+                    // new action together so Cancel always targets the visible countdown.
+                    let mut pending = self.0.post_action_cancel.lock();
+                    if let Some(previous) = pending.replace(token.clone()) {
+                        previous.cancel();
+                    }
+                    self.emit(CoreEvent::PostActionPending {
+                        action: power.clone(),
+                        seconds: POST_ACTION_GRACE_SECS,
+                    });
+                }
                 let core = self.clone();
                 tokio::spawn(async move {
                     tokio::select! {
                         _ = token.cancelled() => tracing::info!("post action cancelled"),
                         _ = tokio::time::sleep(Duration::from_secs(POST_ACTION_GRACE_SECS as u64)) => {
                             core.checkpoint().await;
+                            {
+                                // Cancel or another countdown may have arrived during checkpoint.
+                                let mut pending = core.0.post_action_cancel.lock();
+                                if token.is_cancelled() {
+                                    return;
+                                }
+                                pending.take();
+                            }
                             let a = match power {
                                 PostAction::Sleep => PowerAction::Sleep,
                                 PostAction::Hibernate => PowerAction::Hibernate,
                                 PostAction::Shutdown => PowerAction::Shutdown,
                                 _ => PowerAction::Lock,
                             };
+                            #[cfg(test)]
+                            core.0.power_requests.lock().push(a);
+                            #[cfg(not(test))]
                             if let Err(e) = platform::power(a) {
                                 tracing::error!("power action failed: {e}");
                             }
@@ -550,6 +639,34 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    // Two queues finish ten seconds apart. Run past both deadlines on Tokio's virtual clock.
+    async fn overlapping_countdowns(cancel: bool) -> Vec<PowerAction> {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = core_in(tmp.path()).await;
+        core.run_post_action(PostAction::Shutdown);
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        core.run_post_action(PostAction::Sleep);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        if cancel {
+            core.cancel_post_action();
+        }
+        tokio::time::sleep(Duration::from_secs(u64::from(POST_ACTION_GRACE_SECS) + 1)).await;
+        core.0.power_requests.lock().clone()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn overlapping_countdowns_cancel_prevents_both_power_requests() {
+        assert_eq!(
+            overlapping_countdowns(true).await,
+            Vec::<PowerAction>::new()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn overlapping_countdowns_only_run_the_visible_action() {
+        assert_eq!(overlapping_countdowns(false).await, [PowerAction::Sleep]);
     }
 
     /// The "main" queue running, with a schedule whose stop time passed 10 s ago and whose

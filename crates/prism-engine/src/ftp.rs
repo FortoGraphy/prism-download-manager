@@ -564,6 +564,9 @@ pub(crate) async fn run(
         max_retries,
         race: ranged,
         few_requests: Default::default(),
+        noted_failures: Default::default(),
+        recovering: Default::default(),
+        stalled: Default::default(),
     });
     let factory = Arc::new(FtpFactory {
         ctx,

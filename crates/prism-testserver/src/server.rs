@@ -371,7 +371,21 @@ async fn handle(
     let parts: Vec<&str> = path.trim_start_matches('/').splitn(2, '/').collect();
     let (head, rest) = (parts[0], parts.get(1).copied().unwrap_or(""));
     match head {
-        "file" | "" => file_route(&state, &conn, &req, rest, &query, &uri).await,
+        "full-only" if req.headers().contains_key(header::RANGE) => {
+            status(StatusCode::FORBIDDEN, "partial requests forbidden")
+        }
+        // Refuses a client that asks for nothing but `identity`, as LG's servers do (#575).
+        "browser-encoding"
+            if req
+                .headers()
+                .get(header::ACCEPT_ENCODING)
+                .is_some_and(|v| v == "identity") =>
+        {
+            status(StatusCode::FORBIDDEN, "not a browser")
+        }
+        "file" | "" | "full-only" | "browser-encoding" => {
+            file_route(&state, &conn, &req, rest, &query, &uri).await
+        }
         "expiring" => {
             let mut opts = state.config.file_defaults.clone();
             if let Err(e) = opts.apply_query(&query) {

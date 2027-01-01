@@ -129,11 +129,11 @@ fn place_file(
     };
     match conflict {
         ConflictPolicy::Overwrite => {
-            storage::rename_replace(part, final_path).map_err(io)?;
+            storage::when_free(|| storage::rename_replace(part, final_path)).map_err(io)?;
             Ok(final_path.to_path_buf())
         }
         ConflictPolicy::Fail => {
-            if storage::rename_no_replace(part, final_path).map_err(io)? {
+            if storage::when_free(|| storage::rename_no_replace(part, final_path)).map_err(io)? {
                 Ok(final_path.to_path_buf())
             } else {
                 Err(EngineError::FileExists {
@@ -153,7 +153,9 @@ fn place_file(
                 } else {
                     dir.join(numbered_name(&name, n))
                 };
-                if storage::rename_no_replace(part, &candidate).map_err(io)? {
+                if storage::when_free(|| storage::rename_no_replace(part, &candidate))
+                    .map_err(io)?
+                {
                     return Ok(candidate);
                 }
             }
@@ -291,8 +293,15 @@ pub(crate) async fn finalize(
     }
     // Moving the file into place is the commit point: a cancel before it keeps the
     // destination as it was.
-    let placed =
-        check_cancelled(job, part_path).and_then(|()| place_file(source, final_path, conflict));
+    let placed = match check_cancelled(job, part_path) {
+        Ok(()) => {
+            let (from, to) = (source.to_path_buf(), final_path.to_path_buf());
+            tokio::task::spawn_blocking(move || place_file(&from, &to, conflict))
+                .await
+                .unwrap_or_else(|e| Err(EngineError::internal(e)))
+        }
+        Err(e) => Err(e),
+    };
     let path = match placed {
         Ok(path) => path,
         Err(e) => {
@@ -499,6 +508,41 @@ mod tests {
             assert_eq!(result.unwrap_err(), EngineError::Cancelled);
             assert_eq!(std::fs::read(&target).unwrap(), b"previous file");
             assert_eq!(part.exists(), !delete_file);
+        }
+    }
+
+    /// Deleted when its file has just got its place: the file goes with it. Deleted later, the
+    /// file is whoever's deletes it, and the job says where it is.
+    #[tokio::test]
+    async fn a_download_deleted_at_its_very_end_leaves_no_file() {
+        for late in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (job, _writer) = job_and_writer(&dir.path().join("file.bin.prismpart"));
+            let path = dir.path().join("file.bin");
+            std::fs::write(&path, b"whole").unwrap();
+            let cancel = || job.request_stop(StopReason::Cancel { delete_file: true });
+            if !late {
+                cancel();
+            }
+            let done = Completed {
+                path: path.clone(),
+                size: 5,
+                checksum_ok: None,
+                elapsed: Default::default(),
+                transferred: 5,
+                extra_files: Vec::new(),
+                warning: None,
+            };
+            job.finish(Ok(done), None);
+            if late {
+                cancel();
+            }
+            let s = job.snapshot();
+            assert_eq!(s.state == DownloadState::Completed, late);
+            assert_eq!(path.exists(), late);
+            if late {
+                assert_eq!(s.path, Some(path));
+            }
         }
     }
 

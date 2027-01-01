@@ -5,7 +5,7 @@
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::ipc::IpcHandler;
 use prism_core::manager::{CaptureDecision, Core, CoreOptions, NewItem, StartMode, VideoDecision};
-use prism_core::model::{DownloadItem, ItemKind, Queue, Status};
+use prism_core::model::{DownloadItem, ItemKind, PostAction, Queue, Status};
 use prism_core::settings::ConflictAction;
 use prism_testserver::{HlsFixture, ServerConfig, TestServer, expected_sha256, sha256_hex};
 use std::path::{Path, PathBuf};
@@ -1809,21 +1809,15 @@ async fn an_expired_link_is_refreshed_and_the_download_resumes_where_it_stopped(
     let paused = wait_paused(&core, id).await;
     tokio::time::sleep(Duration::from_millis(1600)).await;
 
-    // Resuming tells the user the link expired, and keeps what was downloaded.
+    // Resuming tells the user the link expired, and keeps what was downloaded. (Waits for the
+    // event: it comes after the status, and must not be taken for the next start's.)
+    let mut rx = core.subscribe();
     core.start_items(std::slice::from_ref(id));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    let failed = loop {
-        let d = core.item_details(id).unwrap();
-        if d.progress.is_none() && d.item.status == Status::Failed {
-            break d.item;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "status {:?}",
-            d.item.status
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    let failed = wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == *id => Some(item.clone()),
+        _ => None,
+    })
+    .await;
     eprintln!("after expiry: error {:?}", failed.error);
     assert!(
         failed
@@ -2291,6 +2285,137 @@ async fn deleting_a_failed_row_leaves_its_twins_files_alone() {
     assert!(!path.exists());
 }
 
+/// Adds one link and returns its download's id.
+fn add_link(core: &Core, url: String, mode: StartMode) -> String {
+    let new = NewItem {
+        url,
+        ..Default::default()
+    };
+    core.add_items(vec![new], mode).unwrap().remove(0).id
+}
+
+async fn wait_failed(rx: &mut broadcast::Receiver<CoreEvent>, id: &str) {
+    wait_event(rx, 30, |ev| match ev {
+        CoreEvent::Failed(item) if item.id == id => Some(()),
+        _ => None,
+    })
+    .await;
+}
+
+/// The user's own file `name` in the download folder.
+fn my_file(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join("dl").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"mine").unwrap();
+    path
+}
+
+/// Added for later, waiting in a queue or failed before its server answered, a download has a name
+/// but no file. The one that is called so is the user's own, and deleting the download "with its
+/// file" deleted it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_that_never_began_deletes_nobodys_file() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let mine = my_file(tmp.path(), "report.pdf");
+    let url = server.url("/missing/report.pdf");
+    let later = add_link(&core, url.clone(), StartMode::Later);
+    let queued = add_link(&core, url.clone(), StartMode::Queue("main".into()));
+    let failed = add_link(&core, url, StartMode::Now);
+    wait_failed(&mut rx, &failed).await;
+    for (id, what) in [(later, "later"), (queued, "queued"), (failed, "failed")] {
+        assert_eq!(core.item(&id).unwrap().path(), mine);
+        // Into the trash, then from there for good.
+        for permanent in [false, true] {
+            let ids = std::slice::from_ref(&id);
+            core.delete_items(ids, true, permanent).await.unwrap();
+            assert!(mine.exists(), "{what}, for good: {permanent}");
+        }
+        assert!(core.item(&id).is_none());
+    }
+    assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
+    core.shutdown().await;
+}
+
+/// The same with "Download again".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloading_again_what_never_began_deletes_nobodys_file() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let mine = my_file(tmp.path(), "report.pdf");
+    let id = add_link(&core, server.url("/missing/report.pdf"), StartMode::Later);
+    for _ in 0..2 {
+        core.redownload(&id).unwrap();
+        assert!(mine.exists());
+        wait_failed(&mut rx, &id).await;
+    }
+    assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
+    core.shutdown().await;
+}
+
+/// With "Overwrite" a download replaces the file of its name only once it is whole. Until then
+/// that file is the old one, and deleting the download leaves it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unfinished_download_leaves_the_file_it_was_to_replace() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"downloads": {"conflict": "overwrite"}}))
+        .unwrap();
+    let old = my_file(tmp.path(), "old.iso");
+    let url = server.url("/file/old.iso?size=6291456&seed=43&throttle=1M");
+    for again in [false, true] {
+        let id = add_link(&core, url.clone(), StartMode::Now);
+        wait_downloaded(&core, &id, 256 << 10).await;
+        assert_eq!(core.item(&id).unwrap().path(), old);
+        if again {
+            core.redownload(&id).unwrap();
+            assert!(old.exists(), "downloaded again");
+        }
+        core.delete_items(&[id], true, true).await.unwrap();
+        assert!(old.exists(), "deleted");
+    }
+    assert_eq!(std::fs::read(&old).unwrap(), b"mine");
+    core.shutdown().await;
+}
+
+/// The finished file is the download's own from the moment it is in its place, also before the
+/// list says so: deleted at any moment, it doesn't stay. (Only finished files are looked at: a
+/// part file deleted just when it is being finished can be saved once more by the engine.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deleting_takes_what_the_download_made() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let left = || -> Vec<PathBuf> {
+        let Ok(dir) = std::fs::read_dir(tmp.path().join("dl")) else {
+            return Vec::new();
+        };
+        dir.map(|f| f.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "bin"))
+            .collect()
+    };
+    for n in 0..20 {
+        let url = server.url(&format!("/file/f{n}.bin?size=200000&seed={n}"));
+        let id = add_link(&core, url, StartMode::Now);
+        // Before it begins, while it runs, and right at its end.
+        tokio::time::sleep(Duration::from_millis(n * 4)).await;
+        core.delete_items(&[id], true, true).await.unwrap();
+    }
+    core.shutdown().await;
+    // The last jobs may still be stopping.
+    let begun = std::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    while !left().is_empty() {
+        assert!(begun.elapsed().as_secs() < 20, "stays: {:?}", left());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// "Download again" while it runs: the old job's end must not take the new job off the list, nor
 /// its file away.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2320,4 +2445,140 @@ async fn downloading_again_while_it_runs_finishes() {
     assert_eq!(sha256_file(&path), expected_sha256(42, size));
     let left = std::fs::read_dir(tmp.path().join("dl")).unwrap().count();
     assert_eq!(left, 1, "nothing unfinished stays behind");
+}
+
+/// Whether the action for the end ran (here: exiting Prism) since the last call.
+fn exit_asked(rx: &mut broadcast::Receiver<CoreEvent>) -> bool {
+    let mut asked = false;
+    loop {
+        match rx.try_recv() {
+            Ok(e) => asked |= matches!(e, CoreEvent::ExitRequested),
+            Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => return asked,
+        }
+    }
+}
+
+/// "When everything finishes" (#467): once, after the last download, never after a pause.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_action_for_the_end_waits_for_every_download() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let new = |name: &str, size: u32| NewItem {
+        url: server.url(&format!("/file/{name}?size={size}&seed=3&throttle=1048576")),
+        ..Default::default()
+    };
+    let mut rx = core.subscribe();
+    core.set_when_done(PostAction::Exit);
+    // A download of a queue's or a command's kind isn't offered here.
+    core.set_when_done(PostAction::Command("x".into()));
+    assert_eq!(core.when_done(), PostAction::None);
+    core.set_when_done(PostAction::Exit);
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(!exit_asked(&mut rx), "nothing has finished yet");
+
+    // Paused by hand: nothing happens.
+    let paused = core
+        .add_items(vec![new("paused.bin", 40 << 20)], StartMode::Now)
+        .unwrap()[0]
+        .id
+        .clone();
+    wait_downloaded(&core, &paused, 64 * 1024).await;
+    core.pause_items(std::slice::from_ref(&paused));
+    wait_paused(&core, &paused).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(!exit_asked(&mut rx), "a pause is not the end");
+    assert_eq!(core.when_done(), PostAction::Exit);
+
+    let items = core
+        .add_items(
+            vec![new("short.bin", 100_000), new("long.bin", 3 << 20)],
+            StartMode::Now,
+        )
+        .unwrap();
+    let status = |i: usize| core.item(&items[i].id).unwrap().status;
+    let mut fired = false;
+    for _ in 0..300 {
+        let running = status(1) != Status::Completed;
+        fired = exit_asked(&mut rx);
+        if fired {
+            assert!(!running, "it waits for the last one");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(fired);
+    assert_eq!(core.when_done(), PostAction::None, "once only");
+    core.shutdown().await;
+}
+
+/// "Remove finished downloads: right away" (#492): a few seconds later, not the ones a window
+/// shows or that are kept, and never the files.
+#[tokio::test]
+async fn finished_downloads_leave_the_list_right_away_when_asked() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let new = |name: &str| NewItem {
+        url: server.url(&format!("/file/{name}?size=4000&seed=2")),
+        ..Default::default()
+    };
+    let items = core
+        .add_items(vec![new("goes.bin"), new("shown.bin")], StartMode::Now)
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while items
+            .iter()
+            .any(|i| core.item(&i.id).unwrap().status != Status::Completed)
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the downloads finish");
+    let path = core.item(&items[0].id).unwrap().path();
+    assert_eq!(core.remove_just_finished(|_| false).await, 0, "off");
+    core.update_settings(&serde_json::json!({"general": {"removeFinishedAtOnce": true}}))
+        .unwrap();
+    assert_eq!(core.remove_just_finished(|_| false).await, 0, "too soon");
+    tokio::time::sleep(Duration::from_secs(16)).await;
+    let shown = items[1].id.clone();
+    assert_eq!(
+        core.remove_old_finished().await,
+        0,
+        "it can't see the windows"
+    );
+    assert_eq!(core.remove_just_finished(|id| id == shown).await, 1);
+    let left = core.bootstrap().items;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, shown);
+    assert!(path.exists(), "files are never touched");
+    core.shutdown().await;
+}
+
+/// #478: "Start with the limiter off".
+#[tokio::test]
+async fn the_limiter_starts_off_when_asked() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (asked, on) in [(false, true), (true, false)] {
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&serde_json::json!({"downloads": {
+            "speedLimiterEnabled": true, "speedLimit": 500_000, "limiterOffOnStart": asked,
+        }}))
+        .unwrap();
+        core.shutdown().await;
+        drop(core);
+        let core = Core::start(CoreOptions {
+            data_dir: tmp.path().join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        let d = core.settings().downloads;
+        assert_eq!(d.speed_limiter_enabled, on);
+        assert_eq!(d.speed_limit, 500_000, "the limit itself stays");
+        core.shutdown().await;
+    }
 }

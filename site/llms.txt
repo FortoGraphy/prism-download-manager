@@ -15,6 +15,7 @@ Prism is a clean-room project and is not affiliated with Internet Download Manag
 - [Hugging Face models](https://prismdl.site/hugging-face/): downloading GGUF and safetensors models
 - [AI agents (MCP)](https://prismdl.site/mcp/): the MCP server and command line, setting them up with Claude, Cursor or VS Code, the 13 tools
 - [Prism Send](https://prismdl.site/prism-send/): sending files, folders and text to phones (with LocalSend) and computers on the same network, beta since 1.4.0
+- [Best open source download managers in 2026](https://prismdl.site/best-open-source-download-managers/): nine open-source apps compared by license, platforms, torrents, video and last release
 
 ## Project
 

@@ -58,7 +58,7 @@ They package a signed extension in a copy of Prism.app and leave the normal buil
 | Keep awake while downloading | `caffeinate -i` child process |
 | Autostart | LaunchAgent via `tauri-plugin-autostart` (`--background`) |
 | Data directory | `~/Library/Application Support/Prism` |
-| Native messaging | per-user manifests written by the app and by `prism-native-host register`: `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, `.../Chromium/...`, `.../Microsoft Edge/...`, `.../BraveSoftware/Brave-Browser/...`, `.../Vivaldi/...`, `~/Library/Application Support/Mozilla/NativeMessagingHosts` (Opera reads the Chrome location) |
+| Native messaging | per-user manifests written by the app and by `prism-native-host register`: `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, `.../Chromium/...`, `.../Microsoft Edge/...`, `.../BraveSoftware/Brave-Browser/...`, `.../Vivaldi/...`, `~/Library/Application Support/Mozilla/NativeMessagingHosts` (Brave reads the Chrome location even without Chrome installed. Opera also uses that location.) |
 | Host path | the host binary lives inside the bundle: `Prism.app/Contents/MacOS/prism-native-host`; it starts `Contents/MacOS/prism --background` when the app is not running |
 | Entitlements | `packaging/macos/entitlements.plist` (hardened runtime, network client/server, user-selected + Downloads read/write). Prism is intentionally **not sandboxed**: the App Sandbox blocks native messaging hosts and arbitrary download folders. |
 | Wake timers | not supported (`pmset schedule` needs admin) — schedules run when the Mac is awake |

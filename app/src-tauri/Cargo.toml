@@ -52,9 +52,16 @@ drag = "2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The versions Tauri uses: ending a closed window's web process (main.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = "2"
+
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Media_Multimedia", "Win32_Storage_Packaging_Appx", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse"] }
 # Microsoft Store (MSIX) installs: the startup task and the activation kind (packaged.rs); the
 # folders open in Explorer, where a dragged file was moved to (dragged.rs, #355).
 windows = { version = "0.62", features = ["ApplicationModel", "ApplicationModel_Activation", "Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell"] }
+# The version Tauri uses: which web process ended (drawing.rs).
+webview2-com = "0.39"

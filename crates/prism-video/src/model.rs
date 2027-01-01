@@ -48,6 +48,8 @@ pub struct VideoOptions {
     pub proxy: Option<String>,
     /// Hosts that skip [`Self::proxy`] (Settings → Proxy → Proxy bypass), see [`proxy_bypassed`].
     pub proxy_bypass: Vec<String>,
+    /// When not empty, only these hosts use [`Self::proxy`] (#486), written the same way.
+    pub proxy_only: Vec<String>,
     /// Use an ffmpeg found on PATH instead of downloading a managed copy.
     pub prefer_system_ffmpeg: bool,
     /// `-N` for yt-dlp fragment downloads.
@@ -73,6 +75,7 @@ impl Default for VideoOptions {
             user_agent: None,
             proxy: None,
             proxy_bypass: Vec::new(),
+            proxy_only: Vec::new(),
             prefer_system_ffmpeg: true,
             concurrent_fragments: 8,
             delete_temp_inputs: true,
@@ -80,6 +83,13 @@ impl Default for VideoOptions {
             preferred_codec: None,
         }
     }
+}
+
+/// Whether a request to `host` connects directly although a proxy is set: `host` isn't on the
+/// list of the only sites that use it (`only`, empty = every site, #486), or is on `bypass`.
+pub fn skips_proxy(host: &str, bypass: &[String], only: &[String]) -> bool {
+    let limited = only.iter().any(|e| !e.trim().is_empty());
+    (limited && !proxy_bypassed(host, only)) || proxy_bypassed(host, bypass)
 }
 
 /// Whether `host` is on a proxy bypass list: `*` (every host), `<local>` (a name without a
@@ -1014,6 +1024,44 @@ impl RawInfo {
             .and_then(|t| t.url.clone())
     }
 
+    /// The page's own videos (entries with formats, but only the page's address) get addresses
+    /// of their own, and its photos (neither formats nor another address) are left out. The
+    /// others lead to a video's page, as in an ordinary playlist.
+    fn address_clips(&mut self) {
+        let page = self
+            .webpage_url
+            .clone()
+            .or_else(|| self.original_url.clone());
+        let Some(page) = page else { return };
+        let mut i = 0;
+        self.entries.retain_mut(|e| {
+            i += 1;
+            let elsewhere = e.webpage_url.as_ref().is_some_and(|u| *u != page);
+            if !e.formats.is_empty() && !elsewhere {
+                let n = to_u32(e.playlist_index).filter(|n| *n > 0).unwrap_or(i);
+                let address = crate::clips::clip_address(&page, n);
+                e.url = Some(address.clone());
+                e.webpage_url = Some(address);
+                return true;
+            }
+            e.url.is_some() || elsewhere
+        });
+    }
+
+    pub(crate) fn into_probe(mut self) -> Probe {
+        if !self.is_playlist() {
+            return Probe::Video(Box::new(self.into_video()));
+        }
+        self.address_clips();
+        match self.entries.as_slice() {
+            // One video of a post, or a post with only one.
+            [only] if !only.formats.is_empty() => {
+                Probe::Video(Box::new(self.entries.remove(0).into_video()))
+            }
+            _ => Probe::Playlist(self.into_playlist()),
+        }
+    }
+
     pub(crate) fn into_playlist(self) -> PlaylistInfo {
         let entries = self
             .entries
@@ -1173,9 +1221,5 @@ fn joined(list: &[String]) -> Option<String> {
 /// Parse `yt-dlp -J` output into a [`Probe`].
 pub fn parse_probe_json(json: &str) -> crate::Result<Probe> {
     let raw: RawInfo = serde_json::from_str(json)?;
-    Ok(if raw.is_playlist() {
-        Probe::Playlist(raw.into_playlist())
-    } else {
-        Probe::Video(Box::new(raw.into_video()))
-    })
+    Ok(raw.into_probe())
 }

@@ -7,7 +7,10 @@ mod announcements;
 mod appimage;
 mod commands;
 #[cfg(windows)]
+mod cpu_env;
+#[cfg(windows)]
 mod dragged;
+mod drawing;
 mod i18n;
 mod integration;
 mod packaged;
@@ -19,6 +22,7 @@ mod windows;
 
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::manager::{Core, CoreOptions, NewItem};
+use prism_core::model::PostAction;
 use prism_core::settings::Settings;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
@@ -49,6 +53,8 @@ fn leave_windows_folder() {
 }
 
 fn main() {
+    #[cfg(windows)]
+    cpu_env::restore();
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
     // half drawn or no longer redrawn on KDE Plasma (Intel), Hyprland (AMD) and XWayland. A
@@ -61,6 +67,8 @@ fn main() {
         .any(|a| a == "--background" || a == "--minimized")
         || (args.len() == 1 && packaged::started_by_startup_task());
     STARTED_IN_BACKGROUND.store(background, std::sync::atomic::Ordering::Relaxed);
+    let context = main_window_title_bar(tauri::generate_context!());
+    drawing::prepare(&args, &context.config().identifier);
     let mut log_guard = init_logging();
     #[cfg(unix)]
     raise_open_file_limit();
@@ -73,6 +81,7 @@ fn main() {
         Some(session) => tracing::info!(%session, "Prism {} starting", prism_core::APP_VERSION),
         None => tracing::info!("Prism {} starting", prism_core::APP_VERSION),
     }
+    tracing::info!("{}", drawing::describe());
     // Release builds have no console: make sure a panic always reaches the log file.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -88,10 +97,13 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let background = argv.iter().any(|a| a == "--background");
             handle_args(app, &argv);
+            drawing::follow_args(app, &argv, true);
             if !background && open_targets(&argv).is_empty() {
                 windows::show_main(app);
             }
         }))
+        .plugin(end_closed_web_processes())
+        .plugin(drawing::watch_web_processes())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -125,6 +137,7 @@ fn main() {
             let core = tauri::async_runtime::block_on(Core::start(CoreOptions::default()))
                 .map_err(|e| format!("Prism failed to start: {e:#}"))?;
             app.manage(core.clone());
+            drawing::follow_args(&handle, &std::env::args().collect::<Vec<_>>(), false);
             send::init(&handle);
             announcements::init(&handle);
             tray::create(&handle)?;
@@ -256,6 +269,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
             commands::update_settings,
+            drawing::ui_problem,
+            drawing::ui_ready,
+            drawing::restart_drawing,
+            drawing::drawing_in_software,
             commands::toggle_speed_limiter,
             commands::add_url,
             commands::get_capture,
@@ -328,6 +345,8 @@ fn main() {
             commands::stop_queue,
             commands::next_schedule_runs,
             commands::cancel_post_action,
+            commands::when_done,
+            commands::set_when_done,
             commands::upsert_category,
             commands::delete_category,
             commands::grabber_projects,
@@ -388,7 +407,7 @@ fn main() {
             send::send_inspect,
             send::open_send,
         ])
-        .build(main_window_title_bar(tauri::generate_context!()))
+        .build(context)
         .expect("error while building Prism");
 
     app.run(move |app, event| {
@@ -816,6 +835,27 @@ fn limit_malloc_arenas() {
     }
 }
 
+/// Linux: the web process of a closed window stayed until Prism quit, with 100 MB or more and its
+/// GPU context, so every download window and every trip to the tray added one. End it together
+/// with its window.
+fn end_closed_web_processes() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let plugin = tauri::plugin::Builder::new("end-closed-web-processes");
+    #[cfg(target_os = "linux")]
+    let plugin = plugin.on_webview_ready(|webview| {
+        use gtk::prelude::WidgetExt;
+        use webkit2gtk::WebViewExt;
+        let hooked = webview.with_webview(|platform| {
+            platform
+                .inner()
+                .connect_destroy(|view| view.terminate_web_process());
+        });
+        if let Err(e) = hooked {
+            tracing::warn!("a closed window's web process will stay: {e}");
+        }
+    });
+    plugin.build()
+}
+
 /// Linux (#40): when the last download stops, hand the memory it freed back to the system. On a
 /// thread of its own: the windows' events don't wait for it.
 fn release_free_memory() {
@@ -835,6 +875,17 @@ fn encode_path(s: &str) -> String {
 
 fn spawn_event_forwarder(app: AppHandle, core: Core) {
     let mut rx = core.subscribe();
+    // "Remove finished downloads from the list: as soon as they finish" (#492), but not while a
+    // window still shows one (its buttons need it in the list).
+    let (handle, list) = (app.clone(), core.clone());
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let open: Vec<String> = handle.webview_windows().into_keys().collect();
+            list.remove_just_finished(|id| open.iter().any(|label| label.ends_with(id)))
+                .await;
+        }
+    });
     tauri::async_runtime::spawn(async move {
         let mut was_active = None::<bool>;
         let mut last_tooltip = std::time::Instant::now();
@@ -1054,6 +1105,7 @@ fn side_effects(
                 // done instead of a dialog for every config file and weights part.
             } else if settings.general.show_completion_dialog
                 && !(settings.general.completion_window_in_background_only && main_in_view(app))
+                && !(settings.general.no_completion_window_for_queues && item.queue_id.is_some())
                 && windows::count(app, "complete") < MAX_DOWNLOAD_WINDOWS
             {
                 let _ = windows::open(app, "complete", Some(&item.id));
@@ -1094,6 +1146,17 @@ fn side_effects(
             "Queue finished",
             &i18n::tr("{name} has no more downloads.", &[("name", name)]),
         ),
+        // The countdown shows in the main window; with that one closed, a notification says it.
+        CoreEvent::PostActionPending { action, seconds } if !main_in_view(app) => {
+            let text = match action {
+                PostAction::Sleep => "The computer will sleep in {secs} s",
+                PostAction::Hibernate => "The computer will hibernate in {secs} s",
+                PostAction::Shutdown => "The computer will shut down in {secs} s",
+                _ => return,
+            };
+            let title = i18n::tr(text, &[("secs", &seconds.to_string())]);
+            notify(&title, &i18n::tr("Open Prism to cancel it.", &[]));
+        }
         CoreEvent::Notify { title, body } => notify(title, body),
         CoreEvent::LeftToBrowser { host } => notify(
             "Downloading in the browser",

@@ -14,6 +14,7 @@ import type {
   GrabberConfig,
   GrabberProject,
   ItemDetails,
+  PostAction,
   Queue,
   Settings,
   Statistics,
@@ -317,6 +318,8 @@ export const api = {
   stopQueue: (id: string) => invoke<void>("stop_queue", { id }),
   nextScheduleRuns: () => invoke<[string, string | null][]>("next_schedule_runs"),
   cancelPostAction: () => invoke<void>("cancel_post_action"),
+  whenDone: () => invoke<PostAction>("when_done"),
+  setWhenDone: (action: PostAction) => invoke<void>("set_when_done", { action }),
   upsertCategory: (category: Category) => invoke<Category[]>("upsert_category", { category }),
   deleteCategory: (id: string) => invoke<Category[]>("delete_category", { id }),
 
@@ -329,14 +332,15 @@ export const api = {
     invoke<number>("download_grabbed", { projectId, urls, saveDir, keepStructure }),
 
   exportList: (path: string) => invoke<void>("export_list", { path }),
-  importList: (path: string) => invoke<number>("import_list", { path }),
+  /** `null`: a text file, its links open in "Download links". */
+  importList: (path: string) => invoke<number | null>("import_list", { path }),
   exportSettings: (path: string) => invoke<void>("export_settings", { path }),
   importSettings: (path: string) => invoke<Settings>("import_settings", { path }),
   exportDiagnostics: (path: string) => invoke<void>("export_diagnostics", { path }),
 
   toolStatus: () => invoke<ToolStatus>("tool_status"),
   ensureTools: () => invoke<ToolStatus>("ensure_tools"),
-  updateYtdlp: () => invoke<unknown>("update_ytdlp"),
+  updateYtdlp: () => invoke<{ status: "upToDate" | "updated" | "notManaged"; path?: string | null }>("update_ytdlp"),
   integrationStatus: () => invoke<IntegrationStatus>("integration_status"),
   repairIntegration: () => invoke<IntegrationStatus>("repair_integration"),
   extensionDir: () => invoke<string | null>("extension_dir"),
@@ -357,6 +361,12 @@ export const api = {
   removeOldFinished: () => invoke<number>("remove_old_finished"),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   quit: () => invoke<void>("quit_app"),
+  /** A line for Prism's log (`lib/problems.ts`). */
+  uiProblem: (message: string) => invoke<void>("ui_problem", { message }),
+  uiReady: (ready: number, drawn: number) => invoke<void>("ui_ready", { ready, drawn }),
+  /** Whether this Prism draws without the graphics card; a changed setting needs a restart. */
+  drawingInSoftware: () => invoke<boolean>("drawing_in_software"),
+  restartDrawing: () => invoke<void>("restart_drawing"),
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),
 };
 

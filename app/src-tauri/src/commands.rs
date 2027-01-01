@@ -577,8 +577,13 @@ pub async fn item_details(core: State<'_, Core>, id: String) -> CmdResult<Option
 #[tauri::command]
 pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;
+    let mut path = item.path();
+    // A torrent whose files went straight into the save folder (#487).
+    if item.kind == prism_core::model::ItemKind::Torrent && !path.exists() {
+        path = item.save_dir;
+    }
     app.opener()
-        .open_path(item.path().to_string_lossy(), None::<&str>)
+        .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(err)
 }
 
@@ -836,6 +841,21 @@ pub async fn next_schedule_runs(core: State<'_, Core>) -> CmdResult<Vec<(String,
     Ok(core.next_schedule_runs())
 }
 
+/// "When everything is done" (#467), for this run of Prism only.
+#[tauri::command]
+pub async fn when_done(core: State<'_, Core>) -> CmdResult<prism_core::model::PostAction> {
+    Ok(core.when_done())
+}
+
+#[tauri::command]
+pub async fn set_when_done(
+    core: State<'_, Core>,
+    action: prism_core::model::PostAction,
+) -> CmdResult<()> {
+    core.set_when_done(action);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn cancel_post_action(core: State<'_, Core>) -> CmdResult<()> {
     core.cancel_post_action();
@@ -907,11 +927,19 @@ pub async fn download_grabbed(
 
 #[tauri::command]
 pub async fn export_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<()> {
-    std::fs::write(path, core.export_list().map_err(err)?).map_err(err)
+    let links_only = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("txt"));
+    let list = if links_only {
+        core.export_links()
+    } else {
+        core.export_list().map_err(err)?
+    };
+    std::fs::write(path, list).map_err(err)
 }
 
 #[tauri::command]
-pub async fn import_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<usize> {
+pub async fn import_list(core: State<'_, Core>, path: PathBuf) -> CmdResult<Option<usize>> {
     let text = std::fs::read_to_string(path).map_err(err)?;
     core.import_list(&text).map_err(err)
 }
@@ -952,7 +980,7 @@ pub async fn ensure_tools(core: State<'_, Core>) -> CmdResult<serde_json::Value>
 
 #[tauri::command]
 pub async fn update_ytdlp(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
-    core.update_ytdlp().await.map_err(|e| format!("{e:#}"))
+    core.update_ytdlp_now().await.map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -1089,15 +1117,8 @@ pub async fn toggle_dropzone(app: AppHandle) -> CmdResult<bool> {
 }
 
 #[tauri::command]
-pub async fn main_window_starts_visible(core: State<'_, Core>) -> CmdResult<bool> {
-    // The main window is created hidden and the UI shows it after its first paint, unless
-    // Prism started in the background (autostart) or "Start minimized" is on: then it stays
-    // in the tray until the user opens it. A main window created again (after it was closed in
-    // the tray, see windows::release_main_later) is one the user asked for.
-    use std::sync::atomic::Ordering;
-    let background = crate::STARTED_IN_BACKGROUND.load(Ordering::Relaxed);
-    Ok(crate::windows::MAIN_WANTED.load(Ordering::SeqCst)
-        || core.settings().general.starts_with_main_window(background))
+pub async fn main_window_starts_visible(app: AppHandle) -> CmdResult<bool> {
+    Ok(windows::main_starts_visible(&app))
 }
 
 /// Identifies this run of Prism, so a main window created again after a while in the tray can
