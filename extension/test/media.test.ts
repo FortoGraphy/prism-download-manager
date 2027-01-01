@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type MediaItem, addMedia, classifyMedia, elementMedia, elementSources, familyKeyOf, groupStreams, humanSize, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, streamHeight, streamRowCount, totalSize, variantLabel, visibleMedia } from '../src/shared/media';
+import { type MediaItem, addMedia, classifyMedia, elementMedia, elementSources, familyKeyOf, groupStreams, humanSize, isIgnoredMediaUrl, linkedinCommentaryPath, linkedinPostPath, mediaDetail, mediaKey, mediaLabel, postUrl, qualityFromUrl, qualityOfSize, streamHeight, streamRowCount, totalSize, variantLabel, visibleMedia } from '../src/shared/media';
 
 const LI = 'https://dms.licdn.com/playlist/vid/v2/D5610AQFKo9M0zqY2_g';
 
@@ -64,6 +64,29 @@ describe('helpers', () => {
     expect(mediaDetail(item({ url: `${LI}/mp4-640p-30fp-crf28/0/1704988851446?e=1`, name: '1704988851446' }))).toBe('dms.licdn.com');
     expect(mediaDetail(item({ url: 'https://scontent-prg1-1.cdninstagram.com/o1/v/t16/f2/m86/AQO1ALoA6dTGFDP9ozZI3MuLOqC00q?efg=x', name: 'AQO1ALoA6dTGFDP9ozZI3MuLOqC00q' }))).toBe('scontent-prg1-1.cdninstagram.com');
   });
+  it('takes no quality from the digits of a signature or a token', () => {
+    for (const u of ['https://x/get/a240f3/v.mp4', 'https://x/v.mp4?sign=9ca240bd&time=1080', 'https://x/v.mp4?ip=10.1.240.7', 'https://x/v.php?t=ab-4k_9']) {
+      expect(qualityFromUrl(u), u).toBeUndefined();
+    }
+    expect(qualityFromUrl('https://x/v.php?sign=ab240cd&file=/12/walk_1080p.mp4')).toBe('1080p');
+    expect(qualityFromUrl('https://x/v?quality=720&t=360')).toBe('720p');
+  });
+
+  it('names the size of the picture that is playing', () => {
+    const sizes: Array<[number, number, string | undefined]> = [
+      [1920, 1080, '1080p'], [1920, 800, '1080p'], [1080, 1920, '1080p'], [1440, 1080, '1080p'], [854, 480, '480p'], [426, 240, '240p'], [3840, 2160, '2160p'], [1066, 600, '600p'], [0, 0, undefined],
+    ];
+    for (const [w, h, name] of sizes) expect(qualityOfSize(w, h), `${w}x${h}`).toBe(name);
+  });
+
+  it('prefers the size of the picture to a wrong hint from the address', () => {
+    const url = 'https://x/240/v.mp4';
+    const seen = item({ url, key: mediaKey(url), mime: 'video/mp4', quality: '240p', size: 5e6 });
+    const sources = elementSources({ currentSrc: url, quality: '1080p', src: url }, 'https://x/');
+    expect(elementMedia(sources, [seen], 'https://x/').map((m) => [m.quality, m.size])).toEqual([['1080p', 5e6]]);
+    expect(elementMedia(sources, [], 'https://x/').map((m) => m.quality)).toEqual(['1080p']);
+  });
+
   it('labels streams by quality and container, also from the MIME type', () => {
     expect(mediaLabel(item({ url: `${LI}/mp4-640p-30fp-crf28/0/1704988851446`, mime: 'video/mp4', quality: '640p', size: 5316468 }))).toBe('640p · MP4 · 5.1 MB');
     expect(mediaLabel(item({ url: 'https://x/clip.webm', size: 300 * 1024 }))).toBe('Video · WEBM · 300 KB');

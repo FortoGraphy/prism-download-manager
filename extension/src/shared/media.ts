@@ -76,13 +76,36 @@ export function totalSize(status: number, contentLength?: string, contentRange?:
   return undefined;
 }
 
-/** Quality hint from a URL (`1080p`, `720`, `4k`; any height written as `640p`, e.g. LinkedIn's `mp4-640p-30fp`). */
+const HEIGHTS = [2160, 1440, 1080, 720, 540, 480, 360, 240, 144];
+const QUALITY_PARAM = /^(?:q|h|quality|height|res|resolution|label)$/i;
+
+/**
+ * Quality hint from a URL (`1080p`, `/720/`, `4k`; any height written as `640p`, e.g. LinkedIn's `mp4-640p-30fp`).
+ * Signatures and tokens are full of digits (`a240f`), so a number needs its `p` or has to stand alone, and in the
+ * query only a quality parameter or a file name counts.
+ */
 export function qualityFromUrl(url: string): string | undefined {
-  const s = decodeSafe(url);
-  const p = /(?:^|[^0-9])(2160|1440|1080|720|540|480|360|240|144)p?(?:[^0-9]|$)/i.exec(s) ?? /(?:^|[^0-9a-z])([1-9][0-9]{2,3})p(?:[^0-9a-z]|$)/i.exec(s);
-  if (p) return `${p[1]}p`;
-  if (/(?:^|[^a-z])(4k|uhd)(?:[^a-z]|$)/i.test(s)) return '2160p';
-  return undefined;
+  let texts = [url];
+  try {
+    const u = new URL(url);
+    const named = [...u.searchParams].filter(([k, v]) => QUALITY_PARAM.test(k) || /\.(?:mp4|m4v|webm|mov|mkv|ts|m3u8|mpd)$/i.test(v));
+    texts = [u.pathname, ...named.map(([, v]) => v)].map(decodeSafe);
+  } catch {
+    /* not a full address */
+  }
+  const find = (re: RegExp) => texts.map((s) => re.exec(s)?.[1]).find(Boolean);
+  const p = find(/(?:^|[^0-9])(2160|1440|1080|720|540|480|360|240|144)p(?:[^0-9a-z]|$)/i) ??
+    find(/(?:^|[^0-9a-z])([1-9][0-9]{2,3})p(?:[^0-9a-z]|$)/i) ??
+    find(/(?:^|[^0-9a-z])(2160|1440|1080|720|540|480|360|240|144)(?:[^0-9a-z]|$)/i);
+  if (p) return `${p}p`;
+  return find(/(?:^|[^0-9a-z])(4k|uhd)(?:[^0-9a-z]|$)/i) ? '2160p' : undefined;
+}
+
+/** The usual name of a picture's size: 1920×800 and 1080×1920 are both 1080p. Undefined while it isn't known. */
+export function qualityOfSize(width: number, height: number): string | undefined {
+  if (!(width > 0 && height > 0)) return undefined;
+  const lines = Math.max(Math.min(width, height), Math.round((Math.max(width, height) * 9) / 16));
+  return `${HEIGHTS.find((h) => Math.abs(h - lines) <= h * 0.08) ?? lines}p`;
 }
 
 /**
@@ -179,6 +202,8 @@ export function qualityHeight(q: string | undefined): number {
 export interface ElementSource {
   url: string;
   type?: string;
+  /** From the size of the picture that is playing: better than any guess from the address. */
+  quality?: string;
 }
 
 /**
@@ -189,7 +214,7 @@ export interface ElementSource {
  * whatever else the tab loaded (ads, other posts).
  */
 export function elementSources(
-  el: { currentSrc?: string; src?: string; sources?: ElementSource[]; dataSources?: string | null },
+  el: { currentSrc?: string; quality?: string; src?: string; sources?: ElementSource[]; dataSources?: string | null },
   baseUrl: string,
 ): ElementSource[] {
   const out: ElementSource[] = [];
@@ -210,6 +235,7 @@ export function elementSources(
     out.push(typeof type === 'string' && type ? { url, type } : { url });
   };
   add(el.currentSrc);
+  if (out[0] && el.quality) out[0].quality = el.quality;
   add(el.src);
   for (const s of el.sources ?? []) add(s.url, s.type);
   if (el.dataSources) {
@@ -296,10 +322,10 @@ export function elementMedia(sources: ElementSource[], sniffed: MediaItem[], pag
   const headers = seen.find((m) => m?.headers)?.headers ?? (pageUrl ? { Referer: pageUrl } : undefined);
   const items = sources.map((s, i): MediaItem => {
     const hit = seen[i];
-    if (hit) return hit;
+    if (hit) return s.quality ? { ...hit, quality: s.quality } : hit;
     const cls = classifyMedia({ url: s.url, contentType: s.type, resourceType: 'media' }) ?? { kind: 'video', streamKind: 'direct' };
     const kind = cls.kind === 'segment' ? 'video' : cls.kind;
-    const quality = qualityFromUrl(s.url);
+    const quality = s.quality ?? qualityFromUrl(s.url);
     return {
       key: mediaKey(s.url),
       url: s.url,
