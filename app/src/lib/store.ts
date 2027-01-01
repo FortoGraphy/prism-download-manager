@@ -409,9 +409,9 @@ export function visibleItems(st: AppState): DownloadItem[] {
   const byQueue = view.kind === "queue" && sort.key === "added";
   return filtered.sort((a, b) => {
     if (byQueue) return a.position - b.position;
-    if (sort.key === "name") return compareNames(a.fileName, b.fileName) * sort.dir;
-    // Items in one batch can share a timestamp. Keep part 2 before part 10 even in newest-first order.
-    if (sort.key === "added" && a.addedAt === b.addedAt) return compareNames(a.fileName, b.fileName);
+    if (sort.key === "name") return compareNames(a.fileName, b.fileName) * sort.dir || a.position - b.position;
+    // Newest-first reverses batches, not the links within a batch.
+    if (sort.key === "added" && a.addedAt === b.addedAt) return a.position - b.position;
     const va = val(a);
     const vb = val(b);
     return (va < vb ? -1 : va > vb ? 1 : 0) * sort.dir;
