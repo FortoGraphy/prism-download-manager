@@ -145,7 +145,7 @@ pub async fn list_variants(
             .proxy
             .clone()
             .unwrap_or_else(|| cfg.default_proxy.clone()),
-        http: HttpPreference::Http1Only,
+        http: HttpPreference::Auto,
         connect_timeout: cfg.connect_timeout,
         read_timeout: cfg.read_timeout,
         user_agent: probe
@@ -710,7 +710,7 @@ async fn run_inner(
             .proxy
             .clone()
             .unwrap_or_else(|| cfg.default_proxy.clone()),
-        http: HttpPreference::Http1Only,
+        http: HttpPreference::Auto,
         connect_timeout: cfg.connect_timeout,
         read_timeout: cfg.read_timeout,
         user_agent: req
