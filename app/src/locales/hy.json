@@ -1660,5 +1660,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism-ն օգտագործում է {path}-ում գտնվող yt-dlp-ն և չի թարմացնում այն",
   "All downloads with their state, or only their links": "Բոլոր ներբեռնումներն իրենց վիճակով կամ միայն հղումները",
   "Everything (JSON)": "Ամեն ինչ (JSON)",
-  "Only the links (TXT)": "Միայն հղումները (TXT)"
+  "Only the links (TXT)": "Միայն հղումները (TXT)",
+  "Safari Settings": "Safari-ի կարգավորումներ",
+  "Safari → Settings → Extensions": "Safari → Կարգավորումներ → Ընդլայնումներ",
+  "Prism for Safari is enabled": "Prism for Safari ընդլայնումը միացված է",
+  "Turn on Prism for Safari": "Միացրեք Prism for Safari ընդլայնումը",
+  "Check the extension in Safari": "Ստուգեք ընդլայնումը Safari-ում",
+  "Reinstall Prism to restore its browser helper.": "Վերատեղադրեք Prism-ը՝ զննարկիչի օժանդակ ծրագիրը վերականգնելու համար։",
+  "Right-click a direct file link and choose “{button}”.": "Աջ սեղմեք նիշքի ուղիղ հղման վրա և ընտրեք «{button}»։",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "Ինքնաշխատ ներբեռնման համար թույլատրեք մուտքը կայքեր, գործիքագոտու Prism ընտրացանկում միացրեք «{toggle}» տարբերակը և վերաբեռնեք էջը։",
+  "Couldn't open Safari settings": "Չհաջողվեց բացել Safari-ի կարգավորումները",
+  "Last contact from any browser": "Վերջին կապը ցանկացած զննարկիչից"
 }

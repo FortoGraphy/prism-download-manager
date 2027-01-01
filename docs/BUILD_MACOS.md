@@ -45,7 +45,7 @@ Artifacts: `target/<target>/release/bundle/macos/Prism.app` and
 ### Optional Safari extension
 
 For a local build with Safari support, follow the [Safari extension instructions](../extension/safari/README.md).
-They package a signed extension in a copy of Prism.app and leave the normal build and updater artifacts unchanged.
+Run `extension/safari/build-app.sh` from the repository root for the Safari setup guide, browser status and signed extension. The shorter `build.sh` option adds only the extension to a stock app.
 
 ## 3. What is macOS-specific (already implemented)
 

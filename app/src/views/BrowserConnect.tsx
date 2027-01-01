@@ -1,15 +1,17 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "../design/icons";
-import { api, type BrowserIntegration, type IntegrationStatus } from "../lib/api";
+import { api, type IntegrationStatus } from "../lib/api";
 import { t, tr } from "../lib/i18n";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
 import { copyText } from "../lib/win";
+import { SafariGuide, safariState } from "./SafariIntegration";
 
 /** Browsers the guide offers, in display order (ids match `prism_native_host::Browser::id`). */
 const ORDER = ["chrome", "edge", "brave", "opera", "vivaldi", "helium", "thorium", "chromium", "firefox", "zen", "waterfox"] as const;
 const SHORT: Record<string, string> = {
+  safari: "Safari",
   chrome: "Chrome",
   edge: "Edge",
   brave: "Brave",
@@ -72,27 +74,42 @@ export function useExtensionStatus(intervalMs = 2000) {
   return { status, connected: !!status?.extensionConnected, refresh };
 }
 
-function pickDefault(browsers: BrowserIntegration[]): string {
-  const installed = ORDER.filter((id) => browsers.some((b) => b.browser === id && b.installed && b.supported !== false));
-  return installed[0] ?? "chrome";
+interface GuideProps {
+  status: IntegrationStatus | null;
+  connected: boolean;
+  hideOwnStatus?: boolean;
 }
 
-/**
- * Step-by-step guide that gets the browser extension installed: pick your browser, open Prism in
- * the Chrome Web Store (Firefox and Zen: Firefox Add-ons) and add it — with a live check that
- * turns green the moment the extension connects. Adding it by hand stays one click away.
- *
- * Button and setting names of the browser itself ("Add to Chrome", "Developer mode", …) stay in
- * English inside the translated sentences: the browser shows them in its own language.
- */
-export function BrowserConnect({ status, connected, hideOwnStatus }: { status: IntegrationStatus | null; connected: boolean; hideOwnStatus?: boolean }) {
-  const browsers = useMemo(() => {
+/** Safari is embedded in the Mac app. Only store-based browsers use the installation guide. */
+export function BrowserConnect(props: GuideProps) {
+  const { status } = props;
+  const safari = safariState(status);
+  const browsers = useMemo<string[]>(() => {
     const list = status?.browsers ?? [];
     const shown = ORDER.filter((id) => list.some((b) => b.browser === id && b.installed && b.supported !== false));
-    return shown.length ? shown : (["chrome", "edge", "firefox"] as string[]);
-  }, [status]);
+    if (safari) return ["safari", ...shown];
+    return shown.length ? shown : ["chrome", "edge", "firefox"];
+  }, [status, safari]);
   const [browser, setBrowser] = useState<string | null>(null);
-  const current = browser ?? (status ? pickDefault(status.browsers) : "chrome");
+  const current = browser && browsers.includes(browser) ? browser : browsers[0];
+  if (!status && OS === "mac") return <p className="hint">{t("Checking…")}</p>;
+
+  return (
+    <div className="bconnect">
+      <div className="bconnect__pick" role="radiogroup" aria-label={t("Your browser")}>
+        {browsers.map((id) => (
+          <button key={id} type="button" role="radio" aria-checked={id === current} className={`bchip${id === current ? " on" : ""}`} onClick={() => setBrowser(id)}>
+            <Icon name="browser" size={14} /> {SHORT[id] ?? id}
+          </button>
+        ))}
+      </div>
+      {current === "safari" && safari ? <SafariGuide state={safari} /> : <StoreGuide {...props} current={current} />}
+    </div>
+  );
+}
+
+/** Browser button names stay in English inside translated sentences. */
+function StoreGuide({ current, status, connected, hideOwnStatus }: GuideProps & { current: string }) {
   const firefox = FIREFOX_FAMILY.includes(current);
   // "Prefer to add it by hand?" (below the store guide): the unpacked extension Prism ships.
   const [byHand, setByHand] = useState(false);
@@ -161,15 +178,7 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
           tr("Paste the path into the folder field of the window that opens and press {button}.", { button: <b>Select Folder</b> });
 
   return (
-    <div className="bconnect">
-      <div className="bconnect__pick" role="radiogroup" aria-label={t("Your browser")}>
-        {browsers.map((id) => (
-          <button key={id} type="button" role="radio" aria-checked={id === current} className={`bchip${id === current ? " on" : ""}`} onClick={() => setBrowser(id)}>
-            <Icon name="browser" size={14} /> {SHORT[id] ?? id}
-          </button>
-        ))}
-      </div>
-
+    <>
       <ol className="bsteps">
         {manual && (
           <li className="bstep">
@@ -372,7 +381,7 @@ export function BrowserConnect({ status, connected, hideOwnStatus }: { status: I
           </>
         )}
       </div>
-    </div>
+    </>
   );
 }
 

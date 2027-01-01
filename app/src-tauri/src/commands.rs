@@ -983,19 +983,50 @@ pub async fn update_ytdlp(core: State<'_, Core>) -> CmdResult<serde_json::Value>
     core.update_ytdlp_now().await.map_err(|e| format!("{e:#}"))
 }
 
+#[cfg(target_os = "macos")]
+async fn safari_request(open_settings: bool) -> i32 {
+    unsafe extern "C" {
+        fn prism_safari_request(open_settings: i32) -> i32;
+    }
+    // SAFETY: safari.m accepts an integer flag, transfers no pointers and returns
+    // an integer status. It waits for SafariServices off the main thread.
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        prism_safari_request(i32::from(open_settings))
+    })
+    .await
+    .unwrap_or(-1)
+}
+
+#[tauri::command]
+pub async fn open_safari_settings() -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    if safari_request(true).await == 1 {
+        return Ok(());
+    }
+    Err("Open Safari → Settings → Extensions → Prism for Safari.".into())
+}
+
 #[tauri::command]
 pub async fn integration_status(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
-    Ok(with_extension_state(crate::integration::status(), &core))
+    Ok(with_extension_state(crate::integration::status(), &core).await)
 }
 
 #[tauri::command]
 pub async fn repair_integration(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
-    crate::integration::register()
-        .map(|s| with_extension_state(s, &core))
-        .map_err(err)
+    let status = crate::integration::register().map_err(err)?;
+    Ok(with_extension_state(status, &core).await)
 }
 
-fn with_extension_state(mut status: serde_json::Value, core: &Core) -> serde_json::Value {
+async fn with_extension_state(mut status: serde_json::Value, core: &Core) -> serde_json::Value {
+    // Only Safari-enabled bundles have a Safari row. A browser heartbeat can
+    // come from another browser and is not evidence that Safari is enabled.
+    #[cfg(target_os = "macos")]
+    match safari_request(false).await {
+        0 => {}
+        1 => status["safari"] = "enabled".into(),
+        2 => status["safari"] = "disabled".into(),
+        _ => status["safari"] = "unknown".into(),
+    }
     let seen = core.extension_last_seen();
     status["lastSeen"] = serde_json::json!(seen);
     // The extension says hello on browser start and every few minutes while active.

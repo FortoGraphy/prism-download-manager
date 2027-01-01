@@ -1684,5 +1684,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism usa lo yt-dlp in {path} e non lo aggiorna",
   "All downloads with their state, or only their links": "Tutti i download con il loro stato, o solo i loro link",
   "Everything (JSON)": "Tutto (JSON)",
-  "Only the links (TXT)": "Solo i link (TXT)"
+  "Only the links (TXT)": "Solo i link (TXT)",
+  "Safari Settings": "Impostazioni di Safari",
+  "Safari → Settings → Extensions": "Safari → Impostazioni → Estensioni",
+  "Prism for Safari is enabled": "Prism for Safari è attivo",
+  "Turn on Prism for Safari": "Attiva Prism for Safari",
+  "Check the extension in Safari": "Controlla l’estensione in Safari",
+  "Reinstall Prism to restore its browser helper.": "Reinstalla Prism per ripristinare il programma ausiliario del browser.",
+  "Right-click a direct file link and choose “{button}”.": "Fai clic con il tasto destro su un link diretto a un file e scegli “{button}”.",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "Per i download automatici, consenti l’accesso ai siti web, attiva “{toggle}” nel menu di Prism sulla barra degli strumenti e ricarica la pagina.",
+  "Couldn't open Safari settings": "Impossibile aprire le impostazioni di Safari",
+  "Last contact from any browser": "Ultimo contatto da qualsiasi browser"
 }

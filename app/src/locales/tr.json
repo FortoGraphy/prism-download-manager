@@ -1660,5 +1660,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path} konumundaki yt-dlp'yi kullanıyor ve onu güncellemiyor",
   "All downloads with their state, or only their links": "Tüm indirmeler durumlarıyla ya da yalnızca bağlantıları",
   "Everything (JSON)": "Her şey (JSON)",
-  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)"
+  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)",
+  "Safari Settings": "Safari Ayarları",
+  "Safari → Settings → Extensions": "Safari → Ayarlar → Uzantılar",
+  "Prism for Safari is enabled": "Prism for Safari etkin",
+  "Turn on Prism for Safari": "Prism for Safari’yi açın",
+  "Check the extension in Safari": "Safari’de uzantıyı kontrol edin",
+  "Reinstall Prism to restore its browser helper.": "Tarayıcı yardımcı programını geri yüklemek için Prism’i yeniden yükleyin.",
+  "Right-click a direct file link and choose “{button}”.": "Doğrudan dosya bağlantısına sağ tıklayın ve “{button}” seçeneğini seçin.",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "Otomatik indirmeler için web sitelerine erişime izin verin, araç çubuğundaki Prism menüsünden “{toggle}” seçeneğini açın ve sayfayı yeniden yükleyin.",
+  "Couldn't open Safari settings": "Safari ayarları açılamadı",
+  "Last contact from any browser": "Herhangi bir tarayıcıdan son bağlantı"
 }

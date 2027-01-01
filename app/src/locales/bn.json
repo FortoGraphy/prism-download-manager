@@ -1660,5 +1660,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path}-এর yt-dlp ব্যবহার করে এবং এটি আপডেট করে না",
   "All downloads with their state, or only their links": "অবস্থাসহ সব ডাউনলোড, অথবা শুধু লিংকগুলো",
   "Everything (JSON)": "সবকিছু (JSON)",
-  "Only the links (TXT)": "শুধু লিংকগুলো (TXT)"
+  "Only the links (TXT)": "শুধু লিংকগুলো (TXT)",
+  "Safari Settings": "Safari সেটিংস",
+  "Safari → Settings → Extensions": "Safari → সেটিংস → এক্সটেনশন",
+  "Prism for Safari is enabled": "Prism for Safari চালু আছে",
+  "Turn on Prism for Safari": "Prism for Safari চালু করুন",
+  "Check the extension in Safari": "Safari-তে এক্সটেনশনটি পরীক্ষা করুন",
+  "Reinstall Prism to restore its browser helper.": "ব্রাউজারের সহায়ক প্রোগ্রামটি ফিরিয়ে আনতে Prism আবার ইনস্টল করুন।",
+  "Right-click a direct file link and choose “{button}”.": "ফাইলের সরাসরি লিংকে ডান-ক্লিক করে “{button}” বেছে নিন।",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "স্বয়ংক্রিয় ডাউনলোডের জন্য ওয়েবসাইটে অ্যাক্সেসের অনুমতি দিন, টুলবারের Prism মেনুতে “{toggle}” চালু করুন এবং পৃষ্ঠাটি আবার লোড করুন।",
+  "Couldn't open Safari settings": "Safari সেটিংস খোলা যায়নি",
+  "Last contact from any browser": "যেকোনো ব্রাউজার থেকে সর্বশেষ যোগাযোগ"
 }

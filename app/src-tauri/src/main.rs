@@ -367,6 +367,7 @@ fn main() {
             commands::extension_dir,
             commands::extension_folder,
             commands::open_browser,
+            commands::open_safari_settings,
             commands::open_extension_store,
             commands::play_sound,
             commands::extract_item,

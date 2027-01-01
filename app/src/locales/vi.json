@@ -1636,5 +1636,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism dùng yt-dlp tại {path} và không cập nhật nó",
   "All downloads with their state, or only their links": "Tất cả lượt tải xuống kèm trạng thái, hoặc chỉ các liên kết",
   "Everything (JSON)": "Tất cả (JSON)",
-  "Only the links (TXT)": "Chỉ các liên kết (TXT)"
+  "Only the links (TXT)": "Chỉ các liên kết (TXT)",
+  "Safari Settings": "Cài đặt Safari",
+  "Safari → Settings → Extensions": "Safari → Cài đặt → Tiện ích mở rộng",
+  "Prism for Safari is enabled": "Prism for Safari đang bật",
+  "Turn on Prism for Safari": "Bật Prism for Safari",
+  "Check the extension in Safari": "Kiểm tra tiện ích mở rộng trong Safari",
+  "Reinstall Prism to restore its browser helper.": "Cài đặt lại Prism để khôi phục chương trình hỗ trợ trình duyệt.",
+  "Right-click a direct file link and choose “{button}”.": "Nhấp chuột phải vào liên kết trực tiếp đến tệp và chọn “{button}”.",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "Để tải xuống tự động, hãy cho phép truy cập trang web, bật “{toggle}” trong menu Prism trên thanh công cụ rồi tải lại trang.",
+  "Couldn't open Safari settings": "Không thể mở cài đặt Safari",
+  "Last contact from any browser": "Lần kết nối gần nhất từ bất kỳ trình duyệt nào"
 }

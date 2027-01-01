@@ -1636,5 +1636,15 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism memakai yt-dlp di {path} dan tidak memperbaruinya",
   "All downloads with their state, or only their links": "Semua unduhan beserta statusnya, atau hanya tautannya",
   "Everything (JSON)": "Semuanya (JSON)",
-  "Only the links (TXT)": "Hanya tautan (TXT)"
+  "Only the links (TXT)": "Hanya tautan (TXT)",
+  "Safari Settings": "Pengaturan Safari",
+  "Safari → Settings → Extensions": "Safari → Pengaturan → Ekstensi",
+  "Prism for Safari is enabled": "Prism for Safari aktif",
+  "Turn on Prism for Safari": "Aktifkan Prism for Safari",
+  "Check the extension in Safari": "Periksa ekstensi di Safari",
+  "Reinstall Prism to restore its browser helper.": "Instal ulang Prism untuk memulihkan program pembantu peramban.",
+  "Right-click a direct file link and choose “{button}”.": "Klik kanan tautan langsung ke file dan pilih “{button}”.",
+  "For automatic downloads, allow website access, turn on “{toggle}” in the Prism toolbar menu and reload the page.": "Untuk unduhan otomatis, izinkan akses ke situs web, aktifkan “{toggle}” di menu Prism pada bilah alat, lalu muat ulang halaman.",
+  "Couldn't open Safari settings": "Tidak dapat membuka pengaturan Safari",
+  "Last contact from any browser": "Kontak terakhir dari peramban mana pun"
 }
