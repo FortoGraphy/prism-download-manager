@@ -3006,20 +3006,20 @@ async fn downloading_again_keeps_the_file_until_the_new_one_is_whole() {
         ..Default::default()
     };
     let one = std::slice::from_ref(&id);
-    let failed = async || {
-        let until = Instant::now() + Duration::from_secs(30);
-        while core.item(&id).unwrap().status != Status::Failed {
-            assert!(Instant::now() < until, "{:?}", core.item(&id));
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    // Until the event, not only the status: that one is set a moment earlier, and the event of
+    // this try would be taken for one of the next.
+    let fails = async || {
+        let mut rx = core.subscribe();
+        core.redownload(&id).unwrap();
+        wait_failed(&mut rx, &id).await;
+        assert_eq!(core.item(&id).unwrap().status, Status::Failed);
     };
 
     // Nobody answers, twice.
     core.update_item(&id, to("http://127.0.0.1:9/kept.iso".into()))
         .unwrap();
     for _ in 0..2 {
-        core.redownload(&id).unwrap();
-        failed().await;
+        fails().await;
         assert_eq!(sha256_file(&path), old);
     }
     // Stopped in the middle: the file is the old one, whole.
@@ -3046,8 +3046,7 @@ async fn downloading_again_keeps_the_file_until_the_new_one_is_whole() {
     // Under another name it isn't the same file any more: both stay.
     core.update_item(&id, to("http://127.0.0.1:9/kept.iso".into()))
         .unwrap();
-    core.redownload(&id).unwrap();
-    failed().await;
+    fails().await;
     let named = ItemPatch {
         file_name: Some("other.iso".into()),
         ..to(link(1, ""))
@@ -3065,8 +3064,7 @@ async fn downloading_again_keeps_the_file_until_the_new_one_is_whole() {
     // Taken back "with its files" the old one still stays: the new one never was.
     core.update_item(&id, to("http://127.0.0.1:9/kept.iso".into()))
         .unwrap();
-    core.redownload(&id).unwrap();
-    failed().await;
+    fails().await;
     core.delete_items(one, true, true).await.unwrap();
     assert_eq!(sha256_file(&second), old);
     core.shutdown().await;
