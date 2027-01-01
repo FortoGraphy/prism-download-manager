@@ -137,7 +137,7 @@ impl Core {
             .values()
             .filter(|i| i.kind == ItemKind::Http && !i.trashed && i.status != Status::Completed)
             .filter(|i| i.url == url || i.final_url.as_deref() == Some(url))
-            .max_by_key(|i| i.added_at)
+            .max_by_key(|i| (i.added_at, i.position))
             .cloned()
     }
 

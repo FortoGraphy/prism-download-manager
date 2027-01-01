@@ -1732,7 +1732,7 @@ impl Core {
         st.items
             .values()
             .filter(|i| !i.trashed && (same(&i.url) || i.final_url.as_deref().is_some_and(same)))
-            .max_by_key(|i| i.added_at)
+            .max_by_key(|i| (i.added_at, i.position))
             .map(|i| i.id.clone())
     }
 

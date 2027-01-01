@@ -1592,13 +1592,11 @@ impl Core {
     /// The download in the list (not in the trash) that has this torrent.
     pub fn listed_torrent(&self, info_hash: &str) -> Option<String> {
         let st = self.0.state.lock();
-        let mut same: Vec<&DownloadItem> = st
-            .items
+        st.items
             .values()
             .filter(|i| has_torrent(i, info_hash))
-            .collect();
-        same.sort_by_key(|i| std::cmp::Reverse(i.added_at));
-        same.first().map(|i| i.id.clone())
+            .max_by_key(|i| (i.added_at, i.position))
+            .map(|i| i.id.clone())
     }
 
     pub fn restore_items(&self, ids: &[String]) {
