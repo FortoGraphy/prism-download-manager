@@ -1,7 +1,8 @@
-import { useShallow } from "zustand/react/shallow";
+import { useMemo } from "react";
+import { shallow } from "zustand/vanilla/shallow";
 import { t } from "../lib/i18n";
 import { displayName, matchesFilter } from "../lib/present";
-import { type AppState, useApp, visibleItems } from "../lib/store";
+import { type AppState, type SortKey, useApp, visibleItems } from "../lib/store";
 import { type StatusFilter, useUi } from "../lib/ui";
 
 /** Ordered ids for the sidebar view + title-row status filter + search. */
@@ -17,10 +18,29 @@ export function isMissing(s: Pick<AppState, "missing" | "items" | "progress">, i
   return !!s.missing[id] && !!item && (s.progress[id]?.status ?? item.status) === "completed";
 }
 
+// Sidebar views and these sorts use stored item fields. Every filter except "all" reads live progress.
+const STATIC_SORTS: SortKey[] = ["added", "name", "size", "status", "lastTry", "category", "dir"];
+
+export function createListSelector() {
+  let cached: Pick<AppState, "items" | "view" | "search" | "sort"> | undefined;
+  let ids: string[] = [];
+  return (s: AppState, filter: StatusFilter) => {
+    const { items, view, search, sort } = s;
+    const cacheable = filter === "all" && STATIC_SORTS.includes(sort.key);
+    if (cacheable && cached?.items === items && cached.view === view && cached.search === search && cached.sort === sort) return ids;
+
+    const next = listIds(s, filter);
+    if (ids.length !== next.length || !shallow(ids, next)) ids = next;
+    cached = cacheable ? { items, view, search, sort } : undefined;
+    return ids;
+  };
+}
+
 /** Same as listIds, re-rendering only when the ordered list actually changes. */
 export function useVisibleIds(): string[] {
   const filter = useUi((s) => s.filter);
-  return useApp(useShallow((s) => listIds(s, filter)));
+  const select = useMemo(createListSelector, []);
+  return useApp((s) => select(s, filter));
 }
 
 /** Title for the current sidebar view. */
