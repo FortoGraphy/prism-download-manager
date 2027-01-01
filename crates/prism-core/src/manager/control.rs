@@ -420,7 +420,7 @@ impl Core {
             let st = self.0.state.lock();
             st.items.values().cloned().collect()
         };
-        items.sort_by_key(|i| std::cmp::Reverse(i.added_at));
+        items.sort_by_key(|i| (std::cmp::Reverse(i.added_at), i.position));
         let mut picked = Vec::new();
         let mut total = 0usize;
         for item in &items {

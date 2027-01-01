@@ -367,6 +367,13 @@ async fn the_limit_of_downloads_at_once_holds_the_rest() {
     .await
     .expect("the held downloads did not start");
     assert!(max_active <= 1, "ran {max_active} downloads at once");
+    // Equal timestamps must not let the hash map decide who gets the next slot.
+    assert!(
+        items
+            .iter()
+            .map(|item| core.item(&item.id).unwrap().finished_at.unwrap())
+            .is_sorted()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -987,6 +994,8 @@ async fn batch_has_one_added_time_and_keeps_input_positions() {
         assert_eq!(item.position, items[0].position + i as i64);
         assert_eq!(item.file_name, format!("part{}.zip", 100 - i));
     }
+    let links = core.export_links();
+    assert!(links.lines().eq(items.iter().map(|item| item.url.as_str())));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

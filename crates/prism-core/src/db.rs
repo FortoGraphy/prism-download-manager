@@ -355,7 +355,7 @@ impl Db {
     pub fn downloads(&self) -> DbResult<Vec<DownloadItem>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(&format!(
-            "SELECT {DOWNLOAD_COLUMNS} FROM downloads ORDER BY added_at"
+            "SELECT {DOWNLOAD_COLUMNS} FROM downloads ORDER BY added_at, position"
         ))?;
         let rows = stmt.query_map([], row_to_item)?;
         rows.collect()

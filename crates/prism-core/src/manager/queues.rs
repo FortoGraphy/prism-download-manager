@@ -368,7 +368,7 @@ impl Core {
                             .is_some_and(|q| st.queues.iter().any(|x| x.id == q && x.running))
                 })
                 .collect();
-            held.sort_by_key(|i| i.added_at);
+            held.sort_by_key(|i| (i.added_at, i.position));
             out.extend(held.into_iter().map(|i| i.id.clone()));
             out
         };

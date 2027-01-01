@@ -420,7 +420,7 @@ impl Core {
     pub fn bootstrap(&self) -> Bootstrap {
         let st = self.0.state.lock();
         let mut items: Vec<DownloadItem> = st.items.values().cloned().collect();
-        items.sort_by_key(|i| i.added_at);
+        items.sort_by_key(|i| (i.added_at, i.position));
         Bootstrap {
             version: crate::APP_VERSION.into(),
             items,
@@ -1685,7 +1685,7 @@ impl Core {
     pub fn export_list(&self) -> Result<String> {
         let st = self.0.state.lock();
         let mut items: Vec<&DownloadItem> = st.items.values().filter(|i| !i.trashed).collect();
-        items.sort_by_key(|i| i.added_at);
+        items.sort_by_key(|i| (i.added_at, i.position));
         let list: Vec<serde_json::Value> = items
             .iter()
             .map(|i| {
@@ -1706,7 +1706,7 @@ impl Core {
     pub fn export_links(&self) -> String {
         let st = self.0.state.lock();
         let mut items: Vec<&DownloadItem> = st.items.values().filter(|i| !i.trashed).collect();
-        items.sort_by_key(|i| i.added_at);
+        items.sort_by_key(|i| (i.added_at, i.position));
         let mut seen = HashSet::new();
         let mut out = String::new();
         for i in items {
