@@ -973,6 +973,8 @@ pub(crate) struct ProbeFailure {
     pub browser_only: bool,
     /// The server has nothing at this address (404, 410).
     pub not_found: bool,
+    /// Nothing came back in time.
+    pub no_answer: bool,
 }
 
 /// The request a capture's link is tried with (and its "What's inside" read): the link's own
@@ -1005,6 +1007,7 @@ pub(crate) async fn open(
         needs_auth: false,
         browser_only: false,
         not_found: false,
+        no_answer: false,
     })?;
     req.expect_file = n
         .file_name
@@ -1032,6 +1035,7 @@ pub(crate) async fn open(
                     | EngineError::Http { status: 403 }
             ),
             not_found: matches!(e, EngineError::Http { status: 404 | 410 }),
+            no_answer: matches!(e, EngineError::Timeout),
             message: e.user_message(),
         }),
         Err(_) => Err(ProbeFailure {
@@ -1039,6 +1043,7 @@ pub(crate) async fn open(
             needs_auth: false,
             browser_only: false,
             not_found: false,
+            no_answer: true,
         }),
     }
 }

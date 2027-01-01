@@ -255,6 +255,11 @@ fn is_get(n: &NewItem) -> bool {
         .is_none_or(|m| m.eq_ignore_ascii_case("GET"))
 }
 
+/// Whether [`Core::try_link`] asks for this link: nothing but a plain web request.
+fn can_be_tried(n: &NewItem) -> bool {
+    is_get(n) && (n.url.starts_with("https://") || n.url.starts_with("http://"))
+}
+
 /// The bencoded dictionary of a `.torrent` file (not a web page or an error message).
 fn looks_like_torrent(bytes: &[u8]) -> bool {
     bytes.first() == Some(&b'd') && bytes.windows(6).any(|w| w == b"4:info")
@@ -2145,18 +2150,14 @@ impl Core {
     // ----- browser messages --------------------------------------------------------------------
 
     /// Tries a browser download's link before Prism takes it over (`None`: not tried, or no
-    /// answer within [`TRY_LINK_TIME`], so the extension's hand-off still answers in time).
+    /// answer within `wait`, so the extension's hand-off still answers in time).
     async fn try_link(
         &self,
         n: &NewItem,
         settings: &Settings,
+        wait: std::time::Duration,
     ) -> Option<std::result::Result<jobs::ProbeResult, jobs::ProbeFailure>> {
-        let get = n
-            .method
-            .as_deref()
-            .is_none_or(|m| m.eq_ignore_ascii_case("GET"));
-        let http = n.url.starts_with("https://") || n.url.starts_with("http://");
-        if !get || !http {
+        if !can_be_tried(n) {
             return None;
         }
         if works_only_in_the_browser(&n.url) {
@@ -2165,9 +2166,10 @@ impl Core {
                 needs_auth: false,
                 browser_only: true,
                 not_found: false,
+                no_answer: false,
             }));
         }
-        let tried = tokio::time::timeout(TRY_LINK_TIME, jobs::probe(self, n, settings))
+        let tried = tokio::time::timeout(wait, jobs::probe(self, n, settings))
             .await
             .ok();
         match &tried {
@@ -2346,8 +2348,14 @@ impl Core {
                 // in the browser (a page's service worker makes it, as wormhole.app does with the
                 // files it decrypts in the tab) or the link was good for one download. "Download
                 // with Prism" has no browser download to keep, so its dialog still explains it.
-                let probed = self.try_link(&n, &settings).await;
                 let captured = s("source").as_deref() == Some("capture");
+                let deadline = msg.get("deadline").and_then(|v| v.as_i64());
+                let wait = if captured {
+                    captured_try_time(deadline)
+                } else {
+                    TRY_LINK_TIME
+                };
+                let probed = self.try_link(&n, &settings, wait).await;
                 if let Some(Err(f)) = &probed
                     && (f.browser_only || (captured && f.not_found))
                 {
@@ -2358,6 +2366,16 @@ impl Core {
                         .unwrap_or_default();
                     self.emit(CoreEvent::LeftToBrowser { host });
                     return serde_json::json!({"ok": true, "accepted": false, "reason": "browserOnly"});
+                }
+                // The site answered the browser, which has the download running, but not Prism:
+                // taking it over would cancel the one that works.
+                let no_answer = match &probed {
+                    None => can_be_tried(&n),
+                    Some(tried) => tried.as_ref().is_err_and(|f| f.no_answer),
+                };
+                if captured && no_answer {
+                    tracing::info!("left to the browser: the site doesn't answer Prism");
+                    return serde_json::json!({"ok": true, "accepted": false, "reason": "noAnswer"});
                 }
                 // Check the destination before the deadline check: a network folder can be slow.
                 let torrent = is_get(&n) && is_torrent_link(&n.url);
@@ -2373,11 +2391,7 @@ impl Core {
                 let show_dialog = !torrent && self.show_browser_dialog(&settings, &n, probe).await;
                 // The extension stops waiting at its deadline and lets the browser download the
                 // file: past it, a dialog would start the same download a second time (#130, #98).
-                if msg
-                    .get("deadline")
-                    .and_then(|v| v.as_i64())
-                    .is_some_and(|d| crate::model::now_ms() > d)
-                {
+                if deadline.is_some_and(|d| crate::model::now_ms() > d) {
                     tracing::info!("the browser stopped waiting; the download is left to it");
                     return serde_json::json!({"ok": true, "accepted": false, "reason": "late"});
                 }
@@ -2703,12 +2717,13 @@ impl Core {
                     } else {
                         // No dialog to show the server's name in: ask the server first.
                         if let Some(name) = fallback {
-                            n.file_name = Some(match self.try_link(&n, &settings).await {
-                                Some(Ok(p)) if server_named(&p, &n.url) => {
-                                    super::sanitize_name(&p.file_name)
-                                }
-                                _ => name,
-                            });
+                            n.file_name =
+                                Some(match self.try_link(&n, &settings, TRY_LINK_TIME).await {
+                                    Some(Ok(p)) if server_named(&p, &n.url) => {
+                                        super::sanitize_name(&p.file_name)
+                                    }
+                                    _ => name,
+                                });
                         }
                         let mode = if settings.downloads.auto_start {
                             StartMode::Now
@@ -2740,9 +2755,20 @@ impl Core {
     }
 }
 
-/// How long a browser download's link is tried before Prism takes it over: well inside the
-/// extension's hand-off timeout (5 s), after which it would keep the download in the browser.
+/// How long a link is tried before Prism takes it over: well inside the 5 s the extension waits
+/// after a click on "Download with Prism" or the video button.
 const TRY_LINK_TIME: std::time::Duration = std::time::Duration::from_millis(2500);
+
+/// The same for a download the browser already has: without an answer it stays there, so a slow
+/// site gets longer.
+const CAPTURED_TRY_TIME: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// [`CAPTURED_TRY_TIME`], cut short by the time the extension stops waiting (an older one
+/// doesn't say when: then as long as any other link).
+fn captured_try_time(deadline: Option<i64>) -> std::time::Duration {
+    let left = deadline.map_or(0, |d| d.saturating_sub(crate::model::now_ms()));
+    std::time::Duration::from_millis(left.max(0) as u64).clamp(TRY_LINK_TIME, CAPTURED_TRY_TIME)
+}
 
 /// Links that give their file only to the browser that asked for it. Albums from Google Photos
 /// ("Download all") answer Prism with a sign-in page (#553). The files of Telegram Web exist only

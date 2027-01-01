@@ -22,7 +22,7 @@ export function detectBrowser(): BrowserName {
 
 /**
  * How long a captured download waits for the app (#130, #98): longer than the host takes to
- * start the app (8 s) and the app to try the link (2.5 s). The browser holds its own download
+ * start the app (8 s) and the app to try the link (up to 10 s). The browser holds its own download
  * meanwhile; the request carries a deadline, after which the app opens no dialog, so a reply
  * that comes too late never leaves both the browser and Prism downloading the file.
  */
