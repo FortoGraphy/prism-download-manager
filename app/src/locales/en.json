@@ -94,5 +94,9 @@
   "{count} downloads start again from the beginning, and the new files replace the ones on disk.": {
     "one": "{count} download starts again from the beginning, and the new file replaces the one on disk.",
     "other": "{count} downloads start again from the beginning, and the new files replace the ones on disk."
-  }
+  },
+  "Verify & repair": "Verify & repair",
+  "Verifying": "Verifying",
+  "Verifying files…": "Verifying files…",
+  "Could not verify the torrent": "Could not verify the torrent"
 }

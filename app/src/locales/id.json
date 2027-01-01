@@ -1636,5 +1636,9 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism memakai yt-dlp di {path} dan tidak memperbaruinya",
   "All downloads with their state, or only their links": "Semua unduhan beserta statusnya, atau hanya tautannya",
   "Everything (JSON)": "Semuanya (JSON)",
-  "Only the links (TXT)": "Hanya tautan (TXT)"
+  "Only the links (TXT)": "Hanya tautan (TXT)",
+  "Verify & repair": "Verifikasi & perbaiki",
+  "Verifying": "Memverifikasi",
+  "Verifying files…": "Memverifikasi berkas…",
+  "Could not verify the torrent": "Tidak dapat memverifikasi torrent"
 }

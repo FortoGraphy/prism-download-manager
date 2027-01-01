@@ -1684,5 +1684,9 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism usa el yt-dlp de {path} y no lo actualiza",
   "All downloads with their state, or only their links": "Todas las descargas con su estado, o solo sus enlaces",
   "Everything (JSON)": "Todo (JSON)",
-  "Only the links (TXT)": "Solo los enlaces (TXT)"
+  "Only the links (TXT)": "Solo los enlaces (TXT)",
+  "Verify & repair": "Verificar y reparar",
+  "Verifying": "Verificando",
+  "Verifying files…": "Verificando archivos…",
+  "Could not verify the torrent": "No se pudo verificar el torrent"
 }

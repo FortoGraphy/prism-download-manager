@@ -1660,5 +1660,9 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism {path} konumundaki yt-dlp'yi kullanıyor ve onu güncellemiyor",
   "All downloads with their state, or only their links": "Tüm indirmeler durumlarıyla ya da yalnızca bağlantıları",
   "Everything (JSON)": "Her şey (JSON)",
-  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)"
+  "Only the links (TXT)": "Yalnızca bağlantılar (TXT)",
+  "Verify & repair": "Doğrula ve onar",
+  "Verifying": "Doğrulanıyor",
+  "Verifying files…": "Dosyalar doğrulanıyor…",
+  "Could not verify the torrent": "Torrent doğrulanamadı"
 }

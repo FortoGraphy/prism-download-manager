@@ -1756,5 +1756,9 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "يستخدم Prism ‏yt-dlp الموجود في {path} ولا يحدّثه",
   "All downloads with their state, or only their links": "كل التنزيلات مع حالتها، أو روابطها فقط",
   "Everything (JSON)": "كل شيء (JSON)",
-  "Only the links (TXT)": "الروابط فقط (TXT)"
+  "Only the links (TXT)": "الروابط فقط (TXT)",
+  "Verify & repair": "التحقق والإصلاح",
+  "Verifying": "جارٍ التحقق",
+  "Verifying files…": "جارٍ التحقق من الملفات…",
+  "Could not verify the torrent": "تعذّر التحقق من التورنت"
 }

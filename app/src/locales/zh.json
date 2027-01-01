@@ -1636,5 +1636,9 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism 使用位于 {path} 的 yt-dlp，不会更新它",
   "All downloads with their state, or only their links": "所有下载及其状态，或仅链接",
   "Everything (JSON)": "全部 (JSON)",
-  "Only the links (TXT)": "仅链接 (TXT)"
+  "Only the links (TXT)": "仅链接 (TXT)",
+  "Verify & repair": "验证并修复",
+  "Verifying": "正在验证",
+  "Verifying files…": "正在验证文件…",
+  "Could not verify the torrent": "无法验证种子"
 }

@@ -1636,5 +1636,9 @@
   "Prism uses the yt-dlp at {path} and doesn't update it": "Prism dùng yt-dlp tại {path} và không cập nhật nó",
   "All downloads with their state, or only their links": "Tất cả lượt tải xuống kèm trạng thái, hoặc chỉ các liên kết",
   "Everything (JSON)": "Tất cả (JSON)",
-  "Only the links (TXT)": "Chỉ các liên kết (TXT)"
+  "Only the links (TXT)": "Chỉ các liên kết (TXT)",
+  "Verify & repair": "Kiểm tra & sửa chữa",
+  "Verifying": "Đang kiểm tra",
+  "Verifying files…": "Đang kiểm tra tệp…",
+  "Could not verify the torrent": "Không thể kiểm tra torrent"
 }
