@@ -193,6 +193,18 @@ pub fn with_mime_extension(name: &str, mime: Option<&str>) -> Option<String> {
     Some(sanitize(&format!("{name}.{ext}")))
 }
 
+/// `name` with the extension of `file`, what the server calls it: `Holiday` for `a1b2.zip` is
+/// `Holiday.zip`.
+pub fn typed_as(name: &str, file: &str) -> String {
+    let ending = |n: &str| Some(Path::new(n).extension()?.to_str()?.to_string());
+    match ending(file) {
+        Some(e) if !ending(name).is_some_and(|n| n.eq_ignore_ascii_case(&e)) => {
+            sanitize(&format!("{}.{e}", name.trim().trim_end_matches('.')))
+        }
+        _ => sanitize(name),
+    }
+}
+
 /// A UTF-8 name that was read one byte per character on its way here (as Latin-1, which is how
 /// Firefox hands over response headers) becomes readable again: `à¸­` → `อ` (#91). Only a name
 /// made of such characters that forms valid UTF-8 changes; `café` or `naïve` stay as they are.
@@ -353,6 +365,15 @@ mod tests {
             "pdf"
         );
         assert!(extension_for_mime("application/octet-stream").is_none());
+        for (name, file, want) in [
+            ("Holiday", "a1b2.zip", "Holiday.zip"),
+            ("Trip 2.5", "a.PDF", "Trip 2.5.PDF"),
+            ("mine.zip", "a.ZIP", "mine.zip"),
+            ("Holiday.", "a.zip", "Holiday.zip"),
+            ("Holiday", "download", "Holiday"),
+        ] {
+            assert_eq!(typed_as(name, file), want);
+        }
         // #121: a name without an extension gets the type's; one with an extension keeps it.
         assert_eq!(
             with_mime_extension("photo", Some("image/webp")).as_deref(),

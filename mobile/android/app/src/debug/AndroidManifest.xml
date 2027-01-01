@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- All shared components on one screen; only in debug builds. -->
+        <activity android:name=".gallery.GalleryActivity" android:exported="true" android:theme="@style/Theme.Prism" android:label="Prism gallery" android:taskAffinity="app.prism.mobile.gallery"/>
+    </application>
+</manifest>

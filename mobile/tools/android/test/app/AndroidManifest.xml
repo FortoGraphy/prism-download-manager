@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A test app: runs a script with the tools the way Prism does, inside an app (run.sh). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tools.test"
+    android:versionCode="1" android:versionName="1">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="Tools test" android:debuggable="true" android:hasCode="true"
+        android:extractNativeLibs="true">
+        <activity android:name="tools.test.Main" android:exported="true"
+            android:launchMode="singleTask" />
+    </application>
+</manifest>

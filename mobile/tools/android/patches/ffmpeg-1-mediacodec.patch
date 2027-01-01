@@ -1,0 +1,100 @@
+The MediaCodec encoder: a video must not end after its first pictures (FFmpeg 9.1 and master,
+seen with c2.android.avc.encoder), nor lose its last one.
+
+--- a/libavcodec/mediacodecenc.c
++++ b/libavcodec/mediacodecenc.c
+@@ -75,6 +75,8 @@
+     uint8_t *extradata;
+     int extradata_size;
+     int eof_sent;
++    int eof_received;
++    int restart;
+ 
+     AVFrame *frame;
+     AVBSFContext *bsf;
+@@ -391,6 +393,12 @@
+         ff_AMediaFormat_setInt32(format, "video-qp-b-max", s->qp_b_max);
+ }
+ 
++static FFAMediaCodec *mediacodec_create(MediaCodecEncContext *s, const char *mime)
++{
++    return s->name ? ff_AMediaCodec_createCodecByName(s->name, s->use_ndk_codec) :
++                     ff_AMediaCodec_createEncoderByType(mime, s->use_ndk_codec);
++}
++
+ static av_cold int mediacodec_init(AVCodecContext *avctx)
+ {
+     const char *codec_mime = NULL;
+@@ -430,10 +438,7 @@
+         av_assert0(0);
+     }
+ 
+-    if (s->name)
+-        s->codec = ff_AMediaCodec_createCodecByName(s->name, s->use_ndk_codec);
+-    else
+-        s->codec = ff_AMediaCodec_createEncoderByType(codec_mime, s->use_ndk_codec);
++    s->codec = mediacodec_create(s, codec_mime);
+     if (!s->codec) {
+         av_log(avctx, AV_LOG_ERROR, "Failed to create encoder for type %s\n",
+                codec_mime);
+@@ -617,6 +622,18 @@
+     }
+ 
+     ret = mediacodec_generate_extradata(avctx);
++    if (ret >= 0 && s->restart) {
++        ff_AMediaCodec_stop(s->codec);
++        ff_AMediaCodec_delete(s->codec);
++        s->codec = mediacodec_create(s, codec_mime);
++        ret = !s->codec ? AVERROR_EXTERNAL :
++              ff_AMediaCodec_configure(s->codec, format, s->window, NULL,
++                                       ff_AMediaCodec_getConfigureFlagEncode(s->codec));
++        if (ret >= 0)
++            ret = ff_AMediaCodec_start(s->codec);
++        if (ret < 0)
++            av_log(avctx, AV_LOG_ERROR, "MediaCodec failed to start again, %s\n", av_err2str(ret));
++    }
+ 
+ bailout:
+     if (format)
+@@ -675,6 +692,9 @@
+     int ret;
+     int extradata_size = 0;
+ 
++    if (s->eof_received)
++        return AVERROR_EOF;
++
+     ret = mediacodec_get_output_index(avctx, &index, &out_info);
+     if (ret < 0)
+         return ret;
+@@ -694,9 +714,14 @@
+ 
+     if (index < 0)
+         return AVERROR_EXTERNAL;
+-
+-    if (out_info.flags & ff_AMediaCodec_getBufferFlagEndOfStream(codec))
+-        return AVERROR_EOF;
++    if (out_info.flags & ff_AMediaCodec_getBufferFlagEndOfStream(codec)) {
++        // Prism: some codecs mark the last frame itself, it was lost.
++        s->eof_received = 1;
++        if (out_info.size <= 0) {
++            ff_AMediaCodec_releaseOutputBuffer(codec, index, false);
++            return AVERROR_EOF;
++        }
++    }
+ 
+     out_buf = ff_AMediaCodec_getOutputBuffer(codec, index, &out_size);
+     if (!out_buf) {
+@@ -978,9 +1003,12 @@
+     }
+ 
+ bailout:
++    // Prism: mediacodec_init() goes on with a new codec. This one, even flushed or stopped, could still
++    // mark a later frame as the last one, and the video ended there without an error.
+     if (s->eof_sent) {
+         s->eof_sent = 0;
+-        ff_AMediaCodec_flush(s->codec);
++        s->eof_received = 0;
++        s->restart = 1;
+     }
+     av_bsf_flush(s->bsf);
+     av_packet_free(&pkt);

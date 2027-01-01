@@ -1,0 +1,37 @@
+{
+  "Download {count} files?": {
+    "one": "Download {count} file?",
+    "other": "Download {count} files?"
+  },
+  "Google sometimes refuses to sign you in in other browsers. Prism doesn't go around that.": "Google sometimes blocks signing in from other browsers. Prism doesn't work around that.",
+  "OK (button)": "OK",
+  "{count} downloads started": {
+    "one": "{count} download started",
+    "other": "{count} downloads started"
+  },
+  "{count} files couldn't be downloaded": {
+    "one": "{count} file couldn't be downloaded",
+    "other": "{count} files couldn't be downloaded"
+  },
+  "{count} tabs closed": {
+    "one": "{count} tab closed",
+    "other": "{count} tabs closed"
+  },
+  "Add a page with the star in its menu and it's here at hand.": "Add a page with the star in the menu and you'll have it at hand here.",
+  "Check the address, whether there isn't a mistake in it.": "Check the address for a typo.",
+  "In the dark look, pages without one of their own are darkened too": "With the dark theme, pages without one of their own are darkened too",
+  "It may be only for a while. Try it again later.": "It may only be temporary. Try again later.",
+  "Open a page and it stays here, also after you close Prism.": "Open a page and it stays here, even after you close Prism.",
+  "Prism Tube plays videos and music and downloads them. Prism remembers what you choose; the browser's menu can change it.": "Prism Tube plays videos and music and downloads them. Prism remembers what you choose; you can change it in the browser's menu.",
+  "Private tabs have their own cookies and sign-ins. With the last one everything they left on the device is deleted, and nothing goes into the history. Your network and the pages still see you, and downloaded files stay.": "Private tabs have their own cookies and sign-ins. When you close the last one, everything they left on the device is deleted, and nothing goes into the history. Your network and the pages still see you, and downloaded files stay.",
+  "Private tabs need a newer system part": "Private tabs need a newer system component",
+  "Start the video on the page and it appears here. Links to files show by themselves.": "Start the video on the page and it appears here. Links to files show up by themselves.",
+  "The page didn't give the file. Try it again on the page.": "The page didn't hand over the file. Try again on the page.",
+  "The page only sends you around": "The page keeps redirecting",
+  "The rest of Prism goes on. Load the page again.": "The rest of Prism keeps running. Load the page again.",
+  "The site didn't prove that it really is {site}, so Prism stopped the page. Somebody could read what you send, or give you something else. It's often a mistake of the site or a wrong date in the device.": "The site couldn't prove that it really is {site}, so Prism stopped the page. Somebody could read what you send, or show you something fake. It's often a mistake on the site's side or a wrong date on this device.",
+  "The site doesn't answer": "The site isn't answering",
+  "The system part that shows pages (Android System WebView) is missing or is just being updated. Try it again in a while.": "The system component that shows pages (Android System WebView) is missing or is being updated right now. Try again in a while.",
+  "They have their own cookies, and nothing of them stays in the device.": "They have their own cookies and leave nothing on the device except the files you download.",
+  "This device's home screen doesn't take shortcuts.": "This device's home screen doesn't accept shortcuts."
+}

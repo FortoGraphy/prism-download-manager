@@ -8,14 +8,16 @@ use std::time::Instant;
 
 use crate::checksum;
 use crate::encoding;
+use crate::engine::EngineInner;
 use crate::error::EngineError;
-use crate::filename::{self, numbered_name, part_path_for};
+use crate::filename::{self, part_path_for};
 use crate::job::{JobShared, StopReason};
 use crate::progress::{Completed, DownloadEvent, DownloadState};
 use crate::request::{ConflictPolicy, Destination, DownloadRequest, ExpectedChecksum};
 use crate::resume::ResumeState;
 use crate::segmented::supervisor::Outcome;
 use crate::segmented::writer::Writer;
+use crate::space::SpaceClaim;
 use crate::storage;
 
 /// The chosen paths and the created part file.
@@ -23,18 +25,24 @@ pub(crate) struct Prepared {
     pub final_path: PathBuf,
     pub part_path: PathBuf,
     pub file: File,
+    /// The disk space the other downloads leave it.
+    pub space: Option<SpaceClaim>,
 }
 
 /// Picks the final path for `name` according to the conflict policy, checks free space and
-/// creates (and pre-allocates) the part file. With `fixed` the paths of a previous run are
-/// reused (restart of a non-resumable download).
+/// creates (and pre-allocates to `size`) the part file. `known` is the size the server gave, also
+/// when the file can't be pre-allocated (no ranges): it has to fit too. With `fixed` the paths of
+/// a previous run are reused (restart of a non-resumable download).
 pub(crate) fn prepare_destination(
+    engine: &EngineInner,
     dest: &Destination,
     suggested_name: &str,
     suffix: &str,
     size: Option<u64>,
+    known: Option<u64>,
     fixed: Option<&Path>,
 ) -> Result<Prepared, EngineError> {
+    let needed = size.or(known).unwrap_or(0);
     let io_err = |e: std::io::Error| EngineError::from_io(&e, size.unwrap_or(0));
     if let Some(final_path) = fixed {
         let dir = final_path
@@ -42,18 +50,20 @@ pub(crate) fn prepare_destination(
             .map(Path::to_path_buf)
             .unwrap_or_default();
         std::fs::create_dir_all(&dir).map_err(io_err)?;
-        storage::check_free_space(&dir, size.unwrap_or(0))?;
+        let space = engine.take_space(&dir, needed)?;
         let part_path = part_path_for(final_path, suffix);
         let file = storage::create_part_file(&part_path, size, false).map_err(io_err)?;
         return Ok(Prepared {
             final_path: final_path.to_path_buf(),
             part_path,
             file,
+            space,
         });
     }
     std::fs::create_dir_all(&dest.dir).map_err(io_err)?;
-    storage::check_free_space(&dest.dir, size.unwrap_or(0))?;
+    let space = engine.take_space(&dest.dir, needed)?;
     let name = match &dest.file_name {
+        Some(n) if !n.trim().is_empty() && dest.untyped => filename::typed_as(n, suggested_name),
         Some(n) if !n.trim().is_empty() => filename::sanitize(n),
         _ => suggested_name.to_string(),
     };
@@ -66,6 +76,7 @@ pub(crate) fn prepare_destination(
                 final_path,
                 part_path,
                 file,
+                space,
             })
         }
         ConflictPolicy::Fail => {
@@ -87,6 +98,7 @@ pub(crate) fn prepare_destination(
                 final_path,
                 part_path,
                 file,
+                space,
             })
         }
         ConflictPolicy::Rename => {
@@ -101,6 +113,7 @@ pub(crate) fn prepare_destination(
                 match storage::create_part_file(&part_path, size, true) {
                     Ok(file) => {
                         return Ok(Prepared {
+                            space,
                             final_path,
                             part_path,
                             file,
@@ -129,8 +142,7 @@ fn place_file(
     };
     match conflict {
         ConflictPolicy::Overwrite => {
-            storage::when_free(|| storage::rename_replace(part, final_path)).map_err(io)?;
-            Ok(final_path.to_path_buf())
+            storage::when_free(|| storage::rename_over(part, final_path)).map_err(io)
         }
         ConflictPolicy::Fail => {
             if storage::when_free(|| storage::rename_no_replace(part, final_path)).map_err(io)? {
@@ -141,28 +153,11 @@ fn place_file(
                 })
             }
         }
-        ConflictPolicy::Rename => {
-            let dir = final_path.parent().unwrap_or(Path::new(""));
-            let name = final_path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            for n in 0..10_000u32 {
-                let candidate = if n == 0 {
-                    final_path.to_path_buf()
-                } else {
-                    dir.join(numbered_name(&name, n))
-                };
-                if storage::when_free(|| storage::rename_no_replace(part, &candidate))
-                    .map_err(io)?
-                {
-                    return Ok(candidate);
-                }
-            }
-            Err(EngineError::FileExists {
+        ConflictPolicy::Rename => storage::when_free(|| storage::rename_numbered(part, final_path))
+            .map_err(io)?
+            .ok_or_else(|| EngineError::FileExists {
                 path: final_path.to_path_buf(),
-            })
-        }
+            }),
     }
 }
 fn parse_server_timestamp(s: &str) -> Option<std::time::SystemTime> {
@@ -215,11 +210,21 @@ pub(crate) async fn finalize(
     run_started: Instant,
 ) -> Result<Completed, EngineError> {
     job.set_state(DownloadState::Finalizing);
-    let saved = writer.finish(part_path).await?;
+    let stopping = job.clone();
+    let deleted = move || {
+        matches!(
+            stopping.stop_reason(),
+            Some(StopReason::Cancel { delete_file: true })
+        )
+    };
+    let saved = writer.finish(part_path, deleted).await?;
     let part_path = saved.as_deref().unwrap_or(part_path);
-    if saved.is_some() {
+    // Whoever deleted it by name took it from the job (a deleted download, too): the new one is
+    // the job's again, so that a cancel leaves nothing behind.
+    if saved.is_some() && !crate::parts::is_taken(part_path, job.id) {
         crate::parts::claim(part_path, job.id);
     }
+    check_cancelled(job, part_path)?;
     let size = std::fs::metadata(part_path)
         .map_err(|e| EngineError::from_io(&e, 0))?
         .len();
@@ -309,6 +314,7 @@ pub(crate) async fn finalize(
             return Err(e);
         }
     };
+    storage::sync_dir_of(&path);
     if decoded.is_some() {
         let _ = std::fs::remove_file(part_path);
     }
@@ -456,7 +462,7 @@ mod tests {
         let file = storage::create_part_file(part, Some(1024), true).unwrap();
         let table = Arc::new(SegmentTable::new(Some(1024), 1024, true));
         let budget = Arc::new(tokio::sync::Semaphore::new(1 << 20));
-        let writer = Writer::spawn(file, table, budget, 1 << 20, 64 << 10).unwrap();
+        let writer = Writer::spawn(file, table, budget, 1 << 20, 64 << 10, None).unwrap();
         let url = url::Url::parse("http://example.test/file").unwrap();
         let (job, _) = JobShared::new(url, crate::resume::ResumeKind::Http, 0);
         crate::parts::claim(part, job.id);
@@ -546,19 +552,49 @@ mod tests {
         }
     }
 
+    /// Deleting a download that is just being finished: its data isn't saved again, as it is
+    /// when another program deletes the part file.
+    #[tokio::test]
+    async fn a_download_deleted_while_it_is_finished_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("file.bin.prismpart");
+        let (job, writer) = job_and_writer(&part);
+        job.request_stop(StopReason::Cancel { delete_file: true });
+        crate::parts::remove_part_file(&part).unwrap();
+        let result = finalize(
+            &job,
+            &writer,
+            &part,
+            &dir.path().join("file.bin"),
+            Some(1024),
+            ConflictPolicy::Rename,
+            None,
+            false,
+            0,
+            Instant::now(),
+        )
+        .await;
+        assert_eq!(result.unwrap_err(), EngineError::Cancelled);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
     #[test]
     fn destination_policies() {
         let dir = tempfile::tempdir().unwrap();
+        let engine = crate::Engine::new(Default::default()).inner;
         let dest = |conflict| Destination {
             dir: dir.path().to_path_buf(),
             file_name: None,
+            untyped: false,
             conflict,
         };
         let p = prepare_destination(
+            &engine,
             &dest(ConflictPolicy::Rename),
             "a.bin",
             ".prismpart",
             Some(10),
+            None,
             None,
         )
         .unwrap();
@@ -566,9 +602,11 @@ mod tests {
         assert_eq!(p.file.metadata().unwrap().len(), 10);
         // The part file now claims the name.
         let p2 = prepare_destination(
+            &engine,
             &dest(ConflictPolicy::Rename),
             "a.bin",
             ".prismpart",
+            None,
             None,
             None,
         )
@@ -578,18 +616,22 @@ mod tests {
         std::fs::write(dir.path().join("b.bin"), b"x").unwrap();
         assert!(matches!(
             prepare_destination(
+                &engine,
                 &dest(ConflictPolicy::Fail),
                 "b.bin",
                 ".prismpart",
+                None,
                 None,
                 None
             ),
             Err(EngineError::FileExists { .. })
         ));
         let o = prepare_destination(
+            &engine,
             &dest(ConflictPolicy::Overwrite),
             "b.bin",
             ".prismpart",
+            None,
             None,
             None,
         )
@@ -601,9 +643,11 @@ mod tests {
         );
         // Rename at completion when the final name appeared meanwhile.
         let r = prepare_destination(
+            &engine,
             &dest(ConflictPolicy::Rename),
             "c.bin",
             ".prismpart",
+            None,
             None,
             None,
         )
@@ -617,7 +661,8 @@ mod tests {
         // Explicit file names are sanitized.
         let mut d = dest(ConflictPolicy::Rename);
         d.file_name = Some("x:y?.txt".into());
-        let s = prepare_destination(&d, "ignored", ".prismpart", None, None).unwrap();
+        let s =
+            prepare_destination(&engine, &d, "ignored", ".prismpart", None, None, None).unwrap();
         assert_eq!(s.final_path, dir.path().join("x_y_.txt"));
     }
 

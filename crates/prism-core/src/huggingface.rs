@@ -452,6 +452,12 @@ pub struct AddModel {
     /// `None`: the "Hugging Face" queue, started.
     #[serde(default)]
     pub mode: Option<StartMode>,
+    /// See [`NewItem::over_mobile`].
+    #[serde(skip)]
+    pub over_mobile: bool,
+    /// See [`NewItem::wifi_only`].
+    #[serde(skip)]
+    pub wifi_only: Option<bool>,
 }
 
 /// Why a repository couldn't be read, for the window to explain.
@@ -983,7 +989,7 @@ impl Core {
 
     /// Adds the chosen files: by default into the "Hugging Face" queue, which starts.
     pub fn hf_add(&self, d: AddModel) -> Result<usize> {
-        let _rt = crate::rt::enter();
+        let _rt = self.enter();
         let settings = self.settings();
         let server = endpoint(&settings.hugging_face);
         let mut files = d.files;
@@ -1004,6 +1010,8 @@ impl Core {
                 // The folder is the model's own: a file left from an earlier try is replaced
                 // (one with the right size was offered as already downloaded).
                 conflict: Some(ConflictAction::Overwrite),
+                over_mobile: d.over_mobile,
+                wifi_only: d.wifi_only,
                 ..Default::default()
             });
         }

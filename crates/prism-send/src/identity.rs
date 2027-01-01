@@ -60,11 +60,20 @@ impl Identity {
 
     /// The identity saved in `dir`, or a new one saved there.
     pub fn load_or_create(dir: &Path) -> Result<Self> {
+        use std::io::ErrorKind::{InvalidData, NotFound};
         let path = dir.join(FILE);
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            match Self::from_pem(&text) {
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match Self::from_pem(&text) {
                 Ok(id) => return Ok(id),
                 Err(e) => tracing::warn!("send identity unreadable, making a new one: {e:#}"),
+            },
+            Err(e) if matches!(e.kind(), NotFound | InvalidData) => {}
+            Err(e) => {
+                // It's there and may be readable the next time (another program holds it, or the
+                // phone wasn't unlocked yet). Replaced, it would make this device a stranger to
+                // everybody who trusts it.
+                tracing::warn!("send identity can't be read now, another one for this run: {e}");
+                return Self::generate();
             }
         }
         let id = Self::generate()?;
@@ -174,6 +183,16 @@ mod tests {
         std::fs::write(dir.path().join(FILE), "nonsense").unwrap();
         let a = Identity::load_or_create(dir.path()).unwrap();
         assert_eq!(fingerprint(&a.cert_der), a.fingerprint);
+    }
+
+    /// (A folder can't be read as a file, on any system.)
+    #[test]
+    fn an_identity_that_cannot_be_read_now_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(FILE)).unwrap();
+        let a = Identity::load_or_create(dir.path()).unwrap();
+        assert_eq!(fingerprint(&a.cert_der), a.fingerprint);
+        assert!(dir.path().join(FILE).is_dir());
     }
 
     #[test]

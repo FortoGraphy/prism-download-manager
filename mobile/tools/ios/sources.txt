@@ -1,0 +1,28 @@
+# What PrismTools and Python are built from: name, SHA-256, address, licence. Official places only;
+# build.sh refuses a file with another sum. The libraries at the end are the ones BeeWare builds
+# for CPython's own iOS releases (github.com/beeware/cpython-apple-source-deps); it publishes no
+# sums for libffi, so those were taken from the first download.
+ffmpeg-9.1.tar.xz  1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz  LGPL-2.1-or-later
+lame-3.100.tar.gz  ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz  LGPL-2.0-or-later
+dav1d-1.5.5.tar.xz  ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e  https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz  BSD-2-Clause
+libvpx-1.17.0.tar.gz  1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a  https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz  BSD-3-Clause
+opus-1.6.1.tar.gz  6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz  BSD-3-Clause
+libwebp-1.6.0.tar.gz  e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564  https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz  BSD-3-Clause
+quickjs-0.18.0.tar.gz  28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd  https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz  MIT
+Python-3.14.11.tar.xz  700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335  https://www.python.org/ftp/python/3.14.11/Python-3.14.11.tar.xz  PSF-2.0
+yt_dlp-2026.12.12-py3-none-any.whl  76b13e5485f34841bf10807be1103bb9d8e0551c0aef9aedbfd0e8eb69d9d974  https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl  Unlicense
+yt_dlp_ejs-0.9.0-py3-none-any.whl  26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b  https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-0.9.0-py3-none-any.whl  Unlicense AND MIT AND ISC
+certifi-2026.11.20-py3-none-any.whl  7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f  https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl  MPL-2.0
+requests-2.34.2-py3-none-any.whl  2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0  https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl  Apache-2.0
+urllib3-2.8.0-py3-none-any.whl  0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3  https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl  MIT
+idna-3.21-py3-none-any.whl  387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7  https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl  BSD-3-Clause
+charset_normalizer-3.5.3-py3-none-any.whl  96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132  https://files.pythonhosted.org/packages/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl  MIT
+websockets-17.4-py3-none-any.whl  c6bd2c9781915592b209160d0f017d4c7c82ad53075e6b0c24d2a89299e7f9e9  https://files.pythonhosted.org/packages/eb/27/9db924cb0dbf22eade78d98fbae77790f9bf6bc729e6ab29aef9d68e4156/websockets-17.4-py3-none-any.whl  BSD-3-Clause
+pycryptodomex-3.24.2.tar.gz  e4dbc29e2575365d15e272f769329106277649aea081e2119cf43d66950f8f8f  https://files.pythonhosted.org/packages/f3/c2/f5855412372e47d635599a97c00cfcf9fc40accac9436a11bf9ded19f859/pycryptodomex-3.24.2.tar.gz  BSD-2-Clause AND Unlicense
+brotli-1.2.1.tar.gz  02b2f7b5a83485efe448a44ddf7983def05c3bb1dcf917d4f7154070260e13de  https://files.pythonhosted.org/packages/cf/81/1546c983678a9b4e77cb4718eaedd1b2caf24a6cdbf1eb8775938d22aff7/brotli-1.2.1.tar.gz  MIT
+libffi-3.4.7-2-iphoneos.arm64.tar.gz  4b20898346fb5b0875f30596d98a62d418acc225ad0a518fdf440d8496ec6b71  https://github.com/beeware/cpython-apple-source-deps/releases/download/libFFI-3.4.7-2/libffi-3.4.7-2-iphoneos.arm64.tar.gz  MIT
+libffi-3.4.7-2-iphonesimulator.arm64.tar.gz  f53aa93753df9ba910c2895da017f3313bb0cf8bb88b7e6992bf3aacd3b4342d  https://github.com/beeware/cpython-apple-source-deps/releases/download/libFFI-3.4.7-2/libffi-3.4.7-2-iphonesimulator.arm64.tar.gz  MIT
+libffi-3.4.7-2-iphonesimulator.x86_64.tar.gz  77059c87664b8aeb7f83974c01690e6e31f2472aba3b464f6fa6c78f095f08bf  https://github.com/beeware/cpython-apple-source-deps/releases/download/libFFI-3.4.7-2/libffi-3.4.7-2-iphonesimulator.x86_64.tar.gz  MIT
+openssl-3.5.10-1-iphoneos.arm64.tar.gz  79635211e1ae8265d73fd1aa0dc2386bcb8d4779b1f67b742c33e7404f7067c3  https://github.com/beeware/cpython-apple-source-deps/releases/download/OpenSSL-3.5.10-1/openssl-3.5.10-1-iphoneos.arm64.tar.gz  Apache-2.0
+openssl-3.5.10-1-iphonesimulator.arm64.tar.gz  991f3729f0f6a7cbace8206a0eb5291021243b2ce555eb0e945f4de21b746f93  https://github.com/beeware/cpython-apple-source-deps/releases/download/OpenSSL-3.5.10-1/openssl-3.5.10-1-iphonesimulator.arm64.tar.gz  Apache-2.0
+openssl-3.5.10-1-iphonesimulator.x86_64.tar.gz  55c4ce7f8e9ad219fead5363da876dd1a944839599530c840c20e349f4130840  https://github.com/beeware/cpython-apple-source-deps/releases/download/OpenSSL-3.5.10-1/openssl-3.5.10-1-iphonesimulator.x86_64.tar.gz  Apache-2.0

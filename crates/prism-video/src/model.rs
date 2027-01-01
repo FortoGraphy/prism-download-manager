@@ -62,7 +62,13 @@ pub struct VideoOptions {
     /// `None` = Prism's usual order. See [`crate::choices::compute_choices_preferring`].
     #[serde(deserialize_with = "empty_as_none")]
     pub preferred_codec: Option<String>,
+    /// The app is on a phone. Its tools come with it (the paths above) and nothing that runs is
+    /// ever downloaded, its ffmpeg can't reach the network, and starting yt-dlp takes seconds.
+    pub phone: bool,
 }
+
+/// Whether this build is for a phone.
+pub const PHONE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
 impl Default for VideoOptions {
     fn default() -> Self {
@@ -81,6 +87,7 @@ impl Default for VideoOptions {
             delete_temp_inputs: true,
             extra_ytdlp_args: Vec::new(),
             preferred_codec: None,
+            phone: PHONE,
         }
     }
 }
@@ -332,6 +339,9 @@ pub struct Format {
     pub filesize_approx: Option<u64>,
     pub protocol: String,
     pub url: Option<String>,
+    /// The playlist or manifest the format came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_url: Option<String>,
     pub http_headers: BTreeMap<String, String>,
     /// `SDR`, `HDR10`, `HDR10+`, `HLG`, `DV` ...
     pub dynamic_range: Option<String>,
@@ -935,6 +945,7 @@ impl RawFormat {
             filesize_approx: to_u64(self.filesize_approx),
             protocol,
             url: self.url,
+            manifest_url: self.manifest_url,
             http_headers: self.http_headers,
             dynamic_range: self.dynamic_range,
             language: self.language,
@@ -1044,7 +1055,7 @@ impl RawInfo {
                 e.webpage_url = Some(address);
                 return true;
             }
-            e.url.is_some() || elsewhere
+            e.url.is_some() || elsewhere || !e.entries.is_empty()
         });
     }
 
@@ -1062,30 +1073,51 @@ impl RawInfo {
         }
     }
 
-    pub(crate) fn into_playlist(self) -> PlaylistInfo {
-        let entries = self
-            .entries
-            .iter()
-            .filter_map(|e| {
-                let url = e
-                    .url
+    /// The videos of a list. A channel answers with a list of its videos, one of its streams and one
+    /// of its shorts: what is in them counts, one after another.
+    fn list(&self, page: Option<&String>, out: &mut Vec<PlaylistEntry>) {
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.kind.as_deref() == Some("playlist") && !e.entries.is_empty() {
+                let own = e.webpage_url.as_ref().or(e.original_url.as_ref());
+                e.list(own.or(page), out);
+                continue;
+            }
+            // One that was read with the page: `url` is its file, and it often has no page of
+            // its own (a post with several videos).
+            let url = if e.formats.is_empty() {
+                e.url
                     .clone()
                     .or_else(|| e.webpage_url.clone())
-                    .or_else(|| e.original_url.clone())?;
-                Some(PlaylistEntry {
-                    id: e.id.clone(),
-                    url,
-                    title: e.title.clone(),
-                    duration: e.duration,
-                    thumbnail: e
-                        .thumbnails
-                        .last()
-                        .and_then(|t| t.url.clone())
-                        .or_else(|| e.thumbnail.clone()),
-                    uploader: e.uploader.clone().or_else(|| e.channel.clone()),
-                })
-            })
-            .collect();
+                    .or_else(|| e.original_url.clone())
+            } else {
+                let own = e.webpage_url.clone().filter(|u| Some(u) != page);
+                let place = e.playlist_index.map_or(i + 1, |n| n as usize);
+                own.or_else(|| Some(crate::post::address(page?, place)))
+                    .or_else(|| e.url.clone())
+            };
+            let Some(url) = url else { continue };
+            out.push(PlaylistEntry {
+                id: e.id.clone(),
+                url,
+                title: e.title.clone(),
+                duration: e.duration,
+                thumbnail: e
+                    .thumbnails
+                    .last()
+                    .and_then(|t| t.url.clone())
+                    .or_else(|| e.thumbnail.clone()),
+                uploader: e.uploader.clone().or_else(|| e.channel.clone()),
+            });
+        }
+    }
+
+    pub(crate) fn into_playlist(self) -> PlaylistInfo {
+        let page = self
+            .webpage_url
+            .clone()
+            .or_else(|| self.original_url.clone());
+        let mut entries = Vec::new();
+        self.list(page.as_ref(), &mut entries);
         PlaylistInfo {
             id: self.id,
             title: self.title,
@@ -1173,8 +1205,17 @@ impl RawInfo {
         let extractor_key = self.extractor_key.clone();
         let artist = self.artist.clone().or_else(|| joined(&self.artists));
         let creator = self.creator.clone().or_else(|| joined(&self.creators));
+        // yt-dlp numbers the videos it finds in an ordinary page itself, also the only one.
+        let page = self.webpage_url.as_deref().unwrap_or_default();
+        let alone = id.ends_with("-1")
+            && crate::post::split(page).1.is_none()
+            && (self.extractor.as_deref()).is_some_and(|e| e.eq_ignore_ascii_case("generic"));
+        let title = self.title.or(self.fulltitle).map(|t| {
+            let bare = t.strip_suffix(" (1)").filter(|b| alone && !b.is_empty());
+            bare.map(String::from).unwrap_or(t)
+        });
         let mut info = VideoInfo {
-            title: self.title.or(self.fulltitle).unwrap_or_else(|| id.clone()),
+            title: title.unwrap_or_else(|| id.clone()),
             id,
             uploader: self.uploader.clone().or_else(|| self.channel.clone()),
             channel: self.channel,

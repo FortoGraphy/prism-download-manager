@@ -1,0 +1,24 @@
+{
+  "{count} downloads": {
+    "one": "{count} download",
+    "other": "{count} downloads"
+  },
+  "Downloading {count} files": {
+    "one": "Downloading {count} file",
+    "other": "Downloading {count} files"
+  },
+  "{count} downloads removed": {
+    "one": "{count} download removed",
+    "other": "{count} downloads removed"
+  },
+  "{count} files couldn't be used": {
+    "one": "{count} file couldn't be used",
+    "other": "{count} files couldn't be used"
+  },
+  "Open Prism and they start.": "Open Prism and they will start.",
+  "Open Prism to go on": "Open Prism to continue",
+  "Put away": "Dismiss",
+  "They go on when Wi-Fi, a connection or the battery allows it.": "They will continue when Wi-Fi, the connection or the battery allows it.",
+  "This is taking too long. Try it again.": "This is taking too long. Try again.",
+  "You're offline. Connect and try it again.": "You're offline. Connect and try again."
+}

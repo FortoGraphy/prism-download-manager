@@ -1,0 +1,15 @@
+{
+  "Move": "移动",
+  "Save in Photos": "保存到“照片”",
+  "Folders": "文件夹",
+  "All files": "所有文件",
+  "Show all files ({count})": "显示所有文件（{count}）",
+  "Prism takes {size} · {free} free": "Prism 占用 {size} · 可用 {free}",
+  "Create GIF": "创建 GIF",
+  "Start of the part": "片段开始",
+  "End of the part": "片段结束",
+  "{from} – {to} · {length}": "{from} – {to} · {length}",
+  "A GIF is a minute at most": "GIF 最长一分钟",
+  "Making a GIF": "正在创建 GIF",
+  "From the first 10 seconds": "使用前 10 秒"
+}

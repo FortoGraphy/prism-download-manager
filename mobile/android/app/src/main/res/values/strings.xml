@@ -1,0 +1,7 @@
+<resources>
+    <!-- Only what the system shows. The texts of the app are in the JSON catalogs. -->
+    <string name="app_name" translatable="false">Prism</string>
+    <string name="shortcut_add">Add download</string>
+    <string name="shortcut_browser">Prism Browser</string>
+    <string name="special_use" translatable="false">Prism is a download manager: the user starts downloads of any size (torrents run for days) and they must go on with the screen off. The user sees them in the notification and stops them there.</string>
+</resources>

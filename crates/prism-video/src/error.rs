@@ -85,6 +85,22 @@ impl VideoError {
         })
     }
 
+    /// There is no connection: asking again in another way can't help.
+    pub(crate) fn is_offline(&self) -> bool {
+        matches!(self, VideoError::ToolFailed { tool: Tool::YtDlp, message, .. } if {
+            let m = message.to_ascii_lowercase();
+            [
+                "failed to resolve",
+                "getaddrinfo",
+                "network is unreachable",
+                "network is down",
+                "no route to host",
+            ]
+            .iter()
+            .any(|w| m.contains(w))
+        })
+    }
+
     /// This error came from the retry without browser cookies after `first` (a cookie read
     /// failure): keep both, so the message explains why the cookies were missing.
     pub fn after_cookie_read_failure(self, first: &VideoError) -> VideoError {

@@ -1,0 +1,15 @@
+{
+  "Add a subtitle file": "添加字幕文件",
+  "In the video": "视频内嵌",
+  "Large": "大",
+  "Medium": "中",
+  "Small": "小",
+  "The proxy from Settings can't be used here.": "“设置”中的代理无法在此使用。",
+  "The video stopped loading. Check the connection and try again.": "视频已停止加载。请检查网络连接后重试。",
+  "Turn the sound on": "打开声音",
+  "Up next": "接下来播放",
+  "You can leave it. The new file will be in Files.": "你可以离开此页面。新文件会出现在“文件”中。",
+  "iPhone and iPad can't play {format} files. Prism can convert it, or another app may open it.": "iPhone 和 iPad 无法播放 {format} 文件。Prism 可以转换它，或许其他应用也能打开它。",
+  "{time} of {total}": "{time} / {total}",
+  "The video couldn't be played.": "无法播放此视频。"
+}

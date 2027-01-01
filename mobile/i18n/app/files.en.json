@@ -1,0 +1,23 @@
+{
+  "Delete {count} files?": {
+    "one": "Delete {count} file?",
+    "other": "Delete {count} files?"
+  },
+  "{count} files deleted": {
+    "one": "{count} file deleted",
+    "other": "{count} files deleted"
+  },
+  "{count} selected": {
+    "one": "{count} selected",
+    "other": "{count} selected"
+  },
+  "A GIF is a minute at most": "A GIF can be a minute long at most",
+  "No file matches.": "No files match.",
+  "Pictures of videos and other things that come again when needed": "Video thumbnails and other things that load again when needed",
+  "Still too big, try {count}": "Still too big, attempt {count}",
+  "The file has {size}, it already fits.": "The file is {size}, so it already fits.",
+  "They go on from where they are.": "They continue from where they stopped.",
+  "Write a number of megabytes.": "Type the number of megabytes.",
+  "{done} of {count} files can be made this small; the rest stays as it is.": "{done} of {count} files can be made this small; the rest stay as they are.",
+  "{done} of {count} files moved. The rest stayed where it was.": "{done} of {count} files moved. The rest stayed where they were."
+}

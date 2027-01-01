@@ -13,11 +13,16 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Default)]
 pub(crate) struct Disc {
     socket: Option<Arc<UdpSocket>>,
+    /// Ends the listening on `socket`.
+    listening: CancellationToken,
+    /// Listening didn't work the last time (said in the log once).
+    deaf: bool,
     joined: Vec<Ipv4Addr>,
     answered: HashMap<IpAddr, Instant>,
     asked: HashMap<IpAddr, Instant>,
@@ -26,19 +31,25 @@ pub(crate) struct Disc {
 
 /// Our announcement goes out this often (and other devices answer it, so the list stays fresh).
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(20);
+/// Changes of the network are looked for this often, and the same on a phone that only listens.
+const CHECK_EVERY: Duration = Duration::from_secs(5);
+const CHECK_AT_REST: Duration = Duration::from_secs(30);
+/// A phone doesn't ask all addresses of the same network again before this: 253 connections.
+const SCAN_AGAIN: Duration = Duration::from_secs(5 * 60);
 
-pub(crate) async fn run(inner: Arc<Inner>, cancel: CancellationToken) {
-    start_listening(&inner, &cancel);
+pub(crate) async fn run(inner: Arc<Inner>, cancel: CancellationToken, reopen: Arc<Notify>) {
+    start_listening(&inner, &cancel, &reopen);
+    let looking = || inner.st.lock().looking;
     let first = async {
+        if !looking() {
+            return;
+        }
         for wait in [100u64, 400, 1500] {
             tokio::time::sleep(Duration::from_millis(wait)).await;
             announce_now(&inner).await;
         }
-        // Nobody answered: some networks block announcements, so ask every address.
         tokio::time::sleep(Duration::from_millis(2500)).await;
-        if inner.st.lock().devices.is_empty() {
-            scan(&inner).await;
-        }
+        scan_if_alone(&inner).await;
     };
     tokio::select! {
         _ = cancel.cancelled() => {}
@@ -46,16 +57,48 @@ pub(crate) async fn run(inner: Arc<Inner>, cancel: CancellationToken) {
     }
     let mut announce =
         tokio::time::interval_at(tokio::time::Instant::now() + ANNOUNCE_EVERY, ANNOUNCE_EVERY);
-    let mut check = tokio::time::interval(Duration::from_secs(5));
+    // After a long sleep of the computer one is enough.
+    announce.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut next_check = tokio::time::Instant::now();
+    let mut looked = looking();
     loop {
         tokio::select! {
             _ = cancel.cancelled() => break,
-            _ = announce.tick() => announce_now(&inner).await,
-            _ = check.tick() => {
+            _ = announce.tick(), if looked => announce_now(&inner).await,
+            _ = inner.look.notified() => {
+                next_check = tokio::time::Instant::now();
+                if looking() && !looked {
+                    announce_now(&inner).await;
+                    scan_later(&inner);
+                }
+                looked = looking();
+            }
+            _ = tokio::time::sleep_until(next_check) => {
+                let every = if looked { CHECK_EVERY } else { CHECK_AT_REST };
+                next_check = tokio::time::Instant::now() + every;
                 inner.forget_stale_devices();
                 if refresh_interfaces(&inner) {
-                    start_listening(&inner, &cancel);
+                    start_listening(&inner, &cancel, &reopen);
+                    if looked {
+                        announce_now(&inner).await;
+                    }
+                } else if inner.st.lock().disc.socket.is_none() {
+                    start_listening(&inner, &cancel, &reopen);
+                }
+            }
+            _ = reopen.notified() => {
+                {
+                    let mut st = inner.st.lock();
+                    st.disc.listening.cancel();
+                    st.disc.socket = None;
+                    st.disc.joined.clear();
+                }
+                refresh_interfaces(&inner);
+                inner.forget_stale_devices();
+                start_listening(&inner, &cancel, &reopen);
+                if looked {
                     announce_now(&inner).await;
+                    scan_later(&inner);
                 }
             }
         }
@@ -63,8 +106,56 @@ pub(crate) async fn run(inner: Arc<Inner>, cancel: CancellationToken) {
     inner.st.lock().disc = Disc::default();
 }
 
+/// Gives the others a moment to answer an announcement first.
+fn scan_later(inner: &Arc<Inner>) {
+    let inner = inner.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        scan_if_alone(&inner).await;
+    });
+}
+
+/// Nobody answered: some networks block announcements, so ask every address.
+async fn scan_if_alone(inner: &Arc<Inner>) {
+    let whom = whom_to_ask(&inner.st.lock());
+    match whom {
+        Whom::Nobody => {}
+        Whom::Everybody => scan(inner).await,
+        Whom::These(whom) => ask(inner, whom).await,
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Whom {
+    Nobody,
+    Everybody,
+    /// The ones that answered the last time.
+    These(Vec<Ipv4Addr>),
+}
+
+fn whom_to_ask(st: &crate::service::State) -> Whom {
+    if !st.devices.is_empty() || !st.looking {
+        return Whom::Nobody;
+    }
+    let again =
+        |s: &&Scanned| st.cfg.calm && s.at.elapsed() < SCAN_AGAIN && s.on == st.status.interfaces;
+    match st.scanned.as_ref().filter(again) {
+        None => Whom::Everybody,
+        Some(s) if s.found.is_empty() => Whom::Nobody,
+        Some(s) => Whom::These(s.found.clone()),
+    }
+}
+
+/// The last time all addresses were asked.
+pub(crate) struct Scanned {
+    at: Instant,
+    on: Vec<Interface>,
+    /// Who answered.
+    found: Vec<Ipv4Addr>,
+}
+
 /// Joins the announcement group on every network (again, for networks that came up later).
-fn start_listening(inner: &Arc<Inner>, cancel: &CancellationToken) {
+fn start_listening(inner: &Arc<Inner>, cancel: &CancellationToken, reopen: &Arc<Notify>) {
     let (ifaces, socket, joined) = {
         let st = inner.st.lock();
         (
@@ -81,12 +172,20 @@ fn start_listening(inner: &Arc<Inner>, cancel: &CancellationToken) {
         None => match listener() {
             Ok(s) => {
                 let s = Arc::new(s);
-                inner.st.lock().disc.socket = Some(s.clone());
-                tokio::spawn(receive(inner.clone(), s.clone(), cancel.clone()));
+                let listening = cancel.child_token();
+                {
+                    let mut st = inner.st.lock();
+                    st.disc.socket = Some(s.clone());
+                    st.disc.listening = listening.clone();
+                    st.disc.deaf = false;
+                }
+                tokio::spawn(receive(inner.clone(), s.clone(), listening, reopen.clone()));
                 s
             }
             Err(e) => {
-                tracing::warn!("Prism Send: can't listen for announcements: {e}");
+                if !std::mem::replace(&mut inner.st.lock().disc.deaf, true) {
+                    tracing::warn!("Prism Send: can't listen for announcements: {e}");
+                }
                 return;
             }
         },
@@ -125,20 +224,34 @@ fn listener() -> std::io::Result<UdpSocket> {
     UdpSocket::from_std(s.into())
 }
 
-async fn receive(inner: Arc<Inner>, socket: Arc<UdpSocket>, cancel: CancellationToken) {
+async fn receive(
+    inner: Arc<Inner>,
+    socket: Arc<UdpSocket>,
+    cancel: CancellationToken,
+    reopen: Arc<Notify>,
+) {
     let mut buf = vec![0u8; 64 * 1024];
+    let mut failures = 0;
     loop {
         let (n, from) = tokio::select! {
             _ = cancel.cancelled() => return,
             r = socket.recv_from(&mut buf) => match r {
                 Ok(v) => v,
-                Err(_) => {
+                Err(e) => {
                     // Windows reports an unreachable port of an earlier send here; carry on.
+                    // Again and again it means a dead socket: another one takes over.
+                    failures += 1;
+                    if failures >= crate::server::DEAD_AFTER {
+                        tracing::warn!("Prism Send: listening for announcements again: {e}");
+                        reopen.notify_one();
+                        return;
+                    }
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 }
             },
         };
+        failures = 0;
         let Ok(info) = serde_json::from_slice::<DeviceInfo>(&buf[..n]) else {
             continue;
         };
@@ -164,6 +277,10 @@ async fn receive(inner: Arc<Inner>, socket: Arc<UdpSocket>, cancel: Cancellation
         } else {
             // Our answer also shows who it is.
             inner.upsert_device(d);
+            // The address may be invented, and so may be thousands of them.
+            let Ok(place) = inner.asking.clone().try_acquire_owned() else {
+                continue;
+            };
             let fresh = {
                 let mut st = inner.st.lock();
                 let now = Instant::now();
@@ -181,7 +298,11 @@ async fn receive(inner: Arc<Inner>, socket: Arc<UdpSocket>, cancel: Cancellation
                 !recent
             };
             if fresh {
-                tokio::spawn(answer(inner.clone(), ip, port, https));
+                let inner = inner.clone();
+                tokio::spawn(async move {
+                    answer(inner, ip, port, https).await;
+                    drop(place);
+                });
             }
         }
     }
@@ -208,6 +329,9 @@ pub(crate) fn ask_for_proof(inner: &Arc<Inner>, d: &Device) {
     let (Ok(ip), Some((http, _))) = (d.ip.parse::<IpAddr>(), inner.running()) else {
         return;
     };
+    let Ok(place) = inner.asking.clone().try_acquire_owned() else {
+        return;
+    };
     {
         let mut st = inner.st.lock();
         let now = Instant::now();
@@ -227,11 +351,16 @@ pub(crate) fn ask_for_proof(inner: &Arc<Inner>, d: &Device) {
         {
             inner.upsert_device(device_from(&info, ip, port, true, fp, false));
         }
+        drop(place);
     });
 }
 
 /// Tells the network we're here; devices that hear it introduce themselves.
 pub(crate) async fn announce_now(inner: &Arc<Inner>) {
+    #[cfg(test)]
+    inner
+        .announced
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     send_announcement(inner, true);
 }
 
@@ -323,7 +452,25 @@ fn scan_targets(ifaces: &[Interface]) -> Vec<Ipv4Addr> {
 
 /// Asks every address of the own network (for networks that block announcements).
 pub(crate) async fn scan(inner: &Arc<Inner>) {
-    let (ifaces, http) = {
+    let ifaces = {
+        let mut st = inner.st.lock();
+        if st.run.is_none() || st.disc.scanning || st.cfg.loopback {
+            return;
+        }
+        let ifaces = st.status.interfaces.clone();
+        st.scanned = Some(Scanned {
+            at: Instant::now(),
+            on: ifaces.clone(),
+            found: Vec::new(),
+        });
+        ifaces
+    };
+    ask(inner, scan_targets(&ifaces)).await;
+}
+
+/// Asks these addresses whether somebody is there.
+async fn ask(inner: &Arc<Inner>, targets: Vec<Ipv4Addr>) {
+    let http = {
         let mut st = inner.st.lock();
         let Some(run) = st.run.as_ref() else { return };
         let http = run.client.clone();
@@ -332,11 +479,10 @@ pub(crate) async fn scan(inner: &Arc<Inner>) {
         }
         st.disc.scanning = true;
         st.status.scanning = true;
-        (st.status.interfaces.clone(), http)
+        http
     };
     inner.emit_status();
     let our = inner.our_info(None);
-    let targets = scan_targets(&ifaces);
     let mut found = futures_util::stream::iter(targets)
         .map(|ip| {
             let (http, our) = (http.clone(), our.clone());
@@ -354,6 +500,11 @@ pub(crate) async fn scan(inner: &Arc<Inner>) {
         }
         if let Some((info, fp)) = r {
             let port = info.port.unwrap_or(DEFAULT_PORT);
+            if let Some(s) = &mut inner.st.lock().scanned
+                && !s.found.contains(&ip)
+            {
+                s.found.push(ip);
+            }
             inner.upsert_device(device_from(&info, IpAddr::V4(ip), port, true, fp, false));
         }
     }
@@ -388,5 +539,80 @@ mod tests {
         let t = scan_targets(&ifaces);
         assert_eq!(t.len(), 253);
         assert!(t.iter().all(|ip| ip.octets()[..3] == [192, 168, 1]));
+    }
+
+    /// A phone asks all addresses of a network once in a while; meanwhile only those that were
+    /// there. The PC does it after every start.
+    #[test]
+    fn the_same_network_is_not_gone_through_after_every_start() {
+        let svc = crate::service::SendService::new();
+        let mut st = svc.inner.st.lock();
+        assert_eq!(whom_to_ask(&st), Whom::Everybody);
+        let on = |ip| Interface {
+            name: "Wi-Fi".into(),
+            ip,
+            prefix: 24,
+            kind: LinkKind::Wifi,
+        };
+        let home = vec![on(Ipv4Addr::new(192, 168, 1, 10))];
+        st.status.interfaces = home.clone();
+        let scanned = |ago, found: &[Ipv4Addr]| {
+            Some(Scanned {
+                at: Instant::now() - ago,
+                on: home.clone(),
+                found: found.to_vec(),
+            })
+        };
+        let soon = Duration::from_secs(60);
+        st.scanned = scanned(soon, &[]);
+        assert_eq!(whom_to_ask(&st), Whom::Everybody, "a PC");
+        st.cfg.calm = true;
+        assert_eq!(whom_to_ask(&st), Whom::Nobody);
+        let friend = Ipv4Addr::new(192, 168, 1, 77);
+        st.scanned = scanned(soon, &[friend]);
+        assert_eq!(whom_to_ask(&st), Whom::These(vec![friend]));
+        st.scanned = scanned(SCAN_AGAIN, &[friend]);
+        assert_eq!(whom_to_ask(&st), Whom::Everybody, "that was long ago");
+        st.scanned = scanned(soon, &[friend]);
+        st.status.interfaces = vec![on(Ipv4Addr::new(10, 0, 0, 3))];
+        assert_eq!(whom_to_ask(&st), Whom::Everybody, "another network");
+        st.looking = false;
+        assert_eq!(whom_to_ask(&st), Whom::Nobody, "nobody looks for anyone");
+    }
+
+    /// Without its screen open the phone only listens; opened, it says at once that it is here.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn who_does_not_look_announces_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = crate::service::SendService::new();
+        svc.set_looking(false);
+        svc.start(crate::service::SendConfig {
+            port: 0,
+            loopback: true,
+            calm: true,
+            data_dir: dir.path().join("data"),
+            folder: dir.path().join("here"),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let cancel = CancellationToken::new();
+        tokio::spawn(run(svc.inner.clone(), cancel.clone(), Default::default()));
+        let announced = || {
+            let n = &svc.inner.announced;
+            n.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let wait = |ms| tokio::time::sleep(Duration::from_millis(ms));
+        wait(2500).await;
+        assert_eq!(announced(), 0);
+        svc.set_looking(true);
+        wait(500).await;
+        assert_eq!(announced(), 1);
+        svc.set_looking(true);
+        svc.set_looking(false);
+        wait(500).await;
+        assert_eq!(announced(), 1);
+        cancel.cancel();
+        svc.stop().await;
     }
 }

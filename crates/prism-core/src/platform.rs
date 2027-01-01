@@ -297,6 +297,22 @@ mod imp {
     }
 }
 
+/// Phones: the system decides about power, and the app about running in the background.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod imp {
+    use super::*;
+
+    pub fn power(_action: PowerAction) -> PResult<()> {
+        Err(PlatformError::Unsupported)
+    }
+
+    pub fn set_keep_awake(_on: bool) {}
+
+    pub fn schedule_wake(_unix_secs: i64) -> PResult<()> {
+        Err(PlatformError::Unsupported)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

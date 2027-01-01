@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A download manager opens addresses the user gives it, also http:// ones (servers at home). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors><certificates src="system"/><certificates src="user"/></trust-anchors>
+    </base-config>
+</network-security-config>

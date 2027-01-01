@@ -51,7 +51,7 @@ pub async fn fetch_small_file(
     let resp = fetch_small(cfg, req, max).await?;
     if !(200..300).contains(&resp.status) {
         return Err(match resp.status {
-            401 | 407 => EngineError::AuthRequired,
+            401 => EngineError::AuthRequired,
             s => EngineError::Http { status: s },
         });
     }

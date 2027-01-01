@@ -4,12 +4,14 @@
 
 use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::ipc::IpcHandler;
-use prism_core::manager::{CaptureDecision, Core, CoreOptions, NewItem, StartMode, VideoDecision};
+use prism_core::manager::{
+    CaptureDecision, Core, CoreOptions, ItemPatch, NewItem, StartMode, VideoDecision,
+};
 use prism_core::model::{DownloadItem, ItemKind, PostAction, Queue, Status};
 use prism_core::settings::ConflictAction;
 use prism_testserver::{HlsFixture, ServerConfig, TestServer, expected_sha256, sha256_hex};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 async fn core_in(dir: &Path) -> Core {
@@ -64,6 +66,86 @@ async fn wait_completed(rx: &mut broadcast::Receiver<CoreEvent>, id: &str) -> Pa
         _ => None,
     })
     .await
+}
+
+/// The address of a file on a server whose certificate nobody trusts.
+async fn untrusted_url() -> String {
+    use tokio_rustls::rustls::{ServerConfig, crypto::aws_lc_rs, pki_types::PrivatePkcs8KeyDer};
+    let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_string()]).unwrap();
+    let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
+    let provider = std::sync::Arc::new(aws_lc_rs::default_provider());
+    let tls = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![made.cert.der().clone()], key.into())
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(tls));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("https://{}/a.bin", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let _ = acceptor.accept(socket).await;
+        }
+    });
+    url
+}
+
+/// It used to be tried again for minutes, and the others waited for its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_site_with_a_bad_certificate_does_not_keep_its_place() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"downloads": {"maxSimultaneous": 1}}))
+        .unwrap();
+    let mut rx = core.subscribe();
+    let begun = std::time::Instant::now();
+    let items = [
+        untrusted_url().await,
+        server.url("/file/next.bin?size=100000&seed=63"),
+    ]
+    .map(|url| NewItem {
+        url,
+        ..Default::default()
+    });
+    let ids: Vec<String> = core
+        .add_items(items.into(), StartMode::Now)
+        .unwrap()
+        .into_iter()
+        .map(|i| i.id)
+        .collect();
+    assert_eq!(core.item(&ids[1]).unwrap().status, Status::Queued);
+    let path = wait_completed(&mut rx, &ids[1]).await;
+    assert!(begun.elapsed() < Duration::from_secs(20));
+    assert_eq!(sha256_file(&path), expected_sha256(63, 100_000));
+    let bad = core.item(&ids[0]).unwrap();
+    assert_eq!(bad.status, Status::Failed);
+    let error = bad.error.unwrap();
+    assert!(error.contains("invalid peer certificate"), "{error}");
+    core.shutdown().await;
+}
+
+/// The downloads that stop when the app ends free their places, and the next ones used to begin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_starts_while_the_app_ends() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"downloads": {"maxSimultaneous": 1}}))
+        .unwrap();
+    let items = [1, 2].map(|n| NewItem {
+        url: server.url(&format!("/file/{n}.bin?size=8000000&throttle=200000")),
+        ..Default::default()
+    });
+    let items = core.add_items(items.into(), StartMode::Now).unwrap();
+    wait_downloaded(&core, &items[0].id, 50_000).await;
+    core.shutdown().await;
+    server.reset_stats();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(server.stats().total_requests(), 0);
+    let status = |n: usize| core.item(&items[n].id).unwrap().status;
+    assert_eq!((status(0), status(1)), (Status::Paused, Status::Queued));
 }
 
 /// Wait until a running download has received at least `bytes` (a fixed sleep is too short
@@ -166,6 +248,62 @@ async fn capture_dialog_flow_uses_probed_name() {
     assert_eq!(path.file_name().unwrap(), "report final.pdf");
     assert_eq!(sha256_file(&path), expected_sha256(3, 300_000));
     assert_eq!(core.item(&item.id).unwrap().description, "Q3");
+}
+
+/// A link confirmed while its server can't be reached: the name read from the address was only a
+/// guess, so the server's comes with the file, which goes where it belongs. What the user has
+/// written or chosen stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_confirmed_without_an_answer_takes_the_servers_name() {
+    let port = {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        free.local_addr().unwrap().port()
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let folders = serde_json::json!({"downloads": {"useCategoryFolders": true}});
+    core.update_settings(&folders).unwrap();
+    let root = core.settings().downloads.default_dir;
+    let mut rx = core.subscribe();
+    let mut ids = Vec::new();
+    for seed in 1..=3 {
+        let cd = "attachment%3B%20filename%3D%22report.pdf%22";
+        let url = format!("http://127.0.0.1:{port}/file/get{seed}?size=20000&seed={seed}&cd={cd}");
+        let new = NewItem {
+            url,
+            ..Default::default()
+        };
+        let info = core.capture(new, CaptureSource::Manual);
+        wait_event(&mut rx, 60, |ev| match ev {
+            CoreEvent::CaptureUpdated(c) if c.id == info.id => c.probe_error.clone(),
+            _ => None,
+        })
+        .await;
+        let answer = CaptureDecision {
+            id: info.id,
+            file_name: (seed == 2).then(|| "mine.bin".into()),
+            save_dir: (seed == 3).then(|| root.join("here")),
+            mode: StartMode::Later,
+            ..Default::default()
+        };
+        ids.push(core.confirm_capture(answer).unwrap().id);
+    }
+    let config = ServerConfig {
+        port,
+        ..Default::default()
+    };
+    let _server = TestServer::start(config).await.unwrap();
+    let paths = [
+        root.join("Documents").join("report.pdf"),
+        root.join("mine.bin"),
+        root.join("here").join("report.pdf"),
+    ];
+    for ((id, path), seed) in ids.iter().zip(paths).zip(1..) {
+        core.start_items(std::slice::from_ref(id));
+        wait_completed(&mut rx, id).await;
+        assert_eq!(core.item(id).unwrap().path(), path);
+        assert_eq!(sha256_file(&path), expected_sha256(seed, 20_000));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -319,6 +457,351 @@ async fn downloads_move_to_another_folder_together() {
     assert_eq!(moved.save_dir, to);
     assert!(moved.path().exists());
     assert_eq!(core.item(&later[0].id).unwrap().save_dir, to);
+}
+
+/// Renamed before it starts, it keeps that name whatever the server calls the file; one that nobody
+/// renamed still takes the server's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_given_before_the_start_stays() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let dir = tmp.path().join("in");
+    let mut ids = Vec::new();
+    for seed in [1, 2] {
+        let cd = "attachment%3B%20filename%3D%22server.bin%22";
+        let new = NewItem {
+            url: server.url(&format!("/file/x{seed}?size=20000&seed={seed}&cd={cd}")),
+            save_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let id = core.add_items(vec![new], StartMode::Later).unwrap()[0]
+            .id
+            .clone();
+        ids.push(id);
+    }
+    let patch = |name: String, note: &str| prism_core::manager::ItemPatch {
+        file_name: Some(name),
+        description: Some(note.into()),
+        ..Default::default()
+    };
+    core.update_item(&ids[0], patch("Weekend trip.bin".into(), ""))
+        .unwrap();
+    // Saved without a change of the name, as with a note: that is no name of the user's.
+    let same = core.item(&ids[1]).unwrap().file_name;
+    core.update_item(&ids[1], patch(same, "a note")).unwrap();
+    for (id, seed, name) in [(&ids[0], 1, "Weekend trip.bin"), (&ids[1], 2, "server.bin")] {
+        core.start_items(std::slice::from_ref(id));
+        wait_completed(&mut rx, id).await;
+        let item = core.item(id).unwrap();
+        assert_eq!(item.file_name, name);
+        assert_eq!(sha256_file(&dir.join(name)), expected_sha256(seed, 20_000));
+    }
+}
+
+/// A name given while nobody knew the type of the file gets the extension the server says, once, and
+/// the file goes where it belongs. A name with an extension of its own is meant as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_given_too_early_gets_its_extension() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let size: u64 = 3 << 20;
+    let link = |seed: u64| {
+        let cd = "attachment%3B%20filename%3D%22server.pdf%22";
+        server.url(&format!(
+            "/file/get{seed}?size={size}&seed={seed}&cd={cd}&throttle=1048576"
+        ))
+    };
+    let renamed = |name: &str| prism_core::manager::ItemPatch {
+        file_name: Some(name.into()),
+        ..Default::default()
+    };
+    let folders = serde_json::json!({"downloads": {"useCategoryFolders": true}});
+    let (ids, root) = {
+        let core = core_in(tmp.path()).await;
+        core.update_settings(&folders).unwrap();
+        let add = |seed: u64, name: Option<&str>| {
+            let new = NewItem {
+                url: link(seed),
+                file_name: name.map(String::from),
+                untyped: name.is_some(),
+                ..Default::default()
+            };
+            core.add_items(vec![new], StartMode::Later).unwrap()[0]
+                .id
+                .clone()
+        };
+        let ids = [add(1, Some("Trip 2.5")), add(2, None), add(3, None)];
+        assert_eq!(core.item(&ids[0]).unwrap().file_name, "Trip 2.5");
+        for (id, name) in [(&ids[1], "Beach"), (&ids[2], "notes.bin")] {
+            core.update_item(id, renamed(name)).unwrap();
+            core.type_later(id);
+        }
+        // Stopped in the middle and after a restart it doesn't get it again.
+        core.start_items(&ids[..1]);
+        wait_downloaded(&core, &ids[0], 512 * 1024).await;
+        core.pause_items(&ids[..1]);
+        assert_eq!(wait_paused(&core, &ids[0]).await.file_name, "Trip 2.5.pdf");
+        let root = core.settings().downloads.default_dir;
+        core.shutdown().await;
+        (ids, root)
+    };
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&folders).unwrap();
+    let mut rx = core.subscribe();
+    let documents = root.join("Documents");
+    let paths = [
+        documents.join("Trip 2.5.pdf"),
+        documents.join("Beach.pdf"),
+        root.join("Programs").join("notes.bin"),
+    ];
+    for ((id, path), seed) in ids.iter().zip(paths).zip(1..) {
+        core.start_items(std::slice::from_ref(id));
+        wait_completed(&mut rx, id).await;
+        assert_eq!(core.item(id).unwrap().path(), path);
+        assert_eq!(sha256_file(&path), expected_sha256(seed, size));
+    }
+}
+
+/// A link that doesn't tell what it is: the file goes where its real name belongs, unless the user
+/// has said where. Another file of that name there stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_named_by_the_server_is_sorted() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let folders = |on: bool| serde_json::json!({"downloads": {"useCategoryFolders": on}});
+    core.update_settings(&folders(true)).unwrap();
+    let root = core.settings().downloads.default_dir;
+    let mut rx = core.subscribe();
+    let link = |seed: u32, name: &str| {
+        let cd = format!("attachment%3B%20filename%3D%22{name}%22");
+        server.url(&format!("/file/get{seed}?size=20000&seed={seed}&cd={cd}"))
+    };
+    let add = |new: NewItem| {
+        core.add_items(vec![new], StartMode::Later).unwrap()[0]
+            .id
+            .clone()
+    };
+    let plain = |url: String| NewItem {
+        url,
+        ..Default::default()
+    };
+    let documents = root.join("Documents");
+    std::fs::create_dir_all(&documents).unwrap();
+    std::fs::write(documents.join("report.pdf"), "mine").unwrap();
+
+    let sorted = add(plain(link(1, "report.pdf")));
+    assert_eq!(core.item(&sorted).unwrap().category, "other");
+    let unknown = add(plain(link(2, "thing.xyz")));
+    let folder = add(NewItem {
+        save_dir: Some(root.clone()),
+        ..plain(link(3, "a.pdf"))
+    });
+    let category = add(NewItem {
+        category: Some("other".into()),
+        ..plain(link(4, "b.pdf"))
+    });
+    // Chosen after it was added, though it is the folder it was in.
+    let later = add(plain(link(5, "c.pdf")));
+    let patch = prism_core::manager::ItemPatch {
+        save_dir: Some(root.clone()),
+        ..Default::default()
+    };
+    core.update_item(&later, patch).unwrap();
+    for (id, seed, path, kind) in [
+        (&sorted, 1, documents.join("report (1).pdf"), "documents"),
+        (&unknown, 2, root.join("thing.xyz"), "other"),
+        (&folder, 3, root.join("a.pdf"), "other"),
+        (&category, 4, root.join("b.pdf"), "other"),
+        (&later, 5, root.join("c.pdf"), "other"),
+    ] {
+        core.start_items(std::slice::from_ref(id));
+        wait_completed(&mut rx, id).await;
+        let item = core.item(id).unwrap();
+        assert_eq!((item.path(), item.category.as_str()), (path, kind));
+        assert_eq!(sha256_file(&item.path()), expected_sha256(seed, 20_000));
+    }
+    assert_eq!(
+        std::fs::read_to_string(documents.join("report.pdf")).unwrap(),
+        "mine"
+    );
+    assert!(!root.join("report.pdf").exists());
+
+    // The same from a list of links.
+    let url = link(7, "e.pdf");
+    let entry = prism_core::events::BatchEntry {
+        url: url.clone(),
+        ..Default::default()
+    };
+    let batch = core.open_batch(String::new(), None, vec![entry]);
+    let listed = core
+        .confirm_batch(prism_core::manager::BatchDecision {
+            id: batch.id,
+            urls: vec![url],
+            mode: StartMode::Now,
+            ..Default::default()
+        })
+        .unwrap()[0]
+        .id
+        .clone();
+    wait_completed(&mut rx, &listed).await;
+    assert_eq!(core.item(&listed).unwrap().path(), documents.join("e.pdf"));
+
+    // Without folders for the categories only the category is right.
+    core.update_settings(&folders(false)).unwrap();
+    let id = add(plain(link(6, "d.pdf")));
+    core.start_items(std::slice::from_ref(&id));
+    wait_completed(&mut rx, &id).await;
+    let item = core.item(&id).unwrap();
+    assert_eq!(
+        (item.path(), item.category.as_str()),
+        (root.join("d.pdf"), "documents")
+    );
+}
+
+/// Renamed in the middle of the download: it goes on where it stopped and ends under the new name.
+/// A name another file has by then gets a number, and that file stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_given_in_the_middle_stays() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("in");
+    let size: u64 = 6 << 20;
+    let url = |seed: u64| {
+        let cd = "attachment%3B%20filename%3D%22server.bin%22";
+        server.url(&format!(
+            "/file/x{seed}?size={size}&seed={seed}&cd={cd}&throttle=524288"
+        ))
+    };
+    let mut had = Vec::new();
+    {
+        let core = core_in(tmp.path()).await;
+        for (seed, name) in [(1, "Weekend trip.bin"), (2, "Taken.bin")] {
+            let new = NewItem {
+                url: url(seed),
+                save_dir: Some(dir.clone()),
+                ..Default::default()
+            };
+            let id = core.add_items(vec![new], StartMode::Now).unwrap()[0]
+                .id
+                .clone();
+            wait_downloaded(&core, &id, 512 * 1024).await;
+            core.pause_items(std::slice::from_ref(&id));
+            let before = wait_paused(&core, &id).await.downloaded;
+            assert!(before > 0 && before < size, "downloaded {before}");
+            let patch = prism_core::manager::ItemPatch {
+                file_name: Some(name.into()),
+                ..Default::default()
+            };
+            core.update_item(&id, patch).unwrap();
+            had.push((id, seed, before));
+        }
+        core.shutdown().await;
+    }
+    std::fs::write(dir.join("Taken.bin"), "mine").unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    for ((id, seed, before), name) in had.iter().zip(["Weekend trip.bin", "Taken (1).bin"]) {
+        server.reset_stats();
+        core.start_items(std::slice::from_ref(id));
+        let path = wait_completed(&mut rx, id).await;
+        assert_eq!(path, dir.join(name));
+        assert_eq!(core.item(id).unwrap().file_name, name);
+        assert_eq!(sha256_file(&path), expected_sha256(*seed, size));
+        let sent: u64 = (server.stats().connections.iter())
+            .map(|c| c.bytes_sent)
+            .sum();
+        assert!(sent < size - before / 2, "sent {sent}, had {before}");
+    }
+    assert_eq!(std::fs::read(dir.join("Taken.bin")).unwrap(), b"mine");
+    let mut left: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["Taken (1).bin", "Taken.bin", "Weekend trip.bin"]);
+}
+
+/// Two files with one name in two folders: moving or renaming one never costs the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_moved_or_renamed_file_never_replaces_another() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let (dir_a, dir_b) = (tmp.path().join("a"), tmp.path().join("b"));
+    let mut rx = core.subscribe();
+    let mut ids = Vec::new();
+    for (seed, dir) in [(1, &dir_a), (2, &dir_b)] {
+        let new = NewItem {
+            url: server.url(&format!("/file/report.pdf?size=20000&seed={seed}")),
+            save_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let id = core.add_items(vec![new], StartMode::Now).unwrap()[0]
+            .id
+            .clone();
+        wait_completed(&mut rx, &id).await;
+        ids.push(id);
+    }
+    let (a, b) = (&ids[0], &ids[1]);
+    let of = |id: &str| core.item(id).unwrap().path();
+    let is = |path: &Path, seed| sha256_file(path) == expected_sha256(seed, 20_000);
+    let patch = |name: Option<&str>, dir: Option<&Path>| prism_core::manager::ItemPatch {
+        file_name: name.map(String::from),
+        save_dir: dir.map(Path::to_path_buf),
+        ..Default::default()
+    };
+
+    // Into the other's folder: it gets a number, also in the list.
+    assert_eq!(core.move_to_folder(&ids[..1], &dir_b), (1, 0));
+    assert_eq!(of(a), dir_b.join("report (1).pdf"));
+    assert!(is(&of(a), 1) && is(&of(b), 2));
+    assert!(!dir_a.join("report.pdf").exists());
+
+    // The other's name: refused, and nothing changes.
+    let e = core
+        .update_item(a, patch(Some("report.pdf"), None))
+        .unwrap_err();
+    assert_eq!(e.to_string(), "A file with this name is already here.");
+    assert_eq!(of(a), dir_b.join("report (1).pdf"));
+    // The same with a new folder and a new name, and with a folder of that name.
+    std::fs::create_dir_all(dir_a.join("folder.pdf")).unwrap();
+    let both = patch(Some("folder.pdf"), Some(&dir_a));
+    assert!(core.update_item(a, both).is_err());
+    assert!(is(&of(a), 1) && is(&of(b), 2));
+
+    // Only the letter case: the same file where that makes no difference, and only there.
+    core.update_item(a, patch(Some("REPORT (1).pdf"), None))
+        .unwrap();
+    assert_eq!(of(a), dir_b.join("REPORT (1).pdf"));
+    let mut names: Vec<_> = std::fs::read_dir(&dir_b)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["REPORT (1).pdf", "report.pdf"]);
+    let taken = dir_b.join("Report.pdf").exists();
+    let renamed = core.update_item(a, patch(Some("Report.pdf"), None));
+    assert_eq!(renamed.is_err(), taken);
+    // The folder it is in already, written another way.
+    let same = dir_b.join("..").join("b");
+    core.update_item(b, patch(None, Some(&same))).unwrap();
+    assert_eq!(core.item(b).unwrap().file_name, "report.pdf");
+    // Its file is gone: it can't be given the other's, and another place is only noted.
+    std::fs::remove_file(of(a)).unwrap();
+    let e = core
+        .update_item(a, patch(Some("report.pdf"), None))
+        .unwrap_err();
+    assert_eq!(e.to_string(), "A file with this name is already here.");
+    core.update_item(a, patch(Some("elsewhere.pdf"), Some(&dir_a)))
+        .unwrap();
+    assert_eq!(of(a), dir_a.join("elsewhere.pdf"));
+    // Deleting one with its file leaves the other's.
+    core.delete_items(&ids[..1], true, true).await.unwrap();
+    assert!(is(&of(b), 2));
+    core.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -994,6 +1477,12 @@ async fn batch_has_one_added_time_and_keeps_input_positions() {
         assert_eq!(item.position, items[0].position + i as i64);
         assert_eq!(item.file_name, format!("part{}.zip", 100 - i));
     }
+    assert!(
+        core.bootstrap_items()
+            .iter()
+            .map(|i| &i.id)
+            .eq(items.iter().map(|i| &i.id))
+    );
     let links = core.export_links();
     assert!(links.lines().eq(items.iter().map(|item| item.url.as_str())));
 }
@@ -1234,6 +1723,7 @@ async fn links_added_together_show_their_sizes() {
             save_dir: None,
             mode: StartMode::Later,
             names: Default::default(),
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(
@@ -1692,6 +2182,8 @@ async fn a_hugging_face_model_downloads_into_its_queue() {
     let mut rx = core.subscribe();
     let added = core
         .hf_add(AddModel {
+            over_mobile: false,
+            wifi_only: None,
             kind: RepoKind::Model,
             id: repo.id.clone(),
             sha: repo.sha.clone(),
@@ -1784,6 +2276,8 @@ async fn a_hugging_face_model_downloads_into_its_queue() {
         .clone();
     bad.sha256 = Some("0".repeat(64));
     core.hf_add(AddModel {
+        over_mobile: false,
+        wifi_only: None,
         kind: RepoKind::Model,
         id: repo.id.clone(),
         sha: repo.sha.clone(),
@@ -1801,6 +2295,44 @@ async fn a_hugging_face_model_downloads_into_its_queue() {
     })
     .await;
     core.shutdown().await;
+}
+
+/// Resumed at a server that doesn't answer (yet): the row still says how much is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resumed_download_that_waits_for_the_server_keeps_its_progress() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let items = core
+        .add_items(
+            vec![NewItem {
+                url: server.url("/file/iso.bin?size=25165824&seed=70&throttle=4M"),
+                ..Default::default()
+            }],
+            StartMode::Now,
+        )
+        .unwrap();
+    let id = &items[0].id;
+    let has = || core.item_details(id).unwrap().progress;
+    while has().is_none_or(|p| p.downloaded < 1 << 20) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    core.pause_items(std::slice::from_ref(id));
+    let paused = wait_paused(&core, id).await;
+    let patch = prism_core::manager::ItemPatch {
+        url: Some(format!("http://{}/iso.bin", silent.local_addr().unwrap())),
+        ..Default::default()
+    };
+    core.update_item(id, patch).unwrap();
+    core.start_items(std::slice::from_ref(id));
+    let _asked = silent.accept().await.unwrap();
+    // The row is written every half a second.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let now = core.item_details(id).unwrap();
+    assert_eq!(now.item.status, Status::Connecting);
+    assert_eq!(now.item.downloaded, paused.downloaded);
+    assert_eq!(now.progress.unwrap().downloaded, paused.downloaded);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2299,12 +2831,14 @@ async fn deleting_a_failed_row_leaves_its_twins_files_alone() {
     let twin = add(server.url(&format!("/file/same.iso?size={size}&seed=41&throttle=1M")));
     wait_downloaded(&core, &twin, 1 << 20).await;
     let part = tmp.path().join("dl").join("same.iso.prismpart");
-    assert!(part.exists());
+    // On a busy computer it may be finished before the next look.
+    let there = || part.exists() || part.with_extension("").exists();
+    assert!(there());
     // With its files, and without them (which still cleans up what's unfinished).
     core.delete_items(&failed[..1], true, true).await.unwrap();
-    assert!(part.exists());
+    assert!(there());
     core.delete_items(&failed[1..2], false, true).await.unwrap();
-    assert!(part.exists());
+    assert!(there());
     let path = wait_completed(&mut rx, &twin).await;
     assert_eq!(path, tmp.path().join("dl").join("same.iso"));
     // The finished file belongs to the row that downloaded it.
@@ -2476,6 +3010,217 @@ async fn downloading_again_while_it_runs_finishes() {
     assert_eq!(left, 1, "nothing unfinished stays behind");
 }
 
+/// "Download again" of a finished file took it away before the server was even asked: without the
+/// server, or on the way without Wi-Fi, nothing was left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloading_again_keeps_the_file_until_the_new_one_is_whole() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    core.update_settings(&serde_json::json!({"downloads": {"maxRetries": 0}}))
+        .unwrap();
+    let mut rx = core.subscribe();
+    let dl = tmp.path().join("dl");
+    let files = || std::fs::read_dir(&dl).unwrap().count();
+    let size = 600_000;
+    let link = |seed: u64, more: &str| {
+        server.url(&format!("/file/kept.iso?size={size}&seed={seed}{more}"))
+    };
+    let new = NewItem {
+        url: link(1, ""),
+        ..Default::default()
+    };
+    let id = core.add_items(vec![new], StartMode::Now).unwrap()[0]
+        .id
+        .clone();
+    let path = wait_completed(&mut rx, &id).await;
+    let (old, newer) = (expected_sha256(1, size), expected_sha256(2, size));
+    assert_eq!(sha256_file(&path), old);
+    let to = |url: String| ItemPatch {
+        url: Some(url),
+        ..Default::default()
+    };
+    let one = std::slice::from_ref(&id);
+    let failed = async || {
+        let until = Instant::now() + Duration::from_secs(30);
+        while core.item(&id).unwrap().status != Status::Failed {
+            assert!(Instant::now() < until, "{:?}", core.item(&id));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+
+    // Nobody answers, twice.
+    core.update_item(&id, to("http://127.0.0.1:9/kept.iso".into()))
+        .unwrap();
+    for _ in 0..2 {
+        core.redownload(&id).unwrap();
+        failed().await;
+        assert_eq!(sha256_file(&path), old);
+    }
+    // Stopped in the middle: the file is the old one, whole.
+    core.update_item(&id, to(link(2, "&throttle=200K")))
+        .unwrap();
+    core.redownload(&id).unwrap();
+    wait_downloaded(&core, &id, 64 << 10).await;
+    assert_eq!(sha256_file(&path), old);
+    core.pause_items(one);
+    let until = Instant::now() + Duration::from_secs(20);
+    while core.item(&id).unwrap().status != Status::Paused {
+        assert!(Instant::now() < until);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(sha256_file(&path), old);
+    // To its end: the new one, in the same place, and nothing beside it.
+    core.update_item(&id, to(link(2, ""))).unwrap();
+    let mut rx = core.subscribe();
+    core.redownload(&id).unwrap();
+    assert_eq!(wait_completed(&mut rx, &id).await, path);
+    assert_eq!(sha256_file(&path), newer);
+    assert_eq!(files(), 1);
+
+    // Under another name it isn't the same file any more: both stay.
+    core.update_item(&id, to("http://127.0.0.1:9/kept.iso".into()))
+        .unwrap();
+    core.redownload(&id).unwrap();
+    failed().await;
+    let named = ItemPatch {
+        file_name: Some("other.iso".into()),
+        ..to(link(1, ""))
+    };
+    core.update_item(&id, named).unwrap();
+    std::fs::write(dl.join("other.iso"), b"mine").unwrap();
+    let mut rx = core.subscribe();
+    core.start_items(one);
+    let second = wait_completed(&mut rx, &id).await;
+    assert_eq!(sha256_file(&second), old);
+    assert_eq!(sha256_file(&path), newer);
+    assert_eq!(std::fs::read(dl.join("other.iso")).unwrap(), b"mine");
+    assert_eq!(files(), 3);
+
+    // Taken back "with its files" the old one still stays: the new one never was.
+    core.update_item(&id, to("http://127.0.0.1:9/kept.iso".into()))
+        .unwrap();
+    core.redownload(&id).unwrap();
+    failed().await;
+    core.delete_items(one, true, true).await.unwrap();
+    assert_eq!(sha256_file(&second), old);
+    core.shutdown().await;
+}
+
+/// Settings › Downloads › "Verify checksums": on (the default) a wrong file is an error, off it
+/// is not looked at.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn checksums_are_verified_unless_turned_off() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    let add = |name: &str, checksum: String| {
+        let new = NewItem {
+            url: server.url(&format!("/file/{name}?size=50000&seed=8")),
+            checksum: Some(checksum),
+            ..Default::default()
+        };
+        core.add_items(vec![new], StartMode::Now).unwrap().remove(0)
+    };
+    let right = add("right.bin", expected_sha256(8, 50_000));
+    wait_completed(&mut rx, &right.id).await;
+    let wrong = add("wrong.bin", "ab".repeat(32));
+    let error = wait_event(&mut rx, 30, |ev| match ev {
+        CoreEvent::Failed(i) if i.id == wrong.id => i.error.clone(),
+        CoreEvent::Completed(i) if i.id == wrong.id => panic!("not verified"),
+        _ => None,
+    })
+    .await;
+    assert!(error.contains("checksum"), "{error}");
+
+    core.update_settings(&serde_json::json!({"downloads": {"verifyChecksums": false}}))
+        .unwrap();
+    let ignored = add("ignored.bin", "ab".repeat(32));
+    let path = wait_completed(&mut rx, &ignored.id).await;
+    assert_eq!(sha256_file(&path), expected_sha256(8, 50_000));
+    let kept = core.item(&ignored.id).unwrap().checksum;
+    assert_eq!(kept.as_deref(), Some("ab".repeat(32).as_str()));
+}
+
+/// "Unpack when finished" chosen for one download, against the setting.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_download_can_be_extracted_or_not_whatever_the_setting() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let zip = tmp.path().join("some.zip");
+    write_zip(&zip, None);
+    let data = std::fs::read(&zip).unwrap();
+    let mut rx = core.subscribe();
+    for (name, setting, choice, extracted) in [
+        ("a", false, None, false),
+        ("b", false, Some(true), true),
+        ("c", true, Some(false), false),
+        ("d", true, None, true),
+    ] {
+        core.update_settings(&serde_json::json!({"archives": {"autoExtract": setting}}))
+            .unwrap();
+        server.put_blob(&format!("{name}.zip"), data.clone(), "application/zip");
+        let new = NewItem {
+            url: server.url(&format!("/blob/{name}.zip")),
+            extract: choice,
+            ..Default::default()
+        };
+        let item = core.add_items(vec![new], StartMode::Now).unwrap().remove(0);
+        wait_completed(&mut rx, &item.id).await;
+        if extracted {
+            wait_archive(&core, &item.id).await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        let file = tmp.path().join("dl").join(name).join("inside/readme.txt");
+        assert_eq!(file.is_file(), extracted, "{name}");
+    }
+}
+
+/// With nothing to do the core sleeps; a download that starts then is followed at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn progress_shows_at_once_after_a_rest() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core_in(tmp.path()).await;
+    let mut rx = core.subscribe();
+    for n in 0..2 {
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        while rx.try_recv().is_ok() {}
+        let new = NewItem {
+            url: server.url(&format!("/file/{n}.bin?size=30000000&seed=1&throttle=256K")),
+            ..Default::default()
+        };
+        let item = core.add_items(vec![new], StartMode::Now).unwrap().remove(0);
+        let begun = std::time::Instant::now();
+        let mut seen = 0;
+        while seen < 4 {
+            wait_event(&mut rx, 5, |ev| match ev {
+                CoreEvent::Progress(p) if p.iter().any(|p| p.id == item.id) => Some(()),
+                _ => None,
+            })
+            .await;
+            seen += 1;
+        }
+        assert!(
+            begun.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            begun.elapsed()
+        );
+        // Saved while it runs, so a kill costs seconds.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while core.item(&item.id).unwrap().resume.is_none() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("no checkpoint");
+        core.delete_items(&[item.id], true, true).await.unwrap();
+    }
+}
+
 /// Whether the action for the end ran (here: exiting Prism) since the last call.
 fn exit_asked(rx: &mut broadcast::Receiver<CoreEvent>) -> bool {
     let mut asked = false;
@@ -2568,9 +3313,11 @@ async fn finished_downloads_leave_the_list_right_away_when_asked() {
     .expect("the downloads finish");
     let path = core.item(&items[0].id).unwrap().path();
     assert_eq!(core.remove_just_finished(|_| false).await, 0, "off");
+    assert!(!core.finished_leave(|_| false), "nothing to wait for");
     core.update_settings(&serde_json::json!({"general": {"removeFinishedAtOnce": true}}))
         .unwrap();
     assert_eq!(core.remove_just_finished(|_| false).await, 0, "too soon");
+    assert!(core.finished_leave(|_| false));
     tokio::time::sleep(Duration::from_secs(16)).await;
     let shown = items[1].id.clone();
     assert_eq!(
@@ -2579,6 +3326,10 @@ async fn finished_downloads_leave_the_list_right_away_when_asked() {
         "it can't see the windows"
     );
     assert_eq!(core.remove_just_finished(|id| id == shown).await, 1);
+    assert!(
+        !core.finished_leave(|id| id == shown),
+        "the other one is open"
+    );
     let left = core.bootstrap().items;
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].id, shown);

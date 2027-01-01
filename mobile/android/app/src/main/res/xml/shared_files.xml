@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app may give to other apps, file by file and only after a tap: finished files. Never its own data. -->
+<paths>
+    <cache-path name="report" path="share/"/>
+    <external-path name="storage" path="Download/"/>
+    <external-files-path name="own" path="Download/"/>
+</paths>

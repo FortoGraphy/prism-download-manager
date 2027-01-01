@@ -4,8 +4,9 @@
 //!
 //! Neither needs a new column: the download's state is kept next to its request, like the
 //! quality picked for a stream (`variant`). `openWhenFinished` holds the choice made in the
-//! Download File / Download Video window (none: the setting decides), `archive` what became of
-//! the extraction ([`ArchiveNote`]), which the list shows.
+//! Download File / Download Video window (none: the setting decides), `extractWhenFinished` the
+//! same for extracting, `archive` what became of the extraction ([`ArchiveNote`]), which the
+//! list shows.
 
 use super::*;
 use crate::archive::{self, ExtractError, Part};
@@ -15,6 +16,8 @@ use crate::settings;
 const NOTE_KEY: &str = "archive";
 /// Key of the request that holds the window's "Open when finished".
 const OPEN_KEY: &str = "openWhenFinished";
+/// Key of the request that holds whether this download's archive is extracted.
+const EXTRACT_KEY: &str = "extractWhenFinished";
 
 /// Extractions running at once; the rest wait their turn.
 static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -120,10 +123,25 @@ pub fn open_choice(item: &DownloadItem) -> Option<bool> {
 
 /// Keeps the window's "Open when finished" with a new download's request.
 pub(crate) fn set_open_choice(request: &mut Option<serde_json::Value>, choice: Option<bool>) {
+    set_choice(request, OPEN_KEY, choice);
+}
+
+/// Whether this download's archive is extracted when it finishes (`None`: as Settings ›
+/// Downloads › Archives says).
+pub fn extract_choice(item: &DownloadItem) -> Option<bool> {
+    item.request.as_ref()?.get(EXTRACT_KEY)?.as_bool()
+}
+
+/// Keeps the choice to extract with a new download's request.
+pub(crate) fn set_extract_choice(request: &mut Option<serde_json::Value>, choice: Option<bool>) {
+    set_choice(request, EXTRACT_KEY, choice);
+}
+
+fn set_choice(request: &mut Option<serde_json::Value>, key: &str, choice: Option<bool>) {
     let Some(choice) = choice else { return };
     let req = request.get_or_insert_with(|| serde_json::json!({}));
     if let Some(obj) = req.as_object_mut() {
-        obj.insert(OPEN_KEY.into(), serde_json::json!(choice));
+        obj.insert(key.into(), serde_json::json!(choice));
     }
 }
 
@@ -163,7 +181,8 @@ impl Core {
         let settings = self.settings();
         let open = opens_when_finished(item, &settings);
         let path = item.path();
-        if settings.archives.auto_extract && is_extractable(item) && path.is_file() {
+        let extract = extract_choice(item).unwrap_or(settings.archives.auto_extract);
+        if extract && is_extractable(item) && path.is_file() {
             let core = self.clone();
             let id = item.id.clone();
             tokio::spawn(async move {
@@ -218,6 +237,36 @@ impl Core {
                 ..Default::default()
             },
         })
+    }
+
+    /// "Extract" for an archive on disk that needn't be in the list. Its folder, or what stopped
+    /// it; `Err(None)`: it is being extracted already.
+    pub async fn extract_file(
+        &self,
+        path: PathBuf,
+        password: Option<String>,
+        remember: bool,
+    ) -> std::result::Result<PathBuf, Option<ExtractError>> {
+        let password = password.filter(|p| !p.is_empty());
+        self.extract_path(String::new(), path, password, remember, false)
+            .await
+            .map(|done| done.folder)
+    }
+
+    /// The files in the archive at `path`, without unpacking it. A list that is encrypted itself
+    /// is tried with `password`, else with the saved ones.
+    pub async fn archive_contents(
+        &self,
+        path: PathBuf,
+        password: Option<String>,
+    ) -> std::result::Result<Vec<archive::Inside>, ExtractError> {
+        let passwords = match password.filter(|p| !p.is_empty()) {
+            Some(p) => vec![p],
+            None => self.settings().archives.passwords,
+        };
+        tokio::task::spawn_blocking(move || archive::contents(&path, &passwords))
+            .await
+            .unwrap_or_else(|e| Err(ExtractError::Io(std::io::Error::other(e.to_string()))))
     }
 
     /// Extracts the archive at `path` (a part leads to its set) in the background, keeping the

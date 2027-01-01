@@ -1,0 +1,15 @@
+{
+  "Add a subtitle file": "Přidat soubor s titulky",
+  "In the video": "Ve videu",
+  "Large": "Velké",
+  "Medium": "Střední",
+  "Small": "Malé",
+  "The proxy from Settings can't be used here.": "Proxy z Nastavení se tady použít nedá.",
+  "The video stopped loading. Check the connection and try again.": "Video se přestalo načítat. Zkontrolujte připojení a zkuste to znovu.",
+  "Turn the sound on": "Zapnout zvuk",
+  "Up next": "Další na řadě",
+  "You can leave it. The new file will be in Files.": "Můžete odejít. Nový soubor najdete v Souborech.",
+  "iPhone and iPad can't play {format} files. Prism can convert it, or another app may open it.": "iPhone a iPad neumějí přehrát soubory {format}. Prism ho může převést, nebo ho možná otevře jiná aplikace.",
+  "{time} of {total}": "{time} z {total}",
+  "The video couldn't be played.": "Video se nepodařilo přehrát."
+}

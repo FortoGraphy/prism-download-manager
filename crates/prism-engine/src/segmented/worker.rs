@@ -11,6 +11,7 @@ use bytes::Bytes;
 use super::table::{AcquireKind, Assignment, UNKNOWN_END, WorkerId};
 use super::{ChunkStream, FailKind, FetchError, InitialStream, RangeFetcher, SegCtx, WorkerExit};
 use crate::backoff::Backoff;
+use crate::engine::network_change;
 use crate::error::EngineError;
 use crate::hostlimits::HostPermit;
 use crate::job::JobShared;
@@ -49,6 +50,8 @@ enum Pump {
     RangeDone,
     /// Re-open the stream (source URL changed).
     Reopen,
+    /// Re-open the stream over a new connection (the network changed).
+    Reconnect,
     /// The job is stopping.
     Stopped,
 }
@@ -69,6 +72,8 @@ struct Worker<F: RangeFetcher> {
     ever_streamed: bool,
     /// Consecutive connection failures before the first byte was ever received.
     early_failures: u32,
+    /// Says when the network changed.
+    network: tokio::sync::watch::Receiver<u64>,
     /// Refusals in a row since this worker last received data.
     refused: u32,
     /// Counted in [`SegCtx::recovering`].
@@ -84,6 +89,8 @@ struct Head {
     chunks: VecDeque<Bytes>,
     /// What broke the answer off behind these chunks.
     error: Option<FetchError>,
+    /// The network changed before it was read.
+    reconnect: bool,
     /// Bytes of `chunks` in [`JobShared::held`].
     held: u64,
     job: Arc<JobShared>,
@@ -158,6 +165,7 @@ pub(crate) async fn run_worker<F: RangeFetcher>(
         progressed: false,
         ever_streamed: false,
         early_failures: 0,
+        network: ctx.network.subscribe(),
         refused: 0,
         recovering: false,
         broke_off: None,
@@ -289,6 +297,10 @@ impl<F: RangeFetcher> Worker<F> {
                             self.release(current, false);
                             return WorkerExit::Stopped;
                         }
+                        _ = network_change(&mut self.network) => {
+                            self.reconnect();
+                            continue;
+                        }
                     };
                     match opened {
                         Ok(s) => (s, req_end),
@@ -322,6 +334,13 @@ impl<F: RangeFetcher> Worker<F> {
                     }
                 }
                 Ok(Pump::Reopen) => {}
+                Ok(Pump::Reconnect) => {
+                    self.set_connected(false);
+                    self.set_recovering(self.ever_streamed);
+                    self.reconnect();
+                    failures = 0;
+                    backoff.reset();
+                }
                 Ok(Pump::Stopped) => {
                     self.release(current, false);
                     return WorkerExit::Stopped;
@@ -336,6 +355,15 @@ impl<F: RangeFetcher> Worker<F> {
                 }
             }
         }
+    }
+
+    /// The network changed.
+    fn reconnect(&mut self) {
+        self.fetcher.reconnect();
+        // What the server refused was on the old one.
+        self.refused = 0;
+        self.early_failures = 0;
+        self.ctx.table.forget_speeds();
     }
 
     fn release(&self, current: Option<Assignment>, failed: bool) {
@@ -446,17 +474,20 @@ impl<F: RangeFetcher> Worker<F> {
             None if immediate => Duration::ZERO,
             None => backoff.next_delay(),
         };
-        ctx.job.emit(DownloadEvent::Retrying {
-            reason: e.error.to_string(),
-            attempt: *failures,
-            delay,
-        });
+        let _next = ctx.job.tries_again(e.error.to_string(), *failures, delay);
         tracing::debug!(worker = self.id, attempt = *failures, ?delay, error = %e.error, "retrying");
         self.note_failure("connection lost, asking again", *failures, &e.error);
         ctx.table.set_retrying(a.seg, true);
         let stopped = tokio::select! {
             _ = tokio::time::sleep(delay) => false,
             _ = ctx.stop.cancelled() => true,
+            // Another network: whatever went wrong on the old one, this is a fresh start.
+            _ = network_change(&mut self.network) => {
+                self.reconnect();
+                *failures = 0;
+                backoff.reset();
+                false
+            }
         };
         ctx.table.set_retrying(a.seg, false);
         if stopped {
@@ -478,6 +509,7 @@ impl<F: RangeFetcher> Worker<F> {
         let mut head = Head {
             chunks: VecDeque::new(),
             error: None,
+            reconnect: false,
             held: 0,
             job: ctx.job.clone(),
         };
@@ -490,6 +522,10 @@ impl<F: RangeFetcher> Worker<F> {
             let next = tokio::select! {
                 biased;
                 _ = ctx.stop.cancelled() => break,
+                _ = network_change(&mut self.network), if !ctx.one_request => {
+                    head.reconnect = true;
+                    break;
+                }
                 r = tokio::time::timeout(ctx.read_timeout, stream.next_chunk()) => r,
             };
             let error = match next {
@@ -547,6 +583,9 @@ impl<F: RangeFetcher> Worker<F> {
         let mut head = self
             .read_head(&mut stream, start_cursor, req_end, generation)
             .await?;
+        if head.reconnect {
+            return Ok(Pump::Reconnect);
+        }
         loop {
             if ctx.stop.is_cancelled() {
                 return Ok(Pump::Stopped);
@@ -558,9 +597,16 @@ impl<F: RangeFetcher> Worker<F> {
             } else if let Some(e) = head.error.take() {
                 return Err(e);
             } else {
+                // Opened again, a download the server can't resume would start over, and a link for
+                // one request would be refused: the old connection stays, and may well live (both
+                // networks are up for a moment).
+                let resumes = !ctx.one_request && (ctx.table_resumable() || *cursor == 0);
                 tokio::select! {
                     biased;
                     _ = ctx.stop.cancelled() => return Ok(Pump::Stopped),
+                    _ = network_change(&mut self.network), if resumes => {
+                        return Ok(Pump::Reconnect);
+                    }
                     r = tokio::time::timeout(ctx.read_timeout, stream.next_chunk()) => r,
                 }
             };

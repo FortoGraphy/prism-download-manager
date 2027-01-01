@@ -40,6 +40,11 @@ pub struct EngineConfig {
     /// Stall detection: a connection that delivers no bytes for this long is dropped and
     /// re-opened (default 30 s).
     pub read_timeout: Duration,
+    /// How long a new download puts up with a server that doesn't answer at all before it ends
+    /// with [`crate::EngineError::Timeout`] (default 90 s; asked at least twice, and the second
+    /// time it may take twice [`EngineConfig::read_timeout`]). A download that is resumed, and
+    /// one that any answer came for, keeps to `max_retries`.
+    pub answer_limit: Duration,
     /// Consecutive failures without progress before a connection gives up (default 10).
     pub max_retries: u32,
     /// Suffix of in-progress files (default `.prismpart`).
@@ -52,6 +57,16 @@ pub struct EngineConfig {
     pub host_limit_ttl: Duration,
     /// ffmpeg executable for HLS/DASH remuxing (`None` = `ffmpeg` on `PATH`).
     pub ffmpeg_path: Option<PathBuf>,
+    /// Bytes of the disk downloads leave free. With one set (phones, where every folder is on one
+    /// volume that the system needs too), a download starts only when it fits next to what the
+    /// running ones still have to write. `None` (default): each is checked on its own against
+    /// all the free space.
+    pub disk_reserve: Option<u64>,
+    /// How long received data may wait for the thread that writes it, so that this takes much of it
+    /// at once: for phones, where every wake-up costs battery. It is woken sooner by whatever waits
+    /// for it (a checkpoint, a pause, the end), by a few megabytes, and when
+    /// [`EngineConfig::memory_budget`] runs low. `None` (default): each piece is taken as it comes.
+    pub writer_rest: Option<Duration>,
 }
 
 impl Default for EngineConfig {
@@ -68,12 +83,15 @@ impl Default for EngineConfig {
             memory_budget: 64 << 20,
             connect_timeout: Duration::from_secs(15),
             read_timeout: Duration::from_secs(30),
+            answer_limit: Duration::from_secs(90),
             max_retries: 10,
             temp_suffix: ".prismpart".into(),
             default_proxy: ProxyConfig::System,
             max_connections_per_host: None,
             host_limit_ttl: Duration::from_secs(24 * 3600),
             ffmpeg_path: None,
+            disk_reserve: None,
+            writer_rest: None,
         }
     }
 }
@@ -89,6 +107,8 @@ impl EngineConfig {
         self.max_request_size = self.max_request_size.max(self.min_request_size);
         self.write_buffer = self.write_buffer.clamp(16 * 1024, 64 << 20);
         self.memory_budget = self.memory_budget.clamp(4 << 20, 1 << 30);
+        let rest = self.writer_rest.map(|r| r.min(Duration::from_secs(1)));
+        self.writer_rest = rest.filter(|r| !r.is_zero());
         if self.temp_suffix.is_empty() {
             self.temp_suffix = ".prismpart".into();
         }

@@ -4,7 +4,8 @@
 //!   encoder's aim), the sound takes 64–128 kbps of it, and the resolution and frame rate
 //!   follow the bitrate (≥ 2.5 Mbps up to 1080p, ≥ 1.2 Mbps 720p, ≥ 0.6 Mbps 480p, else
 //!   360p; 30 fps below 1.5 Mbps). H.264 in two passes, then the result is weighed: one more,
-//!   smaller second pass if it came out over.
+//!   smaller second pass if it came out over. A phone's encoder has no second pass: one run,
+//!   weighed the same way.
 //! * Audio: MP3 (or AAC for an M4A) at the bitrate that fits, 32–320 kbps.
 //! * Pictures: JPEG (WebP when the picture has transparency), first lowering the quality, then
 //!   the size, until it fits.
@@ -18,7 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::convert::{FLATTEN_ON_WHITE, fit_long_side, fit_short_side};
+use super::convert::{EVEN, FLATTEN_ON_WHITE, fit_long_side, fit_short_side};
+use super::h264::{H264, ToTheEnd, Way};
 use super::{
     MediaInfo, MediaKind, MediaProblem, MediaProgress, ProgressFn, base_args, discard,
     finish_output, path_arg, run_mapped, s, temp_output,
@@ -354,7 +356,7 @@ fn video_filters(info: &MediaInfo, plan: &ShrinkPlan) -> Vec<String> {
     {
         f.push(fit_short_side(tw.min(th)));
     } else {
-        f.push(s("scale=trunc(iw/2)*2:trunc(ih/2)*2"));
+        f.push(s(EVEN));
     }
     if let (Some(out), Some(src)) = (plan.fps, info.fps)
         && out + 0.5 < src
@@ -397,6 +399,37 @@ pub fn video_args(
         a.extend([s("-an"), s("-sn"), s("-dn"), s("-f"), s("null"), s("-")]);
         return a;
     }
+    finish_video_args(&mut a, info, plan, out);
+    a
+}
+
+/// The only pass of a phone's encoder at `video_kbps`. Pure.
+pub fn one_pass_args(
+    info: &MediaInfo,
+    plan: &ShrinkPlan,
+    way: Way,
+    video_kbps: u32,
+    out: &Path,
+) -> Vec<String> {
+    let mut a = base_args();
+    a.extend([s("-i"), path_arg(&info.path), s("-map"), s("0:v:0")]);
+    if info.has_audio {
+        a.extend([s("-map"), s("0:a:0")]);
+    }
+    let mut filters = video_filters(info, plan);
+    if let Some(max) = way.longest
+        && way.too_big(plan.width.zip(plan.height))
+    {
+        filters[0] = fit_long_side(max);
+    }
+    a.extend([s("-vf"), filters.join(",")]);
+    a.extend(way.args("v", video_kbps, plan.fps));
+    finish_video_args(&mut a, info, plan, out);
+    a
+}
+
+/// The sound and the file of the result.
+fn finish_video_args(a: &mut Vec<String>, info: &MediaInfo, plan: &ShrinkPlan, out: &Path) {
     if info.has_audio {
         let k = plan.audio_kbps.unwrap_or(96);
         a.extend([
@@ -411,7 +444,6 @@ pub fn video_args(
     a.extend([s("-sn"), s("-dn"), s("-map_chapters"), s("-1")]);
     a.extend(mov_flags());
     a.extend([s("-f"), s("mp4"), path_arg(out)]);
-    a
 }
 
 /// The sound at `kbps` (mono below 48 kbps, where stereo costs too much). Pure.
@@ -498,7 +530,7 @@ struct PassLog(PathBuf);
 impl PassLog {
     fn new() -> PassLog {
         let n = PASS_COUNTER.fetch_add(1, Ordering::Relaxed);
-        PassLog(std::env::temp_dir().join(format!("prism-pass-{}-{n}", std::process::id())))
+        PassLog(crate::probe::temp_dir().join(format!("prism-pass-{}-{n}", std::process::id())))
     }
 }
 
@@ -519,8 +551,10 @@ impl Drop for PassLog {
 }
 
 /// Make `info` smaller than `target` bytes into `out` (whose extension is the plan's).
+/// `ffprobe` checks what a phone's encoder made.
 pub(crate) async fn shrink(
     ffmpeg: &Path,
+    ffprobe: Option<&Path>,
     info: &MediaInfo,
     target: u64,
     out: &Path,
@@ -533,7 +567,9 @@ pub(crate) async fn shrink(
     }
     let tmp = temp_output(out);
     let res = match info.kind {
-        MediaKind::Video => shrink_video(ffmpeg, info, &plan, target, &tmp, progress, cancel).await,
+        MediaKind::Video => {
+            shrink_video(ffmpeg, ffprobe, info, &plan, target, &tmp, progress, cancel).await
+        }
         MediaKind::Audio => shrink_audio(ffmpeg, info, &plan, target, &tmp, progress, cancel).await,
         MediaKind::Image => shrink_image(ffmpeg, info, &plan, target, &tmp, progress, cancel).await,
         MediaKind::Other => Err(VideoError::Media(MediaProblem::Unreadable)),
@@ -555,8 +591,10 @@ fn rung_below(short: u32) -> Option<u32> {
     [720, 480, 360].into_iter().find(|r| *r < short)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn shrink_video(
     ffmpeg: &Path,
+    ffprobe: Option<&Path>,
     info: &MediaInfo,
     plan: &ShrinkPlan,
     target: u64,
@@ -564,6 +602,14 @@ async fn shrink_video(
     progress: ProgressFn<'_>,
     cancel: &CancellationToken,
 ) -> Result<u64> {
+    let encoder = H264::of(super::encoders(ffmpeg).await.as_deref());
+    if encoder != H264::X264 {
+        let end = ToTheEnd::new(ffprobe, &info.path, None).await;
+        return shrink_video_one_pass(
+            ffmpeg, end, info, plan, target, encoder, tmp, progress, cancel,
+        )
+        .await;
+    }
     let log = PassLog::new();
     let d = info.duration.unwrap_or(1.0).max(0.1);
     let mut plan = plan.clone();
@@ -615,6 +661,126 @@ async fn shrink_video(
         }
     }
     Err(VideoError::Media(MediaProblem::OverTarget))
+}
+
+/// Share of the picture's bitrate a phone's encoder is asked for first: with one pass it can
+/// only guess what comes, and a file over the limit costs a whole second run.
+const ONE_PASS_AIM: f64 = 0.94;
+
+/// [`shrink_video`] with a phone's encoder: no second pass, so the whole run is done again with
+/// a corrected bitrate when the result is over the limit (see [`next_try`]).
+#[allow(clippy::too_many_arguments)]
+async fn shrink_video_one_pass(
+    ffmpeg: &Path,
+    mut end: ToTheEnd<'_>,
+    info: &MediaInfo,
+    plan: &ShrinkPlan,
+    target: u64,
+    encoder: H264,
+    tmp: &Path,
+    progress: ProgressFn<'_>,
+    cancel: &CancellationToken,
+) -> Result<u64> {
+    let d = info.duration.unwrap_or(1.0).max(0.1);
+    let mut plan = plan.clone();
+    let audio = plan.audio_kbps.unwrap_or(0) as f64;
+    let budget = target as f64 * 8.0 * SAFETY / d / 1000.0 - audio;
+    let mut video = plan.video_kbps.unwrap_or(500) as f64;
+    video = video.min(budget * ONE_PASS_AIM).max(MIN_VIDEO_KBPS);
+    let mut ways = encoder.ways_to_a_size().into_iter();
+    let mut way = ways.next().unwrap_or_default();
+    let mut tries = 0;
+    while tries < ONE_PASS_TRIES {
+        let args = one_pass_args(info, &plan, way, video as u32, tmp);
+        let again = tries > 0;
+        let made =
+            match run_mapped(ffmpeg, &args, Some(d), (0.0, 1.0), again, progress, cancel).await {
+                Err(e) if way.refused(&e) => {
+                    tracing::warn!("{way:?} didn't make the video: {e}");
+                    false
+                }
+                r => {
+                    r?;
+                    end.reached(way, tmp).await
+                }
+            };
+        if !made {
+            way = ways
+                .next()
+                .ok_or(VideoError::Media(MediaProblem::Encoder))?;
+            continue;
+        }
+        let size = file_size(tmp);
+        if size <= target {
+            return Ok(size);
+        }
+        let got = (size as f64 * 8.0 / d / 1000.0 - audio).max(1.0);
+        tries += 1;
+        let Some((next, picture)) =
+            next_try(video, got, budget, plan.width.zip(plan.height), tries)
+        else {
+            break;
+        };
+        tracing::info!(
+            size,
+            target,
+            video,
+            next,
+            "the video came out over the limit; trying smaller"
+        );
+        video = next;
+        if let Some((w, h)) = picture {
+            (plan.width, plan.height) = (Some(w), Some(h));
+        }
+    }
+    Err(VideoError::Media(MediaProblem::OverTarget))
+}
+
+/// Runs of a phone's encoder at most.
+const ONE_PASS_TRIES: u32 = 4;
+
+/// What to ask a phone's encoder for after `tries` runs, the last of which made `got` kbps out of
+/// `asked` and went over the `budget`: a lower bitrate and, if it helps, a smaller picture.
+///
+/// An encoder that is a little over does as it's told, and the bitrate alone is corrected. One
+/// that is far over has a limit to how bad it lets a picture this big look, and won't go lower:
+/// then the picture has to be smaller.
+fn next_try(
+    asked: f64,
+    got: f64,
+    budget: f64,
+    picture: Option<(u32, u32)>,
+    tries: u32,
+) -> Option<(f64, Option<(u32, u32)>)> {
+    let stubborn = got > asked * 1.3;
+    let last = tries + 1 == ONE_PASS_TRIES;
+    let part = budget / got;
+    let mut smaller = None;
+    if let Some((w, h)) = picture.filter(|_| stubborn || last) {
+        // What it makes follows the number of pixels.
+        let fits = (w.min(h) as f64) * part.sqrt();
+        let mut short = w.min(h);
+        while let Some(lower) = rung_below(short) {
+            short = lower;
+            if short as f64 <= fits || !stubborn {
+                break;
+            }
+        }
+        if short < w.min(h) {
+            smaller = Some(scaled_to_short(w, h, short));
+        }
+    }
+    // Both at once would be too much of a good thing: the smaller picture may be enough.
+    let part = if stubborn && smaller.is_some() {
+        part.sqrt()
+    } else {
+        part
+    };
+    let next = (asked * part * 0.97).floor();
+    if next < MIN_VIDEO_KBPS && smaller.is_none() {
+        return None;
+    }
+    Some((next.max(MIN_VIDEO_KBPS), smaller))
 }
 
 async fn shrink_audio(
@@ -803,6 +969,58 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["-b:a", "96k"]));
         assert!(args.windows(2).any(|w| w == ["-pass:v", "2"]));
         assert!(args.windows(2).any(|w| w == ["-passlogfile:v", "/t/log"]));
+    }
+
+    #[test]
+    fn a_phones_encoder_gets_the_same_plan_in_one_pass() {
+        let v = video(180.0, 1080, 1920, 300 * MB);
+        let p = plan(&v, 25 * MB);
+        let ways = H264::MediaCodec.ways();
+        let a = one_pass_args(&v, &p, ways[0], 900, Path::new("/d/o.mp4"));
+        let b = video_args(&v, &p, 2, 900, Path::new("/t/log"), Path::new("/d/o.mp4"));
+        let has = |a: &[String], w: &[&str]| a.windows(w.len()).any(|x| x == w);
+        assert!(has(&a, &["-c:v", "h264_mediacodec", "-profile:v", "high"]));
+        assert!(has(&a, &["-b:v", "900k", "-g:v", "120"]), "{a:?}");
+        assert!(!a.iter().any(|x| x.contains("pass")), "{a:?}");
+        // Everything around the encoder is what a computer does.
+        let vf = |a: &[String]| a[a.iter().position(|x| x == "-vf").unwrap() + 1].clone();
+        assert_eq!(vf(&a), vf(&b));
+        let tail = |a: &[String]| a[a.iter().position(|x| x == "-c:a").unwrap()..].to_vec();
+        assert_eq!(tail(&a), tail(&b));
+        // A very tall picture on the processor's encoder: its longer side is the limit.
+        let mut tall = video(60.0, 1080, 2400, 60 * MB);
+        tall.video_kbps = Some(8000);
+        let p = plan(&tall, 50 * MB);
+        assert_eq!((p.width, p.height), (Some(1080), Some(2400)));
+        let a = one_pass_args(&tall, &p, ways[2], 5000, Path::new("/d/o.mp4"));
+        assert_eq!(vf(&a), fit_long_side(1920));
+        let a = one_pass_args(&tall, &p, ways[0], 5000, Path::new("/d/o.mp4"));
+        assert_eq!(vf(&a), EVEN);
+    }
+
+    #[test]
+    fn a_phones_encoder_is_corrected_by_what_it_made() {
+        let hd = Some((1280, 720));
+        // A quarter over: a quarter less, and a bit.
+        assert_eq!(next_try(1000.0, 1250.0, 1000.0, hd, 1), Some((776.0, None)));
+        // Five times over: it won't go lower with a picture this big.
+        let (kbps, picture) = next_try(2100.0, 11_000.0, 2300.0, hd, 1).unwrap();
+        assert_eq!(picture, Some((640, 360)));
+        assert!((900.0..1000.0).contains(&kbps), "{kbps}");
+        // Upright, and only one step is needed.
+        let (_, picture) = next_try(2000.0, 3000.0, 2100.0, Some((720, 1280)), 1).unwrap();
+        assert_eq!(picture, Some((480, 854)));
+        // The smallest picture already: only the bitrate is left.
+        assert_eq!(
+            next_try(1000.0, 2000.0, 1000.0, Some((640, 360)), 2),
+            Some((485.0, None))
+        );
+        // The last try also goes one step down.
+        let (kbps, picture) = next_try(1000.0, 1100.0, 1000.0, hd, 3).unwrap();
+        assert_eq!((kbps, picture), (881.0, Some((854, 480))));
+        // Nothing left to lower.
+        assert_eq!(next_try(160.0, 200.0, 160.0, Some((640, 360)), 1), None);
+        assert_eq!(next_try(160.0, 200.0, 160.0, None, 1), None);
     }
 
     #[test]

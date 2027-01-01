@@ -32,6 +32,7 @@ fn job(dir: &Path) -> YtDlpJob {
         context: Default::default(),
         reason: "test".into(),
         section: None,
+        phone: None,
     }
 }
 
@@ -71,6 +72,32 @@ async fn an_old_ytdlp_gets_no_js_runtime_option() {
         .probe("https://example.com/v/1", &Default::default())
         .await;
     assert!(has_js_runtimes(&current, dir.path()));
+}
+
+/// Only a phone's tools get a temporary folder from Prism (no test here starts a phone's service).
+#[tokio::test]
+async fn a_computers_tools_keep_the_systems_temporary_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let said = dir.path().join("said");
+    let ytdlp = dir.path().join("yt-dlp");
+    let body = format!(
+        "#!/bin/sh\nprintf '%s' \"${{TMPDIR-none}}\" > '{}'\nexit 1\n",
+        said.display()
+    );
+    std::fs::write(&ytdlp, body).unwrap();
+    std::fs::set_permissions(&ytdlp, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let svc = VideoService::new(
+        dir.path().join("tools"),
+        VideoOptions {
+            ytdlp_path: Some(ytdlp),
+            ..Default::default()
+        },
+    );
+    svc.probe("https://example.com/v/1", &Default::default())
+        .await
+        .unwrap_err();
+    let ours = std::env::var("TMPDIR").unwrap_or_else(|_| "none".into());
+    assert_eq!(std::fs::read_to_string(&said).unwrap(), ours);
 }
 
 /// A stand-in ffmpeg (or ffprobe) that runs, or one that fails like a broken build (#45).

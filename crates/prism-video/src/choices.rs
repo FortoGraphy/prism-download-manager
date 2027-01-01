@@ -293,6 +293,20 @@ pub fn keep_audio_language(formats: &mut Vec<Format>, lang: &str) {
     }
 }
 
+/// Leaves out sound for more than two speakers where the same language has it for two. A phone
+/// plays it no better and it is three times as big, and a site names it in one answer and not in
+/// the next one: the size that was offered wasn't the size that came.
+pub fn keep_stereo(formats: &mut Vec<Format>) {
+    let sound = |f: &Format| f.usable && f.kind == FormatKind::Audio && !f.is_drc();
+    let around = |f: &Format| f.audio_channels.is_some_and(|n| n > 2);
+    let language = |f: &Format| (f.language.clone(), f.language_preference.unwrap_or(-1));
+    let stereo: Vec<_> = (formats.iter())
+        .filter(|f| sound(f) && !around(f))
+        .map(language)
+        .collect();
+    formats.retain(|f| f.kind != FormatKind::Audio || !around(f) || !stereo.contains(&language(f)));
+}
+
 /// Best audio source for conversions (any known codec, highest bitrate);
 /// falls back to a muxed format when the site has no audio-only streams.
 fn best_audio_any(formats: &[Format]) -> Option<&Format> {

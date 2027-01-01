@@ -1,0 +1,28 @@
+YouTube's player runs in qjs. As released, a script there can import 'qjs:os' and 'qjs:std' and
+so read the app's files and start programs; the solver of yt-dlp needs only console.log.
+
+--- a/qjs.c
++++ b/qjs.c
+@@ -247,10 +247,7 @@
+     ctx = JS_NewContext(rt);
+     if (!ctx)
+         return NULL;
+-    /* system modules */
+-    js_init_module_std(ctx, "qjs:std");
+-    js_init_module_os(ctx, "qjs:os");
+-    js_init_module_bjson(ctx, "qjs:bjson");
++    /* Prism: no system modules, a script from the internet may only compute and print */
+ 
+     JSValue global = JS_GetGlobalObject(ctx);
+     JS_SetPropertyFunctionList(ctx, global, global_obj, countof(global_obj));
+@@ -648,9 +645,7 @@
+         exit(2);
+     }
+ 
+-    /* loader for ES6 modules */
+-    JS_SetModuleLoaderFunc2(rt, NULL, js_module_loader, js_module_check_attributes, NULL);
+-    JS_SetDynamicImportFunc(rt, js_dynamic_import, NULL);
++    /* Prism: no loader, it would also run files and native libraries */
+ 
+     /* exit on unhandled promise rejections */
+     JS_SetHostPromiseRejectionTracker(rt, js_std_promise_rejection_tracker, NULL);

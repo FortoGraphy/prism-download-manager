@@ -170,7 +170,8 @@ pub(crate) fn save_again(file: &File, path: &Path) -> Result<PathBuf, EngineErro
             io::Write::write_all(&mut out, &buf[..n])?;
             at += n as u64;
         }
-        out.sync_all()
+        out.sync_all()?;
+        crate::nothing_lost(&target)
     };
     copy().map_err(|e| {
         let _ = std::fs::remove_file(&target);
@@ -281,8 +282,11 @@ pub fn name_when_free(
     when_free(|| {
         for _ in 0..100 {
             let Some(to) = name() else { break };
-            if rename_no_replace(from, &to)? {
-                return Ok(to);
+            match rename_no_replace(from, &to) {
+                Ok(true) => return Ok(to),
+                Ok(false) => {}
+                Err(e) if is_held(&e, &to) => return rename_numbered(from, &to)?.ok_or(e),
+                Err(e) => return Err(e),
             }
         }
         Err(io::ErrorKind::AlreadyExists.into())
@@ -311,7 +315,31 @@ fn in_use(e: &io::Error) -> bool {
 
 /// Moves `from` to `to`, replacing `to` if it exists (atomic on the same volume).
 pub(crate) fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(debug_assertions)]
+    crate::pretend::check_name(to)?;
     std::fs::rename(from, to)
+}
+
+/// Puts a file another program wrote on the disk for good. Windows syncs only what is open for
+/// writing.
+pub(crate) fn sync(file: &File, path: &Path) -> io::Result<()> {
+    if cfg!(windows) {
+        OpenOptions::new().write(true).open(path)?.sync_all()
+    } else {
+        file.sync_all()
+    }
+}
+
+/// Makes a rename in the folder of `path` last through a power loss (best effort: some mounted
+/// drives can't). NTFS writes renames to its journal by itself; elsewhere a synced file can still
+/// come back under its old name, with the list already saying it is finished.
+pub fn sync_dir_of(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let _ = File::open(dir).and_then(|d| d.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// A path as a Windows call takes it at any length: past 260 characters only with the `\\?\`
@@ -339,8 +367,135 @@ fn long_path(p: &Path) -> std::ffi::OsString {
     out
 }
 
+/// Which file or folder a name leads to. What comes first keeps it open: a number is only certain
+/// to be one file's as long as it is.
+#[cfg(windows)]
+fn file_id(p: &Path) -> io::Result<(File, (u32, u64, u64))> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    // Asking for no access at all works also for a file another program has open.
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(p)?;
+    let mut i = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle is valid for the lifetime of `file` and the output buffer is a
+    // BY_HANDLE_FILE_INFORMATION.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut i) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let long = |high: u32, low: u32| u64::from(high) << 32 | u64::from(low);
+    let index = long(i.nFileIndexHigh, i.nFileIndexLow);
+    // Some network disks number no files, and ReFS has longer numbers than fit in here.
+    let made = i.ftCreationTime;
+    let made = long(made.dwHighDateTime, made.dwLowDateTime);
+    if index == 0 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok((file, (i.dwVolumeSerialNumber, index, made)))
+}
+
+#[cfg(not(windows))]
+fn file_id(p: &Path) -> io::Result<((), (u64, u64))> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(p).map(|m| ((), (m.dev(), m.ino())))
+}
+
+/// Whether two names are one file or folder: written in other letter case where that makes no
+/// difference, or two hard links. A link to the other one is a file of its own.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    // Both stay open meanwhile.
+    matches!((file_id(a), file_id(b)), (Ok((_a, a)), Ok((_b, b))) if a == b)
+}
+
+/// Which file a name led to at one moment, to tell later whether it is still the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileMark(u64, u64, u64);
+
+/// `None` when there is no such file, or its disk doesn't tell files apart.
+pub fn file_mark(path: &Path) -> Option<FileMark> {
+    let (_open, id) = file_id(path).ok()?;
+    #[cfg(windows)]
+    return Some(FileMark(id.0.into(), id.1, id.2));
+    #[cfg(not(windows))]
+    Some(FileMark(id.0, id.1, 0))
+}
+
+/// The path without letter case: two paths can only be one place when these are equal.
+pub fn without_case(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
+/// Whether two paths lead to the same place on the disk. For names that differ in letter case only
+/// the disk is asked: Windows, macOS, a phone's shared storage and memory cards hardly ever tell
+/// them apart, Linux and the app's own folder on Android do, and a computer can have both. When
+/// nothing is there to ask about, or the disk doesn't say, they count as the same.
+pub fn same_place(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    if without_case(a) != without_case(b) {
+        return false;
+    }
+    let missing = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+    match (file_id(a), file_id(b)) {
+        (Ok((_a, a)), Ok((_b, b))) => a == b,
+        // A disk that didn't mind the case would have found it under both.
+        (Ok(_), Err(e)) | (Err(e), Ok(_)) => !missing(&e),
+        (Err(_), Err(_)) => true,
+    }
+}
+
+/// How many names may be refused before it is the folder that refuses, not a name.
+const REFUSED: usize = 8;
+
+/// Whether `e` can come from a name that only looks free: a phone's index of media still has a file
+/// of another app that is gone from the disk, and gives its name to nobody.
+fn is_held(e: &io::Error, to: &Path) -> bool {
+    use io::ErrorKind::{AlreadyExists, NotFound, PermissionDenied};
+    matches!(e.kind(), PermissionDenied | AlreadyExists)
+        && std::fs::symlink_metadata(to).is_err_and(|e| e.kind() == NotFound)
+}
+
+/// Gives `from` the name `to`, or the next one with a number that is free ("name (1).ext").
+/// Nothing is replaced. `Ok(None)` when all of them are taken.
+pub fn rename_numbered(from: &Path, to: &Path) -> io::Result<Option<PathBuf>> {
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let mut refused = Vec::new();
+    for n in 0..10_000u32 {
+        let candidate = match n {
+            0 => to.to_path_buf(),
+            n => to.with_file_name(crate::filename::numbered_name(&name, n)),
+        };
+        match rename_no_replace(from, &candidate) {
+            Ok(true) => return Ok(Some(candidate)),
+            Ok(false) => {}
+            Err(e) if refused.len() < REFUSED && is_held(&e, &candidate) => refused.push(e),
+            // No name works: what was wrong with the first one says it best.
+            Err(e) => return Err(refused.into_iter().next().unwrap_or(e)),
+        }
+    }
+    refused.into_iter().next().map_or(Ok(None), Err)
+}
+
+/// Moves `from` to `to`, replacing a file that is there. Under a name that is refused although
+/// nothing is there it gets the next free one. Returns where it is.
+pub fn rename_over(from: &Path, to: &Path) -> io::Result<PathBuf> {
+    match rename_replace(from, to) {
+        Ok(()) => Ok(to.to_path_buf()),
+        Err(e) if is_held(&e, to) => rename_numbered(from, to)?.ok_or(e),
+        Err(e) => Err(e),
+    }
+}
+
 /// Moves `from` to `to` only if `to` does not exist. Returns `Ok(false)` when it exists.
-pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<bool> {
+pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<bool> {
+    #[cfg(debug_assertions)]
+    crate::pretend::check_name(to)?;
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -369,10 +524,15 @@ pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<bool> {
     {
         // hard_link + remove gives "no replace" semantics on POSIX file systems.
         match std::fs::hard_link(from, to) {
-            Ok(()) => {
-                std::fs::remove_file(from)?;
-                Ok(true)
-            }
+            Ok(()) => match std::fs::remove_file(from) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    // It can't leave its folder: one name is enough.
+                    let _ = std::fs::remove_file(to);
+                    Err(e)
+                }
+                // Also when someone else removed it meanwhile: the new name is the only one.
+                _ => Ok(true),
+            },
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
             // File systems without hard links: check-then-rename (small race window).
             Err(_) if !to.exists() => std::fs::rename(from, to).map(|_| true),
@@ -472,6 +632,56 @@ mod tests {
         assert!(other.exists());
     }
 
+    /// A phone's index of media still has files that are gone: their names look free, and nobody
+    /// gets them.
+    #[test]
+    fn a_name_nobody_can_have_is_left_out() {
+        use io::ErrorKind::{AlreadyExists, PermissionDenied};
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let make = |text: &str| std::fs::write(at("part"), text).unwrap();
+        let read = |name: &str| std::fs::read_to_string(at(name)).unwrap();
+        crate::pretend::held(&at("a.mp4"), PermissionDenied);
+        crate::pretend::held(&at("a (2).mp4"), AlreadyExists);
+        std::fs::write(at("a (1).mp4"), "theirs").unwrap();
+        make("mine");
+        let got = rename_numbered(&at("part"), &at("a.mp4")).unwrap();
+        assert_eq!(got, Some(at("a (3).mp4")));
+        assert_eq!(
+            (read("a (1).mp4"), read("a (3).mp4")),
+            ("theirs".into(), "mine".into())
+        );
+        make("again");
+        assert_eq!(
+            rename_over(&at("part"), &at("a.mp4")).unwrap(),
+            at("a (4).mp4")
+        );
+        // One that is there is replaced as before.
+        make("new");
+        assert_eq!(
+            rename_over(&at("part"), &at("a (1).mp4")).unwrap(),
+            at("a (1).mp4")
+        );
+        assert_eq!(read("a (1).mp4"), "new");
+        // The name of a file that is there, but can't be replaced, isn't given up for another.
+        std::fs::write(at("b.mp4"), "theirs").unwrap();
+        crate::pretend::held(&at("b.mp4"), PermissionDenied);
+        make("mine");
+        let no = rename_over(&at("part"), &at("b.mp4")).unwrap_err();
+        assert_eq!(no.kind(), PermissionDenied);
+        // Every name is refused: it is the folder, and the file stays where it is.
+        crate::pretend::held(&at("c.mp4"), PermissionDenied);
+        for n in 1..20 {
+            crate::pretend::held(&at(&format!("c ({n}).mp4")), AlreadyExists);
+        }
+        let no = rename_numbered(&at("part"), &at("c.mp4")).unwrap_err();
+        assert_eq!(no.kind(), PermissionDenied, "what was wrong first");
+        assert_eq!(read("part"), "mine");
+        // A file that is gone has no name to get.
+        let no = rename_numbered(&at("nothing"), &at("d.mp4")).unwrap_err();
+        assert_eq!(no.kind(), io::ErrorKind::NotFound);
+    }
+
     #[test]
     fn a_deleted_open_file_is_saved_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -486,6 +696,11 @@ mod tests {
         // Something else took the name: still deleted.
         std::fs::write(&p, b"another download").unwrap();
         assert!(is_deleted(&f, &p));
+        // A phone's full storage keeps only a part of the copy, and says that it has it all.
+        crate::pretend::full(dir.path(), true);
+        let lost = save_again(&f, &p).unwrap_err();
+        assert!(matches!(lost, EngineError::NoSpace { .. }), "{lost:?}");
+        crate::pretend::full(dir.path(), false);
         let saved = save_again(&f, &p).unwrap();
         assert_ne!(saved, p);
         let data = std::fs::read(&saved).unwrap();
@@ -517,6 +732,67 @@ mod tests {
         assert_eq!(std::fs::read(&to).unwrap(), b"x");
         std::fs::write(&from, b"y").unwrap();
         assert!(!rename_no_replace(&from, &to).unwrap(), "never replaces");
+    }
+
+    #[test]
+    fn the_file_itself_says_whether_two_names_are_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = |name: &str| dir.path().join(name);
+        std::fs::write(p("a.txt"), b"a").unwrap();
+        std::fs::write(p("b.txt"), b"a").unwrap();
+        std::fs::create_dir(p("folder")).unwrap();
+        assert!(same_file(&p("a.txt"), &p("a.txt")));
+        assert!(same_file(
+            &p("a.txt"),
+            &p("folder").join("..").join("a.txt")
+        ));
+        assert!(same_file(&p("folder"), &p("folder")));
+        assert!(!same_file(&p("a.txt"), &p("b.txt")));
+        assert!(!same_file(&p("a.txt"), &p("folder")));
+        assert!(!same_file(&p("a.txt"), &p("nothing")));
+        assert!(!same_file(&p("nothing"), &p("nothing")));
+        std::fs::hard_link(p("a.txt"), p("c.txt")).unwrap();
+        assert!(same_file(&p("a.txt"), &p("c.txt")));
+        // Whether letter case makes a difference is up to the disk.
+        assert_eq!(same_file(&p("a.txt"), &p("A.txt")), p("A.txt").exists());
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = OpenOptions::new();
+            let _open = alone.read(true).share_mode(0).open(p("b.txt")).unwrap();
+            assert!(same_file(&p("b.txt"), &p("B.TXT")));
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(p("a.txt"), p("link")).unwrap();
+            assert!(!same_file(&p("a.txt"), &p("link")));
+        }
+    }
+
+    /// Not by the system: a computer can have disks of both kinds.
+    #[test]
+    fn the_disk_says_whether_letter_case_makes_two_places() {
+        let dir = tempfile::tempdir().unwrap();
+        // Windows can be asked for a folder that tells the case apart (where WSL is installed).
+        #[cfg(windows)]
+        let _ = std::process::Command::new("fsutil")
+            .args(["file", "setCaseSensitiveInfo"])
+            .arg(dir.path())
+            .arg("enable")
+            .output();
+        let usual = tempfile::tempdir().unwrap();
+        for dir in [dir.path(), usual.path()] {
+            let p = |name: &str| dir.join(name);
+            assert!(same_place(&p("Film.mp4"), &p("Film.mp4")));
+            assert!(same_place(&p("Film.mp4"), &p("film.MP4")), "nobody knows");
+            assert!(!same_place(&p("Film.mp4"), &p("Film2.mp4")));
+            std::fs::write(p("Film.mp4"), b"a").unwrap();
+            let one = p("film.MP4").exists();
+            assert_eq!(same_place(&p("Film.mp4"), &p("film.MP4")), one);
+            assert_eq!(same_place(&p("film.MP4"), &p("Film.mp4")), one);
+            std::fs::write(p("film.MP4"), b"b").unwrap();
+            assert_eq!(same_place(&p("Film.mp4"), &p("film.MP4")), one);
+        }
     }
 
     #[test]

@@ -1,0 +1,9 @@
+<resources>
+    <!-- The theme web views of Prism Browser live in: pages learn from it whether the look is dark. -->
+    <style name="Prism.Page.Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#8e8cff</item>
+    </style>
+    <style name="Prism.Page.Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#5653ea</item>
+    </style>
+</resources>

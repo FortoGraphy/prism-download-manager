@@ -45,6 +45,12 @@ pub struct CaptureInfo {
     /// A download of the same address already in the list (#221), the newest one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub already: Option<String>,
+    /// The quality of a stream that will be saved ("720p"), once its server has said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<String>,
+    /// The server answers with a `.torrent` file (known only on a phone, after probing).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub torrent: bool,
 }
 
 /// One candidate link in a batch ("Download all links") selection dialog.
@@ -58,6 +64,9 @@ pub struct BatchEntry {
     pub category: String,
     pub referer: Option<String>,
     pub text: Option<String>,
+    /// The sign-in of the page the link is on, when it may go with this link. Stays in the core.
+    #[serde(skip)]
+    pub browser: Option<BrowserSession>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -127,6 +136,11 @@ pub enum CoreEvent {
     Progress(Vec<Progress>),
     QueuesChanged(Vec<Queue>),
     CategoriesChanged(Vec<Category>),
+    /// Other downloads wait for the connection or the battery than before (`Core::holds`).
+    HoldsChanged,
+    /// The finished torrents that go on uploading, about once a second while one does; once
+    /// more, empty, when the last one stopped.
+    Seeding(Vec<crate::manager::Seeding>),
     SettingsChanged(Box<Settings>),
     CaptureRequested(CaptureInfo),
     CaptureUpdated(CaptureInfo),

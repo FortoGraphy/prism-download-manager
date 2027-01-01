@@ -1,0 +1,15 @@
+{
+  "Add a subtitle file": "Tambah file subtitel",
+  "In the video": "Di dalam video",
+  "Large": "Besar",
+  "Medium": "Sedang",
+  "Small": "Kecil",
+  "The proxy from Settings can't be used here.": "Proxy dari Pengaturan tidak bisa dipakai di sini.",
+  "The video stopped loading. Check the connection and try again.": "Video berhenti dimuat. Periksa koneksi lalu coba lagi.",
+  "Turn the sound on": "Nyalakan suara",
+  "Up next": "Berikutnya",
+  "You can leave it. The new file will be in Files.": "Tidak perlu ditunggu. File baru akan ada di tab File.",
+  "iPhone and iPad can't play {format} files. Prism can convert it, or another app may open it.": "iPhone dan iPad tidak bisa memutar file {format}. Prism bisa mengonversinya, atau aplikasi lain mungkin bisa membukanya.",
+  "{time} of {total}": "{time} dari {total}",
+  "The video couldn't be played.": "Video tidak dapat diputar."
+}

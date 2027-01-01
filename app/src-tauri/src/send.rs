@@ -10,8 +10,9 @@ use prism_send::{
     Status, TransferInfo, TransferState, names,
 };
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 type CmdResult<T> = Result<T, String>;
@@ -33,37 +34,42 @@ pub struct Snapshot {
 pub fn init(app: &AppHandle) {
     let svc = Arc::new(SendService::new());
     app.manage(Send(svc.clone()));
-    let mut rx = svc.subscribe();
+    // Not with the events: those of thousands of small files don't fit, and some are missed.
+    let list = app.clone();
+    svc.on_received(move |path, from| list_received(&list.state::<Core>(), path, from));
+    let mut events = svc.events();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        use tokio::sync::broadcast::error::RecvError;
-        loop {
-            match rx.recv().await {
-                Ok(e) => on_event(&app, e),
-                Err(RecvError::Lagged(_)) => continue,
-                Err(RecvError::Closed) => break,
-            }
+        while let Some(e) = events.next().await {
+            on_event(&app, e);
         }
     });
+}
+
+/// Puts a received file into the list. The sender waits until it's there.
+fn list_received(core: &Core, path: &Path, from: &str) {
+    if !core.settings().send.add_to_list {
+        return;
+    }
+    // The database may be busy for a moment.
+    for wait in [200, 1000, 0] {
+        match core.add_received_file(path, from) {
+            Ok(_) => return,
+            Err(e) => tracing::warn!(
+                "Prism Send: {} not added to the list: {e:#}",
+                path.display()
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(wait));
+    }
 }
 
 /// The end of a transfer of files: the "Download complete" sound, and a notification when the
 /// Prism Send window isn't the one in front. Each transfer once (its last state can come twice).
 fn finished(app: &AppHandle, t: &TransferInfo) {
     use tauri_plugin_notification::NotificationExt;
-    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-    if !matches!(t.state, TransferState::Done | TransferState::Partial) || t.text.is_some() {
+    if !first_end(t) {
         return;
-    }
-    {
-        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        if seen.contains(&t.id) {
-            return;
-        }
-        if seen.len() > 200 {
-            seen.clear();
-        }
-        seen.push(t.id.clone());
     }
     let core = app.state::<Core>();
     core.sound_complete();
@@ -79,6 +85,24 @@ fn finished(app: &AppHandle, t: &TransferInfo) {
         .title("Prism Send")
         .body(summary(t))
         .show();
+}
+
+/// Whether this is the end of a transfer of files, for the first time.
+fn first_end(t: &TransferInfo) -> bool {
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    if !matches!(t.state, TransferState::Done | TransferState::Partial) || t.text.is_some() {
+        return false;
+    }
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.contains(&t.id) {
+        return false;
+    }
+    if seen.len() > 200 {
+        // The last ones may still come twice.
+        seen.drain(..100);
+    }
+    seen.push(t.id.clone());
+    true
 }
 
 /// "video.mp4 (+2) → Blue Beam", or "← Blue Beam" for files that came in.
@@ -97,17 +121,6 @@ fn summary(t: &TransferInfo) -> String {
 
 fn on_event(app: &AppHandle, e: SendEvent) {
     match &e {
-        SendEvent::Received { path, from, .. } => {
-            let core = app.state::<Core>();
-            if core.settings().send.add_to_list
-                && let Err(err) = core.add_received_file(path, from)
-            {
-                tracing::warn!(
-                    "Prism Send: {} not added to the list: {err:#}",
-                    path.display()
-                );
-            }
-        }
         SendEvent::Transfer(t) => finished(app, t),
         // Someone wants to send something: the window asks for attention if it's in the back.
         SendEvent::Request(_) | SendEvent::Message(_) => {
@@ -145,6 +158,7 @@ fn config(core: &Core) -> SendConfig {
             .collect(),
         fast: s.send.fast,
         loopback,
+        ..Default::default()
     }
 }
 
@@ -250,6 +264,9 @@ fn set_favourite(
     if fingerprint.trim().is_empty() || fingerprint.contains(':') {
         return Err("noFingerprint".into());
     }
+    // Two changes at once would each write the list without the other's.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = core.settings().send.favourites;
     list.retain(|f| f.fingerprint != fingerprint);
     if on {
@@ -421,4 +438,157 @@ pub async fn send_inspect(paths: Vec<PathBuf>) -> CmdResult<Vec<PathInfo>> {
 #[tauri::command]
 pub async fn open_send(app: AppHandle, paths: Option<Vec<PathBuf>>) -> CmdResult<()> {
     windows::open_send(&app, paths.unwrap_or_default()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prism_core::manager::CoreOptions;
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    async fn core(dir: &Path) -> Core {
+        let core = Core::start(CoreOptions {
+            data_dir: dir.join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        core.update_settings(&serde_json::json!({
+            "downloads": {"defaultDir": dir.join("Downloads")},
+            "antivirus": {"enabled": false},
+        }))
+        .unwrap();
+        core
+    }
+
+    /// A folder with thousands of small files, received like the app does it (only the window
+    /// isn't there): all of them are in their folder and once in the list, and the end comes
+    /// once, also when the window hasn't kept up.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn thousands_of_small_files_arrive_and_are_listed() {
+        const N: usize = 4_000;
+        let dir = tempfile::tempdir().unwrap();
+        let core = core(dir.path()).await;
+        ensure_alias(&core);
+        assert!(!core.settings().send.alias.is_empty());
+        let svc = Arc::new(SendService::new());
+        let list = core.clone();
+        svc.on_received(move |path, from| list_received(&list, path, from));
+        let mut events = svc.events();
+        let here = || SendConfig {
+            port: 0,
+            loopback: true,
+            ..config(&core)
+        };
+        svc.start(here()).await.unwrap();
+
+        let other = SendService::new();
+        let theirs = dir.path().join("other");
+        let c = SendConfig {
+            alias: "Blue Beam".into(),
+            port: 0,
+            loopback: true,
+            data_dir: theirs.clone(),
+            folder: theirs,
+            ..Default::default()
+        };
+        let blue = other.start(c).await.unwrap().fingerprint;
+        set_favourite(&core, &svc, &blue, "Blue Beam", true).unwrap();
+        // (It set the usual port and address again.)
+        svc.set_config(here());
+        let to = format!("127.0.0.1:{}", svc.status().port);
+        let to = other.add_device(&to).await.unwrap().id;
+
+        let src = dir.path().join("Photos");
+        let name = |n: usize| format!("day {}/IMG {n:04}.txt", n % 40);
+        for n in 0..N {
+            let f = src.join(name(n));
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, format!("photo {n}")).unwrap();
+        }
+        let picked = inspect(src.clone());
+        assert!(picked.folder && picked.files == N as u64);
+
+        let clock = Instant::now();
+        let id = other
+            .send(&[to], vec![SendItem::Path(src)])
+            .unwrap()
+            .remove(0);
+        // A window that reads a little slower than the files come.
+        let (mut ends, mut last) = (0, None);
+        while last.is_none() {
+            let e = tokio::time::timeout(Duration::from_secs(300), events.next());
+            if let SendEvent::Transfer(t) = e.await.expect("no end").unwrap() {
+                ends += usize::from(first_end(&t));
+                last = t.state.is_over().then_some(t);
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let took = clock.elapsed();
+        let t = last.unwrap();
+        assert_eq!((t.state, t.error.clone()), (TransferState::Done, None));
+        assert_eq!((t.file_count, t.done), (N, t.total));
+        assert_eq!(
+            summary(&t),
+            format!("{} (+{}) ← Blue Beam", t.files[0].name, N - 1)
+        );
+        // Nothing comes back after the end.
+        while let Ok(e) = tokio::time::timeout(Duration::from_millis(700), events.next()).await {
+            if let Some(SendEvent::Transfer(t)) = e {
+                ends += usize::from(first_end(&t));
+            }
+        }
+        assert_eq!(ends, 1);
+        let until = Instant::now() + Duration::from_secs(20);
+        while !other
+            .transfers()
+            .iter()
+            .any(|t| t.id == id && t.state == TransferState::Done)
+        {
+            assert!(Instant::now() < until, "{:?}", other.transfers());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let s = snapshot(&core, &svc);
+        assert_eq!((s.transfers.len(), s.history.len()), (1, 1));
+        assert!(s.request.is_none() && s.devices[0].favourite);
+        let mut listed: HashMap<PathBuf, usize> = HashMap::new();
+        for i in core.bootstrap().items {
+            assert_eq!(i.status, prism_core::model::Status::Completed);
+            *listed.entry(i.save_dir.join(&i.file_name)).or_default() += 1;
+        }
+        assert_eq!(listed.len(), N);
+        for n in 0..N {
+            let f = s.folder.join("Photos").join(name(n));
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("photo {n}"));
+            assert_eq!(listed.get(&f), Some(&1), "{}", f.display());
+        }
+        println!("{N} files in {took:?}");
+
+        other.stop().await;
+        svc.stop().await;
+        core.shutdown().await;
+    }
+
+    /// Two windows (or two quick clicks) change the devices that needn't ask.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn favourites_changed_at_once_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, svc) = (core(dir.path()).await, SendService::new());
+        for round in 0..5 {
+            std::thread::scope(|s| {
+                for n in 0..8 {
+                    let (core, svc) = (&core, &svc);
+                    s.spawn(move || {
+                        let id = format!("{round}-{n}");
+                        set_favourite(core, svc, &id, "Beam", true).unwrap();
+                    });
+                }
+            });
+            assert_eq!(core.settings().send.favourites.len(), (round + 1) * 8);
+        }
+        core.shutdown().await;
+    }
 }

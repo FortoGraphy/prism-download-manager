@@ -138,9 +138,16 @@ pub struct IncomingRequest {
     pub device: PeerRef,
     pub ip: String,
     pub verified: bool,
+    /// The first files (at most 500); `file_count` has them all.
     pub files: Vec<IncomingFile>,
+    /// The ids of the files past `files`.
+    #[serde(skip)]
+    pub more: Vec<String>,
     pub file_count: usize,
     pub total: u64,
+    /// A text, not files (only with `ask_before_text`): it comes as a message after a yes.
+    #[serde(skip)]
+    pub text: bool,
     pub folder: PathBuf,
     pub free_space: Option<u64>,
     pub at: i64,
@@ -224,7 +231,8 @@ pub enum SendEvent {
     },
     Message(TextMessage),
     Transfer(TransferInfo),
-    /// A file arrived completely.
+    /// A file arrived completely. Events can be missed; [`crate::SendService::on_received`]
+    /// can't.
     Received {
         transfer_id: String,
         path: PathBuf,

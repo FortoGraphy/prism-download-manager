@@ -5,6 +5,7 @@
 //! (and optionally embedded media/images) whose extension matches the file filter.
 //! Results stream to the caller so the UI can render the file tree live.
 
+use crate::robots::Robots;
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
@@ -133,6 +134,11 @@ impl CancelFlag {
     fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
+    async fn cancelled(&self) {
+        while !self.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
 }
 
 fn in_scope(scope: Scope, start: &Url, candidate: &Url) -> bool {
@@ -241,9 +247,13 @@ pub fn extract_links(base: &Url, html: &str, include_embedded: bool) -> (Vec<Url
     (links, embedded)
 }
 
-/// Run a crawl to completion (or cancellation), streaming events to `tx`.
+/// Run a crawl to completion (or cancellation), streaming events to `tx`. With `respect_robots`
+/// the pages a site's robots.txt closes to crawlers are left out, and said so once for each. Not
+/// the start page: the user picked that one, as in a browser. A link to a file is listed all the
+/// same: whether it is downloaded is the user's choice too.
 pub async fn crawl(
     config: GrabberConfig,
+    respect_robots: bool,
     cancel: CancelFlag,
     tx: mpsc::UnboundedSender<GrabberEvent>,
 ) {
@@ -287,6 +297,7 @@ pub async fn crawl(
             return;
         }
     };
+    let robots = Robots::new(client.clone(), respect_robots);
     let auth = config
         .login
         .as_ref()
@@ -342,7 +353,26 @@ pub async fn crawl(
 
     while !queue.is_empty() && !cancel.is_cancelled() && pages < config.max_pages {
         // Fetch a batch of pages concurrently, then process their links in order.
-        let batch: Vec<(Url, u32)> = (0..concurrency).filter_map(|_| queue.pop_front()).collect();
+        let next: Vec<(Url, u32)> = (0..concurrency).filter_map(|_| queue.pop_front()).collect();
+        let asked = next.iter().map(|(url, depth)| {
+            let robots = &robots;
+            async move { *depth == 0 || robots.allows(url).await }
+        });
+        let allowed = tokio::select! {
+            a = futures_util::future::join_all(asked) => a,
+            _ = cancel.cancelled() => break,
+        };
+        let mut batch: Vec<(Url, u32)> = Vec::with_capacity(concurrency);
+        for ((url, depth), allowed) in next.into_iter().zip(allowed) {
+            if allowed {
+                batch.push((url, depth));
+            } else {
+                send(GrabberEvent::PageError {
+                    url: url.to_string(),
+                    error: "Left out: the site's robots.txt closes it to crawlers".into(),
+                });
+            }
+        }
         let fetches = batch.into_iter().map(|(url, depth)| {
             let with_credentials = credentials_allowed(&start, &url);
             let mut req = client.get(url.clone());
@@ -475,12 +505,14 @@ pub async fn crawl(
 
 /// Fill in sizes/MIME types of found files with HEAD requests (bounded concurrency).
 ///
-/// `start` scopes the cookie: files on other hosts (`files_any_host`) get a plain HEAD.
+/// `start` scopes the cookie: files on other hosts (`files_any_host`) get a plain HEAD. A file
+/// closed to crawlers (`respect_robots`, see [`crawl`]) isn't asked about.
 pub async fn fetch_sizes(
     files: Vec<FoundFile>,
     user_agent: &str,
     cookies: &str,
     start: Option<&Url>,
+    respect_robots: bool,
 ) -> Vec<FoundFile> {
     let ua = if user_agent.is_empty() {
         crate::DEFAULT_USER_AGENT
@@ -494,6 +526,8 @@ pub async fn fetch_sizes(
     else {
         return files;
     };
+    let robots = Robots::new(client.clone(), respect_robots);
+    let robots = &robots;
     use futures_util::StreamExt;
     futures_util::stream::iter(files.into_iter().map(|mut f| {
         let client = client.clone();
@@ -504,6 +538,11 @@ pub async fn fetch_sizes(
                 .head(&f.url)
                 .header(reqwest::header::REFERER, &f.referer);
             let file_url = Url::parse(&f.url).ok();
+            if let Some(u) = &file_url
+                && !robots.allows(u).await
+            {
+                return f;
+            }
             let with_credentials = match (&start, &file_url) {
                 (Some(s), Some(u)) => credentials_allowed(s, u),
                 _ => false,
@@ -580,7 +619,7 @@ mod tests {
             extensions: vec!["zip".into()],
             ..Default::default()
         };
-        crawl(cfg, CancelFlag::default(), tx).await;
+        crawl(cfg, true, CancelFlag::default(), tx).await;
         let mut found = Vec::new();
         while let Ok(ev) = rx.try_recv() {
             if let GrabberEvent::FileFound { file } = ev {
@@ -589,6 +628,75 @@ mod tests {
         }
         // Depth 1: start page (0) and p2 (1) are crawled, p3 is not.
         assert_eq!(found, vec!["f1.zip", "f2.zip"]);
+    }
+
+    /// Settings › Site Grabber › Respect robots.txt did nothing.
+    #[tokio::test]
+    async fn robots_txt_closes_pages_only_when_respected() {
+        use axum::{Router, response::Html as H, routing::get};
+        use std::sync::atomic::AtomicU32;
+        let hits = Arc::new(AtomicU32::new(0));
+        let asked = hits.clone();
+        let app = Router::new()
+            .route(
+                "/robots.txt",
+                get(move || {
+                    asked.fetch_add(1, Ordering::Relaxed);
+                    async { "User-agent: *\nDisallow: /closed\nDisallow: /start\n" }
+                }),
+            )
+            .route(
+                "/start.html",
+                get(|| async {
+                    H(r#"<a href="/open.html">o</a><a href="/closed/p.html">c</a>
+                         <a href="/closed/a.zip">a</a>"#)
+                }),
+            )
+            .route(
+                "/open.html",
+                get(|| async { H(r#"<a href="/b.zip">b</a>"#) }),
+            )
+            .route(
+                "/closed/p.html",
+                get(|| async { H(r#"<a href="/c.zip">c</a>"#) }),
+            )
+            .route("/closed/a.zip", get(|| async { "aaaa" }))
+            .route("/b.zip", get(|| async { "bbbb" }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        for (respect, expected) in [
+            (true, vec!["a.zip", "b.zip"]),
+            (false, vec!["a.zip", "b.zip", "c.zip"]),
+        ] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let cfg = GrabberConfig {
+                start_url: format!("http://{addr}/start.html"),
+                extensions: vec!["zip".into()],
+                ..Default::default()
+            };
+            crawl(cfg, respect, CancelFlag::default(), tx).await;
+            let (mut found, mut left_out) = (Vec::new(), Vec::new());
+            while let Ok(ev) = rx.try_recv() {
+                match ev {
+                    GrabberEvent::FileFound { file } => found.push(file),
+                    GrabberEvent::PageError { url, .. } => left_out.push(url),
+                    _ => {}
+                }
+            }
+            let mut names: Vec<&str> = found.iter().map(|f| f.file_name.as_str()).collect();
+            names.sort_unstable();
+            assert_eq!(names, expected);
+            assert_eq!(left_out.len(), usize::from(respect), "{left_out:?}");
+            // Only the sizes of the files crawlers may ask about.
+            let sized = fetch_sizes(found, "", "", None, respect).await;
+            let size = |name: &str| sized.iter().find(|f| f.file_name == name).unwrap().size;
+            assert_eq!(size("b.zip"), Some(4));
+            assert_eq!(size("a.zip"), (!respect).then_some(4));
+        }
+        // Once for the crawl, once for the sizes; not at all when it doesn't count.
+        assert_eq!(hits.load(Ordering::Relaxed), 2);
     }
 
     #[test]
@@ -710,7 +818,7 @@ mod tests {
                 fetch_sizes: false,
                 ..Default::default()
             };
-            crawl(cfg, CancelFlag::default(), tx).await;
+            crawl(cfg, true, CancelFlag::default(), tx).await;
             let mut found = Vec::new();
             while let Ok(ev) = rx.try_recv() {
                 if let GrabberEvent::FileFound { file } = ev {
@@ -795,7 +903,7 @@ mod tests {
             fetch_sizes: false,
             ..Default::default()
         };
-        crawl(cfg, CancelFlag::default(), tx).await;
+        crawl(cfg, true, CancelFlag::default(), tx).await;
         drop(rx);
         let seen = seen.lock().unwrap();
         assert_eq!(
@@ -830,6 +938,7 @@ mod tests {
             "",
             "session=SECRET",
             Some(&start),
+            true,
         )
         .await;
         assert_eq!(out.len(), 2);

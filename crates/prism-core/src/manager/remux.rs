@@ -1,16 +1,34 @@
 //! Optional lossless post-processing of completed downloads (#437).
-use super::{Core, ItemKind, Status, path_key};
+use super::{Core, ItemKind, Status};
+use crate::db::Db;
 use crate::events::CoreEvent;
+use crate::model::Progress;
 use crate::settings::Video;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
+use prism_engine::toolhost;
 use serde::Deserialize;
 use std::{
+    ffi::OsStr,
     fs,
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{ExitStatus, Stdio},
+    sync::atomic::Ordering,
     time::Duration,
 };
-use tokio::process::Command;
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::process::{Child, Command};
+use tokio_util::sync::CancellationToken;
+
+/// Title of the [`CoreEvent::Notify`] when no MP4 was made; its text is the file's name.
+pub const MP4_SKIPPED: &str = "MP4 skipped. Original kept";
+/// The same when the disk hasn't room for both files.
+pub const MP4_NO_SPACE: &str = "Not enough space for an MP4. Original kept";
+/// Title of the [`CoreEvent::Notify`] when the original stayed next to its MP4.
+pub const ORIGINAL_STAYED: &str = "MP4 saved. Could not remove original";
+
+/// Where the MP4s being made are noted, before they exist (a JSON list of paths). After a crash
+/// only these are removed: a file that merely looks like one of ours may be anyone's.
+const UNFINISHED: &str = "unfinished-mp4";
 
 pub(super) fn format(path: &Path, video: &Video) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
@@ -43,25 +61,104 @@ struct Probe {
     streams: Vec<Track>,
 }
 
-async fn run(mut command: Command) -> Result<Vec<u8>> {
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    let output = tokio::time::timeout(
-        Duration::from_secs(3600),
-        command.stdin(Stdio::null()).kill_on_drop(true).output(),
-    )
-    .await??;
-    ensure!(
-        output.status.success() && output.stderr.is_empty(),
-        "media tool reported an error"
-    );
-    Ok(output.stdout)
+/// The most an answer of ffprobe may have.
+const MAX_ANSWER: u64 = 8 << 20;
+
+/// A running tool: a program, or the one inside the app (iPhone).
+enum Running {
+    Program(Box<Child>),
+    InApp(toolhost::InAppRun),
+}
+
+type Output = Box<dyn AsyncRead + Send + Unpin>;
+
+impl Running {
+    /// The tool, its output and its errors.
+    fn start(tool: &Path, args: &[&OsStr]) -> Result<(Running, Output, Output)> {
+        if toolhost::is_in_app(tool) {
+            let args = args.iter().map(|a| a.to_string_lossy().into_owned());
+            let mut run = toolhost::InAppRun::start(tool, args.collect())?;
+            let out = Box::new(run.stdout.take().context("no output")?);
+            let err = Box::new(run.stderr.take().context("no errors")?);
+            return Ok((Running::InApp(run), out, err));
+        }
+        let mut command = Command::new(tool);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        // From the AppImage: with the system's libraries, not the AppImage's (#343).
+        prism_engine::util::use_system_env_async(&mut command);
+        command
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = command.spawn()?;
+        let out = Box::new(child.stdout.take().context("no output")?);
+        let err = Box::new(child.stderr.take().context("no errors")?);
+        Ok((Running::Program(Box::new(child)), out, err))
+    }
+
+    async fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        match self {
+            Running::Program(child) => child.wait().await,
+            Running::InApp(run) => run.wait().await,
+        }
+    }
+
+    /// Ends it. After that it holds no file (one inside the app is given a moment).
+    async fn stop(&mut self) {
+        match self {
+            Running::Program(child) => {
+                let _ = child.kill().await;
+            }
+            Running::InApp(run) => run.stop().await,
+        }
+    }
+}
+
+/// Runs a media tool to its end and returns what it wrote. Stopped by `cancel`, by the first
+/// thing it has to complain about, and after an hour.
+async fn run(tool: &Path, args: &[&OsStr], cancel: &CancellationToken) -> Result<Vec<u8>> {
+    let (mut tool, out, mut err) = Running::start(tool, args)?;
+    let mut answer = Vec::new();
+    let work = async {
+        let quiet = async {
+            match err.read(&mut [0; 512]).await {
+                Ok(0) => Ok(()),
+                _ => bail!("media tool reported an error"),
+            }
+        };
+        let read = async {
+            let n = out.take(MAX_ANSWER + 1).read_to_end(&mut answer).await?;
+            ensure!(n as u64 <= MAX_ANSWER, "media tool said too much");
+            anyhow::Ok(())
+        };
+        tokio::try_join!(quiet, read)?;
+        ensure!(tool.wait().await?.success(), "media tool failed");
+        anyhow::Ok(())
+    };
+    let end = tokio::select! {
+        r = tokio::time::timeout(Duration::from_secs(3600), work) => {
+            r.unwrap_or_else(|_| Err(anyhow::anyhow!("media tool took too long")))
+        }
+        _ = cancel.cancelled() => Err(anyhow::anyhow!("stopped")),
+    };
+    if let Err(e) = end {
+        tool.stop().await;
+        return Err(e);
+    }
+    Ok(answer)
 }
 
 // Force the demuxer: a renamed playlist must never cause external fetches.
-async fn tracks(probe: &Path, path: &Path, format: &str) -> Result<Vec<Track>> {
-    let mut cmd = Command::new(probe);
-    cmd.args([
+async fn tracks(
+    probe: &Path,
+    path: &Path,
+    format: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<Track>> {
+    let mut args = [
         "-v",
         "error",
         "-protocol_whitelist",
@@ -74,9 +171,11 @@ async fn tracks(probe: &Path, path: &Path, format: &str) -> Result<Vec<Track>> {
         "-of",
         "json",
         "-i",
-    ])
-    .arg(path);
-    let data: Probe = serde_json::from_slice(&run(cmd).await?)?;
+    ]
+    .map(OsStr::new)
+    .to_vec();
+    args.push(path.as_os_str());
+    let data: Probe = serde_json::from_slice(&run(probe, &args, cancel).await?)?;
     ensure!(
         data.streams.iter().any(|s| s.codec_type == "video"),
         "no video"
@@ -108,25 +207,154 @@ fn unchanged(path: &Path, before: &fs::Metadata) -> bool {
         && now.modified().ok() == before.modified().ok()
 }
 
+/// Space an MP4 of a file of `size` bytes needs: the pictures and the sound stay as they are,
+/// what is around them can take a little more.
+fn space_for(size: u64) -> u64 {
+    size + size / 50 + (4 << 20)
+}
+
+/// The MP4s noted as unfinished.
+fn noted(db: &Db) -> Vec<PathBuf> {
+    let saved = db.get_setting(UNFINISHED).ok().flatten();
+    saved
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn note(db: &Db, list: &[PathBuf]) -> Result<()> {
+    db.set_setting(UNFINISHED, &serde_json::to_string(list)?)?;
+    Ok(())
+}
+
+/// Whether the name is one [`Unfinished`] gives.
+fn is_ours(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix(".prism-")?.strip_suffix(".mp4"))
+        .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+}
+
+/// Removes the MP4s Prism was making when it was killed. One on a disk that isn't there now
+/// stays noted.
+pub(super) fn remove_unfinished(db: &Db) {
+    let list = noted(db);
+    if list.is_empty() {
+        return;
+    }
+    let mut left = list.clone();
+    left.retain(|path| {
+        let ours = is_ours(path);
+        if ours && path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            match fs::remove_file(path) {
+                Ok(()) => tracing::info!("removed an MP4 that wasn't finished"),
+                Err(e) => tracing::warn!("an unfinished MP4 stays: {e}"),
+            }
+        }
+        let away = !path.parent().is_some_and(Path::is_dir);
+        ours && (away || path.symlink_metadata().is_ok())
+    });
+    if left != list
+        && let Err(e) = note(db, &left)
+    {
+        tracing::warn!("unfinished MP4s: {e:#}");
+    }
+}
+
+/// The MP4 being made, under a name of its own until it is whole. Removed unless it was moved to
+/// its real name.
+struct Unfinished {
+    core: Core,
+    path: PathBuf,
+}
+
+impl Unfinished {
+    fn new(core: &Core, dir: &Path) -> Result<Self> {
+        let path = dir.join(format!(".prism-{}.mp4", uuid::Uuid::new_v4().simple()));
+        // Noted for good before it is there.
+        let mut list = noted(&core.0.db);
+        list.push(path.clone());
+        note(&core.0.db, &list)?;
+        core.0.db.checkpoint();
+        let core = core.clone();
+        let one = Unfinished { core, path };
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&one.path)?;
+        Ok(one)
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+        if self.path.symlink_metadata().is_ok() {
+            // Someone looks at it just now. Still noted: the next start tries again too.
+            let left = super::remove::Left::new(&self.path);
+            self.core.remove_again(vec![left]);
+            return;
+        }
+        let mut list = noted(&self.core.0.db);
+        list.retain(|p| *p != self.path);
+        if let Err(e) = note(&self.core.0.db, &list) {
+            tracing::warn!("unfinished MP4s: {e:#}");
+        }
+    }
+}
+
+/// Why there is no MP4.
+#[derive(Debug)]
+struct NoSpace;
+
+impl std::fmt::Display for NoSpace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not enough space")
+    }
+}
+
+impl std::error::Error for NoSpace {}
+
+/// The title of the message about it.
+fn why_not(e: &anyhow::Error) -> &'static str {
+    if e.is::<NoSpace>() {
+        MP4_NO_SPACE
+    } else {
+        MP4_SKIPPED
+    }
+}
+
+fn check_space(dir: &Path, needed: u64) -> Result<()> {
+    match crate::platform::available_space(dir) {
+        Some(free) if free < needed => Err(NoSpace.into()),
+        _ => Ok(()),
+    }
+}
+
+/// `show` is told how much is done (0–1) while the MP4 is written.
 async fn prepare(
+    core: &Core,
     input: &Path,
+    size: u64,
     format: &str,
-    ffmpeg: &Path,
-    probe: &Path,
-) -> Result<tempfile::TempPath> {
+    cancel: &CancellationToken,
+    show: &(dyn Fn(f64) + Send + Sync),
+) -> Result<Unfinished> {
     let parent = input.parent().context("missing folder")?;
     ensure!(
         !input.with_extension("mp4").try_exists()?,
         "MP4 already exists"
     );
-    let original = tracks(probe, input, format).await?;
-    let temp = tempfile::Builder::new()
-        .prefix(".prism-")
-        .suffix(".mp4")
-        .tempfile_in(parent)?
-        .into_temp_path();
-    let mut cmd = Command::new(ffmpeg);
-    cmd.args([
+    check_space(parent, space_for(size))?;
+    let tools = tokio::select! {
+        tools = core.0.video.tool_status() => tools,
+        _ = cancel.cancelled() => bail!("stopped"),
+    };
+    let ffmpeg = tools.ffmpeg.path.context("FFmpeg is unavailable")?;
+    let probe = tools.ffprobe.path.context("FFprobe is unavailable")?;
+    let original = tracks(&probe, input, format, cancel).await?;
+    let temp = Unfinished::new(core, parent)?;
+    let made = || temp.path.metadata().map_or(0, |m| m.len());
+    let mut args = [
         "-nostdin",
         "-v",
         "error",
@@ -136,16 +364,47 @@ async fn prepare(
         "-f",
         format,
         "-i",
-    ])
-    .arg(input)
-    .args(["-map", "0", "-c", "copy", "-f", "mp4", "-y"])
-    .arg(&temp);
-    run(cmd).await?;
+    ]
+    .map(OsStr::new)
+    .to_vec();
+    args.push(input.as_os_str());
+    args.extend(["-map", "0", "-c", "copy", "-f", "mp4", "-y"].map(OsStr::new));
+    args.push(temp.path.as_os_str());
+    let watch = async {
+        loop {
+            show((made() as f64 / size as f64).min(0.99));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    let copied = tokio::select! {
+        r = run(&ffmpeg, &args, cancel) => r,
+        () = watch => unreachable!("it has no end"),
+    };
+    if let Err(e) = copied {
+        // Others may have filled the disk meanwhile.
+        if !cancel.is_cancelled() {
+            check_space(parent, space_for(size).saturating_sub(made()).min(16 << 20))?;
+        }
+        return Err(e);
+    }
     ensure!(
-        tracks(probe, &temp, "mov").await? == original,
+        tracks(&probe, &temp.path, "mov", cancel).await? == original,
         "track or packet count changed"
     );
     Ok(temp)
+}
+
+/// A download whose MP4 is being made, or waits for another one to be ready. Gone from the list
+/// with this.
+struct Converting<'a> {
+    core: &'a Core,
+    id: &'a str,
+}
+
+impl Drop for Converting<'_> {
+    fn drop(&mut self) {
+        self.core.0.state.lock().converting.remove(self.id);
+    }
 }
 
 pub(super) struct Remux {
@@ -192,28 +451,31 @@ impl Core {
         if !before.is_file() || before.len() != size || size == 0 {
             return None;
         }
+        let cancel = CancellationToken::new();
+        {
+            let mut st = self.0.state.lock();
+            if self.0.closing.load(Ordering::Acquire) {
+                return None;
+            }
+            st.converting.insert(id.to_string(), cancel.clone());
+        }
+        let _converting = Converting { core: self, id };
         // Bound disk traffic when several downloads finish together.
         static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-        let _permit = SLOT.acquire().await.ok()?;
+        let _permit = tokio::select! {
+            permit = SLOT.acquire() => permit.ok()?,
+            _ = cancel.cancelled() => return None,
+        };
         if self.item(id)?.trashed || !unchanged(path, &before) {
             return None;
         }
-        let tools = self.0.video.tool_status().await;
-        let attempt = async {
-            let ffmpeg = tools.ffmpeg.path.context("FFmpeg is unavailable")?;
-            let probe = tools.ffprobe.path.context("FFprobe is unavailable")?;
-            prepare(path, format, &ffmpeg, &probe).await
-        }
-        .await;
-        let temp = match attempt {
+        let show = |done| self.show_converted(id, done);
+        let temp = match prepare(self, path, size, format, &cancel, &show).await {
             Ok(t) => t,
+            // Paused, deleted, or the app closes: the original is what was downloaded.
+            Err(_) if cancel.is_cancelled() => return None,
             Err(e) => {
-                tracing::warn!("Keeping original for {id}: {e}");
-                self.emit(CoreEvent::Notify {
-                    title: "MP4 skipped. Original kept".into(),
-                    body: item.file_name,
-                });
-                return None;
+                return self.no_mp4(id, why_not(&e), &item.file_name, &e);
             }
         };
         let current = self.item(id)?;
@@ -226,19 +488,25 @@ impl Core {
             return None;
         }
         let output = path.with_extension("mp4");
-        let verified = temp.symlink_metadata().ok()?;
-        if !verified.is_file() || verified.len() == 0 {
-            return None;
-        }
-        tokio::fs::OpenOptions::new()
-            .write(true)
-            .open(&temp)
-            .await
-            .ok()?
-            .sync_all()
-            .await
-            .ok()?;
-        temp.persist_noclobber(&output).ok()?;
+        let put = || -> Result<fs::Metadata> {
+            let verified = temp.path.symlink_metadata()?;
+            ensure!(verified.is_file() && verified.len() > 0, "empty MP4");
+            fs::OpenOptions::new()
+                .write(true)
+                .open(&temp.path)?
+                .sync_all()?;
+            // ffprobe counted its pieces, but nobody looked into them.
+            prism_engine::nothing_lost(&temp.path).map_err(|_| NoSpace)?;
+            ensure!(
+                prism_engine::rename_no_replace(&temp.path, &output)?,
+                "MP4 already exists"
+            );
+            Ok(verified)
+        };
+        let verified = match tokio::task::block_in_place(put) {
+            Ok(v) => v,
+            Err(e) => return self.no_mp4(id, why_not(&e), &item.file_name, &e),
+        };
         Some(Remux {
             delete_requested: video.remove_after_remux,
             path: output,
@@ -249,7 +517,67 @@ impl Core {
         })
     }
 
+    fn no_mp4(&self, id: &str, title: &str, name: &str, why: &anyhow::Error) -> Option<Remux> {
+        tracing::warn!("Keeping original for {id}: {why:#}");
+        self.emit(CoreEvent::Notify {
+            title: title.into(),
+            body: name.into(),
+        });
+        None
+    }
+
+    /// The download is "Processing"; `done` (0–1) is how far its MP4 is.
+    fn show_converted(&self, id: &str, done: f64) {
+        // Sent while the state is locked, as in `progress_tick`: never after its end.
+        let st = self.0.state.lock();
+        let item = st.items.get(id);
+        let Some(i) = item.filter(|i| i.status == Status::Processing && !i.trashed) else {
+            return;
+        };
+        self.emit(CoreEvent::Progress(vec![Progress {
+            id: id.into(),
+            status: i.status,
+            downloaded: i.downloaded,
+            size: i.size,
+            speed: 0,
+            eta_secs: None,
+            connections: 0,
+            detail: None,
+            next_try_at: None,
+            fraction: Some(done),
+        }]));
+    }
+
+    /// Stops making these downloads into MP4s: they stay as they were downloaded. Returns the
+    /// ones it was so with.
+    pub(super) fn stop_converting(&self, ids: Option<&[String]>) -> Vec<String> {
+        let st = self.0.state.lock();
+        let mut stopped = Vec::new();
+        for (id, cancel) in &st.converting {
+            if ids.is_none_or(|ids| ids.contains(id)) {
+                cancel.cancel();
+                stopped.push(id.clone());
+            }
+        }
+        stopped
+    }
+
+    /// Waits until the MP4s of these downloads aren't being made any more: their files are let go.
+    pub(super) async fn converting_ended(&self, ids: &[String]) {
+        for _ in 0..600 {
+            if !ids
+                .iter()
+                .any(|id| self.0.state.lock().converting.contains_key(id))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     pub(super) fn cleanup_remux(&self, id: &str, result: &Remux) {
+        // No older row of it may be written after this one.
+        let _order = self.0.saving.lock();
         let st = self.0.state.lock();
         let Some(item) = st.items.get(id) else { return };
         if !result.delete_requested
@@ -261,7 +589,7 @@ impl Core {
             || st
                 .items
                 .values()
-                .any(|i| i.id != id && path_key(&i.path()) == path_key(&result.source))
+                .any(|i| i.id != id && prism_engine::same_place(&i.path(), &result.source))
         {
             return;
         }
@@ -270,7 +598,7 @@ impl Core {
         drop(st);
         if !removed {
             self.emit(CoreEvent::Notify {
-                title: "MP4 saved. Could not remove original".into(),
+                title: ORIGINAL_STAYED.into(),
                 body: result
                     .source
                     .file_name()
@@ -361,7 +689,98 @@ mod tests {
         assert_eq!(status("whole.ts"), Status::Completed);
         assert!(core.item("whole.ts").unwrap().finished_at.is_some());
         assert_eq!(status("half.ts"), Status::Paused);
-        assert_eq!(status("other.zip"), Status::Paused);
+        // Whole as well, and no MP4 is made of it: finished in a moment, as after any crash.
+        for _ in 0..500 {
+            if status("other.zip") == Status::Completed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(status("other.zip"), Status::Completed);
+        core.shutdown().await;
+    }
+
+    /// Only what was noted is removed after a crash, and only under a name Prism gives.
+    #[test]
+    fn a_left_mp4_is_removed_only_when_it_is_ours() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Db::open(&tmp.path().join("prism.db")).unwrap();
+        let file = |name: &str| {
+            let path = tmp.path().join(name);
+            fs::write(&path, b"x").unwrap();
+            path
+        };
+        let id = || uuid::Uuid::new_v4().simple().to_string();
+        let ours = file(&format!(".prism-{}.mp4", id()));
+        let not_noted = file(&format!(".prism-{}.mp4", id()));
+        let other = file("holiday.mp4");
+        let away = tmp
+            .path()
+            .join("unplugged")
+            .join(format!(".prism-{}.mp4", id()));
+        note(&db, &[ours.clone(), other.clone(), away.clone()]).unwrap();
+        remove_unfinished(&db);
+        assert!(!ours.exists() && not_noted.exists() && other.exists());
+        assert_eq!(noted(&db), [away]);
+        // What is written there can't be anything else than a list of paths.
+        db.set_setting(UNFINISHED, "{").unwrap();
+        remove_unfinished(&db);
+        assert!(not_noted.exists());
+    }
+
+    /// A file larger than the free space: said so, before any tool is started.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn without_room_for_an_mp4_the_original_stays() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("huge.ts");
+        let file = fs::File::create(&path).unwrap();
+        #[cfg(windows)]
+        let _ = std::process::Command::new("fsutil")
+            .args(["sparse", "setflag"])
+            .arg(&path)
+            .output();
+        let size = crate::platform::available_space(tmp.path()).unwrap() + (1 << 30);
+        if file.set_len(size).is_err() {
+            eprintln!("Skipping: no sparse files here");
+            return;
+        }
+        drop(file);
+        let core = Core::start(CoreOptions {
+            data_dir: tmp.path().join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        core.update_settings(&json!({"video":{"remuxToMp4":true},"antivirus":{"enabled":false}}))
+            .unwrap();
+        core.insert_items(vec![DownloadItem {
+            id: "huge".into(),
+            file_name: "huge.ts".into(),
+            url: "https://example.org/huge.ts".into(),
+            save_dir: tmp.path().into(),
+            ..Default::default()
+        }])
+        .unwrap();
+        let mut events = core.subscribe();
+        core.handle_outcome(JobOutcome {
+            id: "huge".into(),
+            serial: 1,
+            result: JobResult::Completed {
+                path: path.clone(),
+                size,
+            },
+        })
+        .await;
+        let mut told = Vec::new();
+        while let Ok(e) = events.try_recv() {
+            if let CoreEvent::Notify { title, body } = e {
+                told.push((title, body));
+            }
+        }
+        assert_eq!(told, [(MP4_NO_SPACE.to_string(), "huge.ts".to_string())]);
+        assert_eq!(core.item("huge").unwrap().status, Status::Completed);
+        assert_eq!(path.metadata().unwrap().len(), size);
         core.shutdown().await;
     }
 
@@ -399,8 +818,7 @@ mod tests {
             if name == "invalid.ts" {
                 fs::write(&path, b"not a video").unwrap();
             } else {
-                let mut cmd = Command::new("ffmpeg");
-                cmd.args([
+                let mut args = [
                     "-v",
                     "error",
                     "-f",
@@ -417,9 +835,12 @@ mod tests {
                     "mpeg2video",
                     "-c:a",
                     "aac",
-                ])
-                .arg(&path);
-                run(cmd).await.unwrap();
+                ]
+                .map(OsStr::new)
+                .to_vec();
+                args.push(path.as_os_str());
+                let never = CancellationToken::new();
+                run(Path::new("ffmpeg"), &args, &never).await.unwrap();
             }
             let size = path.metadata().unwrap().len();
             core.insert_items(vec![DownloadItem {

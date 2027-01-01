@@ -146,6 +146,7 @@ fn main() {
             #[cfg(windows)]
             register_completion_taps(&handle)?;
             spawn_event_forwarder(handle.clone(), core.clone());
+            tell_of_repair(handle.clone(), core.clone());
 
             // Startup turned off in Windows (Task Manager, Settings › Apps › Startup) is the
             // user's choice: the setting follows it instead of turning it back on (#247).
@@ -872,6 +873,28 @@ fn release_free_memory() {
 fn encode_path(s: &str) -> String {
     s.bytes().map(|b| format!("{b:02x}")).collect()
 }
+
+/// The list was damaged and Prism repaired it: a notification, once the window is there and with
+/// it the language.
+fn tell_of_repair(app: AppHandle, core: Core) {
+    if core.repaired().is_none() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        if !core.settings().general.notifications {
+            return;
+        }
+        let title = i18n::tr("The list of downloads was repaired", &[]);
+        let body = i18n::tr(REPAIRED, &[]);
+        let note = app.notification().builder().title(title).body(body);
+        if note.show().is_ok() {
+            core.repair_seen();
+        }
+    });
+}
+
+const REPAIRED: &str = "Its file was damaged. Prism saved what could be read and kept the old file. Your downloaded files were not touched.";
 
 fn spawn_event_forwarder(app: AppHandle, core: Core) {
     let mut rx = core.subscribe();

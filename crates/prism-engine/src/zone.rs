@@ -55,14 +55,45 @@ fn shareable(url: &Url) -> Option<String> {
 pub(crate) fn mark(path: &Path, host: &Url, referrer: Option<&str>) {
     #[cfg(windows)]
     {
-        let mut stream = path.as_os_str().to_owned();
-        stream.push(":Zone.Identifier");
-        if let Err(e) = std::fs::write(&stream, contents(host, referrer)) {
+        if let Err(e) = write_stream(path, &contents(host, referrer)) {
             tracing::debug!("could not mark {} as downloaded: {e}", path.display());
         }
     }
     #[cfg(not(windows))]
     let _ = (path, host, referrer);
+}
+
+/// Windows makes an empty file for the stream of one that isn't there: a download deleted right
+/// after it finished would come back with 0 bytes. The file is held while its stream is written,
+/// so it can't go in between either; whoever deletes it at that moment has to try once more.
+#[cfg(windows)]
+fn write_stream(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_READ_AND_WRITE: u32 = 1 | 2;
+    const SHARE_DELETE: u32 = 4;
+    const SHARING_VIOLATION: i32 = 32;
+    let hold = |share| {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).share_mode(share).open(path)
+    };
+    let mut tries = 0;
+    let _held = loop {
+        match hold(SHARE_READ_AND_WRITE) {
+            // Somebody may be deleting it right now, which is over in a moment.
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) && tries < 10 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            // Another program has it open for that, and keeps it: it gets its mark as well.
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => {
+                break hold(SHARE_READ_AND_WRITE | SHARE_DELETE)?;
+            }
+            held => break held?,
+        }
+    };
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    std::fs::write(stream, contents)
 }
 
 /// [`mark`] for a download the engine didn't fetch itself (a video, a stream, a torrent): every
@@ -145,6 +176,58 @@ mod tests {
                 std::fs::read_to_string(&stream).unwrap(),
                 "[ZoneTransfer]\r\nZoneId=3\r\n"
             );
+        }
+    }
+
+    /// A sync program can have it open for moving or deleting it.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_somebody_else_has_open_gets_its_mark() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE_AND_READ: u32 = 0x0001_0000 | 0x8000_0000;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.exe");
+        std::fs::write(&file, b"MZ").unwrap();
+        let mut theirs = std::fs::OpenOptions::new();
+        let _theirs = theirs.access_mode(DELETE_AND_READ).open(&file).unwrap();
+        mark(
+            &file,
+            &Url::parse("https://example.com/a.exe").unwrap(),
+            None,
+        );
+        let mut stream = file.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        assert!(
+            std::fs::read_to_string(stream)
+                .unwrap()
+                .contains("ZoneId=3")
+        );
+    }
+
+    /// 1 of 60 torrents deleted with their files right after they finished left an empty file.
+    #[cfg(windows)]
+    #[test]
+    fn a_deleted_file_does_not_come_back_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Url::parse("https://example.com/a").unwrap();
+        let gone = dir.path().join("gone.bin");
+        mark(&gone, &host, None);
+        assert!(!gone.exists());
+
+        for i in 0..200 {
+            let file = dir.path().join(format!("{i}.bin"));
+            std::fs::write(&file, b"data").unwrap();
+            let marks = {
+                let (file, host) = (file.clone(), host.clone());
+                std::thread::spawn(move || (0..20).for_each(|_| mark(&file, &host, None)))
+            };
+            // Held for a moment: it goes the next time.
+            while let Err(e) = std::fs::remove_file(&file) {
+                assert_ne!(e.kind(), std::io::ErrorKind::NotFound);
+                std::thread::yield_now();
+            }
+            marks.join().unwrap();
+            assert!(!file.exists(), "it came back");
         }
     }
 

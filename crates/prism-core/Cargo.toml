@@ -6,6 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 description = "Prism application core: download manager, storage, queues, scheduler, browser IPC, video and site grabber."
 
+[features]
+default = ["rar"]
+# RAR archives, through RARLAB's UnRAR. Its licence isn't an open source one, so the build for
+# F-Droid goes without it (`prism-mobile --no-default-features`) and says so for a RAR.
+rar = ["dep:unrar"]
+
 [dependencies]
 prism-engine = { workspace = true }
 prism-video = { workspace = true }
@@ -30,7 +36,6 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 dirs = "7"
 scraper = "0.27"
-arboard = { version = "3.6", default-features = false }
 getrandom = "0.4"
 hex = "0.4"
 parking_lot = "0.12"
@@ -45,13 +50,17 @@ crc32fast = "1.5"
 # unrar library, RARLAB's UnRAR source under its own licence, see THIRD_PARTY.md), tar with
 # gzip (flate2), xz (lzma-rust2, shared with prism-video), bzip2 and zstd (pure Rust decoders).
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["aes256", "bzip2", "ppmd"] }
-unrar = "0.5"
+unrar = { version = "0.5", optional = true }
 tar = "0.4"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz", "optimization"] }
 bzip2 = "0.6"
 ruzstd = "0.9"
 
 tempfile = { workspace = true }
+
+# Watching the clipboard. On phones the app reads it only when the user asks.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+arboard = { version = "3.6", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_Shutdown", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_System_RemoteDesktop", "Win32_System_DataExchange"] }
@@ -68,3 +77,6 @@ sha1 = { workspace = true }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["aes256", "compress", "util"] }
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz", "encoder"] }
 prism-testserver = { path = "../prism-testserver" }
+# A test server with a certificate nobody trusts.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }

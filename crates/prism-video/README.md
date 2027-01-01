@@ -1,7 +1,7 @@
 # prism-video
 
 Video backend for Prism: a self-contained abstraction over **yt-dlp + ffmpeg (+ deno)**.
-It has no dependency on `prism-engine` or `prism-core`. The core uses it like this:
+From `prism-engine` it only uses the tool host (`toolhost.rs`), through which an iPhone app runs the tools inside itself. The core uses it like this:
 
 ```rust
 let svc = VideoService::new(app_data.join("tools"), VideoOptions::default());
@@ -62,7 +62,7 @@ The main types are:
 
 | Type | Purpose |
 |---|---|
-| `VideoOptions` | `ytdlpPath` / `ffmpegPath` / `denoPath` overrides. Empty strings count as unset. Also `channel` (`stable` or `nightly`, default nightly), `cookiesFromBrowser`, `userAgent`, `proxy`, `preferSystemFfmpeg` (default true), `concurrentFragments` (8), `deleteTempInputs` (true) and `extraYtdlpArgs`. |
+| `VideoOptions` | `ytdlpPath` / `ffmpegPath` / `denoPath` overrides. Empty strings count as unset. Also `channel` (`stable` or `nightly`, default nightly), `cookiesFromBrowser`, `userAgent`, `proxy`, `preferSystemFfmpeg` (default true), `concurrentFragments` (8), `deleteTempInputs` (true), `extraYtdlpArgs` and `phone` (default: whether this build is for Android or iOS, see "On a phone"). |
 | `RequestContext` | Browser context for the page: `cookies` (a `Cookie` header string), `referer`, `userAgent`, extra `headers`, and `wantPlaylist`. |
 | `ToolStatus` / `ToolInfo` | Per tool: `path`, `version`, `source` (`managed`, `system`, `custom` or `missing`) and a UI `message`. |
 | `ToolProgress` | `{ tool, phase: resolving \| downloading \| verifying \| extracting \| installed, downloaded, total }` |
@@ -186,7 +186,7 @@ Note that `PRISMPP` lines arrive on **stderr** and `PRISM`/`PRISMFILE` lines arr
 
 * `-map 0:v:0 -map 1:a:0 -c copy`.
 * Subtitles: `mov_text` for MP4, copied (WebVTT) for MKV, `webvtt` for WebM. Each gets an ISO 639-2 language tag and a title.
-* Thumbnail: WebP is converted to JPEG first. MP4 gets an attached-pic stream (`-disposition:v:1 attached_pic`). MKV gets `-attach cover.jpg` with a mimetype. WebM gets no thumbnail.
+* Thumbnail: what it is comes from its contents, not from its name. WebP and other formats are converted to JPEG first. MP4 gets an attached-pic stream (`-disposition:v:1 attached_pic`). MKV gets `-attach cover.jpg` with a mimetype. WebM gets no thumbnail.
 * Metadata and chapters come from a generated FFMETADATA1 file, mapped with `-map_metadata` and `-map_chapters`. Metadata covers title, artist (uploader), date, comment (URL) and description/synopsis (trimmed to 2,000 characters).
 * MP4 also gets `-movflags +faststart`.
 
@@ -214,10 +214,46 @@ Note that `PRISMPP` lines arrive on **stderr** and `PRISM`/`PRISMFILE` lines arr
 * Inputs are deleted on success when `deleteInputs` is set.
 * `write_subtitles` and `write_thumbnail` keep `<stem>.<lang>.vtt` and `<stem>.jpg`.
 
+### A cover or subtitles that can't be used (`extras.rs`)
+
+A cover and subtitles come from the site as they are (a page that says "not found" under a picture's name, half a file, nothing). The video or the song is saved without them then:
+
+* A file that can't be a picture or subtitles is recognized by its first bytes and never given to ffmpeg.
+* What ffmpeg refuses all the same is left out, and ffmpeg starts again. It refuses before it encodes anything, so nothing is done twice. Only subtitles in an unknown encoding stop a merge later, and a merge only copies.
+* When only yt-dlp's steps with the cover or the subtitles failed, it runs again without embedding them. It continues with what it already downloaded and converted. What the first run left next to the video is removed.
+* Any other error (a full disk, a damaged stream, an encoder, a cancel) is reported at once, without another try.
+
+`convert` (Tools) does the same with a damaged cover that is already inside a song.
+
+## H.264 (`media/h264.rs`)
+
+Everything that writes H.264 (the Tools' MP4 and "make smaller", and the exact cut of a part) uses x264 when `ffmpeg -encoders` lists it. The arguments for it are pinned by `tests/desktop_args.rs`. Otherwise it uses `h264_mediacodec` (Android) or `h264_videotoolbox` (iOS, macOS):
+
+* They have no CRF. The bitrate comes from the picture's size, the frame rate and the source's bitrate and codec (`kbps_for`).
+* Input is NV12, at most 60 fps and 3840 pixels on the longer side.
+* An encoder may refuse. Then it is asked without the High profile and with at most 1920 pixels, and on Android last the system's encoder on the processor (`c2.android.avc.encoder`, or `OMX.google.h264.encoder` on Android 10). When all refuse, the error is `MediaProblem::Encoder`; a part is copied instead and starts on the keyframe before it.
+* What they made is checked: one that stopped early without an error (seen on Android) isn't believed, and the next way is tried (`ToTheEnd`).
+* There is no second pass. "Make smaller" asks Android for a constant bitrate (otherwise Android 12 and newer goes over it for the sake of the picture), runs once, checks the size and runs again with a corrected bitrate (four runs at most). An encoder that stays far above the bitrate has a limit to how bad a picture of that size may look, so then the picture gets smaller too.
+
+What the phone apps' ffmpeg must contain is listed in `mobile/tools/ffmpeg-components.txt`.
+
+## On a phone (`VideoOptions.phone`)
+
+* **Tools** come with the app: only the custom paths count (QuickJS, `qjs`, is looked up next to yt-dlp in Deno's place). Nothing is installed or updated: `needsTools` is false, `update_ytdlp` returns `notManaged`, and `install_tool` is an error. Versions are kept in `tools_dir/versions.json`, so yt-dlp isn't started for them again until the app is updated. Several services may share the folder.
+* **One start for one video** (`reuse.rs`): the answer of `probe` is kept in memory for the download that follows, for 10 minutes, or until 10 minutes before its links expire (an hour at most). Planning a download takes it out, so a second try always reads the page again. A yt-dlp job gets the same answer with `--load-info-json`, and stops at the first piece it can't get (it would leave it out without a word otherwise); if that fails, or a part's playlist is gone, the page is read again. The answer for a live stream is never kept. `forget_page(url)` throws the kept answer for a page away: call it when a site refused one of its links (a 403 while playing). `forget_page(None)` throws all of them away: call it when the phone is in another network. An answer that was still on its way then goes to who asked for it, but isn't kept. A changed proxy, user agent or browser for cookies does it by itself.
+* **YouTube the quick way**: a video there is first asked for with `--extractor-args youtube:player_client=visionos`, the one client that needs none of YouTube's scripts (5 s instead of 38 on a slow device; the answer is the same). An answer without anything to play, an error or 45 s without an answer lead to the usual way; an error that says there is no connection ends it. Not for a signed-in user (that client can't be) and lists. A page that got no quick answer, or was given to `forget_page(url)`, is asked the usual way for an hour (until `forget_page(None)`).
+* **A part of a video** on the yt-dlp path (`phone.rs`): yt-dlp's `--download-sections` needs an ffmpeg with a network. Here yt-dlp downloads only the pieces around the part (HLS, DASH; a plain file whole), and ffmpeg cuts the exact part out of them. A page read again may have other streams: then the nearest quality is taken, as yt-dlp's own `-f` does it.
+* **Live streams** are refused with a reason (yt-dlp records them with ffmpeg over the network).
+* Covers in Opus and FLAC files on the yt-dlp path are left out (they need mutagen, which is GPL).
+* yt-dlp's cache and the temporary files are in `tools_dir` (`cache`, `tmp`). The programs get the latter as `TMPDIR`; what a killed app or tool left there is removed at the next start, once it's an hour old.
+
 ## Tests
 
 ```
-cargo test -p prism-video                                   # 41 offline tests (6 run real local ffmpeg; skipped if ffmpeg is missing)
+cargo test -p prism-video                                   # offline tests (some run real local ffmpeg; skipped if ffmpeg is missing)
+PRISM_YTDLP=/path/to/yt-dlp cargo test -p prism-video --test phone -- --ignored   # the phone's way with a real yt-dlp, offline
+# The phone apps' own ffmpeg with every kind of file: see tests/phone_ffmpeg.rs
+cargo test -p prism-video --test extras -- --ignored         # bad covers and subtitles with the yt-dlp from PATH, offline (about 3 minutes)
 cargo test -p prism-video --test live -- --ignored --nocapture --test-threads 1   # 7 network tests
 cargo test -p prism-video --lib -- --ignored --nocapture                          # 2 network tests (BtbN Linux .tar.xz, macOS ffprobe)
 ```
@@ -231,7 +267,8 @@ The fixtures in `tests/fixtures/` are:
 
 ## Known limitations
 
-* **Unix builds:** the Unix-only code paths (process groups, `chmod`, the macOS `xattr` call) were only checked by reading them. They have not been compiled. Cross-checking failed on this Windows host because `aws-lc-sys` needs a C cross-compiler. The macOS ffmpeg source and the Linux `.tar.xz` extraction *were* exercised from Windows, through the ignored tests.
+* **Unix builds:** the offline tests pass on Linux. The macOS ffmpeg source and the Linux `.tar.xz` extraction were exercised from Windows, through the ignored tests.
+* **Phones:** the encoders of real phones (`h264_mediacodec`, `h264_videotoolbox`) can only be tried on a phone; the tests stand in for them.
 * **Accelerated YouTube downloads** were verified with sequential 10 MiB ranges on one connection. Many parallel connections per googlevideo URL can be throttled. The engine should cap connections and keep the `plan_ytdlp_forced` fallback.
 * **Cookies:** the Netscape file is scoped to the page host minus `www.`. Cookies that the browser holds for other domains (SSO, CDNs) are not passed. `cookiesFromBrowser` covers that, but Chrome's app-bound encryption on Windows can break it.
 * **Cover art:** Opus and WAV outputs get no embedded cover in the accelerated path (yt-dlp uses mutagen for Opus).

@@ -155,3 +155,119 @@ async fn convert_shrink_and_stop() {
     assert_eq!(nothing.state, JobState::Failed);
     assert_eq!(nothing.problem, Some(MediaProblem::AlreadySmall));
 }
+
+/// A part of a video and of a song: whole seconds, the same streams, the original untouched.
+#[tokio::test]
+async fn a_part_becomes_a_new_file() {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg not on PATH, skipping");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let core = core_in(dir.path()).await;
+    let make = |name: &str, args: &[&str]| {
+        let file = dir.path().join(name);
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
+            .args(["-f", "lavfi", "-i", "testsrc=size=160x120:rate=10"])
+            .args(["-f", "lavfi", "-i", "sine=frequency=440"])
+            .args(["-t", "12"])
+            .args(args)
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(made.success(), "{name}");
+        file
+    };
+    let picture = ["-c:v", "mpeg4", "-g", "10"];
+    let clip = make("clip.mp4", &picture);
+    let film = make("film.mkv", &picture);
+    let old = make("old.avi", &picture);
+    let song = make("song.mp3", &["-map", "1:a"]);
+    let before = std::fs::read(&clip).unwrap();
+    let mut rx = core.subscribe();
+    let mut cut = async |path: &Path, start: f64, end: f64| {
+        let path = path.to_path_buf();
+        let jobs = core
+            .media_start(MediaRequest::Cut { path, start, end })
+            .unwrap();
+        finished(&mut rx, &jobs[0].id).await
+    };
+    for (file, start, end, name, length) in [
+        (&clip, 2.5, 6.0, "clip (0.02-0.06).mp4", 3.5),
+        // The same again doesn't replace the first one.
+        (&clip, 2.5, 6.0, "clip (0.02-0.06) (2).mp4", 3.5),
+        (&film, 4.0, 99.0, "film (0.04-0.12).mkv", 8.0),
+        (&old, 1.0, 3.0, "old (0.01-0.03).mkv", 2.0),
+        (&song, 5.0, 7.5, "song (0.05-0.07).mp3", 2.5),
+    ] {
+        let done = cut(file, start, end).await;
+        assert_eq!(done.state, JobState::Done, "{done:?}");
+        assert_eq!(done.output, Some(dir.path().join(name)));
+        let made = core.media_inspect(vec![dir.path().join(name)]).await;
+        let got = made[0].duration.unwrap();
+        assert!((got - length).abs() < 1.1, "{name} is {got} s");
+        assert_eq!(made[0].kind == MediaKind::Video, file != &song);
+    }
+    assert_eq!(std::fs::read(&clip).unwrap(), before);
+    let past = cut(&clip, 20.0, 25.0).await;
+    assert_eq!(past.state, JobState::Failed);
+    assert_eq!(past.problem, Some(MediaProblem::NothingThere));
+    let left = std::fs::read_dir(dir.path()).unwrap().flatten();
+    let left = left.filter(|e| e.file_name().to_string_lossy().contains("prismtmp"));
+    assert_eq!(left.count(), 0);
+}
+
+/// A GIF of a minute at most, and a job that failed can be taken off the list by itself.
+#[tokio::test]
+async fn a_gif_of_a_part_and_a_failed_job_goes_away() {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg not on PATH, skipping");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let core = core_in(dir.path()).await;
+    let clip = dir.path().join("clip.mp4");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
+        .args(["-f", "lavfi", "-i", "testsrc=size=160x120:rate=5"])
+        .args(["-t", "90"])
+        .arg(&clip)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let mut rx = core.subscribe();
+    let gif = |start: f64, end: f64| {
+        core.media_start(MediaRequest::Gif {
+            path: clip.clone(),
+            start,
+            end,
+            quality: Quality::Standard,
+        })
+        .unwrap()
+        .remove(0)
+    };
+    let long = finished(&mut rx, &gif(0.0, 90.0).id).await;
+    assert_eq!(long.state, JobState::Failed);
+    assert_eq!(long.problem, Some(MediaProblem::TooLong));
+    let good = finished(&mut rx, &gif(70.0, 73.0).id).await;
+    assert_eq!(good.state, JobState::Done, "{good:?}");
+    assert_eq!(
+        good.output.as_deref(),
+        Some(dir.path().join("clip (1.10-1.13).gif").as_path())
+    );
+    // The same part again: the first one stays.
+    let twice = finished(&mut rx, &gif(70.0, 73.0).id).await;
+    assert_ne!(twice.output, good.output);
+
+    let left = core.media_dismiss(&long.id);
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().all(|j| j.id != long.id));
+    assert_eq!(core.media_dismiss("nothing").len(), 2);
+    // One that runs isn't thrown away by the cross meant for a finished one.
+    let runs = gif(0.0, 60.0);
+    assert_eq!(core.media_dismiss(&runs.id).len(), 3);
+    core.media_cancel(&runs.id);
+    finished(&mut rx, &runs.id).await;
+    assert_eq!(core.media_dismiss(&runs.id).len(), 2);
+}

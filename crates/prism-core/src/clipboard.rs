@@ -60,7 +60,17 @@ impl ClipboardMonitor {
         F: Fn(Vec<String>) + Send + 'static,
     {
         let stop = Arc::new(AtomicBool::new(false));
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let _ = (
+            extensions,
+            on_urls,
+            change_stamp,
+            is_concealed,
+            Duration::ZERO,
+        );
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let flag = stop.clone();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         std::thread::Builder::new()
             .name("prism-clipboard".into())
             .spawn(move || {

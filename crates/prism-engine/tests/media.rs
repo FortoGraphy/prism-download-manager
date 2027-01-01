@@ -5,10 +5,13 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
 use common::*;
+use prism_engine::toolhost::{ToolHost, ToolRun};
 use prism_engine::{
     DownloadState, EngineError, MediaKind, MediaRequest, ResumeKind, ResumeState, Url,
     VariantSelection,
@@ -20,6 +23,33 @@ fn media_request(url: &str, dir: &Path, remux: bool) -> MediaRequest {
     r.remux = remux;
     r.connections = 4;
     r
+}
+
+/// A bug that a download meets ends it with an error: it isn't running forever, and nobody waits
+/// for it in vain.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_that_panics_ends_with_an_error() {
+    let mut fixture = HlsFixture::synthetic(1, 2, 1000, 1);
+    fixture.audio = Some(vec![Bytes::from_static(b"a"), Bytes::from_static(b"b")]);
+    let srv = server(ServerConfig {
+        hls: Some(fixture),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = prism_engine::Engine::new(prism_engine::EngineConfig {
+        ffmpeg_path: Some(dir.path().join("no-ffmpeg-here")),
+        ..Default::default()
+    });
+    let h = engine.start_media_with(
+        media_request(&srv.url("/hls/master.m3u8"), dir.path(), true),
+        None,
+        vec![],
+        Some(Box::pin(async { panic!("a bug") })),
+    );
+    let end = wait(&h, 20).await.unwrap_err();
+    assert!(matches!(end, EngineError::Internal { .. }), "{end:?}");
+    assert_eq!(h.state(), DownloadState::Failed);
 }
 
 fn ffmpeg_available() -> bool {
@@ -57,6 +87,35 @@ async fn hls_plain_variant_selection() {
         // The work directory is cleaned up.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
+}
+
+/// A phone's full storage takes what doesn't fit and loses it without a word: no piece of a stream
+/// written there counts, and with room again nothing of it is missing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stream_on_a_full_drive_is_not_finished() {
+    let fixture = HlsFixture::synthetic(1, 12, 64 * 1024 + 17, 1);
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let req = media_request(&srv.url("/hls/master.m3u8"), dir.path(), false);
+    prism_engine::pretend::full(dir.path(), true);
+    let h = engine().start_media(req.clone(), None, vec![]);
+    let end = wait(&h, 60).await.unwrap_err();
+    assert!(matches!(end, EngineError::NoSpace { .. }), "{end:?}");
+    assert!(!dir.path().join("master.ts").exists());
+    let state = h.resume_state().unwrap();
+    let claimed = &state.media.as_ref().unwrap().completed;
+    assert!(claimed.is_empty(), "{claimed:?}");
+    prism_engine::pretend::full(dir.path(), false);
+    let h = engine().start_media(req, Some(state), vec![]);
+    let done = wait(&h, 60).await.unwrap();
+    assert_eq!(
+        sha256_file(&done.path),
+        sha256(&fixture.expected_variant_bytes(0))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -624,4 +683,169 @@ async fn hls_with_separate_sound_gets_an_ffmpeg() {
         assert!(streams.contains(&"video".to_string()), "{streams:?}");
         assert!(streams.contains(&"audio".to_string()), "{streams:?}");
     }
+}
+
+/// The app is killed after the finished video got its place and before the list knew: the next
+/// start finds it there instead of making "name (1)".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stream_finished_just_before_a_crash_is_not_made_twice() {
+    let fixture = HlsFixture::synthetic(1, 8, 40_000, 9);
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine();
+    engine.global_limiter().set_rate(200_000);
+    let req = media_request(&srv.url("/hls/master.m3u8"), dir.path(), false);
+    let h = engine.start_media(req.clone(), None, vec![]);
+    wait_for_progress(&h, 80_000).await;
+    let state = h.pause().await.unwrap();
+    let work_dir = state.media.as_ref().unwrap().work_dir.clone();
+    engine.global_limiter().set_rate(0);
+    let done = wait(
+        &engine.start_media(req.clone(), Some(state.clone()), vec![]),
+        30,
+    )
+    .await
+    .unwrap();
+    // As it was between the two steps.
+    std::fs::create_dir_all(&work_dir).unwrap();
+    let source = work_dir.join("track0.ts");
+    let note = |size: u64| {
+        let text = format!("{size}\n{}", source.display());
+        std::fs::write(work_dir.join("placing"), text).unwrap();
+    };
+    note(done.size);
+    let before = srv.stats().requests.len();
+    let again = wait(
+        &engine.start_media(req.clone(), Some(state.clone()), vec![]),
+        30,
+    )
+    .await
+    .unwrap();
+    assert_eq!((&again.path, again.size), (&done.path, done.size));
+    assert_eq!(srv.stats().requests.len(), before, "nothing was asked for");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    // Another file of that name isn't it.
+    std::fs::create_dir_all(&work_dir).unwrap();
+    note(done.size + 1);
+    let other = wait(&engine.start_media(req, Some(state), vec![]), 30)
+        .await
+        .unwrap();
+    assert_ne!(other.path, done.path);
+}
+
+/// An "ffmpeg" inside the app that writes the beginning of the file, then fails or goes on until
+/// it is stopped.
+#[derive(Default)]
+struct HalfFfmpeg {
+    fails: AtomicBool,
+    merging: AtomicBool,
+}
+
+impl ToolHost for HalfFfmpeg {
+    fn run(&self, run: ToolRun) -> i32 {
+        let Some(out) = run.args.last().filter(|a| a.ends_with(".mp4")) else {
+            return 0;
+        };
+        std::fs::write(out, b"half").unwrap();
+        self.merging.store(true, Ordering::SeqCst);
+        while !self.fails.load(Ordering::SeqCst) && !run.cancel.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        1
+    }
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Merging that fails (a full disk) or is stopped leaves only the segments, where the download
+/// can go on from: nothing next to the video, and no second copy of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn merging_that_ends_early_leaves_only_the_segments() {
+    let tool = Arc::new(HalfFfmpeg::default());
+    prism_engine::toolhost::set_tool_host(tool.clone());
+    let srv = server(ServerConfig {
+        hls: Some(HlsFixture::synthetic(1, 6, 20_000, 4)),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = prism_engine::Engine::new(prism_engine::EngineConfig {
+        ffmpeg_path: Some(prism_engine::toolhost::in_app_path("ffmpeg")),
+        ..Default::default()
+    });
+    let req = media_request(&srv.url("/hls/master.m3u8"), dir.path(), true);
+    let h = engine.start_media(req.clone(), None, vec![]);
+    let begun = std::time::Instant::now();
+    while !tool.merging.load(Ordering::SeqCst) {
+        assert!(begun.elapsed() < Duration::from_secs(30));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let only_segments = || {
+        assert_eq!(names(dir.path()), ["master.mp4.prismpart.d"]);
+        let work = names(&dir.path().join("master.mp4.prismpart.d"));
+        assert_eq!(work.len(), 6, "{work:?}");
+        assert!(work.iter().all(|n| n.starts_with("seg")), "{work:?}");
+    };
+    let state = h.pause().await.unwrap();
+    // The tool notices on a thread of its own.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    only_segments();
+
+    tool.fails.store(true, Ordering::SeqCst);
+    let asked = srv.stats().requests.len();
+    let e = wait(&engine.start_media(req, Some(state), vec![]), 30).await;
+    assert!(matches!(e, Err(EngineError::Remux { .. })), "{e:?}");
+    only_segments();
+    // Only the playlists again.
+    assert!(srv.stats().requests.len() <= asked + 2);
+}
+
+/// On a phone a stream that won't fit says so once its size is about known, not when the disk is
+/// full, and goes on from what it has when there is room.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stream_that_does_not_fit_on_a_phone_stops_early() {
+    let fixture = HlsFixture::synthetic(1, 30, 300_000, 3);
+    let srv = server(ServerConfig {
+        hls: Some(fixture.clone()),
+        ..Default::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let free = fs4::available_space(dir.path()).unwrap();
+    let engine = prism_engine::Engine::new(prism_engine::EngineConfig {
+        disk_reserve: Some(free + (1 << 30)),
+        ..Default::default()
+    });
+    engine.global_limiter().set_rate(2_000_000);
+    let req = media_request(&srv.url("/hls/master.m3u8"), dir.path(), false);
+    let h = engine.start_media(req.clone(), None, vec![]);
+    let e = wait(&h, 30).await.unwrap_err();
+    assert!(matches!(e, EngineError::NoSpace { .. }), "{e:?}");
+    let whole = fixture.expected_variant_bytes(0);
+    let had = h.snapshot().downloaded;
+    assert!(had > 0 && had < whole.len() as u64 / 2, "{had}");
+
+    engine.global_limiter().set_rate(0);
+    engine.update_config(prism_engine::EngineConfig {
+        disk_reserve: Some(0),
+        ..Default::default()
+    });
+    let state = h.resume_state();
+    assert!(state.is_some());
+    let done = wait(&engine.start_media(req, state, vec![]), 30)
+        .await
+        .unwrap();
+    assert_eq!(sha256_file(&done.path), sha256(&whole));
+    assert!(done.transferred <= whole.len() as u64 - had);
 }

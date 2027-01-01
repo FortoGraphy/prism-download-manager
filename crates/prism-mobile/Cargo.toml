@@ -1,0 +1,61 @@
+[package]
+name = "prism-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Prism for phones and tablets: the application core behind one interface for the Android and iOS apps (UniFFI)."
+
+[lib]
+# cdylib: Android's libprism_mobile.so; staticlib: linked into the iOS app; lib: tests.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+default = ["rar"]
+# Off for F-Droid: see prism-core.
+rar = ["prism-core/rar"]
+# Generates the Kotlin and Swift bindings: `cargo run -p prism-mobile --features bindgen --bin uniffi-bindgen`.
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+uniffi = { version = "0.33" }
+prism-engine = { workspace = true }
+# Not from the workspace: there its default features can't be turned off.
+prism-core = { path = "../prism-core", default-features = false }
+prism-video = { workspace = true }
+prism-torrent = { path = "../prism-torrent" }
+prism-send = { path = "../prism-send" }
+prism-tube = { path = "../prism-tube" }
+tokio = { workspace = true }
+tokio-util = { workspace = true, features = ["rt"] }
+reqwest = { workspace = true, features = ["cookies", "form", "json"] }
+url = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+regex = { workspace = true }
+parking_lot = "0.12"
+rusqlite = { version = "0.40", features = ["bundled"] }
+base64 = "0.22"
+encoding_rs = "0.8"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The system's certificate check goes through Java (see `android.rs`).
+rustls-platform-verifier = "0.7"
+jni = "0.22"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+sha2 = { workspace = true }
+prism-testserver = { path = "../prism-testserver" }

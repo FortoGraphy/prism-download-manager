@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The languages the phone's settings offer for Prism (Android 13+), the same as `I18n.LANGUAGES`. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en"/>
+    <locale android:name="cs"/>
+    <locale android:name="es"/>
+    <locale android:name="id"/>
+    <locale android:name="zh-Hans"/>
+</locale-config>

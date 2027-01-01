@@ -1,0 +1,15 @@
+{
+  "Move": "Přesunout",
+  "Save in Photos": "Uložit do Fotek",
+  "Folders": "Složky",
+  "All files": "Všechny soubory",
+  "Show all files ({count})": "Zobrazit všechny soubory ({count})",
+  "Prism takes {size} · {free} free": "Prism zabírá {size} · volno {free}",
+  "Create GIF": "Vytvořit GIF",
+  "Start of the part": "Začátek části",
+  "End of the part": "Konec části",
+  "{from} – {to} · {length}": "{from} – {to} · {length}",
+  "A GIF is a minute at most": "GIF má nejvýš minutu",
+  "Making a GIF": "Vytváří se GIF",
+  "From the first 10 seconds": "Z prvních 10 sekund"
+}

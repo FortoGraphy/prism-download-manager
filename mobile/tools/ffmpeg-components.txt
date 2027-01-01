@@ -1,0 +1,298 @@
+# What the phone apps' ffmpeg and ffprobe must contain (LGPL 2.1 build, FFmpeg 7.1 or newer).
+#
+# Everything Prism starts ffmpeg for, and everything yt-dlp starts it for with Prism's options.
+# First column: `all`, `android` or `ios`. Second: one configure flag. The flags for one system:
+#
+#   awk -v os=android '{sub(/#.*/,"")} $1=="all"||$1==os {print $2}' ffmpeg-components.txt
+#
+# Never add: --enable-gpl, --enable-nonfree, --enable-version3 (x264, x265, fdk-aac, mbedTLS).
+# The network stays off: yt-dlp and Prism download, ffmpeg only reads and writes local files.
+# configure only warns about a name a version doesn't know ("did not match anything"), and about
+# one it leaves out because it lacks another ("WARNING: Disabled ..."): look for both in its
+# output after a change. `crates/prism-video/tests/phone_ffmpeg.rs` tries everything Prism asks
+# for with the ffmpeg that comes out.
+
+# --- Base -----------------------------------------------------------------------------------
+all      --disable-everything
+all      --disable-autodetect          # only the libraries named here
+all      --disable-doc
+all      --disable-debug
+all      --disable-ffplay
+all      --disable-avdevice
+all      --disable-network
+all      --disable-iconv
+all      --enable-ffmpeg
+all      --enable-ffprobe              # Prism reads every file with it; yt-dlp asks it for codecs
+all      --enable-avfilter
+all      --enable-swscale
+all      --enable-swresample
+all      --enable-pthreads
+all      --enable-zlib                 # PNG, TIFF, compressed MKV tracks and MOV headers
+
+# The system's own encoders
+android  --enable-jni
+android  --enable-mediacodec
+android  --enable-encoder=h264_mediacodec   # stands in for libx264 (needs bsf h264_metadata)
+ios      --enable-videotoolbox
+ios      --enable-encoder=h264_videotoolbox # stands in for libx264
+
+# --- Libraries (all free of the GPL) ----------------------------------------------------------
+# Required: without them a feature is missing.
+all      --enable-libmp3lame           # LGPL 2; MP3 has no encoder inside ffmpeg
+all      --enable-encoder=libmp3lame
+all      --enable-libopus              # BSD; sound as Opus with a chosen bitrate, WebM
+all      --enable-encoder=libopus
+all      --enable-libwebp              # BSD; pictures as WebP, small pictures with transparency
+all      --enable-encoder=libwebp
+all      --enable-libdav1d             # BSD; ffmpeg's own av1 decoder works only with a GPU
+all      --enable-decoder=libdav1d
+# Recommended: without it WebM isn't offered as a target, and a part of a WebM starts on the
+# keyframe before it instead of on the exact frame. Everything else is the same.
+all      --enable-libvpx               # BSD; only the VP9 encoder is used
+all      --enable-encoder=libvpx_vp9
+# Not needed: libvorbis (ffmpeg's own encoder stands in for it), libaom, SVT-AV1.
+
+# --- Encoders inside ffmpeg --------------------------------------------------------------------
+all      --enable-encoder=aac
+all      --enable-encoder=flac
+all      --enable-encoder=vorbis       # Ogg without libvorbis
+all      --enable-encoder=pcm_s16le
+all      --enable-encoder=mjpeg        # JPEG pictures and covers
+all      --enable-encoder=png          # tiled HEIC/AVIF photos on their way, PNG as a target
+all      --enable-encoder=gif
+all      --enable-encoder=movtext      # subtitles in MP4
+all      --enable-encoder=webvtt       # subtitles in WebM
+all      --enable-encoder=srt
+all      --enable-encoder=subrip       # SRT files
+all      --enable-encoder=ass
+all      --enable-encoder=ssa
+
+# --- Decoders: video ---------------------------------------------------------------------------
+all      --enable-decoder=h264
+all      --enable-decoder=hevc         # also HEIC photos
+all      --enable-decoder=vp8
+all      --enable-decoder=vp9
+all      --enable-decoder=mpeg4        # DivX/Xvid AVI, old phones
+all      --enable-decoder=h263
+all      --enable-decoder=mpeg1video
+all      --enable-decoder=mpeg2video   # MPG, VOB, TS
+all      --enable-decoder=msmpeg4v1
+all      --enable-decoder=msmpeg4v2
+all      --enable-decoder=msmpeg4v3
+all      --enable-decoder=wmv1
+all      --enable-decoder=wmv2
+all      --enable-decoder=wmv3
+all      --enable-decoder=vc1
+all      --enable-decoder=flv          # FLV with the old Flash codecs
+all      --enable-decoder=vp6
+all      --enable-decoder=vp6a
+all      --enable-decoder=vp6f
+all      --enable-decoder=theora       # OGV
+all      --enable-decoder=prores       # iPhone Pro recordings
+all      --enable-decoder=mjpeg        # cameras, JPEG
+# Pictures (HEIC = hevc in mov, AVIF = av1 in mov)
+all      --enable-decoder=png
+all      --enable-decoder=apng
+all      --enable-decoder=gif
+all      --enable-decoder=webp
+all      --enable-decoder=webp_anim    # FFmpeg 9; an older one has no such name
+all      --enable-decoder=bmp
+all      --enable-decoder=tiff
+
+# --- Decoders: sound ---------------------------------------------------------------------------
+all      --enable-decoder=aac
+all      --enable-decoder=aac_latm     # TV recordings
+all      --enable-decoder=opus
+all      --enable-decoder=vorbis
+all      --enable-decoder=mp3
+all      --enable-decoder=mp3float
+all      --enable-decoder=mp2
+all      --enable-decoder=mp2float
+all      --enable-decoder=flac
+all      --enable-decoder=alac
+all      --enable-decoder=ac3
+all      --enable-decoder=eac3
+all      --enable-decoder=dca          # DTS in MKV
+all      --enable-decoder=truehd
+all      --enable-decoder=mlp
+all      --enable-decoder=wmav1
+all      --enable-decoder=wmav2
+all      --enable-decoder=wmapro
+all      --enable-decoder=wmalossless
+all      --enable-decoder=ape
+all      --enable-decoder=wavpack
+all      --enable-decoder=amrnb
+all      --enable-decoder=amrwb
+all      --enable-decoder=nellymoser   # FLV
+all      --enable-decoder=speex        # FLV, SPX
+all      --enable-decoder=adpcm_ms
+all      --enable-decoder=adpcm_ima_wav
+all      --enable-decoder=adpcm_ima_qt
+all      --enable-decoder=adpcm_swf
+all      --enable-decoder=pcm_u8
+all      --enable-decoder=pcm_s8
+all      --enable-decoder=pcm_s16le
+all      --enable-decoder=pcm_s16be
+all      --enable-decoder=pcm_s24le
+all      --enable-decoder=pcm_s24be
+all      --enable-decoder=pcm_s32le
+all      --enable-decoder=pcm_s32be
+all      --enable-decoder=pcm_f32le
+all      --enable-decoder=pcm_f32be
+all      --enable-decoder=pcm_f64le
+all      --enable-decoder=pcm_f64be
+all      --enable-decoder=pcm_alaw
+all      --enable-decoder=pcm_mulaw
+all      --enable-decoder=pcm_bluray
+all      --enable-decoder=pcm_dvd
+
+# --- Decoders: subtitles -----------------------------------------------------------------------
+all      --enable-decoder=srt
+all      --enable-decoder=subrip
+all      --enable-decoder=webvtt
+all      --enable-decoder=movtext
+all      --enable-decoder=ass
+all      --enable-decoder=ssa
+all      --enable-decoder=text
+
+# --- Reading files -----------------------------------------------------------------------------
+all      --enable-demuxer=mov          # MP4, MOV, M4A, 3GP, HEIC, AVIF, fragmented MP4
+all      --enable-demuxer=matroska     # MKV, WebM
+all      --enable-demuxer=mpegts
+all      --enable-demuxer=hls          # a local .m3u8 with local pieces
+all      --enable-demuxer=mpegps       # MPG, VOB
+all      --enable-demuxer=mpegvideo
+all      --enable-demuxer=avi
+all      --enable-demuxer=asf          # WMV, WMA
+all      --enable-demuxer=flv
+all      --enable-demuxer=ogg
+all      --enable-demuxer=mp3
+all      --enable-demuxer=aac
+all      --enable-demuxer=ac3
+all      --enable-demuxer=eac3
+all      --enable-demuxer=dts
+all      --enable-demuxer=flac
+all      --enable-demuxer=wav
+all      --enable-demuxer=w64
+all      --enable-demuxer=aiff
+all      --enable-demuxer=caf
+all      --enable-demuxer=ape
+all      --enable-demuxer=wv
+all      --enable-demuxer=amr
+all      --enable-demuxer=gif
+all      --enable-demuxer=apng
+all      --enable-demuxer=image2
+all      --enable-demuxer=image2pipe
+all      --enable-demuxer=image_jpeg_pipe
+all      --enable-demuxer=image_png_pipe
+all      --enable-demuxer=image_webp_pipe
+all      --enable-demuxer=webp_anim    # FFmpeg 9
+all      --enable-demuxer=image_bmp_pipe
+all      --enable-demuxer=image_tiff_pipe
+all      --enable-demuxer=image_gif_pipe
+all      --enable-demuxer=srt
+all      --enable-demuxer=webvtt
+all      --enable-demuxer=ass
+all      --enable-demuxer=ffmetadata   # titles and chapters
+all      --enable-demuxer=concat       # yt-dlp: SponsorBlock "remove"
+
+# --- Writing files -----------------------------------------------------------------------------
+all      --enable-muxer=mp4
+all      --enable-muxer=mov
+all      --enable-muxer=ipod           # M4A
+all      --enable-muxer=matroska
+all      --enable-muxer=matroska_audio
+all      --enable-muxer=webm
+all      --enable-muxer=mpegts
+all      --enable-muxer=ogg
+all      --enable-muxer=oga
+all      --enable-muxer=opus
+all      --enable-muxer=mp3
+all      --enable-muxer=flac
+all      --enable-muxer=wav
+all      --enable-muxer=adts           # AAC sound yt-dlp takes out of a TS
+all      --enable-muxer=gif
+all      --enable-muxer=webp
+all      --enable-muxer=image2         # JPEG and PNG
+all      --enable-muxer=srt
+all      --enable-muxer=webvtt
+all      --enable-muxer=ass
+all      --enable-muxer=ffmetadata
+all      --enable-muxer=null           # yt-dlp's checks
+
+# --- Parsers -----------------------------------------------------------------------------------
+all      --enable-parser=h264
+all      --enable-parser=hevc
+all      --enable-parser=vp8
+all      --enable-parser=vp9
+all      --enable-parser=av1
+all      --enable-parser=mpeg4video
+all      --enable-parser=mpegvideo
+all      --enable-parser=h263
+all      --enable-parser=vc1
+all      --enable-parser=aac
+all      --enable-parser=aac_latm
+all      --enable-parser=ac3
+all      --enable-parser=dca
+all      --enable-parser=mlp
+all      --enable-parser=mpegaudio
+all      --enable-parser=opus
+all      --enable-parser=vorbis
+all      --enable-parser=flac
+all      --enable-parser=amr
+all      --enable-parser=mjpeg
+all      --enable-parser=png
+all      --enable-parser=webp
+all      --enable-parser=bmp
+all      --enable-parser=gif
+
+# --- Bitstream filters ---------------------------------------------------------------------------
+all      --enable-bsf=aac_adtstoasc          # HLS sound into MP4
+all      --enable-bsf=h264_mp4toannexb
+all      --enable-bsf=hevc_mp4toannexb
+all      --enable-bsf=h264_metadata          # h264_mediacodec crops to the real size with it
+all      --enable-bsf=hevc_metadata
+all      --enable-bsf=extract_extradata
+all      --enable-bsf=dump_extradata
+all      --enable-bsf=remove_extradata
+all      --enable-bsf=mpeg4_unpack_bframes   # DivX AVI into MP4
+all      --enable-bsf=vp9_superframe
+all      --enable-bsf=vp9_superframe_split
+all      --enable-bsf=av1_frame_merge
+all      --enable-bsf=av1_frame_split
+all      --enable-bsf=mjpeg2jpeg             # yt-dlp: thumbnails as JPEG
+all      --enable-bsf=mov2textsub
+all      --enable-bsf=text2movsub
+all      --enable-bsf=pcm_rechunk
+all      --enable-bsf=setts                  # yt-dlp: FixupTimestamp
+all      --enable-bsf=null
+
+# --- Filters ---------------------------------------------------------------------------------------
+all      --enable-filter=scale
+all      --enable-filter=format
+all      --enable-filter=fps
+all      --enable-filter=null
+all      --enable-filter=trim
+all      --enable-filter=crop          # the first block: also put in by ffmpeg by itself
+all      --enable-filter=transpose     # phone videos recorded upright
+all      --enable-filter=hflip
+all      --enable-filter=vflip
+all      --enable-filter=rotate
+all      --enable-filter=aformat
+all      --enable-filter=aresample
+all      --enable-filter=anull
+all      --enable-filter=atrim
+all      --enable-filter=split         # GIF
+all      --enable-filter=palettegen
+all      --enable-filter=paletteuse
+all      --enable-filter=lut           # negate is a kind of it: configure drops negate without it
+all      --enable-filter=negate        # transparent parts of a picture become white
+all      --enable-filter=premultiply
+all      --enable-filter=xstack        # photos stored as a grid of tiles (HEIC, AVIF)
+
+# --- Protocols (no network) --------------------------------------------------------------------------
+all      --enable-protocol=file
+all      --enable-protocol=pipe        # -progress pipe:1, yt-dlp
+all      --enable-protocol=fd          # a file the system hands over as a descriptor
+all      --enable-protocol=crypto      # encrypted pieces of a local HLS
+all      --enable-protocol=data        # keys written inside a playlist

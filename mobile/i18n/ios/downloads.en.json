@@ -1,0 +1,35 @@
+{
+  "Completed, and {count} more": {
+    "one": "Completed, and {count} more",
+    "other": "Completed, and {count} more"
+  },
+  "Download {count} files": {
+    "one": "Download {count} file",
+    "other": "Download {count} files"
+  },
+  "{count} videos": {
+    "one": "{count} video",
+    "other": "{count} videos"
+  },
+  "{count} more qualities": {
+    "one": "{count} more quality",
+    "other": "{count} more qualities"
+  },
+  "More (menu)": "More",
+  "More details (fold)": "More details",
+  "All {count}": "All {count}",
+  "It waits when you are on mobile data.": "Waits while you're on mobile data.",
+  "From (sender)": "From",
+  "A video that doesn't have it comes in the closest lower one.": "A video that doesn't have this quality is downloaded in the closest lower one.",
+  "Tell you when it's done?": "Want to know when it's done?",
+  "What is downloaded so far will be deleted.": "What has been downloaded so far will be deleted.",
+  "Write the part that changes in square brackets. Zeros at the beginning are kept.": "Put the part that changes in square brackets. Zeros at the beginning are kept.",
+  "Size at most": "Maximum size",
+  "Prism isn't allowed to add to Photos. Turn it on in the iPhone's Settings.": "Prism isn't allowed to add to Photos. Turn it on in the Settings app.",
+  "Photos doesn't take this file.": "Photos doesn't accept this file.",
+  "Unfold {name}": "Expand {name}",
+  "Fold {name}": "Collapse {name}",
+  "Asking others what is in it. You don't have to wait: all of it downloads then.": "Asking others what is in it. You don't have to wait: Prism will then download all of it.",
+  "Sponsored parts, marked by other viewers. It holds for all videos.": "Sponsored parts, marked by other viewers. This applies to all videos.",
+  "Added (message)": "Added"
+}

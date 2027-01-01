@@ -1,0 +1,73 @@
+{
+  "OK (button)": "OK",
+  "{count} files on this page": {
+    "one": "{count} file on this page",
+    "other": "{count} files on this page"
+  },
+  "{count} recordings on this page": {
+    "one": "{count} recording on this page",
+    "other": "{count} recordings on this page"
+  },
+  "{count} tabs closed": {
+    "one": "{count} tab closed",
+    "other": "{count} tabs closed"
+  },
+  "{count} videos and files on this page": {
+    "one": "{count} video or file on this page",
+    "other": "{count} videos and files on this page"
+  },
+  "{count} videos on this page": {
+    "one": "{count} video on this page",
+    "other": "{count} videos on this page"
+  },
+  "{count} windows were blocked": {
+    "one": "{count} window was blocked",
+    "other": "{count} windows were blocked"
+  },
+  "Download these {count} files?": {
+    "one": "Download {count} file?",
+    "other": "Download these {count} files?"
+  },
+  "and {count} more": {
+    "one": "and {count} more",
+    "other": "and {count} more"
+  },
+  "Private (tab)": "Private",
+  "Download {count} videos": {
+    "one": "Download {count} video",
+    "other": "Download {count} videos"
+  },
+  "Download {count} pictures": {
+    "one": "Download {count} picture",
+    "other": "Download {count} pictures"
+  },
+  "Download {count} files": {
+    "one": "Download {count} file",
+    "other": "Download {count} files"
+  },
+  "Text size, dark pages, YouTube links": "Text size, dark pages, YouTube links",
+  "Prism Tube plays it and downloads it": "Play and download in Prism Tube",
+  "No bookmarks yet": "Nothing here yet",
+  "Find on page, desktop site, text size…": "Find, desktop site, text size",
+  "Check the address, whether there isn't a mistake in it.": "Check the address for a typo.",
+  "Open in a private tab": "Open privately",
+  "Download what the link leads to": "Download link",
+  "Look of pages": "Page appearance",
+  "It may be only for a while. Try it again later.": "It may only be temporary. Try again later.",
+  "Prism Tube plays videos and music and downloads them. Prism remembers what you choose; the browser's menu can change it.": "Prism Tube plays videos and music and downloads them. Prism remembers what you choose; you can change it in the browser's menu.",
+  "Private tabs have their own cookies and sign-ins. With the last one everything they left on the device is deleted, and nothing goes into the history. Your network and the pages still see you, and downloaded files stay.": "Private tabs have their own cookies and sign-ins. When you close the last one, everything they left on the device is deleted, and nothing goes into the history. Your network and the pages still see you, and downloaded files stay.",
+  "History, cookies and sign-ins are deleted with the last private tab. Downloaded files stay, and your network still sees you.": "History, cookies and sign-ins are deleted when you close the last private tab. Downloaded files stay, and your network still sees you.",
+  "Start the video on the page and it appears here. Links to files show by themselves.": "Start the video on the page and it appears here. Links to files show up by themselves.",
+  "The page didn't give the file. Try it again on the page.": "The page didn't hand over the file. Try again on the page.",
+  "The page only sends you around": "The page keeps redirecting",
+  "The rest of Prism goes on. Load the page again.": "The rest of Prism keeps running. Load the page again.",
+  "The site didn't prove that it really is {site}, so Prism stopped the page. Somebody could read what you send, or give you something else. It's often a mistake of the site or a wrong date in the device.": "The site couldn't prove that it really is {site}, so Prism stopped the page. Somebody could read what you send, or show you something fake. It's often a mistake on the site's side or a wrong date on this device.",
+  "The site doesn't answer": "The site isn't answering",
+  "A safe connection to {host} can't be made, so Prism doesn't open it.": "A secure connection to {host} can't be made, so Prism won't open it.",
+  "From when": "Time range",
+  "Google often refuses to sign you in in other browsers than Safari. You can bring your subscriptions into Prism Tube from a file instead.": "Google often blocks signing in from browsers other than Safari. You can bring your subscriptions into Prism Tube from a file instead.",
+  "Nobody on the way can read or change what you send here.": "Nobody along the way can read or change what you send here.",
+  "Others on the network can read and change this page. Don't write passwords or card numbers here.": "Others on the network can read and change this page. Don't enter passwords or card numbers here.",
+  "Write “{text}” into the bar": "Put “{text}” in the address bar",
+  "Google sometimes refuses to sign you in in other browsers. Prism doesn't go around that.": "Google sometimes blocks signing in from other browsers. Prism doesn't work around that."
+}

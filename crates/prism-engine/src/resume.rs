@@ -1,11 +1,12 @@
 //! Persistable resume state.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::EngineError;
+use crate::storage;
 
 /// Current [`ResumeState::version`].
 pub const RESUME_STATE_VERSION: u32 = 1;
@@ -92,6 +93,19 @@ impl ResumeState {
             .sum()
     }
 
+    /// What the rest of the file still takes from the disk's free space: nothing for what the
+    /// part file holds or has reserved already. 0 while the size isn't known.
+    pub fn space_needed(&self) -> u64 {
+        let total = self.total_size.unwrap_or(0);
+        match std::fs::File::open(&self.part_path) {
+            Ok(part) => {
+                storage::space_needed(&part, total, total.saturating_sub(self.downloaded()))
+            }
+            // It starts anew.
+            Err(_) => total,
+        }
+    }
+
     /// Serializes to JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("ResumeState is always serializable")
@@ -154,23 +168,23 @@ impl ResumeState {
     }
 
     /// Checks that the part file exists and has the expected length (the engine pre-allocates
-    /// it to the total size). Returns the error describing what does not match.
+    /// it to the total size). Returns the error describing what does not match:
+    /// [`EngineError::InvalidResumeState`] when the data is gone and the download has to start
+    /// over, [`EngineError::Io`] when the disk doesn't tell now.
     pub fn verify_against_disk(&self) -> Result<(), EngineError> {
         self.validate()?;
         if self.kind == ResumeKind::Media {
             let dir = &self.media.as_ref().expect("validated").work_dir;
-            return if dir.is_dir() {
-                Ok(())
-            } else {
-                Err(EngineError::InvalidResumeState {
+            return match std::fs::metadata(dir) {
+                Ok(m) if m.is_dir() => Ok(()),
+                Ok(_) => Err(EngineError::InvalidResumeState {
                     message: format!("{} is missing", dir.display()),
-                })
+                }),
+                Err(e) => Err(unreadable(dir, &e)),
             };
         }
         let meta =
-            std::fs::metadata(&self.part_path).map_err(|e| EngineError::InvalidResumeState {
-                message: format!("{}: {e}", self.part_path.display()),
-            })?;
+            std::fs::metadata(&self.part_path).map_err(|e| unreadable(&self.part_path, &e))?;
         if let (true, Some(total)) = (self.resumable, self.total_size)
             && meta.len() != total
         {
@@ -179,6 +193,19 @@ impl ResumeState {
             });
         }
         Ok(())
+    }
+}
+
+/// What a failed look at `path` means: it isn't there, or it may well be, but a permission or
+/// the disk is missing for now. What is downloaded must not be given up for that.
+fn unreadable(path: &Path, e: &std::io::Error) -> EngineError {
+    use std::io::ErrorKind::{InvalidFilename, InvalidInput, NotADirectory, NotFound};
+    let message = format!("{}: {e}", path.display());
+    match e.kind() {
+        NotFound | NotADirectory | InvalidInput | InvalidFilename => {
+            EngineError::InvalidResumeState { message }
+        }
+        _ => EngineError::Io { message },
     }
 }
 
@@ -257,5 +284,21 @@ mod tests {
         s.verify_against_disk().unwrap();
         std::fs::write(&s.part_path, vec![0u8; 99]).unwrap();
         assert!(s.verify_against_disk().is_err());
+    }
+
+    /// A folder closed to Prism for a while is no reason to download everything again.
+    #[test]
+    fn data_that_cannot_be_looked_at_is_not_gone() {
+        use std::io::{Error, ErrorKind};
+        let gone = |kind| {
+            let e = unreadable(Path::new("a.prismpart"), &Error::from(kind));
+            assert!(e.to_string().contains("a.prismpart"), "{e}");
+            matches!(e, EngineError::InvalidResumeState { .. })
+        };
+        assert!(gone(ErrorKind::NotFound));
+        assert!(gone(ErrorKind::NotADirectory));
+        assert!(!gone(ErrorKind::PermissionDenied));
+        assert!(!gone(ErrorKind::ResourceBusy));
+        assert!(!gone(ErrorKind::Other));
     }
 }

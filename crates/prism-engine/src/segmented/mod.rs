@@ -4,6 +4,7 @@
 //! Protocols (HTTP, FTP) plug in through [`RangeFetcher`]: "give me a byte stream starting at
 //! offset X (ideally ending at Y)".
 
+pub(crate) mod disk;
 pub(crate) mod supervisor;
 pub(crate) mod table;
 pub(crate) mod worker;
@@ -106,6 +107,9 @@ pub(crate) trait RangeFetcher: Send + 'static {
     /// Whether streams end exactly at the requested `to` (HTTP ranges) so the connection can
     /// be reused for the next range.
     fn bounded(&self) -> bool;
+    /// Forgets the connections made so far, the idle ones too: the network changed, and they
+    /// lead nowhere. The next [`RangeFetcher::open`] makes a new one.
+    fn reconnect(&mut self);
 }
 
 /// Creates per-worker fetchers.
@@ -135,6 +139,8 @@ pub(crate) struct SegCtx {
     pub target: AtomicUsize,
     /// Bumped when the source URL changes: workers re-open their streams.
     pub source_generation: Arc<AtomicU64>,
+    /// Changes when the device moves to another network: workers open new connections.
+    pub network: Arc<tokio::sync::watch::Sender<u64>>,
     pub min_request: u64,
     pub max_request: u64,
     pub read_timeout: Duration,
@@ -144,6 +150,8 @@ pub(crate) struct SegCtx {
     /// Set once the server rate-limited requests (`429`/`503`): from then on every request
     /// covers the whole remaining segment, minimizing the number of requests.
     pub few_requests: AtomicBool,
+    /// The link may answer no other request: an open stream is kept when the network changes.
+    pub one_request: bool,
     /// Lost connections written to the log so far (the first few say why, #550).
     pub noted_failures: AtomicU32,
     /// Workers that had a working connection, lost it and are asking again. The server took them

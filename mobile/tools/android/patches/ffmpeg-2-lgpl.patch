@@ -1,0 +1,57 @@
+Without three files for arm64 whose headers say GPL 2 or later, although this configuration of
+FFmpeg 9.1 calls itself LGPL and compiles them: libavcodec/aarch64/ac3dsp_init_aarch64.c,
+libavcodec/aarch64/ac3dsp_neon.S and libavutil/aarch64/crc.S. FFmpeg's plain C code does the same.
+
+--- a/libavcodec/aarch64/Makefile
++++ b/libavcodec/aarch64/Makefile
+@@ -1,5 +1,4 @@
+ # subsystems
+-OBJS-$(CONFIG_AC3DSP)                   += aarch64/ac3dsp_init_aarch64.o
+ OBJS-$(CONFIG_FDCTDSP)                  += aarch64/fdctdsp_init_aarch64.o
+ OBJS-$(CONFIG_H264CHROMA)               += aarch64/h264chroma_init_aarch64.o
+ OBJS-$(CONFIG_H264DSP)                  += aarch64/h264dsp_init_aarch64.o
+@@ -46,7 +45,6 @@
+ # subsystems
+ NEON-OBJS-$(CONFIG_AAC_DECODER)         += aarch64/sbrdsp_neon.o
+ NEON-OBJS-$(CONFIG_AAC_ENCODER)         += aarch64/aacencdsp_neon.o
+-NEON-OBJS-$(CONFIG_AC3DSP)              += aarch64/ac3dsp_neon.o
+ NEON-OBJS-$(CONFIG_FDCTDSP)             += aarch64/fdctdsp_neon.o
+ NEON-OBJS-$(CONFIG_H264CHROMA)          += aarch64/h264cmc_neon.o
+ NEON-OBJS-$(CONFIG_H264DSP)             += aarch64/h264dsp_neon.o              \
+--- a/libavcodec/ac3dsp.c
++++ b/libavcodec/ac3dsp.c
+@@ -397,7 +397,7 @@
+     c->downmix               = NULL;
+     c->downmix_fixed         = NULL;
+ 
+-#if ARCH_AARCH64
++#if 0 // Prism: aarch64/ac3dsp_* is under the GPL (and only encoders use it)
+     ff_ac3dsp_init_aarch64(c);
+ #elif ARCH_ARM
+     ff_ac3dsp_init_arm(c);
+--- a/libavutil/aarch64/Makefile
++++ b/libavutil/aarch64/Makefile
+@@ -3,8 +3,6 @@
+         aarch64/float_dsp_init.o                                      \
+         aarch64/tx_float_init.o                                       \
+ 
+-ARMV8-OBJS += aarch64/crc.o
+-
+ NEON-OBJS += aarch64/aes.o                                            \
+              aarch64/base64.o                                         \
+              aarch64/float_dsp_neon.o                                 \
+--- a/libavutil/aarch64/crc.h
++++ b/libavutil/aarch64/crc.h
+@@ -24,6 +24,12 @@
+ 
+ #include "config.h"
+ 
++// Prism: aarch64/crc.S is under the GPL. Without these two nothing here asks for it.
++#undef HAVE_ARM_CRC
++#undef HAVE_PMULL
++#define HAVE_ARM_CRC 0
++#define HAVE_PMULL 0
++
+ #include "cpu.h"
+ #include "libavutil/attributes_internal.h"
+ #include "libavutil/avassert.h"

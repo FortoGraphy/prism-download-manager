@@ -207,6 +207,10 @@ pub struct Progress {
     pub connections: u32,
     /// Human-readable detail: "Muxing", "Retrying in 4 s", ...
     pub detail: Option<String>,
+    /// When it is tried again (unix ms): only of a retrying one, and only while it waits for that,
+    /// not while it tries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_try_at: Option<i64>,
     /// Share done (0–1) when the size isn't known until the end (a part of a video, cut by
     /// ffmpeg): the bar follows it instead of `downloaded / size`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -250,6 +254,19 @@ pub struct Queue {
     pub schedule: Schedule,
     /// Whether the queue is currently processing (started by user or schedule).
     pub running: bool,
+}
+
+impl Queue {
+    /// The queue that is always there.
+    pub fn main() -> Self {
+        Queue {
+            id: "main".into(),
+            name: "Main queue".into(),
+            max_concurrent: 3,
+            builtin: true,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

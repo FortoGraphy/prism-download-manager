@@ -8,6 +8,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
+mod breaks;
+mod interop;
+mod robust;
+mod sending;
+mod upkeep;
+
 struct Node {
     svc: SendService,
     cfg: SendConfig,
@@ -26,6 +32,7 @@ fn cfg(dir: &Path, alias: &str) -> SendConfig {
         favourites: Vec::new(),
         fast: true,
         loopback: true,
+        ..Default::default()
     }
 }
 
@@ -619,7 +626,14 @@ async fn other_apps_and_hostile_names() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_taken_port_is_reported_or_avoided() {
-    let a = node("Pink Beam", |_| {}).await;
+    // Not from the ports the system hands out: the other tests take those by the hundred, also
+    // the next ones.
+    let free = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).is_ok();
+    let port = (21_000..30_000)
+        .step_by(20)
+        .find(|p| (*p..p + 3).all(free))
+        .unwrap();
+    let a = node("Pink Beam", |c| c.port = port).await;
     let taken = a.port();
     let dir = tempfile::tempdir().unwrap();
     let mut c = cfg(dir.path(), "Red Beam");

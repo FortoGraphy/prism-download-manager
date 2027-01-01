@@ -247,6 +247,8 @@ export function sendProblem(code: string | null | undefined, device = ""): strin
       return t("This computer isn’t connected to a network. Connect to Wi‑Fi or a cable, then the devices nearby show up.");
     case "portBusy":
       return t("Prism Send couldn’t start: another app is using its network port.");
+    case "startFailed":
+      return t("Prism Send couldn’t start. Try again in a moment.");
     case "declined":
       return t("{device} declined.", { device });
     case "busy":
@@ -268,6 +270,8 @@ export function sendProblem(code: string | null | undefined, device = ""): strin
       return t("{device} has no room left for the files.", { device });
     case "diskFull":
       return t("There’s no room left on this computer’s disk.");
+    case "cannotSave":
+      return t("Couldn’t save the file in this folder.");
     case "fileMissing":
       return t("A file to send isn’t there any more.");
     case "readFailed":

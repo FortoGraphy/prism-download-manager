@@ -1,0 +1,29 @@
+{
+  "Removed {count} downloads": {
+    "one": "Removed {count} download",
+    "other": "Removed {count} downloads"
+  },
+  "{count} files downloaded": {
+    "one": "{count} file downloaded",
+    "other": "{count} files downloaded"
+  },
+  "{count} links": {
+    "one": "{count} link",
+    "other": "{count} links"
+  },
+  "{count} downloads": {
+    "one": "{count} download",
+    "other": "{count} downloads"
+  },
+  "Downloading {count} files": {
+    "one": "Downloading {count} file",
+    "other": "Downloading {count} files"
+  },
+  "Prism ended unexpectedly last time.": "Prism ended unexpectedly last time.",
+  "What happened": "What happened",
+  "The file couldn't be handed over": "The file couldn't be handed over",
+  "This copy of Prism was signed without shared storage. Choose Save to Files and the Prism folder instead.": "This copy of Prism was signed without shared storage. Choose Save to Files and the Prism folder instead.",
+  "Open Prism to go on": "Open Prism to continue",
+  "Prism can tell you when a download is finished or needs you, also when it isn't open.": "Prism can tell you when a download is finished or needs you, even when it isn't open.",
+  "You can go on. Prism adds the file to its list when it's done.": "You can carry on. Prism will add the file to its list when it's done."
+}

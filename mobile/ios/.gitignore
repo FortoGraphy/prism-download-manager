@@ -1,0 +1,16 @@
+# Built by mobile/tools/core-ios.sh and ipa.py.
+/.build/
+/xtool/
+/Core/lib/
+/Core/Swift/
+/Core/FFI/include/
+__pycache__/
+# Made by tools/gen.py from the desktop app's design and texts.
+/Sources/PrismShared/Generated/
+/Resources/Texts/
+/Resources/ExtensionTexts/
+/Resources/Sounds/
+/Resources/*.lproj/
+# Made by mobile/tools/ios/build.sh.
+/Frameworks/
+/Resources/python/

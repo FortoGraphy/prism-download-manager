@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use bytes::Bytes;
 use reqwest::StatusCode;
@@ -10,7 +11,6 @@ use reqwest::header::{self, HeaderValue};
 use url::Url;
 
 use super::auth::ChallengeAction;
-use super::client::build_client;
 use super::{
     HttpCtx, SourceRef, Validators, header_string, parse_content_range, parse_unsatisfied_range,
     retry_after, strong_etag,
@@ -26,16 +26,33 @@ use crate::segmented::{ChunkStream, FailKind, FetchError, FetcherFactory, RangeF
 pub(crate) struct HttpStream {
     resp: reqwest::Response,
     end: Option<u64>,
+    /// What [`Self::beginning`] has read; it comes first.
+    ahead: Option<Bytes>,
 }
 
 impl HttpStream {
     pub(crate) fn new(resp: reqwest::Response, end: Option<u64>) -> Self {
-        Self { resp, end }
+        Self {
+            resp,
+            end,
+            ahead: None,
+        }
+    }
+
+    /// The first bytes, as many as came at once. The stream still gives all of them.
+    pub(crate) async fn beginning(&mut self) -> &[u8] {
+        if self.ahead.is_none() {
+            self.ahead = self.resp.chunk().await.ok().flatten();
+        }
+        self.ahead.as_deref().unwrap_or_default()
     }
 }
 
 impl ChunkStream for HttpStream {
     async fn next_chunk(&mut self) -> Result<Option<Bytes>, FetchError> {
+        if let Some(ahead) = self.ahead.take() {
+            return Ok(Some(ahead));
+        }
         self.resp.chunk().await.map_err(|e| {
             if e.is_timeout() {
                 FetchError::transient(EngineError::Timeout)
@@ -130,20 +147,40 @@ fn map_send_error(e: reqwest::Error) -> FetchError {
 
 fn status_error(status: u16) -> EngineError {
     match status {
-        401 | 407 => EngineError::AuthRequired,
+        401 => EngineError::AuthRequired,
         s => EngineError::Http { status: s },
     }
 }
 
 impl HttpFetcher {
     pub(crate) fn new(ctx: Arc<HttpCtx>, worker: WorkerId) -> Self {
-        let client = build_client(&ctx.spec);
+        let client = ctx.client();
         Self {
             ctx,
             worker,
             client,
             ntlm_ready: false,
         }
+    }
+
+    /// Nothing came in time. The next answer may take twice as long: some servers put a file
+    /// together first (an archive of a folder).
+    pub(crate) fn wait_longer(&mut self) {
+        if !self.ctx.slow_to_answer.swap(true, Ordering::AcqRel) {
+            self.reconnect();
+        }
+    }
+
+    /// An answer began after `took`. The other connections wait longer only when it needed that.
+    pub(crate) fn answered_after(&mut self, took: Duration) {
+        let slow = took > self.ctx.spec.read_timeout;
+        self.ctx.slow_to_answer.store(slow, Ordering::Release);
+    }
+
+    /// Starts over with no connections: the network changed under the ones there are.
+    pub(crate) fn reconnect(&mut self) {
+        self.client = self.ctx.client();
+        self.ntlm_ready = false;
     }
 
     fn request(
@@ -412,10 +449,7 @@ impl HttpFetcher {
                                 info,
                                 mode,
                                 content_md5: super::whole_file_md5(&headers),
-                                stream: Some(HttpStream {
-                                    resp,
-                                    end: Some(b + 1),
-                                }),
+                                stream: Some(HttpStream::new(resp, Some(b + 1))),
                             });
                         }
                         // Unknown total or odd range: fall back to a plain request, once (a
@@ -443,7 +477,7 @@ impl HttpFetcher {
                     return Ok(Probe {
                         info,
                         mode,
-                        stream: Some(HttpStream { resp, end: size }),
+                        stream: Some(HttpStream::new(resp, size)),
                         content_md5: None,
                     });
                 }
@@ -551,10 +585,7 @@ impl HttpFetcher {
                         return Err(FetchError::fatal(EngineError::ValidatorMismatch));
                     }
                     self.ctx.mark_probed();
-                    return Ok(HttpStream {
-                        resp,
-                        end: v.total.or(size),
-                    });
+                    return Ok(HttpStream::new(resp, v.total.or(size)));
                 }
                 200 => {
                     if if_range.is_some() {
@@ -577,7 +608,7 @@ impl HttpFetcher {
                         "the server ignored the range request (HTTP 200)",
                     )));
                 }
-                401 | 407 => return Err(FetchError::fatal(EngineError::AuthRequired)),
+                401 => return Err(FetchError::fatal(EngineError::AuthRequired)),
                 // The first answer of a resumed download (see `PlainEncoding`).
                 403 if self.ctx.encoding.try_as_chrome() => continue,
                 403 | 404 | 410 => {
@@ -634,7 +665,7 @@ impl HttpFetcher {
                     if via_final {
                         self.ctx.sources.drop_final(src);
                     }
-                    self.client = build_client(&self.ctx.spec);
+                    self.client = self.ctx.client();
                     self.ntlm_ready = false;
                     return Err(FetchError {
                         kind: FailKind::Transient,
@@ -685,10 +716,7 @@ impl HttpFetcher {
         }
         self.ctx.mark_probed();
         self.ctx.ignored_ranges.store(0, Ordering::Release);
-        Ok(HttpStream {
-            resp,
-            end: Some(b + 1),
-        })
+        Ok(HttpStream::new(resp, Some(b + 1)))
     }
 }
 
@@ -701,6 +729,10 @@ impl RangeFetcher for HttpFetcher {
 
     fn bounded(&self) -> bool {
         self.ctx.validators().ranged
+    }
+
+    fn reconnect(&mut self) {
+        HttpFetcher::reconnect(self);
     }
 }
 

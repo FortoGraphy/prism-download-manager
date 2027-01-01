@@ -16,8 +16,8 @@ use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use url::Url;
 
-use crate::backoff::Backoff;
-use crate::engine::EngineInner;
+use crate::backoff::{Backoff, Silence};
+use crate::engine::{EngineInner, network_change};
 use crate::error::EngineError;
 use crate::filename;
 use crate::job::{Command, JobShared, ProgressSource, StopReason};
@@ -107,6 +107,24 @@ struct FtpCtx {
     target: FtpTarget,
     tls: Option<tokio_rustls::TlsConnector>,
     connect_timeout: Duration,
+    read_timeout: Duration,
+    /// See [`crate::http::HttpCtx::slow_to_answer`].
+    slow_to_answer: AtomicBool,
+}
+
+impl FtpCtx {
+    /// Waits for the answer to a command, but not forever.
+    async fn answer<T>(
+        &self,
+        reply: impl Future<Output = Result<T, FtpError>>,
+    ) -> Result<T, FetchError> {
+        let slow = self.slow_to_answer.load(Ordering::Acquire);
+        let wait = self.read_timeout * if slow { 2 } else { 1 };
+        match tokio::time::timeout(wait, reply).await {
+            Ok(r) => r.map_err(map_ftp),
+            Err(_) => Err(FetchError::transient(EngineError::Timeout)),
+        }
+    }
 }
 
 fn map_ftp(e: FtpError) -> FetchError {
@@ -165,22 +183,20 @@ async fn connect(ctx: &FtpCtx) -> Result<Ftp, FetchError> {
     })?
     .next()
     .ok_or_else(|| FetchError::fatal(EngineError::network(format!("{} has no address", t.host))))?;
-    let mut ftp = Ftp::connect_timeout(addr, ctx.connect_timeout)
-        .await
-        .map_err(map_ftp)?;
+    // The connection has a limit of its own; here it is for the greeting.
+    let mut ftp = ctx
+        .answer(Ftp::connect_timeout(addr, ctx.connect_timeout))
+        .await?;
     if let Some(tls) = &ctx.tls {
-        ftp = ftp
-            .into_secure(AsyncRustlsConnector::from(tls.clone()), &t.host)
-            .await
-            .map_err(map_ftp)?;
+        let tls = AsyncRustlsConnector::from(tls.clone());
+        ftp = ctx.answer(ftp.into_secure(tls, &t.host)).await?;
     }
     ftp.set_mode(Mode::Passive);
     // Servers behind NAT often advertise private addresses in PASV replies.
     ftp.set_passive_nat_workaround(true);
-    ftp.login(t.user.as_str(), t.pass.as_str())
-        .await
-        .map_err(map_ftp)?;
-    ftp.transfer_type(FileType::Binary).await.map_err(map_ftp)?;
+    ctx.answer(ftp.login(t.user.as_str(), t.pass.as_str()))
+        .await?;
+    ctx.answer(ftp.transfer_type(FileType::Binary)).await?;
     Ok(ftp)
 }
 
@@ -234,13 +250,13 @@ impl RangeFetcher for FtpFetcher {
         }
         let ftp = self.conn.as_mut().expect("connected above");
         let path = self.ctx.target.path.clone();
-        let result = async {
+        let transfer = async {
             if from > 0 {
                 ftp.resume_transfer(from as usize).await?;
             }
             ftp.retr_as_stream(path).await
-        }
-        .await;
+        };
+        let result = self.ctx.answer(transfer).await;
         match result {
             Ok(ts) => {
                 let clean = Arc::new(AtomicBool::new(false));
@@ -252,13 +268,17 @@ impl RangeFetcher for FtpFetcher {
             }
             Err(e) => {
                 self.conn = None;
-                Err(map_ftp(e))
+                Err(e)
             }
         }
     }
 
     fn bounded(&self) -> bool {
         false
+    }
+
+    fn reconnect(&mut self) {
+        self.conn = None;
     }
 }
 
@@ -290,23 +310,29 @@ struct FtpProbe {
 async fn probe_ftp(ctx: &FtpCtx, url: &Url) -> Result<FtpProbe, FetchError> {
     let mut ftp = connect(ctx).await?;
     let path = ctx.target.path.clone();
-    let size = match ftp.size(&path).await {
-        Ok(s) => Some(s as u64),
-        Err(FtpError::UnexpectedResponse(r)) if r.status.code() == 550 => {
-            // SIZE is answered with 550 both for missing files and for unsupported cases;
-            // MDTM tells them apart (a missing file fails there too).
-            if ftp.mdtm(&path).await.is_err() {
-                return Err(FetchError::fatal(EngineError::Ftp {
-                    message: format!("550 {} not found", ctx.target.path),
-                }));
-            }
-            None
+    // A refused command is an answer; no answer ends the try.
+    let size = async {
+        match ftp.size(&path).await {
+            Ok(s) => Ok(Ok(s)),
+            Err(FtpError::UnexpectedResponse(r)) if r.status.code() == 550 => Ok(Err(())),
+            Err(e) => Err(e),
         }
-        Err(e) => return Err(map_ftp(e)),
     };
-    let last_modified = ftp.mdtm(&path).await.ok().map(|t| t.to_string());
+    let size = ctx.answer(size).await?.ok().map(|s| s as u64);
+    let modified = async { Ok(ftp.mdtm(&path).await.ok()) };
+    let last_modified = ctx.answer(modified).await?.map(|t| t.to_string());
+    // SIZE is answered with 550 both for missing files and for unsupported cases; MDTM tells
+    // them apart (a missing file fails there too).
+    if size.is_none() && last_modified.is_none() {
+        return Err(FetchError::fatal(EngineError::Ftp {
+            message: format!("550 {} not found", ctx.target.path),
+        }));
+    }
     // REST support: REST 0 must be accepted with 350.
-    let resumable = size.is_some() && ftp.resume_transfer(0).await.is_ok();
+    let resumable = size.is_some() && {
+        let rest = async { Ok(ftp.resume_transfer(0).await.is_ok()) };
+        ctx.answer(rest).await?
+    };
     let name = filename::derive_file_name(None, url, None);
     let mime = mime_guess::from_path(&name)
         .first()
@@ -347,6 +373,8 @@ fn build_ctx(
         target,
         tls,
         connect_timeout: engine.config().connect_timeout,
+        read_timeout: engine.config().read_timeout,
+        slow_to_answer: AtomicBool::new(false),
     })
 }
 
@@ -357,7 +385,7 @@ pub(crate) async fn probe(
 ) -> Result<ProbeInfo, EngineError> {
     let ctx = build_ctx(engine, &req.url, req.auth.as_ref())?;
     let mut p = probe_ftp(&ctx, &req.url).await.map_err(|e| e.error)?;
-    let _ = p.conn.quit().await;
+    let _ = ctx.answer(p.conn.quit()).await;
     Ok(p.info)
 }
 
@@ -389,27 +417,44 @@ pub(crate) async fn run(
     };
     // Probe with retries.
     let mut backoff = Backoff::default();
+    let mut silence = Silence::default();
+    // Only a new download gives up on a server that says nothing.
+    let limit = resume.is_none().then_some(cfg.answer_limit);
     let mut attempt = 0;
+    let mut network = engine.network.subscribe();
     let probe = loop {
+        let began = Instant::now();
         let r = tokio::select! {
             r = probe_ftp(&ctx, &url) => r,
             _ = job.stop.cancelled() => return (Err(stopped_error(&job)), None),
+            _ = network_change(&mut network) => {
+                silence.reset();
+                continue;
+            }
         };
         match r {
             Ok(p) => break p,
+            Err(e) if silence.is_too_long(began, &e.error, limit) => {
+                return (Err(e.error), None);
+            }
             Err(e)
-                if e.kind != FailKind::Fatal && e.error.is_transient() && attempt < max_retries =>
+                if e.kind != FailKind::Fatal
+                    && e.error.is_transient()
+                    && attempt < e.error.first_retries(max_retries) =>
             {
                 attempt += 1;
+                if e.error == EngineError::Timeout {
+                    ctx.slow_to_answer.store(true, Ordering::Release);
+                }
                 let delay = backoff.next_delay();
-                job.emit(DownloadEvent::Retrying {
-                    reason: e.error.to_string(),
-                    attempt,
-                    delay,
-                });
+                let _next = job.tries_again(e.error.to_string(), attempt, delay);
                 tokio::select! {
                     _ = tokio::time::sleep(delay) => {}
                     _ = job.stop.cancelled() => return (Err(stopped_error(&job)), None),
+                    _ = network_change(&mut network) => {
+                        silence.reset();
+                        attempt = 0;
+                    }
                 }
             }
             Err(e) => return (Err(e.error), None),
@@ -437,6 +482,7 @@ pub(crate) async fn run(
             }
             match r.verify_against_disk() {
                 Ok(()) => Some(r),
+                Err(e @ EngineError::Io { .. }) => return (Err(e), Some(r)),
                 Err(e) => {
                     job.emit(DownloadEvent::Restarted {
                         reason: e.to_string(),
@@ -459,6 +505,7 @@ pub(crate) async fn run(
     };
     job.emit(DownloadEvent::Probed(probe.info.clone()));
     let ranged = probe.resumable;
+    let mut space = None;
     let (table, file, paths) = match &resume {
         Some(r) => {
             let total = r.total_size.unwrap_or(0);
@@ -471,6 +518,14 @@ pub(crate) async fn run(
                 total,
                 cfg.min_split_size,
             ));
+            // As a resumed HTTP download does (#207).
+            if let Some(dir) = r.part_path.parent() {
+                let needed = storage::space_needed(&file, total, table.remaining().unwrap_or(0));
+                space = match engine.take_space(dir, needed) {
+                    Ok(s) => s,
+                    Err(e) => return (Err(e), None),
+                };
+            }
             (
                 table,
                 file,
@@ -482,15 +537,18 @@ pub(crate) async fn run(
         }
         None => {
             let prepared = match transfer::prepare_destination(
+                &engine,
                 &req.destination,
                 &probe.info.file_name,
                 &cfg.temp_suffix,
                 probe.size.filter(|_| ranged),
+                probe.size,
                 fixed.as_deref(),
             ) {
                 Ok(p) => p,
                 Err(e) => return (Err(e), None),
             };
+            space = prepared.space;
             let table = Arc::new(SegmentTable::new(probe.size, cfg.min_split_size, ranged));
             (
                 table,
@@ -502,6 +560,8 @@ pub(crate) async fn run(
             )
         }
     };
+    // The disk space the other downloads leave it, until the end of this function.
+    crate::http::download::track_space(space.as_ref(), &table);
     {
         let mut m = job.meta();
         m.url = url.clone();
@@ -519,6 +579,7 @@ pub(crate) async fn run(
         engine.budget.clone(),
         engine.budget_total(),
         cfg.write_buffer,
+        cfg.writer_rest,
     ) {
         Ok(w) => w,
         Err(e) => {
@@ -558,12 +619,14 @@ pub(crate) async fn run(
         active_workers: AtomicUsize::new(0),
         target: AtomicUsize::new(requested),
         source_generation: Arc::new(AtomicU64::new(0)),
+        network: engine.network.clone(),
         min_request: cfg.min_request_size,
         max_request: cfg.max_request_size,
         read_timeout: cfg.read_timeout,
         max_retries,
         race: ranged,
         few_requests: Default::default(),
+        one_request: false,
         noted_failures: Default::default(),
         recovering: Default::default(),
         stalled: Default::default(),

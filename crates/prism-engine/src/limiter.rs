@@ -126,6 +126,8 @@ pub(crate) async fn acquire_all(limiters: &[std::sync::Arc<RateLimiter>], bytes:
 
 #[cfg(test)]
 mod tests {
+    // On Tokio's own clock (`start_paused`): with the real one a busy computer, which stops the
+    // workers for a quarter of a second and more, measures itself and not the limiter.
     use super::*;
     use std::sync::Arc;
 
@@ -161,7 +163,7 @@ mod tests {
         (total.load(Ordering::Relaxed) as f64 - burst) / start.elapsed().as_secs_f64()
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn accuracy_single_and_many_workers() {
         let rate = 2u64 << 20;
         for workers in [1usize, 8] {
@@ -172,7 +174,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn oversleeping_does_not_lose_bandwidth() {
         // 16 KiB at 2 MiB/s is an 8 ms slot; waking 12 ms late every time would cut the rate
         // to 40% if the limiter trusted sleep lengths instead of the clock.
@@ -194,7 +196,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn fairness_across_workers() {
         let l = Arc::new(RateLimiter::new(1 << 20));
         let start = Instant::now();
@@ -219,7 +221,7 @@ mod tests {
         assert!(max - min <= burst + 2 * 16384, "unfair split: {v:?}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn live_adjustment_and_unlimited() {
         let l = Arc::new(RateLimiter::new(64 * 1024));
         // Unlimited is instant.

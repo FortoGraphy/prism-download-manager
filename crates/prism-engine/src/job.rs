@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -13,7 +13,9 @@ use uuid::Uuid;
 use crate::error::EngineError;
 use crate::limiter::RateLimiter;
 use crate::media::MediaProgress;
-use crate::progress::{Completed, DownloadEvent, DownloadState, ProgressSnapshot};
+use crate::progress::{
+    Completed, DownloadEvent, DownloadState, ProgressSnapshot, SegmentStatus, SegmentView,
+};
 use crate::resume::{RESUME_STATE_VERSION, ResumeKind, ResumeState};
 use crate::segmented::table::SegmentTable;
 use crate::segmented::writer::Writer;
@@ -81,6 +83,27 @@ pub(crate) struct JobShared {
     source: Mutex<Option<ProgressSource>>,
     final_state: Mutex<Option<ResumeState>>,
     result: watch::Sender<Option<Result<Completed, EngineError>>>,
+    /// When a try failed that nothing has come after, and the bytes there were
+    /// (see [`ProgressSnapshot::waiting`]).
+    waits: Mutex<Option<(Instant, u64)>>,
+    /// When each of the connections that wait now tries again.
+    next_tries: Mutex<Vec<SystemTime>>,
+}
+
+/// A connection waits for its next try as long as this lives.
+#[must_use]
+pub(crate) struct NextTry<'a> {
+    job: &'a JobShared,
+    at: SystemTime,
+}
+
+impl Drop for NextTry<'_> {
+    fn drop(&mut self) {
+        let mut all = self.job.next_tries.lock().expect("next tries lock");
+        if let Some(i) = all.iter().position(|at| *at == self.at) {
+            all.swap_remove(i);
+        }
+    }
 }
 
 impl JobShared {
@@ -123,6 +146,8 @@ impl JobShared {
             source: Mutex::new(None),
             final_state: Mutex::new(None),
             result,
+            waits: Mutex::new(None),
+            next_tries: Mutex::new(Vec::new()),
         });
         (job, cmd_rx)
     }
@@ -132,7 +157,60 @@ impl JobShared {
     }
 
     pub(crate) fn emit(&self, ev: DownloadEvent) {
+        match ev {
+            DownloadEvent::Retrying { .. } => {
+                let bytes = self.downloaded();
+                let mut waits = self.waits.lock().expect("waits lock");
+                if waits.is_none_or(|(_, seen)| seen != bytes) {
+                    *waits = Some((Instant::now(), bytes));
+                }
+            }
+            DownloadEvent::Probed(_) => *self.waits.lock().expect("waits lock") = None,
+            _ => {}
+        }
         let _ = self.events.send(ev);
+    }
+
+    /// A try failed and the connection tries again after `delay`: says so, and until when what
+    /// it returns lives.
+    pub(crate) fn tries_again(&self, reason: String, attempt: u32, delay: Duration) -> NextTry<'_> {
+        let at = SystemTime::now() + delay;
+        self.next_tries.lock().expect("next tries lock").push(at);
+        self.emit(DownloadEvent::Retrying {
+            reason,
+            attempt,
+            delay,
+        });
+        NextTry { job: self, at }
+    }
+
+    /// The earliest of the next tries, unless something is being tried now.
+    fn next_try(
+        &self,
+        source: Option<&ProgressSource>,
+        segments: &[SegmentView],
+    ) -> Option<SystemTime> {
+        let waiting = self.next_tries.lock().expect("next tries lock").clone();
+        let at_work = segments
+            .iter()
+            .filter(|s| s.status == SegmentStatus::Active);
+        let asleep = match source {
+            // Its segments count as active also while they wait.
+            Some(ProgressSource::Media(_)) => waiting.len(),
+            _ => 0,
+        };
+        waiting
+            .into_iter()
+            .min()
+            .filter(|_| at_work.count() <= asleep)
+    }
+
+    fn downloaded(&self) -> u64 {
+        match self.source() {
+            Some(ProgressSource::Segmented { table, .. }) => table.downloaded(),
+            Some(ProgressSource::Media(m)) => m.downloaded(),
+            None => 0,
+        }
     }
 
     pub(crate) fn set_state(&self, state: DownloadState) {
@@ -257,7 +335,10 @@ impl JobShared {
             Some(ProgressSource::Media(m)) => (m.downloaded(), m.views(), m.total_estimate()),
             None => (0, Vec::new(), None),
         };
+        let waits = *self.waits.lock().expect("waits lock");
+        let next_try = self.next_try(source.as_ref(), &segments);
         let m = self.meta();
+        let runs = matches!(m.state, DownloadState::Probing | DownloadState::Downloading);
         ProgressSnapshot {
             state: m.state,
             downloaded,
@@ -275,6 +356,10 @@ impl JobShared {
             path: m.final_path.clone(),
             final_url: m.final_url.clone(),
             elapsed: self.started.elapsed(),
+            waiting: waits
+                .filter(|(_, seen)| runs && *seen == downloaded)
+                .map(|(since, _)| since.elapsed()),
+            next_try: next_try.filter(|_| runs),
             segments,
         }
     }
@@ -433,6 +518,12 @@ impl DownloadHandle {
             return rx;
         }
         self.shared.events.subscribe()
+    }
+
+    /// `true` once it was asked to stop ([`Self::request_pause`], [`Self::cancel`]), also while it
+    /// still writes down what it has.
+    pub fn is_stopping(&self) -> bool {
+        self.shared.stop.is_cancelled()
     }
 
     /// `true` once the job has stopped (completed, failed, paused or cancelled).

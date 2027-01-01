@@ -18,7 +18,7 @@ use crate::error::EngineError;
 use crate::request::HttpMethod;
 use crate::segmented::table::WorkerId;
 use auth::AuthState;
-use client::ClientSpec;
+use client::{ClientSpec, build_client};
 
 /// How long a failing mirror is not used.
 const MIRROR_BENCH: Duration = Duration::from_secs(60);
@@ -214,6 +214,8 @@ pub(crate) struct HttpCtx {
     /// Requests go out under Prism's own name instead of a browser's: the server hung up on that
     /// one (see `HttpFetcher::send_raw`).
     pub own_name: AtomicBool,
+    /// The server needs longer to begin its answer than others: wait twice as long for it.
+    pub slow_to_answer: AtomicBool,
     pub encoding: PlainEncoding,
 }
 
@@ -258,6 +260,16 @@ impl PlainEncoding {
 pub(crate) const IGNORED_RANGES_LIMIT: u32 = 8;
 
 impl HttpCtx {
+    /// A client for one worker.
+    pub(crate) fn client(&self) -> Result<reqwest::Client, EngineError> {
+        if !self.slow_to_answer.load(Ordering::Acquire) {
+            return build_client(&self.spec);
+        }
+        let mut spec = self.spec.clone();
+        spec.read_timeout *= 2;
+        build_client(&spec)
+    }
+
     pub(crate) fn validators(&self) -> Validators {
         self.validators.lock().expect("validators lock").clone()
     }
@@ -393,7 +405,7 @@ pub(crate) fn expires_soon(url: &Url) -> bool {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs() as i64);
-            at + expires - now <= SOON
+            at.saturating_add(expires).saturating_sub(now) <= SOON
         }
         None => expires <= SOON,
     }
@@ -447,15 +459,17 @@ pub(crate) fn whole_file_md5(h: &HeaderMap) -> Option<String> {
         .map(str::to_string)
 }
 
-/// `Retry-After` in seconds (HTTP-date values are ignored).
+/// `Retry-After` in seconds (HTTP-date values are ignored), at most an hour: the number is the
+/// server's, and a clock can't be set that many seconds ahead.
 pub(crate) fn retry_after(h: &HeaderMap) -> Option<Duration> {
+    const LONGEST: u64 = 3600;
     h.get(reqwest::header::RETRY_AFTER)?
         .to_str()
         .ok()?
         .trim()
         .parse::<u64>()
         .ok()
-        .map(Duration::from_secs)
+        .map(|s| Duration::from_secs(s.min(LONGEST)))
 }
 
 pub(crate) fn header_string(h: &HeaderMap, name: reqwest::header::HeaderName) -> Option<String> {
@@ -543,6 +557,11 @@ mod tests {
         ))));
         assert!(expires_soon(&u("X-Goog-Expires=300&X-Goog-Signature=ab")));
         assert!(!expires_soon(&u("X-Amz-Expires=3600")));
+        // Nonsense, but a link can say it.
+        for (n, soon) in [(i64::MAX, false), (i64::MIN, true)] {
+            let link = format!("X-Amz-Date=20260101T000000Z&X-Amz-Expires={n}");
+            assert_eq!(expires_soon(&u(&link)), soon);
+        }
         assert!(!expires_soon(&u("token=abc&expires=60")));
         assert!(!expires_soon(
             &url::Url::parse("https://example.com/a.zip").unwrap()

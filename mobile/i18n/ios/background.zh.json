@@ -1,0 +1,16 @@
+{
+  "{device} paused the download": "{device} 暂停了下载",
+  "Open Prism and it goes on.": "打开 Prism 即可继续。",
+  "Open Prism and it tries again.": "打开 Prism 即可重试。",
+  "When you are online again, open Prism and it goes on.": "恢复网络连接后，打开 Prism 即可继续。",
+  "When you are on Wi-Fi, open Prism and it goes on.": "连接 Wi-Fi 后，打开 Prism 即可继续。",
+  "When it is charging, open Prism and it goes on.": "开始充电后，打开 Prism 即可继续。",
+  "Nothing is coming any more": "已收不到数据",
+  "The system goes on with the download": "系统会继续下载",
+  "It may wait for Wi-Fi and a charger. Open Prism and it goes on at once.": "可能要等到连接 Wi-Fi 并充电时。打开 Prism 会立即继续。",
+  "Prism is working": "Prism 正在工作",
+  "The download stood still while you were away. Now it goes on.": "你离开期间下载没有进展，现在继续。",
+  "Nothing was coming, so the download stopped. Prism is trying again.": "由于收不到数据，下载已停止。Prism 正在重试。",
+  "Tell me next time": "下次通知我",
+  "Prism can keep going with the screen off. It plays silence for that and uses more battery.": "屏幕关闭时，Prism 也能继续下载。为此它会播放无声音频，因此更耗电。"
+}

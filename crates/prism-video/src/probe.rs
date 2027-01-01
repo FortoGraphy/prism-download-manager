@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::clips::split_clip;
 use crate::error::{Result, VideoError};
+use crate::extras::Extra;
 use crate::model::{RequestContext, VideoOptions};
 use crate::process::{self, Spawned};
 use crate::progress::{LineEvent, PartProgress, Stage, YtProgress, parse_line};
@@ -39,9 +40,19 @@ pub fn global_args(tools: &ToolPaths, opts: &VideoOptions, url: &str) -> Vec<Str
         a.push("--ffmpeg-location".into());
         a.push(loc.to_string_lossy().into_owned());
     }
-    if let Some(deno) = &tools.deno {
+    // Phones carry QuickJS in Deno's place; inside an iPhone app it needs no path.
+    if let Some(js) = tools
+        .deno
+        .as_ref()
+        .filter(|p| !prism_engine::toolhost::is_in_app(p))
+    {
+        let quick = crate::tools::is_quickjs(js);
         a.push("--js-runtimes".into());
-        a.push(format!("deno:{}", deno.to_string_lossy()));
+        a.push(format!(
+            "{}:{}",
+            if quick { "quickjs" } else { "deno" },
+            js.to_string_lossy()
+        ));
     }
     if let Some(p) = &opts.proxy {
         let host = url::Url::parse(url)
@@ -239,36 +250,151 @@ pub(crate) fn write_cookie_file(url: &str, ctx: &RequestContext) -> Result<Optio
     // The file holds the user's session cookies for the site. On Linux the temp dir is shared by
     // every account: create it new (nothing planted at that path is followed), owner-only (0600)
     // and under a random name, so no other account can read it or guess it.
+    write_private(".txt", &text).map(Some)
+}
+
+/// A new file for yt-dlp with something of the user's in it (see [`write_cookie_file`]).
+fn write_private(suffix: &str, text: &str) -> Result<TempFile> {
     let mut file = tempfile::Builder::new()
         .prefix(COOKIE_PREFIX)
-        .suffix(".txt")
-        .tempfile()?;
+        .suffix(suffix)
+        .tempfile_in(temp_dir())?;
     file.write_all(text.as_bytes())?;
     let (_, path) = file.keep().map_err(|e| e.error)?;
-    Ok(Some(TempFile(path)))
+    Ok(TempFile(path))
+}
+
+/// yt-dlp's own answer for a page, for `--load-info-json`. It holds links and cookies that are
+/// good for the user's account.
+pub(crate) fn write_page_file(json: &str) -> Result<TempFile> {
+    write_private(".json", json)
+}
+
+static TEMP: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The folder for files that are needed for a moment: the system's, or the one set for a phone.
+pub(crate) fn temp_dir() -> PathBuf {
+    own_temp_dir().unwrap_or_else(std::env::temp_dir)
+}
+
+/// The folder set for a phone. The tools get it too, so [`sweep_stale_files`] finds what they
+/// leave behind.
+pub(crate) fn own_temp_dir() -> Option<PathBuf> {
+    let own = TEMP.get().filter(|d| std::fs::create_dir_all(d).is_ok());
+    own.cloned()
+}
+
+/// Phones: a folder of the app's own. Android has no temporary folder that apps can write to.
+/// It is made when it's needed, so a disk that is full now doesn't matter later.
+pub(crate) fn use_temp_dir(dir: PathBuf) {
+    let _ = TEMP.set(dir);
 }
 
 /// Removes cookie files a crash left behind (they are deleted on drop otherwise). Only files of
 /// this user can be removed, and only ones older than an hour, so a running job keeps its own.
-pub(crate) fn sweep_stale_cookie_files() {
-    let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) else {
+/// On a phone also what a stopped tool left (yt-dlp writes YouTube's scripts, 4 MB each, there).
+pub(crate) fn sweep_stale_files() {
+    let own = own_temp_dir();
+    let Ok(dir) = std::fs::read_dir(own.clone().unwrap_or_else(std::env::temp_dir)) else {
         return;
     };
     let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
     for e in dir.flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        if !(name.starts_with(COOKIE_PREFIX) && name.ends_with(".txt")) {
+        let ours =
+            name.starts_with(COOKIE_PREFIX) && (name.ends_with(".txt") || name.ends_with(".json"));
+        // Everything in a phone app's own folder is Prism's.
+        if !ours && own.is_none() {
             continue;
         }
         let old = e
             .metadata()
             .and_then(|m| m.modified())
             .is_ok_and(|t| t < hour_ago);
-        if old {
-            let _ = std::fs::remove_file(e.path());
+        if !old {
+            continue;
         }
+        let _ = if own.is_some() && e.file_type().is_ok_and(|t| t.is_dir()) {
+            std::fs::remove_dir_all(e.path())
+        } else {
+            std::fs::remove_file(e.path())
+        };
     }
+}
+
+/// The first question about a YouTube video on a phone: the one client that needs none of
+/// YouTube's scripts, which take a phone longest. The answer is the same (5 s instead of 38 on a
+/// busy computer); for some videos there is none.
+const QUICK_YOUTUBE: &str = "player_client=visionos";
+pub(crate) const QUICK_LIMIT: Duration = Duration::from_secs(45);
+
+/// Whether `url` is one YouTube video. A list doesn't need the quick question: its videos aren't
+/// opened, and reading a long one takes more time than that question has.
+pub(crate) fn is_youtube_video(url: &str, want_playlist: bool) -> bool {
+    let Some(u) = url::Url::parse(url).ok().filter(|_| is_youtube(url)) else {
+        return false;
+    };
+    let has = |name: &str| u.query_pairs().any(|(k, v)| k == name && !v.is_empty());
+    if want_playlist && has("list") {
+        return false;
+    }
+    let mut path = u.path_segments().into_iter().flatten();
+    let (first, second) = (path.next().unwrap_or_default(), path.next());
+    if u.host_str() == Some("youtu.be") {
+        return !first.is_empty();
+    }
+    match first {
+        "watch" => has("v"),
+        "shorts" | "live" | "embed" | "v" | "e" => second.is_some_and(|id| !id.is_empty()),
+        _ => false,
+    }
+}
+
+/// `args` with the quick question. What else they say to yt-dlp's YouTube part stays with it: of
+/// two `--extractor-args youtube:…` only the last one counts. `None`: they name a client
+/// themselves.
+pub(crate) fn quick_args(args: &[String]) -> Option<Vec<String>> {
+    const NAME: &str = "--extractor-args";
+    let of_youtube = |value: &str| {
+        let (key, rest) = value.split_once(':')?;
+        key.eq_ignore_ascii_case("youtube")
+            .then(|| rest.to_string())
+    };
+    let mut quick = args.to_vec();
+    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    for i in (0..end).rev() {
+        let joined = args[i].strip_prefix(NAME).and_then(|a| a.strip_prefix('='));
+        let value = joined.or_else(|| (i > 0 && args[i - 1] == NAME).then_some(args[i].as_str()));
+        let Some(others) = value.and_then(of_youtube) else {
+            continue;
+        };
+        let names_one = |a: &str| {
+            let name = a.split('=').next().unwrap_or_default().trim();
+            name.replace('-', "_").eq_ignore_ascii_case("player_client")
+        };
+        if others.split(';').any(names_one) {
+            return None;
+        }
+        let all = format!("youtube:{QUICK_YOUTUBE};{others}");
+        quick[i] = match joined {
+            Some(_) => format!("{NAME}={all}"),
+            None => all,
+        };
+        return Some(quick);
+    }
+    quick.splice(0..0, [NAME.to_string(), format!("youtube:{QUICK_YOUTUBE}")]);
+    Some(quick)
+}
+
+/// Whether an answer has something to play (or is a list).
+pub(crate) fn has_media(json: &str) -> bool {
+    redirect_url(json).is_some()
+        || match crate::model::parse_probe_json(json) {
+            Ok(crate::model::Probe::Video(v)) => v.formats.iter().any(|f| f.usable),
+            Ok(crate::model::Probe::Playlist(_)) => true,
+            Err(_) => false,
+        }
 }
 
 fn last_error(stderr: &str) -> String {
@@ -313,6 +439,46 @@ pub(crate) fn redirect_url(json: &str) -> Option<String> {
     None
 }
 
+/// Why a yt-dlp job stopped.
+#[derive(Debug)]
+pub(crate) struct Stopped {
+    pub error: VideoError,
+    /// When only steps with the cover or the subtitles failed: which. Empty for anything else.
+    pub by: Vec<Extra>,
+}
+
+impl From<VideoError> for Stopped {
+    fn from(error: VideoError) -> Self {
+        Stopped {
+            error,
+            by: Vec::new(),
+        }
+    }
+}
+
+impl From<std::io::Error> for Stopped {
+    fn from(e: std::io::Error) -> Self {
+        VideoError::from(e).into()
+    }
+}
+
+impl From<Stopped> for VideoError {
+    fn from(s: Stopped) -> Self {
+        s.error
+    }
+}
+
+/// Which extras kept yt-dlp from finishing. `open`: the steps it began and didn't finish.
+fn stopped_by(open: &[String], errors: &[String]) -> Vec<Extra> {
+    let of_steps = |e: &String| e.starts_with("Preprocessing:") || e.starts_with("Postprocessing:");
+    let no_space = |e: &String| e.to_ascii_lowercase().contains("no space left");
+    if !errors.iter().all(of_steps) || errors.iter().any(no_space) {
+        return Vec::new();
+    }
+    let by: Option<Vec<Extra>> = open.iter().map(|s| Extra::of_step(s)).collect();
+    by.unwrap_or_default()
+}
+
 /// yt-dlp only says "ffmpeg exited with code 251"; the reason is in ffmpeg's own output before
 /// it (#483). Its first complaint is the cause, later ones only follow from it. Lines with an
 /// address are left out: it can hold a token.
@@ -334,17 +500,35 @@ pub(crate) async fn run_job(
     part_length: Option<f64>,
     progress: UnboundedSender<YtProgress>,
     cancel: CancellationToken,
-) -> Result<PathBuf> {
+) -> Result<PathBuf, Stopped> {
+    let paths = run_job_files(ytdlp, args, part_length, &progress, cancel).await?;
+    let path = paths.into_iter().next_back().ok_or_else(|| {
+        VideoError::Other("yt-dlp finished but did not report the output file".into())
+    })?;
+    let _ = progress.send(YtProgress {
+        stage: Stage::Finished,
+        percent: Some(100.0),
+        filename: Some(path.to_string_lossy().into_owned()),
+        ..Default::default()
+    });
+    Ok(path)
+}
+
+/// [`run_job`] for a job that saves several files; returns all of them in yt-dlp's order.
+pub(crate) async fn run_job_files(
+    ytdlp: &Path,
+    args: Vec<String>,
+    part_length: Option<f64>,
+    progress: &UnboundedSender<YtProgress>,
+    cancel: CancellationToken,
+) -> Result<Vec<PathBuf>, Stopped> {
     let mut cmd = process::command(ytdlp);
     cmd.args(&args);
     let mut sp = Spawned::spawn(&mut cmd)?;
-    let stdout = sp.child.stdout.take().expect("piped");
-    let stderr = sp.child.stderr.take().expect("piped");
+    let stdout = sp.take_stdout();
+    let stderr = sp.take_stderr();
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-    for reader in [
-        Box::new(stdout) as Box<dyn tokio::io::AsyncRead + Unpin + Send>,
-        Box::new(stderr),
-    ] {
+    for reader in [stdout, stderr] {
         let tx = tx.clone();
         tokio::spawn(async move {
             let mut r = tokio::io::BufReader::new(reader);
@@ -372,15 +556,16 @@ pub(crate) async fn run_job(
         ..Default::default()
     });
     let mut part = part_length.map(PartProgress::new);
-    let mut final_path: Option<String> = None;
+    let mut paths: Vec<PathBuf> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
+    let mut open: Vec<String> = Vec::new();
     let mut tail: Vec<String> = Vec::new();
     loop {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => {
                 sp.kill_tree().await;
-                return Err(VideoError::Cancelled);
+                return Err(VideoError::Cancelled.into());
             }
             line = rx.recv() => {
                 let Some(line) = line else { break };
@@ -393,8 +578,17 @@ pub(crate) async fn run_job(
                     continue;
                 }
                 match parse_line(&line) {
-                    Some(LineEvent::Progress(p)) => { let _ = progress.send(p); }
-                    Some(LineEvent::FinalPath(p)) => final_path = Some(p),
+                    Some(LineEvent::Progress(p)) => {
+                        if let (Some(step), Some(status)) = (&p.postprocessor, &p.status) {
+                            match status.as_str() {
+                                "started" if !open.contains(step) => open.push(step.clone()),
+                                "finished" => open.retain(|s| s != step),
+                                _ => {}
+                            }
+                        }
+                        let _ = progress.send(p);
+                    }
+                    Some(LineEvent::FinalPath(p)) => paths.push(p.into()),
                     Some(LineEvent::Error(e)) => errors.push(e),
                     Some(LineEvent::Warning(w)) => tracing::debug!("yt-dlp warning: {w}"),
                     None => {
@@ -411,11 +605,17 @@ pub(crate) async fn run_job(
             biased;
         _ = cancel.cancelled() => {
             sp.kill_tree().await;
-            return Err(VideoError::Cancelled);
+            return Err(VideoError::Cancelled.into());
         }
-        st = sp.child.wait() => st?,
+        st = sp.wait() => st?,
     };
     if !status.success() {
+        let by = stopped_by(&open, &errors);
+        if !by.is_empty() && !paths.is_empty() {
+            // It went on without it by itself, and finished the file.
+            tracing::warn!("yt-dlp couldn't use {by:?}: {errors:?}");
+            return Ok(paths);
+        }
         let mut message = errors
             .last()
             .cloned()
@@ -426,22 +626,14 @@ pub(crate) async fn run_job(
         {
             message = format!("{message}: {reason}");
         }
-        return Err(VideoError::ToolFailed {
+        let error = VideoError::ToolFailed {
             tool: Tool::YtDlp,
             code: status.code(),
             message,
-        });
+        };
+        return Err(Stopped { error, by });
     }
-    let path = final_path.map(PathBuf::from).ok_or_else(|| {
-        VideoError::Other("yt-dlp finished but did not report the output file".into())
-    })?;
-    let _ = progress.send(YtProgress {
-        stage: Stage::Finished,
-        percent: Some(100.0),
-        filename: Some(path.to_string_lossy().into_owned()),
-        ..Default::default()
-    });
-    Ok(path)
+    Ok(paths)
 }
 
 #[cfg(test)]
@@ -483,6 +675,7 @@ mod tests {
         let err = run_job(&exe, vec![], Some(9.0), tx, CancellationToken::new())
             .await
             .unwrap_err()
+            .error
             .to_string();
         assert!(
             err.contains("ffmpeg exited with code 251: [tls] error:0A000086"),
@@ -504,6 +697,96 @@ mod tests {
             Some("[tls] error:0A000086:SSL routines::certificate verify failed")
         );
         assert_eq!(ffmpeg_reason(&lines(&["  Duration: N/A", "size=0"])), None);
+    }
+
+    #[test]
+    fn only_single_youtube_videos_are_asked_quickly() {
+        for url in [
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=5s",
+            "https://music.youtube.com/watch?v=aqz-KE-bpKQ",
+            "https://m.youtube.com/watch?app=desktop&v=aqz-KE-bpKQ",
+            "https://youtu.be/aqz-KE-bpKQ?si=x",
+            "https://www.youtube.com/shorts/aqz-KE-bpKQ",
+            "https://www.youtube.com/live/aqz-KE-bpKQ?feature=share",
+            "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ",
+        ] {
+            assert!(is_youtube_video(url, false), "{url}");
+            assert!(is_youtube_video(url, true), "{url}");
+        }
+        for url in [
+            "https://www.youtube.com/playlist?list=PL1",
+            "https://www.youtube.com/watch?list=PL1",
+            "https://www.youtube.com/watch?v=",
+            "https://www.youtube.com/@channel/videos",
+            "https://www.youtube.com/channel/UC1",
+            "https://www.youtube.com/results?search_query=x",
+            "https://www.youtube.com/shorts/",
+            "https://www.youtube.com/",
+            "https://youtu.be/",
+            "https://vimeo.com/watch?v=aqz-KE-bpKQ",
+            "https://example.com/?u=https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+            "not an address",
+        ] {
+            assert!(!is_youtube_video(url, false), "{url}");
+        }
+        // A video of a list: only when the list isn't wanted.
+        for url in [
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL1",
+            "https://youtu.be/aqz-KE-bpKQ?list=PL1",
+        ] {
+            assert!(is_youtube_video(url, false) && !is_youtube_video(url, true));
+        }
+    }
+
+    #[test]
+    fn other_arguments_for_youtube_stay() {
+        let quick = |line: &str| {
+            let args: Vec<String> = line.split(' ').map(String::from).collect();
+            quick_args(&args).map(|a| a.join(" "))
+        };
+        let some = |line: &str| Some(line.to_string());
+        // Nothing else: it goes first, so never behind the address.
+        assert_eq!(
+            quick("-J -- https://youtu.be/x"),
+            some("--extractor-args youtube:player_client=visionos -J -- https://youtu.be/x")
+        );
+        // yt-dlp takes only the last `youtube:` that it gets: one with both.
+        assert_eq!(
+            quick("--extractor-args youtube:lang=cs;skip=dash -J -- u"),
+            some("--extractor-args youtube:player_client=visionos;lang=cs;skip=dash -J -- u")
+        );
+        assert_eq!(
+            quick("-J --extractor-args=YouTube:lang=cs -- u"),
+            some("-J --extractor-args=youtube:player_client=visionos;lang=cs -- u")
+        );
+        assert_eq!(
+            quick("--extractor-args youtube:lang=en --extractor-args youtube:lang=cs -- u"),
+            some(
+                "--extractor-args youtube:lang=en \
+                 --extractor-args youtube:player_client=visionos;lang=cs -- u"
+            )
+        );
+        // Those for others have nothing to do with it.
+        let others = "--extractor-args youtubetab:skip=webpage --extractor-args vimeo:client=web";
+        assert_eq!(
+            quick(&format!("{others} -- u")),
+            some(&format!(
+                "--extractor-args youtube:player_client=visionos {others} -- u"
+            ))
+        );
+        // Somebody chose a client already.
+        for own in ["player_client=web", "lang=cs;player-client=default,mweb"] {
+            assert_eq!(quick(&format!("--extractor-args youtube:{own} -- u")), None);
+        }
+        // An address is no argument, whatever it says.
+        assert_eq!(
+            quick("-J -- --extractor-args=youtube:player_client=web"),
+            some(
+                "--extractor-args youtube:player_client=visionos -J \
+                 -- --extractor-args=youtube:player_client=web"
+            )
+        );
     }
 
     #[test]

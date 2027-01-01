@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use prism_core::manager::{Core, CoreOptions};
+use prism_core::manager::{Core, CoreOptions, Network};
 
 /// A stand-in yt-dlp that appends a line to `runs.txt` for every probe (not `--version`), takes
 /// ~1 s, and prints a probe result.
@@ -105,6 +105,70 @@ async fn probe_is_shared_while_running_and_reused_afterwards() {
         .await
         .unwrap();
     assert_eq!(runs(&bin), 2, "another page is probed");
+}
+
+/// A player got a 403, or the phone is in another network: the addresses are asked for again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_forgotten_page_is_read_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, bin) = core_with(tmp.path(), "generic_direct.json").await;
+    let page = |n: u32| format!("https://example.com/watch/{n}");
+    let ask = async |n: u32, expected: usize| {
+        core.probe_video(&page(n), Default::default())
+            .await
+            .unwrap();
+        assert_eq!(runs(&bin), expected, "page {n}");
+    };
+    ask(1, 1).await;
+    ask(2, 2).await;
+    core.forget_video_page(Some(&page(1)));
+    ask(2, 2).await;
+    ask(1, 3).await;
+    core.network_changed();
+    ask(1, 4).await;
+    ask(2, 5).await;
+    core.set_network(Network {
+        online: true,
+        metered: true,
+    });
+    ask(1, 6).await;
+    // An answer that was on its way meanwhile is given, but not kept.
+    let slow = {
+        let (core, url) = (core.clone(), page(3));
+        tokio::spawn(async move { core.probe_video(&url, Default::default()).await })
+    };
+    let begun = std::time::Instant::now();
+    while runs(&bin) < 7 {
+        assert!(begun.elapsed() < std::time::Duration::from_secs(30));
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    core.forget_video_page(None);
+    slow.await.unwrap().unwrap();
+    ask(3, 8).await;
+    ask(3, 8).await;
+}
+
+/// What a live stream does now is asked every time on a phone, but once for two who ask at once.
+#[tokio::test]
+async fn a_live_stream_is_not_answered_from_memory_on_a_phone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, bin) = core_with(tmp.path(), "generic_direct.json").await;
+    let file = bin.join("probe.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    json["is_live"] = true.into();
+    std::fs::write(&file, json.to_string()).unwrap();
+    let url = "https://example.com/live/1";
+    let ask = || core.probe_video(url, Default::default());
+    assert_eq!(ask().await.unwrap()["isLive"], true);
+    ask().await.unwrap();
+    assert_eq!(runs(&bin), 1, "a computer keeps it as before");
+    core.set_network(Network::default());
+    let (a, b) = tokio::join!(ask(), ask());
+    assert_eq!(a.unwrap(), b.unwrap());
+    assert_eq!(runs(&bin), 2);
+    ask().await.unwrap();
+    assert_eq!(runs(&bin), 3);
 }
 
 #[tokio::test]
