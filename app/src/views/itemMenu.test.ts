@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { actions } from "../lib/actions";
+import { api } from "../lib/api";
 import { useApp } from "../lib/store";
 import { useUi } from "../lib/ui";
 import type { Category, DownloadItem, Queue } from "../lib/types";
@@ -58,5 +59,94 @@ describe("item menu: Move to queue", () => {
     expect(create?.icon).toBe("plus");
     create?.onSelect?.();
     expect(useUi.getState().dialog).toEqual({ kind: "newQueue", ids: ["a", "b"] });
+  });
+});
+
+describe("item menu: Look up on VirusTotal", () => {
+  const complete = (over: Partial<DownloadItem> = {}): DownloadItem => ({
+    ...item("a", "work"), kind: "http", status: "completed", ...over,
+  });
+  const lookup = (ids: string[]) => itemMenu(ids).find((e) => "label" in e && e.label === "Look up on VirusTotal");
+  const torrent = (fileCount: number): Partial<DownloadItem> => ({
+    kind: "torrent",
+    fileName: "album",
+    request: { layout: { files: Array.from({ length: fileCount }, (_, index) => ({ index, path: `${index}.bin`, size: 1 })) } },
+  });
+
+  it("only starts on click and ignores a second click while reading the file", async () => {
+    vi.useFakeTimers();
+    useApp.setState({ items: { a: complete() }, missing: {} });
+    useUi.setState({ toasts: [] });
+    const call = vi.spyOn(api, "lookUpOnVirusTotal").mockImplementation(() => new Promise<void>((resolve) => setTimeout(resolve, 2000)));
+    try {
+      const entry = lookup(["a"]);
+      expect(call).not.toHaveBeenCalled();
+      if (!entry || !("onSelect" in entry)) throw new Error("Missing lookup action");
+      entry.onSelect?.();
+      expect(lookup(["a"])).toMatchObject({ disabled: true });
+      entry.onSelect?.();
+      expect(call).toHaveBeenCalledExactlyOnceWith("a");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(useUi.getState().toasts.at(-1)?.title).toBe("Reading the file…");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(useUi.getState().toasts).toHaveLength(0);
+      expect(lookup(["a"])).toMatchObject({ disabled: false });
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      call.mockRestore();
+    }
+  });
+
+  it("requires a known single-file layout for torrents", () => {
+    useApp.setState({
+      items: {
+        one: complete({ id: "one", ...torrent(1) }),
+        folder: complete({ id: "folder", ...torrent(2) }),
+        unknown: complete({ id: "unknown", kind: "torrent" }),
+      },
+      missing: {},
+    });
+    expect(lookup(["one"])).toBeDefined();
+    expect(lookup(["folder"])).toBeUndefined();
+    expect(lookup(["unknown"])).toBeUndefined();
+  });
+
+  it("hides it for unfinished, trashed, missing or multiple downloads", () => {
+    useApp.setState({
+      items: { a: complete(), b: complete({ id: "b" }) },
+      missing: {},
+    });
+    expect(lookup(["a", "b"])).toBeUndefined();
+    for (const status of ["idle", "paused", "downloading", "failed"] as const) {
+      useApp.setState({ items: { a: complete({ status }) } });
+      expect(lookup(["a"]), status).toBeUndefined();
+    }
+    useApp.setState({ items: { a: complete({ trashed: true }) } });
+    expect(lookup(["a"])).toBeUndefined();
+    useApp.setState({ items: { a: complete() }, missing: { a: true } });
+    expect(lookup(["a"])).toBeUndefined();
+  });
+
+  it("reports a failed lookup with the usual error toast", async () => {
+    vi.useFakeTimers();
+    useApp.setState({ items: { a: complete() }, missing: {} });
+    useUi.setState({ toasts: [] });
+    const call = vi.spyOn(api, "lookUpOnVirusTotal").mockRejectedValue("Could not open the file");
+    try {
+      const entry = lookup(["a"]);
+      if (entry && "onSelect" in entry) entry.onSelect?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(call).toHaveBeenCalledExactlyOnceWith("a");
+      expect(useUi.getState().toasts.at(-1)).toMatchObject({
+        kind: "error",
+        title: "Could not look up on VirusTotal",
+        body: "Could not open the file",
+      });
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      call.mockRestore();
+    }
   });
 });

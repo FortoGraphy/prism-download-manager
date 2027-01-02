@@ -126,6 +126,8 @@
     "other": "{count} σύνδ."
   },
   "Open details window": "Άνοιγμα παραθύρου λεπτομερειών",
+  "Look up on VirusTotal": "Αναζήτηση στο VirusTotal",
+  "Could not look up on VirusTotal": "Δεν ήταν δυνατή η αναζήτηση στο VirusTotal",
   "Hide pane": "Απόκρυψη πλαισίου",
   "Download complete — no open connections.": "Η λήψη ολοκληρώθηκε. Δεν υπάρχουν ανοιχτές συνδέσεις.",
   "Loading…": "Φόρτωση…",

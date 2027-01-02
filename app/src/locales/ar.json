@@ -147,6 +147,8 @@
     "other": "{count} اتصال"
   },
   "Open details window": "فتح نافذة التفاصيل",
+  "Look up on VirusTotal": "البحث في VirusTotal",
+  "Could not look up on VirusTotal": "تعذّر البحث في VirusTotal",
   "Hide pane": "إخفاء اللوحة",
   "Download complete — no open connections.": "اكتمل التنزيل — لا توجد اتصالات مفتوحة.",
   "Loading…": "جارٍ التحميل…",

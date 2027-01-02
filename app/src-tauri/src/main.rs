@@ -333,6 +333,7 @@ fn main() {
             commands::update_item,
             commands::item_details,
             commands::open_item,
+            commands::look_up_on_virustotal,
             commands::reveal_item,
             commands::start_file_drag,
             commands::start_files_drag,

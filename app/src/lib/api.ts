@@ -283,6 +283,8 @@ export const api = {
   itemDetails: (id: string) => invoke<ItemDetails | null>("item_details", { id }),
   openItem: (id: string) => invoke<void>("open_item", { id }),
   revealItem: (id: string) => invoke<void>("reveal_item", { id }),
+  /** Hashes a finished file locally and opens its VirusTotal report. */
+  lookUpOnVirusTotal: (id: string) => invoke<void>("look_up_on_virustotal", { id }),
   startFileDrag: (id: string) => invoke<void>("start_file_drag", { id }),
   /** Same, for the finished files among `ids` (dragging out of the main list). */
   startFilesDrag: (ids: string[]) => invoke<void>("start_files_drag", { ids }),

@@ -61,9 +61,13 @@ export interface DownloadItem {
   mirrors: string[];
   grabberProject?: string | null;
   media?: MediaInfo | null;
-  /** How it was fetched; also what became of its archive (`archive`, #339) and the download
-   * window's "Open when finished" (`openWhenFinished`, #391). */
-  request?: { archive?: ArchiveNote; openWhenFinished?: boolean } | null;
+  /** How it was fetched; also what became of its archive (`archive`, #339), the download
+   * window's "Open when finished" (`openWhenFinished`, #391) and a torrent's file layout. */
+  request?: {
+    archive?: ArchiveNote;
+    openWhenFinished?: boolean;
+    layout?: { files?: { index: number; path: string; size: number }[] } | null;
+  } | null;
 }
 
 /** What became of a finished archive's extraction (Settings › Downloads › Archives, #339). */

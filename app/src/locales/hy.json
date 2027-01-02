@@ -126,6 +126,8 @@
     "other": "{count} միաց."
   },
   "Open details window": "Բացել մանրամասների պատուհանը",
+  "Look up on VirusTotal": "Որոնել VirusTotal-ում",
+  "Could not look up on VirusTotal": "Չհաջողվեց որոնել VirusTotal-ում",
   "Hide pane": "Թաքցնել վահանակը",
   "Download complete — no open connections.": "Ներբեռնումն ավարտված է — բաց միացումներ չկան։",
   "Loading…": "Բեռնվում է…",

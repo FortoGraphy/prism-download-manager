@@ -121,6 +121,8 @@
     "other": "{count} kết nối"
   },
   "Open details window": "Mở cửa sổ chi tiết",
+  "Look up on VirusTotal": "Tra cứu trên VirusTotal",
+  "Could not look up on VirusTotal": "Không thể tra cứu trên VirusTotal",
   "Hide pane": "Ẩn khung này",
   "Download complete — no open connections.": "Tải xuống đã hoàn tất — không còn kết nối nào đang mở.",
   "Loading…": "Đang tải…",

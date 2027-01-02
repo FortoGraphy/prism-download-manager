@@ -121,6 +121,8 @@
     "other": "{count} 個連線"
   },
   "Open details window": "開啟詳細資訊視窗",
+  "Look up on VirusTotal": "在 VirusTotal 上查詢",
+  "Could not look up on VirusTotal": "無法在 VirusTotal 上查詢",
   "Hide pane": "隱藏窗格",
   "Download complete — no open connections.": "下載已完成——沒有開啟的連線。",
   "Loading…": "正在載入…",

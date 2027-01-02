@@ -837,7 +837,8 @@ pub(crate) fn note_torrent_files(
             if !made.is_empty() {
                 obj.insert("placeholders".into(), serde_json::json!(made));
             }
-            if matches!(source, prism_torrent::TorrentSource::Url(_)) {
+            // The download menu can recognize a single file without decoding a local .torrent.
+            if meta.files.len() == 1 || matches!(source, prism_torrent::TorrentSource::Url(_)) {
                 obj.insert("layout".into(), serde_json::json!(meta));
             }
         }

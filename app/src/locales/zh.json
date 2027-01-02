@@ -121,6 +121,8 @@
     "other": "{count} 个连接"
   },
   "Open details window": "打开详细信息窗口",
+  "Look up on VirusTotal": "在 VirusTotal 上查询",
+  "Could not look up on VirusTotal": "无法在 VirusTotal 上查询",
   "Hide pane": "隐藏面板",
   "Download complete — no open connections.": "下载已完成——没有打开的连接。",
   "Loading…": "正在加载…",

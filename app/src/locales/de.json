@@ -126,6 +126,8 @@
     "other": "{count} Verb."
   },
   "Open details window": "Detailfenster öffnen",
+  "Look up on VirusTotal": "Auf VirusTotal nachschlagen",
+  "Could not look up on VirusTotal": "Nachschlagen auf VirusTotal fehlgeschlagen",
   "Hide pane": "Bereich ausblenden",
   "Download complete — no open connections.": "Download abgeschlossen — keine offenen Verbindungen.",
   "Loading…": "Wird geladen…",

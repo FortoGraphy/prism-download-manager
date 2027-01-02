@@ -2787,12 +2787,64 @@ fn forget_video_sign_in(item: &mut DownloadItem) -> bool {
     context.is_some_and(|c| c.remove("cookies").is_some_and(|v| !v.is_null()))
 }
 
+/// Build the report link from the bytes on disk, never the expected checksum.
+/// Reads the file synchronously, so call from a blocking worker.
+pub fn virustotal_report_url(item: &DownloadItem) -> Result<String> {
+    anyhow::ensure!(
+        item.status.is_finished() && !item.trashed && remove::file_name_stays_inside(item),
+        "Choose a finished download"
+    );
+    if item.kind == ItemKind::Torrent {
+        anyhow::ensure!(
+            jobs::torrent_layout(item).is_some_and(|meta| meta.files.len() == 1),
+            "Choose a single file"
+        );
+    }
+    let path = item.path();
+    let before = path.symlink_metadata()?;
+    anyhow::ensure!(before.is_file(), "Choose a regular file");
+    let hash = prism_video::tools::sha256_file(&path)?;
+    let after = path.symlink_metadata()?;
+    anyhow::ensure!(
+        after.is_file()
+            && before.len() == after.len()
+            && before.modified().ok() == after.modified().ok(),
+        "The file changed while it was being read"
+    );
+    Ok(format!("https://www.virustotal.com/gui/file/{hash}"))
+}
+
 #[cfg(test)]
 mod torrent_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virustotal_uses_only_the_finished_files_actual_sha256() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut item = DownloadItem {
+            save_dir: dir.path().into(),
+            file_name: "private name.zip".into(),
+            status: Status::Completed,
+            checksum: Some(format!("sha256:{}", "0".repeat(64))),
+            ..Default::default()
+        };
+        assert!(virustotal_report_url(&item).is_err());
+        std::fs::write(item.path(), b"abc").unwrap();
+        let url = "https://www.virustotal.com/gui/file/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(virustotal_report_url(&item).unwrap(), url);
+        item.status = Status::Processing;
+        assert!(virustotal_report_url(&item).is_err());
+        item.status = Status::Completed;
+        item.trashed = true;
+        assert!(virustotal_report_url(&item).is_err());
+        item.trashed = false;
+        item.file_name = "folder".into();
+        std::fs::create_dir(item.path()).unwrap();
+        assert!(virustotal_report_url(&item).is_err());
+    }
 
     /// Also a video's, which keeps its page's session in `context`.
     #[test]

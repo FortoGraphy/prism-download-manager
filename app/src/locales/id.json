@@ -122,6 +122,8 @@
     "other": "{count} koneksi"
   },
   "Open details window": "Buka jendela detail",
+  "Look up on VirusTotal": "Cari di VirusTotal",
+  "Could not look up on VirusTotal": "Tidak dapat mencari di VirusTotal",
   "Hide pane": "Sembunyikan panel",
   "Download complete — no open connections.": "Unduhan selesai — tidak ada koneksi terbuka.",
   "Loading…": "Memuat…",
