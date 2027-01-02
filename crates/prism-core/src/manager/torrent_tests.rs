@@ -144,6 +144,26 @@ impl Setup {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn virustotal_recognizes_a_single_file_from_a_local_torrent() {
+    let s = Setup::new().await;
+    let data = contents(1, PIECE);
+    s.write("one.bin", &data);
+    let source = torrent("one.bin", &[("", data.clone())]);
+    let id = s.add(&source, "one.bin", None);
+    s.completed(&id).await;
+    let mut item = s.core.item(&id).unwrap();
+    let request = item.request.as_ref().unwrap();
+    assert_eq!(request["layout"]["files"].as_array().map(Vec::len), Some(1));
+    assert!(virustotal_report_url(&item).is_ok());
+
+    // A flat, multi-file torrent can share its name with an unrelated file on disk.
+    let many = torrent("one.bin", &[("a", data.clone()), ("b", data)]);
+    item.request = Some(serde_json::json!({"source": many, "flat": true}));
+    assert!(virustotal_report_url(&item).is_err());
+    s.core.shutdown().await;
+}
+
 /// What a running download has so far.
 fn received(core: &Core, id: &str) -> u64 {
     let progress = core.item_details(id).and_then(|d| d.progress);

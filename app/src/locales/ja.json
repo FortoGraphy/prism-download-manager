@@ -121,6 +121,8 @@
     "other": "{count} 接続"
   },
   "Open details window": "詳細ウィンドウを開く",
+  "Look up on VirusTotal": "VirusTotal で調べる",
+  "Could not look up on VirusTotal": "VirusTotal で調べられませんでした",
   "Hide pane": "ペインを隠す",
   "Download complete — no open connections.": "ダウンロードが完了しました。接続は閉じています。",
   "Loading…": "読み込み中…",

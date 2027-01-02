@@ -126,6 +126,8 @@
     "other": "{count}টি সংযোগ"
   },
   "Open details window": "বিস্তারিত উইন্ডো খুলুন",
+  "Look up on VirusTotal": "VirusTotal-এ খুঁজুন",
+  "Could not look up on VirusTotal": "VirusTotal-এ খুঁজে দেখা যায়নি",
   "Hide pane": "প্যানেল লুকান",
   "Download complete — no open connections.": "ডাউনলোড সম্পন্ন — কোনো সংযোগ খোলা নেই।",
   "Loading…": "লোড হচ্ছে…",

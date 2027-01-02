@@ -136,6 +136,8 @@
     "other": "{count} соед."
   },
   "Open details window": "Открыть окно подробностей",
+  "Look up on VirusTotal": "Найти в VirusTotal",
+  "Could not look up on VirusTotal": "Не удалось найти в VirusTotal",
   "Hide pane": "Скрыть панель",
   "Download complete — no open connections.": "Скачивание завершено — открытых соединений нет.",
   "Loading…": "Загрузка…",

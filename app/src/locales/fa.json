@@ -127,6 +127,8 @@
     "other": "{count} اتصال"
   },
   "Open details window": "باز کردن پنجره جزئیات",
+  "Look up on VirusTotal": "جستجو در VirusTotal",
+  "Could not look up on VirusTotal": "جستجو در VirusTotal ناموفق بود",
   "Hide pane": "پنهان کردن پنل",
   "Download complete — no open connections.": "دانلود کامل شد — هیچ اتصال بازی وجود ندارد.",
   "Loading…": "در حال بارگذاری…",

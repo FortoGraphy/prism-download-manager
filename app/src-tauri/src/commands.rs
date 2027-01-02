@@ -587,6 +587,24 @@ pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> Cmd
         .map_err(err)
 }
 
+#[tauri::command]
+pub async fn look_up_on_virustotal(
+    core: State<'_, Core>,
+    app: AppHandle,
+    id: String,
+) -> CmdResult<()> {
+    let item = core.item(&id).ok_or("This download no longer exists.")?;
+    let url = tauri::async_runtime::spawn_blocking(move || {
+        prism_core::manager::virustotal_report_url(&item)
+    })
+    .await
+    .map_err(err)?
+    .map_err(|_| "Could not open the file")?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| "Could not open the link".into())
+}
+
 /// "Extract" (the Download complete window, the list's "Extract here", "Enter password", #56,
 /// #339): a finished archive goes into a new folder beside it, which opens when `open` says so.
 /// `password` is tried instead of the saved ones and kept when `remember` is set and it fits.

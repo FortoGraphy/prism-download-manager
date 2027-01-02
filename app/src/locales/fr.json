@@ -131,6 +131,8 @@
     "other": "{count} conn."
   },
   "Open details window": "Ouvrir la fenêtre de détails",
+  "Look up on VirusTotal": "Rechercher sur VirusTotal",
+  "Could not look up on VirusTotal": "Impossible de rechercher sur VirusTotal",
   "Hide pane": "Masquer le volet",
   "Download complete — no open connections.": "Téléchargement terminé — aucune connexion ouverte.",
   "Loading…": "Chargement…",

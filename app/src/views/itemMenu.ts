@@ -9,8 +9,26 @@ import { canPause, canResume, displayName } from "../lib/present";
 import { useApp } from "../lib/store";
 import { mediaPath, openSend, openTools, quickConvert } from "../lib/tools";
 import { fullPath } from "../lib/paths";
-import { attempt, type MenuEntry, useUi } from "../lib/ui";
+import { attempt, type MenuEntry, toast, useUi } from "../lib/ui";
 import { propertiesLabel, showInFolderLabel } from "../lib/platform";
+
+const lookingUp = new Set<string>();
+
+async function lookUpOnVirusTotal(id: string) {
+  if (lookingUp.has(id)) return;
+  lookingUp.add(id);
+  let notice: number | undefined;
+  const timer = setTimeout(() => {
+    notice = toast(t("Reading the file…"), { body: useApp.getState().items[id]?.fileName });
+  }, 750);
+  try {
+    await attempt(api.lookUpOnVirusTotal(id), t("Could not look up on VirusTotal"));
+  } finally {
+    clearTimeout(timer);
+    if (notice !== undefined) useUi.getState().dismissToast(notice);
+    lookingUp.delete(id);
+  }
+}
 
 export function itemMenu(ids: string[]): MenuEntry[] {
   const st = useApp.getState();
@@ -88,6 +106,11 @@ export function itemMenu(ids: string[]): MenuEntry[] {
       : [];
 
   const sendEntry: MenuEntry[] = sendable ? [{ label: t("Send with Prism Send…"), icon: "send", onSelect: () => openSend(list.map((i) => fullPath(i.saveDir, i.fileName))) }] : [];
+  const singleFile = one?.kind !== "torrent" || one?.request?.layout?.files?.length === 1;
+  const lookupEntry: MenuEntry[] =
+    one && sendable && singleFile
+      ? [{ label: t("Look up on VirusTotal"), icon: "shield", disabled: lookingUp.has(one.id), onSelect: () => void lookUpOnVirusTotal(one.id) }]
+      : [];
   const downloadEntries: MenuEntry[] = received
     ? []
     : [
@@ -110,6 +133,7 @@ export function itemMenu(ids: string[]): MenuEntry[] {
     ...sendEntry,
     ...archive,
     ...tools,
+    ...lookupEntry,
     ...downloadEntries,
     { separator: true },
     { label: t("Move to folder…"), icon: "folder-open", onSelect: () => void actions.moveToFolder(ids) },

@@ -126,6 +126,8 @@
     "other": "{count} bağl."
   },
   "Open details window": "Ayrıntılar penceresini aç",
+  "Look up on VirusTotal": "VirusTotal'de ara",
+  "Could not look up on VirusTotal": "VirusTotal'de aranamadı",
   "Hide pane": "Paneli gizle",
   "Download complete — no open connections.": "İndirme tamamlandı — açık bağlantı yok.",
   "Loading…": "Yükleniyor…",

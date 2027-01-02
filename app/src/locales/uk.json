@@ -136,6 +136,8 @@
     "other": "{count} позицій"
   },
   "Open details window": "Відкрити вікно деталей",
+  "Look up on VirusTotal": "Знайти у VirusTotal",
+  "Could not look up on VirusTotal": "Не вдалося знайти у VirusTotal",
   "Hide pane": "Приховати панель",
   "Download complete — no open connections.": "Завантаження завершено — відкритих з’єднань немає.",
   "Loading…": "Завантаження…",

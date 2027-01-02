@@ -136,6 +136,8 @@
     "other": "{count} přip."
   },
   "Open details window": "Otevřít okno podrobností",
+  "Look up on VirusTotal": "Vyhledat na VirusTotal",
+  "Could not look up on VirusTotal": "Nepodařilo se vyhledat na VirusTotal",
   "Hide pane": "Skrýt panel",
   "Download complete — no open connections.": "Stahování dokončeno — žádná otevřená připojení.",
   "Loading…": "Načítání…",
